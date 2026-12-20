@@ -2,6 +2,7 @@ import {randomUUID,randomInt} from 'node:crypto'
 import {Land,planet} from './land.mjs'
 import {worlds} from '../src/orbital.ts'
 import {canonical,radii} from '../src/globe.ts'
+import {deckFloor,rampFit} from '../src/deck.ts'
 
 const values=Object.values
 const distance=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
@@ -16,6 +17,9 @@ const offset=(p,n,angle=0)=>({...pos(p),x:p.x-n*Math.sin(p.yaw+angle),z:p.z-n*Ma
 const check=(ok,msg)=>{if(!ok)throw new Error(msg)}
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
 const neutral={move:0,strafe:0,lift:0,boost:false}
+function hover(v){
+  if(v?.kind==='Kestrel')Object.assign(v,{cruise:false,velocity:0,pitch:0,bank:0,rollStart:null})
+}
 export function firstWorld(){
   return {schema:1,id:randomUUID(),tick:0,planets:{0:planet(0,2841)},players:{},gallery:[],
     nextId:1,bombs:[],fleet:{
@@ -34,6 +38,7 @@ export class Game {
     for(const p of values(state.planets))this.land.set(p.id,new Land(p))
     for(const v of values(state.fleet)) {
       check(Object.hasOwn(maxSeats,v.kind)&&this.land.has(v.planet),'Invalid fleet')
+      hover(v)
       if(v.driver){v.driver=null;v.claimAt=state.tick+300;v.epoch++}
     }
   }
@@ -55,11 +60,15 @@ export class Game {
   pilots(){return values(this.s.players).map(({id,name,color,suit,mark})=>({id,name,color,suit,mark}))}
   home(p){
     const a=this.s.fleet.alpha
-    const spot=offset(a,-34)
-    spot.x+=Math.cos(a.yaw)*(p.slot%5-2)*2
-    spot.z-=Math.sin(a.yaw)*(p.slot%5-2)*2
+    const spot=offset(a,-34-2*Math.floor(p.slot/3))
+    const side=1.48*.84+[0,-1.35,1.35][p.slot%3]
+    spot.x+=Math.cos(a.yaw)*side
+    spot.z-=Math.sin(a.yaw)*side
     spot.y=a.y+16
-    return a.planet===0&&distance(a,point(165,10))<2?spot:point(15+p.slot*2,33)
+    if(a.planet===0&&distance(a,point(165,10))<2)return spot
+    const base=point(15+p.slot*2,33)
+    base.y=this.ground(base)
+    return base
   }
   freePort(id){
     const w=this.world(id)
@@ -93,10 +102,14 @@ export class Game {
   ground(q){
     let y=this.world(q.planet).floor(q.x,q.z)
     for(const v of values(this.s.fleet)){
-      if(!fortress(v)||distance(v,q)>83)continue
+      if(!fortress(v)||distance(v,q)>94)continue
       const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
       const x=((q.x-v.x)*c-(q.z-v.z)*s)/.84,z=(q.x-v.x)*s+(q.z-v.z)*c
-      if(x>-60&&x<52&&z>-36&&z<56)y=Math.max(y,v.y+(z>20&&x>-31&&x<-19?Math.max(3,16-(z-20)*.5):16))
+      if(z>=55&&x>-31&&x<-19){
+        const w=this.world(q.planet)
+        const fit=rampFit(v.x-21*c+55*s,v.y+3,v.z+21*s+55*c,v.yaw,(a,b)=>w.floor(a,b))
+        if(z<=55+fit.reach)y=Math.max(y,v.y+3+fit.incline*(z-55))
+      }else y=Math.max(y,v.y+deckFloor(x,z,q.y-v.y))
     }
     for(const b of this.s.planets[q.planet].buildings)if(Math.abs(b.x-q.x)<2&&Math.abs(b.z-q.z)<2)y=Math.max(y,b.y+.6)
     return y
@@ -123,6 +136,7 @@ export class Game {
     const p=this.s.players[id],v=this.s.fleet[p?.seat]
     if(!this.active.delete(id))return
     if(v?.driver===id){
+      hover(v)
       v.last=id;v.driver=null;v.claimAt=this.s.tick+300;v.epoch++
     }
   }
@@ -130,12 +144,24 @@ export class Game {
     check(!v.driver&&this.s.tick>=v.claimAt,'Pilot seat reserved')
     v.driver=p.id;v.last=p.id;v.epoch++;v.claimAt=0
   }
-  board(p,v){
+  inReach(p,v){
+    if(p.seat||!v||v.carrier||v.planet!==p.planet)return false
     const dock=!p.planet&&distance(p,this.home(p))<60&&v&&!v.planet
     const shuttle=dock&&(v.kind==='Kestrel'&&distance(v,point(42,77))<165&&v.y<45||
       v.kind==='Meridian'&&distance(v,point(42,-1780))<100&&v.y>1500)
-    check(!p.seat&&v&&!v.carrier&&(shuttle||distance(p,v)<(fortress(v)?85:aircraft(v)?42:14)),'Move closer to board')
-    check(shuttle||Math.abs(p.y-v.y)<(fortress(v)?30:20),'Out of reach')
+    return shuttle||distance(p,v)<(fortress(v)?85:aircraft(v)?42:14)&&Math.abs(p.y-v.y)<(fortress(v)?30:20)
+  }
+  boarding(p){
+    // Offer only seats the server can actually grant. Prefer a nearby craft
+    // over a shuttle, then the pilot's own docked Kestrel over the fortress.
+    const rank=v=>fortress(v)?3:distance(p,v)<(aircraft(v)?42:14)?0:v.owner===p.id?1:2
+    return values(this.s.fleet).filter(v=>this.inReach(p,v)&&this.occupants(v).length<maxSeats[v.kind]&&
+      (v.driver||this.occupants(v).length||(!v.owner||v.owner===p.id)&&
+        (!v.claimAt||v.last===p.id||this.s.tick>=v.claimAt)))
+      .sort((a,b)=>rank(a)-rank(b)||distance(p,a)-distance(p,b)).map(v=>v.id)
+  }
+  board(p,v){
+    check(this.inReach(p,v),'Move closer to board')
     check(this.occupants(v).length<maxSeats[v.kind],'Full')
     if(!v.driver&&(!v.owner||v.owner===p.id)&&(!v.claimAt||v.last===p.id||this.s.tick>=v.claimAt)){
       if(v.last===p.id)v.claimAt=0
@@ -146,6 +172,7 @@ export class Game {
   exit(p,v){
     const rest=this.occupants(v).filter(q=>q!==p)
     if(v.driver===p.id){
+      hover(v)
       v.driver=null;v.last=null;v.claimAt=0;v.epoch++
     }
     p.seat=null
@@ -172,14 +199,18 @@ export class Game {
     const v=s.fleet[p.seat],w=this.world(p.planet),at=m.target&&Object.hasOwn(s.fleet,m.target)?s.fleet[m.target]:null
     check((m.seat??null)===p.seat&&(!v||m.epoch===v.epoch),'Seat changed')
     if(m.op==='input'){
-      check([m.move,m.strafe,m.lift,m.yaw].every(Number.isFinite),'Invalid controls')
+      check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
       if(a.held||v&&v.driver!==id)return false
       a.until=s.tick+7
-      a.input={move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),boost:m.boost===true}
+      a.input={move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
       return false
     }
-    a.input=neutral;a.until=0
-    if(m.op==='hold'||m.op==='resume'){a.held=m.op==='hold';return false}
+    if(!['fire','drop','arm','roll'].includes(m.op)){a.input=neutral;a.until=0}
+    if(m.op==='hold'||m.op==='resume'){
+      a.held=m.op==='hold'
+      if(a.held&&v?.driver===id)hover(v)
+      return false
+    }
     if(m.op==='savePoint'&&!v){
       check([0,1].includes(m.slot)&&this.safe(p,p),'Choose a safe warp point')
       p.points??=[null,null];p.points[m.slot]=pos(p)
@@ -224,15 +255,25 @@ export class Game {
       p.cooldown=s.tick+7
     }else{
       check(v&&v.driver===id,'Driver only')
-      if(m.op==='warp'){
+      if(m.op==='flight'&&v.kind==='Kestrel'){
+        if(v.cruise)hover(v)
+        else v.cruise=true
+        return false
+      }else if(m.op==='roll'&&v.kind==='Kestrel'){
+        check(m.direction===1||m.direction===-1,'Invalid roll')
+        check(v.y>Math.max(w.floor(v.x,v.z),w.water(v.x,v.z))+18,'Climb above 18 m to roll')
+        check(v.rollStart==null||s.tick-v.rollStart>=22,'Already rolling')
+        v.rollStart=s.tick;v.rollDirection=m.direction
+        return false
+      }else if(m.op==='warp'){
         check(aircraft(v)&&v.y>=1500&&p.planet!==m.planet,'Climb to 1,500 m and select another world')
         check(Number.isInteger(m.planet)&&m.planet>=0&&m.planet<worlds.length,'Unknown planet')
         const q=this.freePort(m.planet)
         if(v.kind==='Meridian')q.y=17980
-        Object.assign(v,q);v.transfer=s.nextId++;v.epoch++;this.carry(v)
+        hover(v);Object.assign(v,q);v.transfer=s.nextId++;v.epoch++;this.carry(v)
       }else if(m.op==='land'&&v.kind==='Kestrel'){
         check(!values(s.fleet).some(o=>o!==v&&!o.carrier&&distance(v,o)<(fortress(o)?68:22)),'Landing area occupied')
-        v.y=Math.max(w.water(v.x,v.z),w.floor(v.x,v.z))
+        hover(v);v.y=Math.max(w.water(v.x,v.z),w.floor(v.x,v.z));this.carry(v)
         if(!p.planet&&distance(v,point(42,62))<140)s.gallery.push(...v.items.splice(0))
       }else if(m.op==='load'&&v.kind==='Kestrel'){
         check(at&&this.parked(at)&&distance(at,v)<24&&Math.abs(at.y-v.y)<18&&(!at.owner||at.owner===id)&&!aircraft(at)&&!fortress(at),'Vehicle unavailable')
@@ -251,10 +292,10 @@ export class Game {
       else if(m.op==='drop'||m.op==='fire'){
         check(s.tick>=p.cooldown,'Weapon cooling')
         check(m.op==='fire'||v.kind==='Kestrel','Kestrel only')
-        p.cooldown=s.tick+16
         const q=offset(v,m.op==='fire'?48:0)
         const power=m.op==='fire'?fortress(v)?36:18:70
         check(p.planet||distance(q,point(15,33))>power+15,'Home landing area')
+        p.cooldown=s.tick+16
         s.bombs.push({...q,id:s.nextId++,y:v.y+3,mode:m.op==='drop'?v.mode:'plasma',power,sub:false,velocity:28})
       }else throw Error('Action unavailable')
     }
@@ -280,11 +321,26 @@ export class Game {
     const air=v&&aircraft(v),boat=['Anchor','Bubble'].includes(v?.kind)
     const yaw=drive.yaw??t.yaw,c=Math.cos(yaw),sn=Math.sin(yaw)
     const dt=.05,rate=dt*(v?speed[v.kind]:5)*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
-    const dx=rate*(c*drive.strafe-sn*drive.move),dz=-rate*(sn*drive.strafe+c*drive.move)
+    let dx=rate*(c*drive.strafe-sn*drive.move),dz=-rate*(sn*drive.strafe+c*drive.move),climb=drive.lift*rate
+    if(v?.kind==='Kestrel'){
+      // The helm sends intent at 20 Hz. Never coast on a stale control stream.
+      if(!a||a.held||a.until&&a.until<this.s.tick)hover(v)
+      const cruise=v.cruise&&drive!==neutral
+      const turn=Math.atan2(Math.sin(yaw-v.yaw),Math.cos(yaw-v.yaw))/dt
+      v.bank=clamp(turn*.3-(cruise?0:drive.strafe*.16),-.41,.41)
+      v.pitch=cruise?drive.pitch:0
+      const speed=cruise?(drive.boost?390:185)*(1+.8*drive.move):(drive.boost?147:64)*drive.move
+      v.velocity=cruise?(v.velocity||0)+(speed-(v.velocity||0))*dt*2:speed
+      const side=cruise?0:drive.strafe*60,forward=v.velocity*Math.cos(v.pitch)
+      dx=dt*(c*side-sn*forward);dz=-dt*(sn*side+c*forward)
+      climb=dt*(v.velocity*Math.sin(v.pitch)+drive.lift*(drive.boost?260:112))
+    }
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
     const floor=v?w.floor(q.x,q.z):this.ground(q),water=w.water(q.x,q.z)
     if(air){
-      q.y=clamp(t.y+drive.lift*rate,Math.max(water,floor)+(t.y>floor+2?2:0),22000)
+      const clearance=v.kind==='Kestrel'&&(v.cruise||drive.move||drive.strafe||drive.lift||t.y>floor+2)?5:0
+      const base=clearance?this.ground(q):floor
+      q.y=clamp(t.y+climb,Math.max(water,base)+(clearance||(t.y>floor+2?2:0)),22000)
       if(!a||a.held)q.y=Math.max(q.y,t.y,water+1)
     }else if(boat){
       const bottom=w.terrain.height(q.x,q.z)
@@ -310,8 +366,9 @@ export class Game {
     if(v&&fortress(v)){
       for(const id of this.active.keys()){
         const b=this.s.players[id]
-        if(!b.seat&&distance(b,v)<53&&Math.abs(b.y-(v.y+16))<1){
+        if(!b.seat&&distance(b,v)<78&&b.y>=v.y+2.9&&Math.abs(b.y-this.ground(b))<1){
           const theta=q.yaw-v.yaw,u=b.x-v.x,k=b.z-v.z
+          if(Math.abs(deckFloor((u*Math.cos(v.yaw)-k*Math.sin(v.yaw))/.84,u*Math.sin(v.yaw)+k*Math.cos(v.yaw),b.y-v.y)+v.y-b.y)>1)continue
           b.x=q.x+Math.cos(theta)*u+Math.sin(theta)*k;b.z=q.z-Math.sin(theta)*u+Math.cos(theta)*k;b.y+=q.y-v.y
         }
       }
@@ -352,7 +409,7 @@ export class Game {
     const p=this.s.players[id],here=q=>q.planet===p.planet
     return {tick:this.s.tick,planet:p.planet,ack:this.active.get(id).seq,
       pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,suit:q.suit,mark:q.mark,seat:q.seat}),
-      fleet:values(this.s.fleet).filter(here),items:this.items(p.planet),gallery:this.s.gallery,
+      boardable:p.seat?[]:this.boarding(p),fleet:values(this.s.fleet).filter(here),items:this.items(p.planet),gallery:this.s.gallery,
       events:this.events.filter(here),bombs:this.s.bombs.filter(here)}
   }
 }

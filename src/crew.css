@@ -30,6 +30,8 @@ input{display:block;width:100%;margin-top:6px}#pin{text-align:center;font-size:1
 #crew{right:24px;top:22px;max-width:45vw}#help{bottom:22px;left:24px;max-width:calc(100vw - 190px)}
 #leave{pointer-events:auto;bottom:22px;right:24px}#notice{top:17%;left:50%;transform:translateX(-50%);color:#ffdf9d}#notice:empty{display:none}
 .reticle{position:absolute;top:50%;left:50%;translate:-50% -50%;font-size:22px;text-shadow:0 1px 3px #042}
+#capture{position:absolute;bottom:21%;left:50%;translate:-50% 0;padding:9px 17px;background:#06202dea;border:1px solid var(--ice);border-radius:24px;color:var(--ice);text-align:center}
+canvas:focus{outline:none}
 #tags span{position:absolute;translate:-50% -100%;padding:3px 9px;background:#082033ac;border-radius:8px;font-size:12px;border-bottom:2px solid}
 #wheel{z-index:4;display:flex;align-items:center;justify-content:center;gap:5vw;background:#0415268a;backdrop-filter:blur(4px)}
 #ring{position:relative;width:min(54vw,75vh,650px);aspect-ratio:1;border-radius:50%;background:repeating-conic-gradient(#abefe94d 0 .35deg,transparent .35deg 5deg);isolation:isolate}

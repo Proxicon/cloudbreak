@@ -56,8 +56,7 @@ export async function createView(){
     if(v.kind==='Meridian')return mothership(scene)
     if(v.kind==='Kestrel'){
       const root=group(scene)
-      starship(root)
-      return {root}
+      return {root,...starship(root),bank:0}
     }
     if(v.kind==='ATV')return createVehicle(scene,0,0,0x489a91,Au)
     return fleet(scene,[['Anchor','Bubble','Sol','Nova'].indexOf(v.kind)])[0]
@@ -150,8 +149,14 @@ export async function createView(){
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     const pos=moving.get(me.id).pos
     const range=({Kestrel:35,Alpha:150,Bravo:150,Rail:150,Meridian:1150,ATV:9,Anchor:26,Bubble:24,Sol:15,Nova:15})[crew?.kind]||5.8
-    const look=pos.clone();look.y+=crew?range*.105:1.55
-    camera.position.copy(look).addScaledVector(new T.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),range)
+    const ship=crew?.kind==='Kestrel'
+    const look=pos.clone();look.y+=ship?7:crew?range*.105:1.55
+    const direction=new T.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
+    camera.position.copy(look).addScaledVector(direction,-range)
+    if(ship){
+      camera.position.y+=4
+      look.addScaledVector(direction,18)
+    }
     camera.position.y=Math.max(camera.position.y,world.bedAt(camera.position.x,camera.position.z)+.6)
     camera.lookAt(look);camera.updateMatrixWorld()
     const wet=world.water(camera.position.x,camera.position.z)>camera.position.y
@@ -171,6 +176,16 @@ export async function createView(){
       if(d>(v.kind==='Meridian'?2800:v.kind==='Kestrel'?1000:500))continue
       const a=get(v.id,()=>model(v))
       a.root.position.copy(m.pos);a.root.rotation.y=v.yaw
+      if(v.kind==='Kestrel'){
+        const local=v.driver===me.id
+        a.root.rotation.set(v.cruise?(local?pitch:v.pitch):0,local?yaw:v.yaw,0,'YXZ')
+        a.bank=T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
+        const spin=v.rollStart==null?0:T.MathUtils.smoothstep(t-v.rollStart*.05,0,1.05)
+        a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
+        const landed=!v.cruise&&m.pos.y-Math.max(world.bedAt(m.pos.x,m.pos.z),world.water(m.pos.x,m.pos.z))<3
+        a.ramp.rotation.x=T.MathUtils.damp(a.ramp.rotation.x,landed?.135:-Math.PI/2,9,dt)
+        for(const leg of a.legs)leg.visible=landed
+      }
       a.update?.(dt,t,m.walk,true,0,false,d>120)
       a.show?.(pos,0,true,0,0,t)
       if(v.driver){
@@ -237,5 +252,5 @@ export async function createView(){
     }
   }
   renderer.setAnimationLoop(draw)
-  return {accept,camera(y,p){yaw=y;pitch=p}}
+  return {accept,canvas:renderer.domElement,camera(y,p){yaw=y;pitch=p}}
 }

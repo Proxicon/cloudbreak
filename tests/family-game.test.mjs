@@ -42,13 +42,59 @@ test('wheel holds only its driver, bounded input expires, stale packets rejected
   act(a,'board',{target:ship.id});act(b,'board',{target:ship.id})
   act(a,'resume');act(a,'input',{move:99,strafe:0,lift:0,yaw:0})
   act(b,'hold');step(1)
-  assert.equal(ship.z,77-62*.05)
+  assert.equal(ship.z,77-64*.05)
   assert.throws(()=>act(b,'fire'),/Driver/)
   assert.throws(()=>game.action(a.id,{seq:1,op:'exit'}),/Old/)
   act(a,'hold');const z=ship.z;step(55);assert.equal(ship.z,z)
   act(a,'resume');step(5);assert.equal(ship.z,z)
   act(a,'input',{move:1,strafe:0,lift:0,yaw:0})
   step(14);const after=ship.z;step(20);assert.equal(ship.z,after)
+})
+test('fresh pilots can walk up the stairs, cross the bridge and take the rear ramp',()=>{
+  const {game,pilots,act,step}=setup()
+  const [p]=pilots
+  const walk=(move,strafe,n)=>{
+    for(let i=0;i<n;i++){
+      if(i%4===0)act(p,'input',{move,strafe,lift:0,yaw:0})
+      step(1)
+    }
+  }
+  for(const q of pilots)assert.equal(game.frame(q.id).boardable[0],q.id+'-Kestrel')
+  act(p,'resume')
+  walk(1,0,168)
+  assert.equal(p.y,23.5)
+  walk(0,1,85)
+  assert.equal(p.y,26)
+  walk(0,-1,85);walk(-1,0,168);step(6)
+  assert.equal(p.y,16)
+  p.x=144;p.z=29
+  walk(-1,0,224)
+  assert.ok(p.z>=84&&p.y<2)
+  walk(1,0,224)
+  assert.equal(p.y,16)
+})
+test('Kestrel helm controls, no passenger override, roll clearance and safe hover',()=>{
+  const {game,pilots:[a,b],ship,act,step}=setup(2)
+  for(const p of [a,b])act(p,'board',{target:ship.id})
+  act(a,'resume')
+  assert.throws(()=>act(b,'flight'),/Driver/)
+  assert.throws(()=>act(a,'roll',{direction:-1}),/Climb/)
+  const input={move:0,strafe:0,lift:1,yaw:0,pitch:.4}
+  act(a,'input',input);step(5)
+  act(a,'flight');act(a,'input',{...input,lift:0,yaw:.5});step(1)
+  assert.ok(ship.bank>0&&ship.pitch===.4&&ship.velocity>0)
+  const {x,y,z}=ship
+  act(b,'hold');step(4)
+  assert.ok(ship.x<x&&ship.z<z&&ship.y>y)
+  act(a,'roll',{direction:1})
+  assert.throws(()=>act(a,'roll',{direction:-1}),/Already/)
+  act(a,'hold');step(5)
+  assert.equal(ship.cruise,false);assert.equal(ship.rollStart,null)
+  act(a,'resume');act(a,'flight');act(a,'input',input);step(15)
+  assert.equal(ship.cruise,false)
+  assert.throws(()=>act(a,'input',{...input,pitch:Infinity}),/Invalid/)
+  act(a,'flight');game.disconnect(a.id);step(10)
+  assert.equal(ship.cruise,false)
 })
 test('14-second reconnect, 15-second takeover, later reconnect cannot seize helm',()=>{
   const {pilots,game,ship,act,step}=setup(),[a,b,c]=pilots

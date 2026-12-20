@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createComplex} from './complex';
+import {deckFloor,rampFit} from './deck'
 import {LIMITS,riverX} from './terrain-data';
 type World={displace:(x:number,z:number,yaw:number,amount:number)=>void;water:(x:number,z:number)=>number;heightAt:(x:number,z:number)=>number;ready:(x:number,z:number)=>boolean};
 import {metal,Ti,carbon,nickel,joint,Au,layer,range,ring,panel,line,batch} from './forge'
@@ -254,24 +255,9 @@ export function createFortress(scene:THREE.Scene,world:World){
   let inHangar=false
   function fitRamp(){
     if(inHangar){reach=21;incline=-3/21;return}
-    const origin=toWorld(-25,3,55),c=Math.cos(root.rotation.y),s=Math.sin(root.rotation.y)
-    let best=-Infinity,at=0
-    for(let d=.5;d<=34;d+=.5){
-      let top=-Infinity
-      for(let side=-4.8;side<=4.81;side+=1.6){
-        top=Math.max(top,world.heightAt(origin.x+s*d+c*side,origin.z+c*d-s*side))
-      }
-      const rise=(top-origin.y)/d
-      if(rise>.72){
-        reach=Math.max(.5,d-.5)
-        incline=Math.min(.72,Math.max(best,-.68))
-        return
-      }
-      if(rise>best){best=rise;at=d}
-      if(d>=18&&best>=-.6)break
-    }
-    incline=Math.max(-.72,best)
-    reach=best<-.72?34:at
+    const origin=toWorld(-25,3,55)
+    const fit=rampFit(origin.x,origin.y,origin.z,root.rotation.y,(x,z)=>world.heightAt(x,z))
+    reach=fit.reach;incline=fit.incline
   }
   // Retract the moving panel short of anyone in its sweep. Once deployed,
   // the same people are riders, so their feet must not shorten their floor.
@@ -292,10 +278,8 @@ export function createFortress(scene:THREE.Scene,world:World){
     ramp.scale.z=THREE.MathUtils.lerp(1,reach*Math.hypot(1,incline)/18,rampAngle)
   }
   function rampTip(){return rampOpen?toWorld(-25,3+incline*reach,55+reach):toWorld(-25,0,73)}
-  function floorAt(x:number,z:number,y:number){const p=local(x,y,z);let level=-Infinity;
-    if(p.x>-60&&p.x<52&&p.z>-36&&p.z<56){if(p.z<=20||p.x<-31||p.x>-19)level=deck;else if(p.z<46)level=deck-(p.z-20)*grade;else level=3;}
+  function floorAt(x:number,z:number,y:number){const p=local(x,y,z);let level=deckFloor(p.x,p.z,p.y);
     if(rampOpen&&rampAngle>.99&&p.x>-31&&p.x<-19&&p.z>=55&&p.z<=55+reach)level=3+incline*(p.z-55);
-    for(const f of complex.floors){if(p.x<f.minX||p.x>f.maxX||p.z<f.minZ||p.z>f.maxZ)continue;const t=f.axis==='x'?(p.x-f.minX)/(f.maxX-f.minX):(p.z-f.minZ)/(f.maxZ-f.minZ);const h=deck+(f.yEnd===undefined?f.y:THREE.MathUtils.lerp(f.y,f.yEnd,t));if(h<=p.y+.65)level=Math.max(level<=p.y+.65?level:-Infinity,h);}
     return level<=p.y+.7?level+root.position.y:-Infinity;
   }
   function blocked(x:number,y:number,z:number,width:number,height:number){const p=local(x,y,z),ly=p.y-deck;const half=width/scaleX;

@@ -1,6 +1,6 @@
 # Cloudbreak Ford
 
-Cloudbreak is a single-player exploration and engineering game. Drive a mobile fortress, fly between seven worlds, dive, reshape terrain and watch water fill the channels you cut. **Beacon Falls** is the current Gelatin edition. The game lives at the root of this repository. The title still says *Cloudbreak Ford*.
+Cloudbreak is a solo and family multiplayer exploration and engineering game. Drive a mobile fortress, fly between seven worlds, dive, reshape terrain and watch water fill the channels you cut. **Beacon Falls** is the current Gelatin edition. The game lives at the root of this repository. The title still says *Cloudbreak Ford*.
 
 ## Play on a new PC
 
@@ -70,9 +70,13 @@ The smoke test uses installed Edge on Windows. Elsewhere run `pnpm exec playwrig
 
 ### Cloudbreak multiplayer
 
-On the game LAN, open [Home Fleet](https://game.example.invalid/). The current server uses a disposable rehearsal world. Only use fictional test pilots until family launch. A parent approves each browser in **Family settings**, then creates a pilot with a suit, colour and four-digit PIN. On an approved browser, select the pilot and enter the PIN. Use Leave before changing pilots.
+On the game LAN, open [Home Fleet](https://game.example.invalid/). The dedicated server saves the family world and each pilot's progress. The original rehearsal and solo saves are separate. A parent approves each browser in **Manage pilots & devices**, then creates one pilot per player with a suit, colour and four-digit PIN. Return to pilots, select your own pilot, enter the PIN and choose **Join world**. Use **Save & exit** before changing pilots.
 
-New pilots start at the Home fortress. Press **E** to board or exit, scroll or press **Tab** for the action wheel, point or use the arrows, and click or press **Enter** to select. **Escape** cancels. Use **F** for plasma, **R** to drop the selected bomb and **X** to deploy selected cargo. A surface bomb explodes on first contact. A seabed bomb passes through ice and sinks. Open the wheel to stabilise the vehicle without pausing other pilots. Climb above 1,500 m to travel with your passengers. Each pilot has a Kestrel carrying a Bubble, Sol and ATV. A lost pilot has 15 seconds to reconnect before a passenger can take control.
+Click the game once to capture the mouse. Look around without dragging. **Esc** releases the cursor. New pilots start facing the Home fortress stairs. Walk with **WASD** or press **E** to board the craft named on the HUD. At Home you can board your Kestrel directly. To ride with another pilot, have them board first, then use **Tab → Board** and select their name. **E** exits.
+
+In the Kestrel, **F** toggles hover and cruise. Hover with **WASD**. In cruise, steer and climb with the mouse, change speed with **W/S** and turn with **A/D**. **Space/Q** raise and lower the ship, **Shift** boosts, **Z/C** roll above 18 m of clearance and **L** lands. Left click fires plasma (**P** also works). Right click or **R** drops a bomb. **B** switches between surface impact and seabed penetration through ice. **X** deploys selected cargo.
+
+Scroll or press **Tab** for the action wheel. Point or use the arrows, then click or press **Enter** to select. **Esc** cancels. Opening the wheel stabilises your vehicle without pausing other pilots. Click the game if the browser needs permission to recapture the mouse. Climb above 1,500 m to travel with your passengers. Each pilot has a Kestrel carrying a Bubble, Sol and ATV. A lost pilot has 15 seconds to reconnect before a passenger can take control.
 
 For a separate local test server, follow [the dedicated server and deployment guide](operations/README.md). The family store is independent of solo browser data. Run `pnpm run test:family` and `node tests/family-browser.mjs` after a clean production build. Add `?renderer=webgl&quality=low` for the low-detail compatibility path.
 

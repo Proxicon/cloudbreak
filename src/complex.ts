@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 type Solid = { minX: number; maxX: number; minZ: number; maxZ: number; minY: number; maxY: number };
-type Floor = { minX: number; maxX: number; minZ: number; maxZ: number; y: number; yEnd?: number; axis?: 'x' | 'z' };
+import {type Floor,upperDeck,stairs,bridge,tower} from './deck'
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const p = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -391,7 +391,7 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
   box(teal, -23.8, 7.39, 13.12, 49.0, 0.37, 0.54);
   box(navy, -23.8, 6.61, 12.90, 49.0, 0.38, 0.58);
   box(lamp, -23.8, 6.32, 12.86, 46.8, 0.075, 0.13, 0, 0, 0, false);
-  floors.push({ minX: -48, maxX: 8.1, minZ: -16.5, maxZ: 13, y: 7.5 });
+  floors.push(upperDeck);
   box(concrete, 3.3, 7.03, -1.75, 9.8, 0.94, 29.4);
   box(navy, 3.0, 7.28, 13.1, 9.8, 0.28, 0.31);
   rail(p(-48, 7.50, 12.7), p(-1.65, 7.50, 12.7), true);
@@ -460,8 +460,8 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
   }
   box(concrete, 8.48, 6.68, 1.98, 8.83, 0.53, 0.70);
   label(architecture, 'SERVICE', 'CENTRAL SHUTTER', 8.4, 6.77, 2.34, 5.4, 1.11);
-  const stairMinZ = 12.8;
-  const stairMaxZ = 27;
+  const stairMinZ = stairs.minZ;
+  const stairMaxZ = stairs.maxZ;
   const stepWidth = 5.45;
   for (let i = 0; i < 25; i++) {
     const progress = i / 25;
@@ -471,7 +471,7 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
     box(edging, 1.48, y, z + 0.012, stepWidth, 0.045, 0.075);
     if (i % 4 === 0) box(lamp, -0.91, y + 0.015, z + 0.055, 0.28, 0.07, 0.10, 0, 0, 0, false);
   }
-  floors.push({ minX: -1.25, maxX: 4.21, minZ: stairMinZ, maxZ: stairMaxZ, y: 7.5, yEnd: 0.0, axis: 'z' });
+  floors.push(stairs);
   for (const x of [-1.3, 4.25]) {
     beam(navy, p(x, -0.06, stairMaxZ), p(x, 7.18, stairMinZ), 0.37, 0.4);
     rail(p(x, 7.50, stairMinZ), p(x, 0.0, stairMaxZ), true);
@@ -509,14 +509,14 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
   }
 
   // The truss deliberately rises from the center of the sketch to the right tower.
-  const bridgeStart = 8;
-  const bridgeEnd = 24;
+  const bridgeStart = bridge.minX;
+  const bridgeEnd = bridge.maxX;
   const bridgeY = (x: number) => THREE.MathUtils.lerp(7.50, 10.0, (x - bridgeStart) / (bridgeEnd - bridgeStart));
   const bridgeZ = -8;
   const bridgeSpan = 6.0;
   const slope = Math.atan2(2.5, bridgeEnd - bridgeStart);
   box(track, 16, 8.50, bridgeZ, 16.20, 0.49, bridgeSpan, 0, 0, slope);
-  floors.push({ minX: bridgeStart, maxX: bridgeEnd, minZ: bridgeZ - bridgeSpan / 2, maxZ: bridgeZ + bridgeSpan / 2, y: 7.5, yEnd: 10.0, axis: 'x' });
+  floors.push(bridge);
   for (const z of [-11, -5]) {
     rail(p(bridgeStart, bridgeY(bridgeStart), z), p(bridgeEnd, bridgeY(bridgeEnd), z), true);
     beam(navy, p(bridgeStart, 6.1, z), p(bridgeEnd, 8.5, z), 0.28);
@@ -543,7 +543,7 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
   wall(concrete, 33.65, 5.4, -11.02, 19.7, 4.4, 20.3);
   box(teal, 32, 8.38, -0.78, 22.4, 1.0, 0.2);
   box(concrete, 34, 9.75, -10, 20.2, 0.50, 20);
-  floors.push({ minX: 24, maxX: 44.1, minZ: -13, maxZ: 0, y: 10.0 });
+  floors.push(tower);
   wall(navy, 34.5, 10, -13.4, 14.6, 3.07, 11.00);
   box(teal, 34.5, 13.08, -13.4, 15.8, 0.42, 11.7);
   box(yellow, 34.5, 13.31, -7.49, 15.95, 0.17, 0.17);

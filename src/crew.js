@@ -84,11 +84,14 @@ $('entry').onsubmit=async e=>{
   try{
     const login=await api('login',{version,id:selected.id,pin:$('pin').value})
     $('pin').value='';text('status','Approaching Home…')
-    view??=await (await import('./crew-view.js')).createView()
+    if(!view){
+      view=await (await import('./crew-view.js')).createView()
+      bindMouse(view.canvas)
+    }
     connect(login.id)
   }catch(err){showError(err);$('join').disabled=false}
 }
-let retry=0,yaw=0,pitch=.24
+let retry=0,yaw=0,pitch=-.24
 function connect(id){
   const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play?v='+version)
   ws=socket;seq=0;frame=null
@@ -101,20 +104,26 @@ function connect(id){
     frame=f;me=p;retry=0
     if(change){
       $('port').hidden=true;$('hud').hidden=false
-      closeWheel(false);keys.clear();pending=null;yaw=p.yaw
+      closeWheel(false);keys.clear();pending=null;yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
+      view.camera(yaw,pitch)
       send('resume');text('notice','')
     }
     view.accept(f,p)
     const v=vehicle()
     text('location',worlds[p.planet]+'  /  '+Math.round(p.y)+' m')
-    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(v.kind==='Kestrel'?' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+' · On foot')
+    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+' · On foot')
     text('crew',f.pilots.map(q=>q.name).join('  •  ')+(f.queued?'   /   Update queued':''))
-    text('help','Scroll / Tab   Actions     ·     WASD   Move     ·     Drag   Look     ·     '+(v?(v.driver===id?'Space / Q   Lift     F   Fire     R   Drop':'E   Exit'):'E   Board     Space   Jump     G   Dig'))
+    const target=boarding()[0]
+    const hint=!v?'WASD Walk · Space Jump · G Dig · E '+(target?'Board '+named(target):'Find craft'):
+      v.driver!==id?'Passenger · E Exit':v.kind==='Kestrel'?
+      'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · Shift Boost · Z/C Roll · Left Fire · Right Drop · B Mode · L Land · E Exit':
+      'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
+    text('help',hint+' · Tab/Scroll Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
   socket.onclose=()=>{
     if(ws!==socket||leaving)return
-    keys.clear();closeWheel(false);notify('Reconnecting…')
+    keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
     if(++retry<=4)setTimeout(()=>{if(ws===socket&&!leaving)connect(id)},1200*retry)
     else location.reload()
   }
@@ -126,29 +135,69 @@ function send(op,data={}){
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
-$('leave').onclick=async()=>{leaving=true;ws?.close();try{await api('logout')}finally{location.reload()}}
+$('leave').onclick=async()=>{leaving=true;releaseMouse();ws?.close();try{await api('logout')}finally{location.reload()}}
+const clampPitch=p=>Math.max(-1.5,Math.min(1.5,p))
+let suspended=false,restoreMouse=false
+const locked=()=>view&&document.pointerLockElement===view.canvas
+function releaseMouse(){if(locked())document.exitPointerLock()}
+function suspend(){suspended=true;keys.clear();pending=null;send('hold')}
+function resume(){suspended=false;send('resume')}
+function captureMouse(){
+  const fallback=()=>{text('capture','Mouse capture unavailable · Drag to look or use arrows');resume()}
+  if(!view.canvas.requestPointerLock)return fallback()
+  view.canvas.focus({preventScroll:true})
+  try{view.canvas.requestPointerLock()?.catch(fallback)}catch{fallback()}
+}
+function bindMouse(canvas){
+  canvas.tabIndex=-1
+  canvas.addEventListener('contextmenu',e=>e.preventDefault())
+  canvas.addEventListener('mousedown',e=>{
+    if(!frame||!$('wheel').hidden)return
+    if(!locked()){
+      if(e.button===0)captureMouse()
+      return // the click to capture must never fire a weapon
+    }
+    const v=vehicle()
+    if(v?.driver!==me.id)return
+    if(e.button===0)send('fire')
+    if(e.button===2&&v.kind==='Kestrel')send('drop')
+  })
+  document.addEventListener('pointerlockchange',()=>{
+    $('capture').hidden=locked()
+    if(!frame||!$('wheel').hidden||leaving){releaseMouse();return}
+    if(locked())resume()
+    else{ suspend();text('capture','Click to resume mouse control') }
+  })
+  document.addEventListener('pointerlockerror',()=>{
+    if(frame&&$('wheel').hidden&&!locked()){resume();text('capture','Drag to look or use arrows · Click to retry')}
+  })
+  document.addEventListener('mousemove',e=>{
+    if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==canvas)))return
+    yaw-=e.movementX*.0025;pitch=clampPitch(pitch-e.movementY*.0025)
+    view.camera(yaw,pitch)
+  })
+}
 function controls(){
   const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
-  if(!frame||!$('wheel').hidden||document.hidden)return
+  if(!frame||!$('wheel').hidden||document.hidden||suspended)return
   if(keys.has('ArrowLeft'))yaw+=.095
   if(keys.has('ArrowRight'))yaw-=.095
   const v=vehicle()
-  if(!v||v.driver===me.id)send('input',{move:axis('KeyW','KeyS'),strafe:axis('KeyD','KeyA'),lift:axis('Space','KeyQ'),yaw,boost:keys.has('ShiftLeft')})
+  pitch=clampPitch(pitch+.07*axis('ArrowUp','ArrowDown'))
+  const strafe=axis('KeyD','KeyA')
+  if(v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
+  if(!v||v.driver===me.id)send('input',{move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost:keys.has('ShiftLeft')||keys.has('ShiftRight')})
   view.camera(yaw,pitch)
 }
 setInterval(controls,50)
-addEventListener('pointermove',e=>{
-  if(!frame||!$('wheel').hidden||!(e.buttons&1))return
-  yaw-=e.movementX*.005;pitch=Math.max(-.28,Math.min(1.12,pitch+e.movementY*.004))
-})
 const dist=q=>Math.hypot(q.x-me.x,q.z-me.z)
 const nearby=()=>frame.fleet.filter(v=>!v.carrier&&v.id!==me.seat).sort((a,b)=>dist(a)-dist(b))
 const named=v=>(v.owner===me.id?'My ':v.owner?(frame.pilots.find(p=>p.id===v.owner)?.name||'Crew')+' · ':'')+v.kind
-const boardList=()=>nearby().filter(v=>dist(v)<90||v.kind==='Kestrel'&&dist(v)<250||
-  v.kind==='Meridian'&&!me.planet&&Math.hypot(v.x-42,v.z+1780)<100).sort((a,b)=>Number(b.owner===me.id)-Number(a.owner===me.id)).slice(0,9).map(v=>target(v,'board'))
+const boarding=()=>frame.boardable.map(id=>frame.fleet.find(v=>v.id===id)).filter(Boolean)
+const boardList=()=>boarding().slice(0,9).map(v=>target(v,'board'))
 let actions=[],index=0
 const choose=(label,icon,desc,op,data={},spec='')=>({label,icon,desc,op,data,spec})
-const sub=(label,icon,desc,list)=>choose(label,icon,desc,()=>openWheel(list()))
+const sub=(label,icon,desc,list)=>choose(label,icon,desc,'submenu',list)
 const target=(v,op)=>choose(named(v),op==='board'?'↗':'◇',op==='board'?'Join as pilot or passenger.':op==='load'?'Bring this vehicle aboard.':'Release into clear space ahead.',op,{target:v.id},Math.round(dist(v))+' m')
 function menu(){
   const v=vehicle(),rescue=choose('Return','⌂','Return to your beacon or the Home fortress.','rescue')
@@ -165,7 +214,7 @@ function menu(){
     choose('Journal','≡','Visited '+me.visits.map(i=>worlds[i]).join(', ')+'. Gallery holds '+frame.gallery.length+' relics.',()=>notify('Nearest relic · '+(frame.items.length?Math.round(Math.min(...frame.items.map(dist)))+' m':'all found')))]
   const exit=choose('Exit','↙','Step off at a safe point. If landing is unsafe, return to base.','exit')
   if(v.driver!==me.id)return [...(!v.driver?[choose('Take helm','✦','Volunteer after the 15-second pilot hold.','take')]:[]),exit,rescue]
-  const list=[choose('Plasma','✧','Press F to strike ahead. Water turns to steam.','armPlasma',{},'48 m ahead')]
+  const list=[choose('Plasma','✧','Left click to strike ahead. Water turns to steam.','armPlasma',{},'48 m ahead')]
   if(v.kind==='Kestrel')list.push(
     choose('Surface','◉','Press R to drop. Explodes at the first surface it touches.','arm',{mode:'surface'},'Contact fuse · 70 m'),
     choose('Seabed','⇣','Press R to drop. Punches through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
@@ -188,7 +237,9 @@ function highlight(i){
 }
 function openWheel(list=menu()){
   if(!list.length){closeWheel();notify('Nothing in range');return}
+  if($('wheel').hidden)restoreMouse=locked()
   keys.clear();send('hold');actions=list;$('wheel').hidden=false
+  releaseMouse()
   text('context',worlds[me.planet]+' / '+(vehicle()?.kind||'Explorer'))
   text('hub',vehicle()?.driver===me.id?'Stabilised':me.seat?'Passenger':'On foot')
   $('options').replaceChildren()
@@ -202,16 +253,22 @@ function openWheel(list=menu()){
   })
   sound.play('click');highlight(0)
 }
-function closeWheel(resume=true){
+function closeWheel(restart=true){
   keys.clear();$('wheel').hidden=true
-  if(resume)send('resume')
+  if(restart){
+    resume()
+    if(restoreMouse)captureMouse()
+  }else suspended=false
+  restoreMouse=false
 }
 let pending
 function selectAction(){
   const a=actions[index]
-  sound.play('click');closeWheel()
+  sound.play('click')
+  if(a.op==='submenu')return openWheel(a.data())
+  closeWheel()
   if(typeof a.op==='function')a.op()
-  else if(a.op==='armPlasma')notify('Plasma ready · F to fire')
+  else if(a.op==='armPlasma')notify('Plasma ready · Left click to fire')
   else if(a.op==='deploy'){pending=a.data;notify('Bay selected · Press X to deploy')}
   else send(a.op,a.data)
 }
@@ -232,16 +289,29 @@ addEventListener('keydown',e=>{
     if(e.key.startsWith('Arrow'))roll(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)
     return
   }
+  if(e.code==='Escape'){releaseMouse();return}
+  if(suspended)resume()
   keys.add(e.code)
   const v=vehicle()
-  if(e.code==='KeyE')v?send('exit'):openWheel(boardList())
+  if(e.code==='KeyE'){
+    const target=boarding()[0]
+    if(v)send('exit')
+    else if(target)send('board',{target:target.id})
+    else notify('Move closer to board or use Recall on the wheel')
+  }
   if(!v&&e.code==='KeyG')send('dig')
   if(v?.driver===me.id){
-    if(e.code==='KeyF')send('fire')
+    if(e.code==='KeyF')send(v.kind==='Kestrel'?'flight':'fire')
+    if(v.kind==='Kestrel'){
+      if(e.code==='KeyL')send('land')
+      if(e.code==='KeyB')send('arm',{mode:v.mode==='surface'?'seabed':'surface'})
+      if(e.code==='KeyZ'||e.code==='KeyC')send('roll',{direction:e.code==='KeyZ'?1:-1})
+      if(e.code==='KeyP')send('fire')
+    }
     if(e.code==='KeyR'&&v.kind==='Kestrel')send('drop')
     if(e.code==='KeyX'&&pending){send('deploy',pending);pending=null}
   }
 })
 addEventListener('keyup',e=>keys.delete(e.code))
-addEventListener('blur',()=>{keys.clear();pending=null;send('hold')})
-addEventListener('focus',()=>{if($('wheel').hidden)send('resume')})
+addEventListener('blur',()=>{if(frame){suspend();releaseMouse()}})
+addEventListener('focus',()=>{if(frame&&$('wheel').hidden)resume()})
