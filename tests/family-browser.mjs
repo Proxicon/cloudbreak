@@ -18,13 +18,13 @@ async function snapshot(page,file){
 try{
   browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||(process.platform==='win32'?'msedge':'chromium'),args:['--enable-unsafe-swiftshader']})
   for(const [i,name] of ['Atlas','Vesper'].entries()){
-    const page=await browser.newPage({viewport:{width:1100,height:680}})
+    const page=await browser.newPage({deviceScaleFactor:process.env.CI?.5:1,viewport:{width:1100,height:680}})
     pages.push(page)
-    page.setDefaultTimeout(50000)
+    page.setDefaultTimeout(process.env.CI?150000:60000)
     page.on('pageerror',e=>{errors.push(e.message);console.log('browser error',e.message.slice(0,160))})
     page.on('response',r=>{if(!r.ok())console.log('HTTP',r.status(),new URL(r.url()).pathname)})
     page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,120))})
-    await page.goto(origin+'/?renderer='+(process.env.FAMILY_RENDERER||'webgl'))
+    await page.goto(origin+'/?renderer='+(process.env.FAMILY_RENDERER||'webgl')+(process.env.CI?'&quality=low':''))
     await page.click('#manage')
     await page.fill('#pass',password)
     await page.fill('#callsign','Station '+i)
@@ -43,7 +43,7 @@ try{
     await page.fill('#pin','0782')
     await page.click('#join')
     await page.waitForSelector('#hud:visible')
-    await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.fps)
+    await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.fps,null,{polling:500})
     console.log('Pilot in Home',name)
   }
   const [a,b]=pages

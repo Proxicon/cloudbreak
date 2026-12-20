@@ -131,9 +131,11 @@ export class Game {
     v.driver=p.id;v.last=p.id;v.epoch++;v.claimAt=0
   }
   board(p,v){
-    const shuttle=!p.planet&&distance(p,this.home(p))<60&&v?.kind==='Kestrel'&&!v.planet&&distance(v,point(42,77))<165
+    const dock=!p.planet&&distance(p,this.home(p))<60&&v&&!v.planet
+    const shuttle=dock&&(v.kind==='Kestrel'&&distance(v,point(42,77))<165&&v.y<45||
+      v.kind==='Meridian'&&distance(v,point(42,-1780))<100&&v.y>1500)
     check(!p.seat&&v&&!v.carrier&&(shuttle||distance(p,v)<(fortress(v)?85:aircraft(v)?42:14)),'Move closer to board')
-    check(shuttle&&v.y<45||Math.abs(p.y-v.y)<(fortress(v)?30:20),'Out of reach')
+    check(shuttle||Math.abs(p.y-v.y)<(fortress(v)?30:20),'Out of reach')
     check(this.occupants(v).length<maxSeats[v.kind],'Full')
     if(!v.driver&&(!v.owner||v.owner===p.id)&&(!v.claimAt||v.last===p.id||this.s.tick>=v.claimAt)){
       if(v.last===p.id)v.claimAt=0
@@ -148,8 +150,11 @@ export class Game {
     }
     p.seat=null
     const q=offset(v,fortress(v)?-36:aircraft(v)?-14:-7)
+    p.vy=0
     q.y=this.ground(q)
-    if(v.y-q.y>25||q.y<this.world(q.planet).water(q.x,q.z)-1)this.rescue(p)
+    const water=this.world(q.planet).water(q.x,q.z)
+    if(q.y<water-1&&Math.abs(v.y-water)<6)Object.assign(p,q,{y:water-.8})
+    else if(Math.abs(v.y-q.y)>25||q.y<water-1)this.rescue(p)
     else Object.assign(p,q)
     if(!rest.length)v.claimAt=0
   }

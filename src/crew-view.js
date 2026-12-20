@@ -29,8 +29,9 @@ export async function createView(){
   const renderer=await graphics(),scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
   document.body.prepend(renderer.domElement)
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
-  let quality=1
+  const low=new URLSearchParams(location.search).get('quality')==='low'
+  renderer.shadowMap.enabled=!low;renderer.shadowMap.type=T.PCFShadowMap
+  let quality=low?.65:1
   function resize(){
     camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.25,Math.sqrt(2100000/(innerWidth*innerHeight)))*quality)
@@ -119,7 +120,7 @@ export async function createView(){
     }
   }
   function draw(now){
-    const dt=Math.min(.1,Math.max(0,(now-previous)*.001));previous=now
+    const measured=Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured);previous=now
     if(!state)return
     const t=state.tick*.05+Math.min(.12,(now-received)*.001),crew=state.fleet.find(v=>v.id===me.seat)
     for(const m of moving.values())m.pos.lerpVectors(m.from,m.dest,Math.min(1,Math.max(0,(now-received)*.01)))
@@ -134,7 +135,7 @@ export async function createView(){
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
     sound.bed('wind','environment',wet?.03:.18)
     world.tick(pos.x,pos.z);world.lightFocus(pos)
-    world.update(dt,8.5+(t/1200)%13,'balanced',.76,dt,quality<.85)
+    world.update(dt,8.5+(t/1200)%13,low?'low':'balanced',.76,dt,quality<.85)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
@@ -199,11 +200,11 @@ export async function createView(){
     }
     for(const a of pool.values())if(!a.used)a.root.visible=false
     sound.end();renderer.render(scene,camera)
-    elapsed+=dt;frames++
+    elapsed+=measured;frames++
     if(elapsed>2){
       const fps=frames/elapsed
-      renderer.domElement.dataset.fps=Math.round(fps)
-      const next=T.MathUtils.clamp(quality+(fps<40?-.1:fps>56?.05:0),.7,1)
+      renderer.domElement.dataset.fps=fps.toFixed(1)
+      const next=T.MathUtils.clamp(quality+(fps<40?-.1:fps>56?.05:0),low?.5:.7,low?.72:1)
       if(next!==quality){quality=next;resize()}
       frames=elapsed=0
     }

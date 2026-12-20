@@ -27,10 +27,12 @@ export async function run(dir,port,origin,options={}){
   const control=options.control||dir,flag=name=>join(control,name)
   const version=options.version||'local'
   insist(/^[a-zA-Z0-9_.-]{1,96}$/.test(version),'Invalid build identifier')
-  let stopped=false,busy=0,emptySince=0,late=0,maxMs=0,saved=0
-  const blocked=()=>stopped||existsSync(flag('closed'))
+  let stopped=false,busy=0,emptySince=0,late=0,maxMs=0,saved=0,frozen=false,saveMs=0
+  const start=performance.now(),firstTick=game.s.tick
+  const blocked=()=>stopped||frozen||existsSync(flag('closed'))
   function save(profile){
-    try{db.save(game.snapshot(),profile);saved=game.s.tick}
+    const before=performance.now()
+    try{db.save(game.snapshot(),profile);saved=game.s.tick;saveMs=performance.now()-before}
     catch(e){stopped=true;console.error('Save failed. Stopping simulation.',e.code);throw e}
   }
   function drop(id){
@@ -184,12 +186,19 @@ export async function run(dir,port,origin,options={}){
   const report=()=>{
     const file=flag('status.json')
     writeFileSync(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,
-      at:Date.now(),tick:game.s.tick,saved,maxMs,late,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
+      at:Date.now(),tick:game.s.tick,saved,maxMs,late,saveMs,frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
     renameSync(file+'.tmp',file)
   }
   let next=performance.now()+50
   function advance(){
     if(stopped)return
+    // Close admissions, let in-flight requests settle, then park at a durable step.
+    if(!clients.size&&!busy&&existsSync(flag('closed'))){
+      if(!frozen){save();db.checkpoint();frozen=true;report()}
+      else if(performance.now()>=next){report();next=performance.now()+1000}
+      return
+    }
+    if(frozen){frozen=false;next=performance.now()+50;report()}
     let n=0
     while(performance.now()>=next&&n++<5){
       const start=performance.now()
@@ -210,6 +219,7 @@ export async function run(dir,port,origin,options={}){
     for(const id of clients.keys())drop(id)
     await new Promise(ok=>http.close(ok))
     if(!stopped){save();db.checkpoint();report()}
+    else process.exitCode=1
     db.close()
   }}
 }

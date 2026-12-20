@@ -101,7 +101,7 @@ function connect(id){
     frame=f;me=p;retry=0
     if(change){
       $('port').hidden=true;$('hud').hidden=false
-      closeWheel(false);keys.clear();yaw=p.yaw
+      closeWheel(false);keys.clear();pending=null;yaw=p.yaw
       send('resume');text('notice','')
     }
     view.accept(f,p)
@@ -144,6 +144,8 @@ addEventListener('pointermove',e=>{
 const dist=q=>Math.hypot(q.x-me.x,q.z-me.z)
 const nearby=()=>frame.fleet.filter(v=>!v.carrier&&v.id!==me.seat).sort((a,b)=>dist(a)-dist(b))
 const named=v=>(v.owner===me.id?'My ':v.owner?(frame.pilots.find(p=>p.id===v.owner)?.name||'Crew')+' · ':'')+v.kind
+const boardList=()=>nearby().filter(v=>dist(v)<90||v.kind==='Kestrel'&&dist(v)<250||
+  v.kind==='Meridian'&&!me.planet&&Math.hypot(v.x-42,v.z+1780)<100).sort((a,b)=>Number(b.owner===me.id)-Number(a.owner===me.id)).slice(0,9).map(v=>target(v,'board'))
 let actions=[],index=0
 const choose=(label,icon,desc,op,data={},spec='')=>({label,icon,desc,op,data,spec})
 const sub=(label,icon,desc,list)=>choose(label,icon,desc,()=>openWheel(list()))
@@ -151,7 +153,7 @@ const target=(v,op)=>choose(named(v),op==='board'?'↗':'◇',op==='board'?'Join
 function menu(){
   const v=vehicle(),rescue=choose('Return','⌂','Return to your beacon or the Home fortress.','rescue')
   if(!v)return [
-    sub('Board','↗','Take a seat. Home has a shuttle to parked Kestrels.',()=>nearby().filter(v=>dist(v)<90||v.kind==='Kestrel'&&dist(v)<250).slice(0,8).map(v=>target(v,'board'))),
+    sub('Board','↗','Take a seat. Shuttles link Home to Kestrels and Meridian.',boardList),
     choose('Recall','⌁','Bring your empty Kestrel to clear ground ahead. Cargo stays aboard.','recall'),
     choose('Dig','⌄','Excavate ahead or break through sea ice.','dig',{},'9 m radius'),
     choose('Build','▱','Lay a four-metre foundation six metres ahead.','build'),
@@ -232,7 +234,7 @@ addEventListener('keydown',e=>{
   }
   keys.add(e.code)
   const v=vehicle()
-  if(e.code==='KeyE')v?send('exit'):openWheel(nearby().filter(q=>dist(q)<90||q.kind==='Kestrel'&&dist(q)<250).slice(0,8).map(q=>target(q,'board')))
+  if(e.code==='KeyE')v?send('exit'):openWheel(boardList())
   if(!v&&e.code==='KeyG')send('dig')
   if(v?.driver===me.id){
     if(e.code==='KeyF')send('fire')
