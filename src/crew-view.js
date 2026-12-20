@@ -81,14 +81,33 @@ export async function createView(){
   function accept(f,player){
     if(f.map){
       const m=f.map
-      if(!map||map.seed!==m.seed){
+      const changedWorld=!map||map.seed!==m.seed
+      if(changedWorld){
         world.reset(m.seed);moving.clear();seen.clear()
         for(const fx of effects)fx.mesh.visible=false
       }
-      if(m.hydro){hydro=m.hydro;world.hydro(hydro)}
-      const data=new TerrainData(m.seed,world.homeData())
-      for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
-      world.restore({seed:m.seed,ice:m.ice,count:m.changes.length,edits:data.edits,flood:f.flood})
+      // The server sends a complete map on every revision. An ordinary dig or
+      // build only appends edits. Retain streamed tiles and the flood surface.
+      // A reconnect can rewind a checkpoint or replace its tail.
+      const incremental=!changedWorld&&map.changes.length<=m.changes.length&&
+        map.changes.every((e,i)=>{
+          const n=m.changes[i]
+          return e.x===n.x&&e.z===n.z&&e.radius===n.radius&&e.depth===n.depth
+        })&&m.changes.length-map.changes.length<=8
+      if(incremental){
+        if(m.hydro)Object.assign(hydro,m.hydro)
+        for(let i=map.changes.length;i<m.changes.length;i++){
+          const e=m.changes[i]
+          world.deform(new T.Vector3(e.x,0,e.z),e.radius,e.depth,true)
+        }
+        if(m.id===2||m.id===6)world.ice.restore(m.ice)
+      }else{
+        hydro=m.hydro
+        if(hydro)world.hydro(hydro)
+        const data=new TerrainData(m.seed,world.homeData())
+        for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
+        world.restore({seed:m.seed,ice:m.ice,count:m.changes.length,edits:data.edits,flood:f.flood})
+      }
       map=m
     }
     if(f.hydro&&hydro)Object.assign(hydro,f.hydro)
@@ -135,7 +154,7 @@ export async function createView(){
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
     sound.bed('wind','environment',wet?.03:.18)
     world.tick(pos.x,pos.z);world.lightFocus(pos)
-    world.update(dt,8.5+(t/1200)%13,low?'low':'balanced',.76,dt,quality<.85)
+    world.update(dt,8.5+(t/1200)%13,low||quality<.72?'low':'balanced',.76,dt,quality<.85)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
@@ -204,7 +223,7 @@ export async function createView(){
     if(elapsed>2){
       const fps=frames/elapsed
       renderer.domElement.dataset.fps=fps.toFixed(1)
-      const next=T.MathUtils.clamp(quality+(fps<40?-.1:fps>56?.05:0),low?.5:.7,low?.72:1)
+      const next=T.MathUtils.clamp(quality+(fps<30?-.15:fps<40?-.1:fps>56?.05:0),low?.5:.55,low?.72:1)
       if(next!==quality){quality=next;resize()}
       frames=elapsed=0
     }
