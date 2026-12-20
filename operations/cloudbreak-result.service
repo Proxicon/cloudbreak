@@ -1,0 +1,14 @@
+[Unit]
+Description=Export only the latest completed Cloudbreak main build metadata
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/cloudbreak/result.py
+RuntimeDirectory=cloudbreak-result
+RuntimeDirectoryPreserve=yes
+UMask=0022
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH

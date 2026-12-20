@@ -1,6 +1,6 @@
 http:
   routers:
-    cloudbreak:
+    play-cloudbreak:
       entryPoints: [websecure]
       rule: "Host(`game.example.invalid`)"
       tls:

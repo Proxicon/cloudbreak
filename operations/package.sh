@@ -8,5 +8,8 @@ mkdir -p release/dist release/node_modules
 cp -R dist/assets dist/audio dist/*.txt dist/crew.html release/dist/
 cp -R dist-server LICENSE THIRD-PARTY-NOTICES.txt release/
 cp -RL node_modules/ws release/node_modules/
-tar -czf cloudbreak.tar.gz -C release .
+tar -czf cloudbreak.partial -C release .
+mv cloudbreak.partial cloudbreak.tar.gz
 sha256sum cloudbreak.tar.gz
+# Let the host copy the completed file before Woodpecker tears down the volume.
+if [ -n "${CI_PIPELINE_NUMBER:-}" ]; then sleep 12; fi
