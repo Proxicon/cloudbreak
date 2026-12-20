@@ -23,7 +23,9 @@ CLOSED = CONTROL / 'closed'
 PENDING = CONTROL / 'pending'
 JOURNAL = STATE / 'switch.json'
 LIVE = STATE / 'live.json'
-SSH = ['ssh','-nT','-F','/dev/null','-o','StrictHostKeyChecking=yes','-o','BatchMode=yes',
+# Git writes its negotiation to the SSH child's stdin. Disconnect stdin only
+# for the two forced, read-only commands that never consume a request body.
+SSH = ['ssh','-T','-F','/dev/null','-o','StrictHostKeyChecking=yes','-o','BatchMode=yes',
        '-o','IdentitiesOnly=yes','-o','ConnectTimeout=6','-o','UserKnownHostsFile=/etc/cloudbreak/hosts']
 URL = 'ssh://git@git.example.invalid:2222/pxn/cloudbreak.git'
 LIMIT = 96 << 20
@@ -65,7 +67,7 @@ def tip():
 
 
 def approved():
-    row = json.loads(command(*SSH,'-i','/etc/cloudbreak/result','cb-result@198.51.100.114'))
+    row = json.loads(command(*SSH,'-n','-i','/etc/cloudbreak/result','cb-result@198.51.100.114'))
     if not row:
         return
     require(re.fullmatch('[A-Z0-9]{26}',row['step']) and type(row['run']) is int and row['run']>0,
@@ -75,7 +77,7 @@ def approved():
 
 
 def package(step):
-    body = command(*SSH,'-i','/etc/cloudbreak/package','cb-pack@192.0.2.202',step)
+    body = command(*SSH,'-n','-i','/etc/cloudbreak/package','cb-pack@192.0.2.202',step)
     sha, sep, blob = body.partition(b'\n')
     require(sep and len(blob)<=LIMIT and sha.decode()==hashlib.sha256(blob).hexdigest(), 'Bad package digest')
     return blob,sha.decode()
