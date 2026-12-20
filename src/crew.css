@@ -36,13 +36,21 @@ canvas:focus{outline:none}
 #wheel{z-index:4;display:flex;align-items:center;justify-content:center;gap:5vw;background:#0415268a;backdrop-filter:blur(4px)}
 #ring{position:relative;width:min(54vw,75vh,650px);aspect-ratio:1;border-radius:50%;background:repeating-conic-gradient(#abefe94d 0 .35deg,transparent .35deg 5deg);isolation:isolate}
 #ring:before,#hub{content:"";position:absolute;inset:2%;background:#061b2eef;border:1px solid var(--wire);border-radius:50%;z-index:-1}
-#hub{inset:32%;display:grid;place-content:center;text-align:center;box-shadow:0 0 0 8px #5acbd21a,inset 0 0 38px #53cde429}
-#options button{position:absolute;translate:-50% -50%;width:24%;padding:2% 1%;border-radius:25px;background:#102d40;font-size:clamp(11px,1.04vw,17px);line-height:1.25;overflow-wrap:anywhere}
-#options b{font-size:1.55em;display:block;margin-bottom:3px}#options .chosen{background:var(--ice);color:#072133;box-shadow:0 0 32px #76ffec44;font-weight:650}
-#wheel article{width:min(32vw,410px);padding:26px;border-radius:22px}#wheel article p{color:#cedde3}#schematic{background:linear-gradient(90deg,#92ebff10 1px,transparent 1px),linear-gradient(#92ebff10 1px,transparent 1px);background-size:16px 16px;margin:18px 0;color:var(--ice)}
-#schematic svg{display:block;width:100%;height:clamp(70px,14vh,140px)}#spec{letter-spacing:.05em;margin:14px 0}small{color:#a2bfcd}
+#ring{container-type:inline-size}
+#ring:after{content:"";position:absolute;inset:2.3%;border-radius:50%;background:var(--sectors);mask:radial-gradient(circle,transparent 69%,#000 69.3%);pointer-events:none}
+#hub{inset:32%;display:grid;place-content:center;text-align:center;color:var(--accent);font:600 clamp(10px,2.6cqw,15px) ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em;border-color:currentColor;box-shadow:0 0 0 7px #98dfea14,inset 0 0 38px #53cde41e}
+#hub:before{content:"";width:8px;height:8px;background:currentColor;margin:0 auto 8px;rotate:45deg;box-shadow:0 0 14px currentColor}
+#options button{position:absolute;translate:-50% -50%;width:21%;height:19%;padding:1%;border-radius:4cqw;display:grid;justify-items:center;align-content:center;gap:.85cqw;color:var(--tint);background:color-mix(in srgb,var(--tint) 13%,#061628);border-color:color-mix(in srgb,var(--tint) 42%,transparent);font:600 clamp(10px,2.65cqw,17px)/1.18 "Segoe UI",sans-serif}
+#options button span{max-width:100%;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#options svg{width:6cqw;height:6cqw}
+#options .chosen{background:var(--tint);color:#06192a;box-shadow:0 0 30px color-mix(in srgb,var(--tint) 38%,transparent);outline:1px solid var(--tint);outline-offset:3px}
+#wheel article{width:min(34vw,410px);padding:26px;border-radius:22px;border-top:3px solid var(--accent);overflow-wrap:anywhere;background:#06192eee}
+#wheel article p{color:#cedde3;min-height:3em}#wheel h2{margin-bottom:10px}#context{color:#afc4d6}
+#schematic{background:radial-gradient(circle,transparent 32%,currentColor 32.6%,transparent 33%,transparent 45%,#88bcdc44 45.6%,transparent 46%) center/140px 140px no-repeat,linear-gradient(90deg,#92ebff10 1px,transparent 1px) center/16px 16px,linear-gradient(#92ebff10 1px,transparent 1px) center/16px 16px;margin:14px 0;color:var(--accent);height:136px;display:grid;place-items:center}
+#schematic svg{width:40px;height:40px}#category{font:700 12px ui-monospace,monospace;color:var(--accent);letter-spacing:.18em;text-transform:uppercase}
+#spec{letter-spacing:.05em;margin:14px 0;color:var(--accent)}small{color:#a2bfcd}
 @media(max-width:790px),(max-height:570px){
  #port{flex-direction:column;justify-content:center;padding:14px;gap:10px}.title{margin:0}.title p,header,#schematic{display:none}h1{font-size:42px}footer{position:static;width:min(100%,390px);font-size:12px}#dock{max-height:70vh;width:min(100%,390px);padding:18px}h2{margin:2px 0 8px;font-size:23px}form{gap:8px}
  #wheel{gap:10px}#wheel article{padding:13px;font-size:13px}#options button{font-size:11px}#spec{font-size:10px;margin:7px 0}#hub{font-size:10px}#hud{font-size:12px}#help{max-height:20vh;overflow:auto}
 }
-@media(max-aspect-ratio:1/1){#wheel{flex-direction:column}#ring{width:min(90vw,54vh)}#wheel article{width:min(92vw,400px)}#crew{top:106px}}
+@media(max-aspect-ratio:1/1){#wheel{flex-direction:column;gap:12px}#ring{width:min(96vw,54vh)}#wheel article{width:min(92vw,400px);padding:14px}#schematic{display:none}#crew{top:106px}}

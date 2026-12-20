@@ -56,6 +56,7 @@ try{
     page.on('websocket',socket=>{
       socket.on('framereceived',({payload})=>{
         const f=JSON.parse(payload)
+        if(f.error)console.log('Rejected action',f.error)
         if(f.map)updates.set(page,f.map)
       })
       socket.on('close',()=>console.log('Socket closed',name))
@@ -90,6 +91,37 @@ try{
   await b.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Atlas'))
   await snapshot(a,'deck')
   await a.bringToFront()
+  const until=async fn=>{
+    const end=Date.now()+10000
+    while(!fn()&&Date.now()<end)await a.waitForTimeout(50)
+    assert.ok(fn(),String(fn))
+  }
+  if(!process.env.CI){
+    const pilot=Object.values(server.game.s.players)[0]
+    await a.keyboard.press('Tab')
+    await a.locator('#options button').filter({hasText:'Recall'}).hover()
+    await snapshot(a,'recall')
+    await a.keyboard.press('Escape')
+    await a.mouse.click(540,330)
+    await a.waitForFunction(()=>document.pointerLockElement?.tagName==='CANVAS')
+    await a.keyboard.down('w')
+    await until(()=>pilot.y>=23.5)
+    await a.keyboard.up('w')
+    await snapshot(a,'upper-deck')
+    await a.keyboard.down('s')
+    await until(()=>pilot.y===16&&pilot.z>42)
+    await a.keyboard.up('s')
+    await a.keyboard.press('Escape')
+    await a.waitForFunction(()=>!document.pointerLockElement)
+    await a.waitForTimeout(350)
+    const heading=pilot.yaw
+    await a.mouse.move(200,200)
+    await a.waitForTimeout(200)
+    assert.equal(pilot.yaw,heading)
+    await a.keyboard.press('c')
+    await until(()=>server.game.s.fleet[pilot.id+'-Kestrel'].recalled)
+    console.log('Climbed and descended, Escape released mouse, ship recalled')
+  }
   await a.keyboard.press('g')
   await received(b,m=>m?.changes.length===1,'dig on passenger screen')
   await b.bringToFront()
@@ -118,11 +150,6 @@ try{
     // Run the captured-mouse sequence on a desktop browser. The CI container
     // uses two background tabs with throttled software rendering.
     const ship=Object.values(server.game.s.fleet).find(v=>v.driver)
-    const until=async fn=>{
-      const end=Date.now()+8000
-      while(!fn()&&Date.now()<end)await a.waitForTimeout(50)
-      assert.ok(fn(),String(fn))
-    }
     await a.mouse.click(540,330)
     await a.waitForFunction(()=>document.pointerLockElement?.tagName==='CANVAS')
     assert.equal(server.game.s.bombs.length,0)
@@ -150,6 +177,31 @@ try{
     await a.mouse.click(510,345,{button:'right'})
     await until(()=>server.game.s.bombs.some(b=>b.mode==='surface'))
     console.log('Pointer lock, flight, roll, wheel recapture and both weapons OK')
+    // Clear the blast radius and the fortress before landing.
+    const drop={x:ship.x,z:ship.z}
+    await a.keyboard.down('w')
+    await until(()=>Math.hypot(ship.x-drop.x,ship.z-drop.z)>120)
+    await a.keyboard.up('w')
+    await until(()=>server.game.s.bombs.length===0)
+    await a.waitForTimeout(250)
+    await a.keyboard.press('l')
+    const w=server.game.world(0)
+    await until(()=>ship.y<=Math.max(w.floor(ship.x,ship.z),w.water(ship.x,ship.z))+1)
+    await a.keyboard.press('e')
+    const pilot=Object.values(server.game.s.players)[0]
+    await until(()=>!pilot.seat)
+    // Place the disposable test pilot just outside pickup range. Only walk
+    // input crosses the boundary.
+    const item=server.game.items(0)[0]
+    Object.assign(pilot,{x:item.x,z:item.z+8,y:server.game.world(0).floor(item.x,item.z+8),vy:0})
+    await a.waitForTimeout(300)
+    await a.keyboard.down('w')
+    await until(()=>pilot.discoveries.includes(item.id))
+    await a.keyboard.up('w')
+    await a.waitForFunction(()=>document.querySelector('#notice').textContent.includes('Relic collected'))
+    assert.deepEqual(ship.items,[item.id])
+    await snapshot(a,'pickup')
+    console.log('Landed, exited, walked to a relic and collected it')
   }
   assert.deepEqual(errors,[])
   console.log('Two sessions, synchronized edits, crew, wheel OK')

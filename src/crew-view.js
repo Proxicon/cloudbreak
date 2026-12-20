@@ -218,8 +218,26 @@ export async function createView(){
       a.root.position.copy(b)
     }
     for(const [i,q] of state.bombs.entries()){
-      const a=get('bomb'+i,()=>{const root=group(scene);panel(root,Au,0,0,0,.6,1.4,.6);return {root}})
+      const plasma=q.mode==='plasma'
+      const a=get((plasma?'bolt':'bomb')+i,()=>{
+        const root=group(scene)
+        if(plasma){
+          for(const [r,color,opacity] of [[.22,0xf4fffd,1],[.56,0x39ffc6,.36]]){
+            const streak=new T.Mesh(new T.CapsuleGeometry(r,6,3,8),new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false}))
+            streak.rotation.x=Math.PI/2;streak.position.z=3;root.add(streak)
+          }
+        }else panel(root,Au,0,0,0,.6,1.4,.6)
+        return {root}
+      })
+      if(a.shot!==q.id){
+        a.shot=q.id
+        sound.play(plasma?'wingorb':'orbfall','combat',.6,1,point(q),480)
+      }
       a.root.position.copy(q)
+      if(plasma){
+        a.root.rotation.set(q.pitch||0,q.yaw,0,'YXZ')
+        a.root.translateZ(-Math.min(.095,(now-received)*.001)*q.velocity)
+      }
     }
     if(me.beacon?.planet===me.planet){
       const a=get('beacon',()=>{const root=group(scene);panel(root,Ti,0,1,0,.3,2,.3);panel(root,0x60fff4,0,2,0,.7,.34,.7);return {root}})

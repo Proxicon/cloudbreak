@@ -225,7 +225,7 @@ export async function run(dir,port,origin,options={}){
     while(performance.now()>=next&&n++<5){
       const start=performance.now()
       if(start-next>50)late++
-      game.step()
+      if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
       if(game.s.tick%2===0)for(const ws of clients.values())sendState(ws)
       if(game.s.tick%200===0)periodic()

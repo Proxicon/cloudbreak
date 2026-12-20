@@ -1,5 +1,6 @@
 import {sound} from './audio'
 import {worlds} from './orbital'
+import {drawDial,drawSelection} from './crew-dial'
 
 const $=id=>document.getElementById(id)
 const text=(id,value)=>{$(id).textContent=value}
@@ -101,6 +102,18 @@ function connect(id){
     if(f.error)return notify(f.error)
     const p=f.pilots.find(q=>q.id===id),old=vehicle()
     const first=!frame,change=first||frame.planet!==f.planet||me.seat!==p.seat||old?.epoch!==f.fleet.find(v=>v.id===p.seat)?.epoch
+    const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel')
+    const previousShip=frame?.fleet.find(q=>q.id===personal?.id)
+    if(!first&&p.discoveries.length>me.discoveries.length){
+      notify('Relic collected · Kestrel cargo '+personal.items.length+'/3')
+      sound.play('reward','interface',.65)
+    }else if(!first&&personal?.recalled&&personal.recalled!==previousShip?.recalled&&frame.planet===f.planet){
+      notify('Kestrel ready · '+Math.round(Math.hypot(p.x-personal.x,p.z-personal.z))+' m')
+      sound.play('scan','interface',.48)
+    }else if(!first&&personal&&previousShip?.items.length>personal.items.length){
+      notify('Relics delivered · Gallery '+f.gallery.length)
+      sound.play('reward','interface',.65)
+    }else if(f.pickup&&f.pickup!==frame?.pickup)notify(f.pickup)
     frame=f;me=p;retry=0
     if(change){
       $('port').hidden=true;$('hud').hidden=false
@@ -114,7 +127,7 @@ function connect(id){
     text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+' · On foot')
     text('crew',f.pilots.map(q=>q.name).join('  •  ')+(f.queued?'   /   Update queued':''))
     const target=boarding()[0]
-    const hint=!v?'WASD Walk · Space Jump · G Dig · E '+(target?'Board '+named(target):'Find craft'):
+    const hint=!v?'WASD Walk · Space Jump · Left Fire · C Call ship · G Dig · E '+(target?'Board '+named(target):'Find craft'):
       v.driver!==id?'Passenger · E Exit':v.kind==='Kestrel'?
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · Shift Boost · Z/C Roll · Left Fire · Right Drop · B Mode · L Land · E Exit':
       'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
@@ -135,6 +148,7 @@ function send(op,data={}){
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
+function shoot(){send('fire',{yaw,pitch})}
 $('leave').onclick=async()=>{leaving=true;releaseMouse();ws?.close();try{await api('logout')}finally{location.reload()}}
 const clampPitch=p=>Math.max(-1.5,Math.min(1.5,p))
 let suspended=false,restoreMouse=false
@@ -158,9 +172,9 @@ function bindMouse(canvas){
       return // the click to capture must never fire a weapon
     }
     const v=vehicle()
-    if(v?.driver!==me.id)return
-    if(e.button===0)send('fire')
-    if(e.button===2&&v.kind==='Kestrel')send('drop')
+    if(v&&v.driver!==me.id)return
+    if(e.button===0)shoot()
+    if(e.button===2&&v?.kind==='Kestrel')send('drop')
   })
   document.addEventListener('pointerlockchange',()=>{
     $('capture').hidden=locked()
@@ -197,43 +211,44 @@ const boarding=()=>frame.boardable.map(id=>frame.fleet.find(v=>v.id===id)).filte
 const boardList=()=>boarding().slice(0,9).map(v=>target(v,'board'))
 let actions=[],index=0
 const choose=(label,icon,desc,op,data={},spec='')=>({label,icon,desc,op,data,spec})
-const sub=(label,icon,desc,list)=>choose(label,icon,desc,'submenu',list)
-const target=(v,op)=>choose(named(v),op==='board'?'↗':'◇',op==='board'?'Join as pilot or passenger.':op==='load'?'Bring this vehicle aboard.':'Release into clear space ahead.',op,{target:v.id},Math.round(dist(v))+' m')
+const sub=(label,icon,desc,list)=>choose(label,icon,desc,'submenu',list,'Open options')
+const target=(v,op)=>choose(named(v),op,op==='board'?'Join as pilot or passenger.':op==='load'?'Bring this vehicle aboard.':'Release into clear space ahead.',op,{target:v.id},Math.round(dist(v))+' m')
+const travel=()=>worlds.flatMap((name,i)=>i===me.planet?[]:[choose(name,'planet','Move the crew and cargo together.','warp',{planet:i})])
 function menu(){
-  const v=vehicle(),rescue=choose('Return','⌂','Return to your beacon or the Home fortress.','rescue')
+  const v=vehicle(),rescue=choose('Return','home','Return to your beacon or the Home fortress.','rescue',{},'Y · Rescue')
+  const plasma=choose('Plasma','plasma','Aim with the mouse. Left click to fire.','armPlasma',{},v?'1,500 m range':'300 m range')
   if(!v)return [
-    sub('Board','↗','Take a seat. Shuttles link Home to Kestrels and Meridian.',boardList),
-    choose('Recall','⌁','Bring your empty Kestrel to clear ground ahead. Cargo stays aboard.','recall'),
-    choose('Dig','⌄','Excavate ahead or break through sea ice.','dig',{},'9 m radius'),
-    choose('Build','▱','Lay a four-metre foundation six metres ahead.','build'),
-    choose('Undo','↶','Remove your latest nearby foundation.','undo'),
-    choose('Collect','✧','Stow a nearby relic in your ship. Land near Home to display it.','collect',{},'Within 5 m'),
-    sub('Navigation','⌖','Set a beacon or save two local warp points.',()=>[
-      choose('Beacon','⌖','Set a rescue beacon. Select again beside it to remove it.','beacon'),
-      ...[0,1].flatMap(slot=>[choose('Mark '+(slot+1),'＋','Save this safe position.','savePoint',{slot}),choose('Warp '+(slot+1),'⇄','Return to this local position.','returnPoint',{slot})]),rescue]),
-    choose('Journal','≡','Visited '+me.visits.map(i=>worlds[i]).join(', ')+'. Gallery holds '+frame.gallery.length+' relics.',()=>notify('Nearest relic · '+(frame.items.length?Math.round(Math.min(...frame.items.map(dist)))+' m':'all found')))]
-  const exit=choose('Exit','↙','Step off at a safe point. If landing is unsafe, return to base.','exit')
-  if(v.driver!==me.id)return [...(!v.driver?[choose('Take helm','✦','Volunteer after the 15-second pilot hold.','take')]:[]),exit,rescue]
-  const list=[choose('Plasma','✧','Left click to strike ahead. Water turns to steam.','armPlasma',{},'48 m ahead')]
+    sub('Board','board','Choose a craft or join another pilot.',boardList),
+    choose('Recall','radio','Call your empty Kestrel to the deck or nearby ground.','recall',{},'C · Call ship'),
+    plasma,
+    choose('Dig','dig','Excavate ahead or break through sea ice.','dig',{},'G · 9 m radius'),
+    choose('Build','build','Lay a four-metre foundation six metres ahead.','build'),
+    choose('Undo','undo','Remove your latest nearby foundation.','undo'),
+    choose('Journal','journal','Relics are collected on foot within 5 m. Land near Home to unload.',()=>notify('Nearest relic · '+(frame.items.length?Math.round(Math.min(...frame.items.map(dist)))+' m':'all found')),{},me.discoveries.length+' found · '+frame.gallery.length+' on display'),
+    sub('Navigation','nav','Set a beacon or save two local warp points.',()=>[
+      choose('Beacon','beacon','Set a rescue beacon. Select again beside it to remove it.','beacon'),
+      ...[0,1].flatMap(slot=>[choose('Mark '+(slot+1),'mark','Save this safe position.','savePoint',{slot}),choose('Warp '+(slot+1),'warp','Return to this local position.','returnPoint',{slot})]),rescue])]
+  const exit=choose('Exit','exit','Step off at a safe point. If landing is unsafe, return to base.','exit',{},'E · Leave seat')
+  if(v.driver!==me.id)return [...(!v.driver?[choose('Take helm','helm','Volunteer after the 15-second pilot hold.','take')]:[]),exit,rescue]
+  const list=[plasma]
   if(v.kind==='Kestrel')list.push(
-    choose('Surface','◉','Press R to drop. Explodes at the first surface it touches.','arm',{mode:'surface'},'Contact fuse · 70 m'),
-    choose('Seabed','⇣','Press R to drop. Punches through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
-    choose('Land','⤓','Touch down on clear ground or water below.','land'),
-    sub('Bays','▤','Two heavy craft and an ATV are supplied. One heavy slot is free.',()=>[
+    choose('Surface','surface','Right click to drop. Explodes on first contact.','arm',{mode:'surface'},'Contact fuse · 70 m'),
+    choose('Seabed','depth','Right click to drop. Breaks through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
+    choose('Land','land','Touch down on clear ground or water below.','land',{},'L · Land'),
+    sub('Bays','bays','Select cargo to deploy or bring a nearby vehicle aboard.',()=>[
       ...frame.fleet.filter(q=>q.carrier===v.id).map(q=>target(q,'deploy')),
-      ...nearby().filter(q=>dist(q)<24).map(q=>target(q,'load'))]))
-  if(['Kestrel','Meridian'].includes(v.kind))list.push(sub('Travel','◎','Jump with everyone on board above 1,500 m.',()=>worlds.flatMap((name,i)=>i===me.planet?[]:[choose(name,'◌','Move the crew and cargo together.','warp',{planet:i})])))
-  if(!me.planet)list.push(choose('Dam gate','≋','Release water at the Home dam.','gate',{},'Within 350 m'))
-  return [...list,exit]
+      ...nearby().filter(q=>dist(q)<24&&(!q.owner||q.owner===me.id)&&!q.driver&&['ATV','Bubble','Sol','Nova','Anchor'].includes(q.kind)).map(q=>target(q,'load'))]))
+  list.push(exit)
+  if(['Kestrel','Meridian'].includes(v.kind))list.push(sub('Travel','planet','Jump with everyone on board above 1,500 m.',travel))
+  if(!me.planet)list.push(choose('Dam gate','gate','Release water at the Home dam.','gate',{},'Within 350 m'))
+  return list
 }
 function highlight(i){
   index=(i+actions.length)%actions.length
   for(const [n,b] of [...$('options').children].entries())b.classList.toggle('chosen',n===index)
   const a=actions[index]
-  text('action',a.label);text('detail',a.desc);text('spec',a.spec||'Ready  /  '+me.name)
-  const glyph=a.op==='arm'?'M98 12h24l6 13-10 38-8 14-8-14-10-38zM92 25l-9-12 14 4m31 8 9-12-14 4M98 45h24M101 60h18':
-     'M110 8l17 21 39 23v10l-42-7-4 15h-20l-4-15-42 7V52l39-23zM110 8v63M93 29l4 26m30-26-4 26M99 72v7m21-7v7'
-  $('schematic').innerHTML='<svg viewBox="0 0 220 86" stroke="currentColor" fill="none"><path d="'+glyph+'"/><path opacity=".45" stroke-dasharray="3 3" d="M110 0v86M5 44h210M22 14v57m-5-57h10m-10 57h10M137 22h45l12-12h21"/></svg>'
+  text('action',a.label);text('detail',a.desc);text('spec',a.spec||'Ready')
+  drawSelection(a)
 }
 function openWheel(list=menu()){
   if(!list.length){closeWheel();notify('Nothing in range');return}
@@ -242,15 +257,7 @@ function openWheel(list=menu()){
   releaseMouse()
   text('context',worlds[me.planet]+' / '+(vehicle()?.kind||'Explorer'))
   text('hub',vehicle()?.driver===me.id?'Stabilised':me.seat?'Passenger':'On foot')
-  $('options').replaceChildren()
-  list.forEach((a,i)=>{
-    const b=document.createElement('button'),icon=document.createElement('b'),t=2*Math.PI*i/list.length
-    icon.textContent=a.icon;b.append(icon,a.label)
-    b.style.left=(50+37*Math.sin(t))+'%';b.style.top=(50-37*Math.cos(t))+'%'
-    b.onpointerenter=()=>highlight(i)
-    b.onclick=()=>{highlight(i);selectAction()}
-    $('options').append(b)
-  })
+  drawDial(list,highlight,selectAction)
   sound.play('click');highlight(0)
 }
 function closeWheel(restart=true){
@@ -300,13 +307,17 @@ addEventListener('keydown',e=>{
     else notify('Move closer to board or use Recall on the wheel')
   }
   if(!v&&e.code==='KeyG')send('dig')
+  if(!v&&e.code==='KeyC')send('recall')
+  if(!v&&e.code==='KeyY')send('rescue')
+  if(!v&&e.code==='KeyP')shoot()
   if(v?.driver===me.id){
-    if(e.code==='KeyF')send(v.kind==='Kestrel'?'flight':'fire')
+    if(e.code==='KeyF')v.kind==='Kestrel'?send('flight'):shoot()
+    if(e.code==='KeyT'&&['Kestrel','Meridian'].includes(v.kind))openWheel(travel())
     if(v.kind==='Kestrel'){
       if(e.code==='KeyL')send('land')
       if(e.code==='KeyB')send('arm',{mode:v.mode==='surface'?'seabed':'surface'})
       if(e.code==='KeyZ'||e.code==='KeyC')send('roll',{direction:e.code==='KeyZ'?1:-1})
-      if(e.code==='KeyP')send('fire')
+      if(e.code==='KeyP')shoot()
     }
     if(e.code==='KeyR'&&v.kind==='Kestrel')send('drop')
     if(e.code==='KeyX'&&pending){send('deploy',pending);pending=null}
