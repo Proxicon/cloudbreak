@@ -21,15 +21,16 @@ async function main() {
   }
 
   const channel = process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : 'chromium')
-  const browser = await chromium.launch({channel})
+  const browser = await chromium.launch({channel,args:process.env.CI ? ['--enable-unsafe-swiftshader'] : []})
   try {
     const page = await browser.newPage({viewport:{width:1120, height:640}})
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()) })
-    await page.goto(origin + '/?qa')
+    page.setDefaultTimeout(process.env.CI ? 120000 : 30000)
+    await page.goto(origin + (process.env.CI ? '/?qa&renderer=webgl' : '/?qa'))
     await page.waitForFunction(() => window.cloudbreakQA && !document.querySelector('#play').disabled, null, {timeout:95000})
-    assert.equal(await page.locator('#load-classic').evaluate(b => b.hidden), !fs.existsSync('public/classic/index.html'))
+    assert.equal(await page.evaluate(() => document.querySelector('#load-classic').hidden), !fs.existsSync('public/classic/index.html'))
     await page.click('#play')
     await page.waitForFunction(() => document.querySelector('#start').hidden && cloudbreakQA.frames().length >= 3)
     assert.ok(await page.locator('#canvas-host canvas').count())

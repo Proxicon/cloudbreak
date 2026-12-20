@@ -1,0 +1,8 @@
+table inet cloudbreak {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname "lo" accept
+        ip saddr 192.0.2.15 tcp dport 4190 accept
+        tcp dport 4190 drop
+    }
+}

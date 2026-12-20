@@ -15,6 +15,7 @@ async function api(path,data={}){
   if(!res.ok)throw Error(body.error)
   return body
 }
+const version=document.querySelector('meta[name="cloudbreak-build"]')?.content||'local'
 let selected,admin,me,ws,view,frame,seq=0,leaving=false,noticeAt=0
 function showError(err){text('status',err.message)}
 function portrait(p){
@@ -81,7 +82,7 @@ $('entry').onsubmit=async e=>{
   if(!selected)return
   $('join').disabled=true;sound.soundStart()
   try{
-    const login=await api('login',{id:selected.id,pin:$('pin').value})
+    const login=await api('login',{version,id:selected.id,pin:$('pin').value})
     $('pin').value='';text('status','Approaching Home…')
     view??=await (await import('./crew-view.js')).createView()
     connect(login.id)
@@ -89,7 +90,7 @@ $('entry').onsubmit=async e=>{
 }
 let retry=0,yaw=0,pitch=.24
 function connect(id){
-  const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play')
+  const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play?v='+version)
   ws=socket;seq=0;frame=null
   socket.onmessage=e=>{
     if(ws!==socket)return

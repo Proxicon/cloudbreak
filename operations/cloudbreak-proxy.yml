@@ -1,0 +1,18 @@
+http:
+  routers:
+    cloudbreak:
+      entryPoints: [websecure]
+      rule: "Host(`game.example.invalid`)"
+      tls:
+        certResolver: letsencrypt
+      middlewares: [cloudbreak-lan]
+      service: cloudbreak
+  middlewares:
+    cloudbreak-lan:
+      ipAllowList:
+        sourceRange: ["192.0.2.0/24"]
+  services:
+    cloudbreak:
+      loadBalancer:
+        servers:
+          - url: "http://192.0.2.203:4190"

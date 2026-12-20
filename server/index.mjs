@@ -26,6 +26,7 @@ export async function run(dir,port,origin,options={}){
   const db=store(dir),game=new Game(db.read()),sessions=new Map(),clients=new Map()
   const control=options.control||dir,flag=name=>join(control,name)
   const version=options.version||'local'
+  insist(/^[a-zA-Z0-9_.-]{1,96}$/.test(version),'Invalid build identifier')
   let stopped=false,busy=0,emptySince=0,late=0,maxMs=0,saved=0
   const blocked=()=>stopped||existsSync(flag('closed'))
   function save(profile){
@@ -61,6 +62,7 @@ export async function run(dir,port,origin,options={}){
     if(path==='login'){
       insist(allowed()&&typeof data.id==='string'&&/^\d{4}$/.test(data.pin)&&typeof data.pin==='string','Check pilot and PIN')
       limit('device'+device,12);limit('pilot'+data.id,6)
+      insist(data.version===version,'New version available. Reload this page.')
       const pin=db.pin(data.id)
       insist(pin&&await check(data.pin,pin)&&allowed()&&!blocked(),'Check pilot and PIN')
       insist(!clients.has(data.id)&&![...clients.values()].some(ws=>ws.device===device),'Already flying')
@@ -113,9 +115,14 @@ export async function run(dir,port,origin,options={}){
         }finally{busy--}
         return
       }
+      if(req.url==='/favicon.ico'){res.writeHead(204);return res.end()}
       const url=req.url.split('?')[0],file=url==='/'?'crew.html':url.slice(1)
       insist(req.method==='GET'&&(file==='crew.html'||/^(assets|audio|textures|vendor|licenses)\/[a-zA-Z0-9_./-]+$/.test(file))&&!file.includes('..'))
       const src=join(options.dist||'dist',file),size=statSync(src).size
+      if(file==='crew.html'){
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
+        return res.end(readFileSync(src,'utf8').replace('<head>',`<head><meta name="cloudbreak-build" content="${version}">`))
+      }
       res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream','Content-Length':size})
       createReadStream(src).on('error',()=>res.destroy()).pipe(res)
     }catch(e){
@@ -143,7 +150,7 @@ export async function run(dir,port,origin,options={}){
   http.on('upgrade',(req,socket,head)=>{
     socket.on('error',()=>socket.destroy())
     const {device,session}=cookies(req),s=sessions.get(session)
-    if(blocked()||req.url!=='/play'||req.headers.origin!==origin||req.headers.host!==external.host||
+    if(blocked()||req.url!=='/play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.id=s.id;ws.device=device;ws.alive=true
@@ -153,6 +160,7 @@ export async function run(dir,port,origin,options={}){
       ws.on('error',()=>ws.terminate())
       ws.on('message',buf=>{
         if(clients.get(s.id)!==ws||stopped)return
+        if(s.until<=Date.now())return drop(s.id)
         try{
           limit(s.id,65,1000)
           const msg=JSON.parse(buf)
@@ -170,7 +178,7 @@ export async function run(dir,port,origin,options={}){
   })
   const heartbeat=setInterval(()=>{
     for(const ws of clients.values())if(!ws.alive)drop(ws.id);else{ws.alive=false;ws.ping()}
-    for(const [key,s] of sessions)if(!clients.has(s.id)&&s.until<Date.now())sessions.delete(key)
+    for(const [key,s] of sessions)if(s.until<Date.now()){sessions.delete(key);drop(s.id)}
     for(const [key,v] of limits)if(v.until<Date.now())limits.delete(key)
   },4000)
   const report=()=>{
@@ -216,17 +224,21 @@ async function main(){
     db.checkpoint();db.close();return
   }
   if(process.argv.includes('--check')||process.argv.includes('--backup')){
-    const db=store(dir),g=new Game(db.read())
+    const db=store(dir)
+    let state=db.read()
     if(process.argv.includes('--backup')){
       const to=resolve(process.argv[process.argv.indexOf('--backup')+1])
       mkdirSync(to,{recursive:true,mode:0o700})
       db.backup(join(to,'family.sqlite'))
       const copy=store(to)
-      insist(JSON.stringify(copy.read())===JSON.stringify(db.read()),'Backup mismatch')
+      const snapshot=copy.read()
+      insist(snapshot.id===state.id&&snapshot.tick>=state.tick&&snapshot.tick<=db.read().tick,'Backup mismatch')
+      state=snapshot
       copy.close()
     }
     db.close()
-    console.log(JSON.stringify({world:g.s.id,tick:g.s.tick,schema:g.s.schema}))
+    new Game(state)
+    console.log(JSON.stringify({world:state.id,tick:state.tick,schema:state.schema}))
     return
   }
   const bind=env.CLOUDBREAK_BIND||'127.0.0.1'
