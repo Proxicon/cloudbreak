@@ -167,14 +167,27 @@ export async function createView(){
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
-    const range=({Kestrel:35,Alpha:150,Bravo:150,Rail:150,Meridian:1150,ATV:9,Anchor:26,Bubble:24,Sol:15,Nova:15})[crew?.kind]||5.8
+    const range=({Kestrel:35,Alpha:150,Bravo:150,Rail:150,Meridian:1150,ATV:9,Anchor:26,Bubble:24,Sol:21,Nova:21})[crew?.kind]||5.8
     const ship=crew?.kind==='Kestrel'
-    const look=pos.clone();look.y+=ship?7:crew?range*.105:1.55
+    const suit=crew?.kind==='Sol'||crew?.kind==='Nova'
+    const look=pos.clone();look.y+=ship?7:suit?5.6:crew?range*.105:1.55
     const direction=new T.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
     camera.position.copy(look).addScaledVector(direction,-range)
     if(ship){
       camera.position.y+=4
       look.addScaledVector(direction,18)
+      // Keep both ends of the beam in view without changing the helm's aim.
+      const job=crew.task
+      if(job?.cargo&&!inside){
+        const u=(t*20-job.start)/job.duration
+        const blend=T.MathUtils.smoothstep(u,.01,.25)*(1-T.MathUtils.smoothstep(u,.87,1))
+        const site=point(job.site),span=site.distanceTo(pos)
+        const centre=site.lerp(pos,.48)
+        centre.y+=1
+        const away=new T.Vector3(Math.sin(yaw+.6),.38,Math.cos(yaw+.6))
+        camera.position.lerp(centre.clone().addScaledVector(away,30+1.32*span),blend)
+        look.lerp(centre,blend)
+      }
     }
     camera.position.y=Math.max(camera.position.y,world.bedAt(camera.position.x,camera.position.z)+.6)
     if(inside){
@@ -261,7 +274,7 @@ export async function createView(){
         tag(lift,m.pos.clone().add(new T.Vector3(116,Math.max(20,pos.y-m.pos.y)+4,233)),'G · Lift','#96ffe6')
       }
       if(v.kind==='Meridian'&&pos.y>1200&&d>510)tag(a,m.pos.clone().add(new T.Vector3(0,80,0)),'Meridian · '+Math.round(d)+' m · M Dock','#ffc363')
-      if(v.id!==me.seat&&d<200&&!v.task){
+      if(v.id!==me.seat&&d<200&&!v.task&&!tow&&!crew?.task?.cargo){
         const rider=state.pilots.find(p=>p.id===v.driver)
         tag(a,m.pos.clone().add(new T.Vector3(0,a.complex?25:6,0)),(v.owner===me.id?'My ':'')+v.kind+(rider?' · '+rider.name:''),rider?.color||'#98d6d7')
       }

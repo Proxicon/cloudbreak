@@ -112,20 +112,21 @@ export class Game {
   }
   ground(q){
     const ark=this.s.fleet.meridian
-    if(hangar(ark,q)&&!values(this.s.fleet).some(v=>fortress(v)&&v.docked&&distance(q,v)<55)){
+    const aboard=hangar(ark,q)
+    if(aboard){
       const {x,z}=local(ark,q)
       const deck=q.y-ark.y
       if(x>70&&x<165&&z>185&&deck>=86)return ark.y+(deck>=114?116:88)
-      return ark.y+20
     }
-    let y=this.world(q.planet).floor(q.x,q.z)
+    // The carrier floor still supports people beside a docked fortress.
+    let y=aboard?ark.y+20:this.world(q.planet).floor(q.x,q.z)
     for(const v of values(this.s.fleet)){
       if(!fortress(v)||distance(v,q)>94)continue
       const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
       const x=((q.x-v.x)*c-(q.z-v.z)*s)/.84,z=(q.x-v.x)*s+(q.z-v.z)*c
       if(z>=55&&x>-31&&x<-19){
         const w=this.world(q.planet)
-        const fit=rampFit(v.x-21*c+55*s,v.y+3,v.z+21*s+55*c,v.yaw,(a,b)=>w.floor(a,b))
+        const fit=rampFit(v.x-21*c+55*s,v.y+3,v.z+21*s+55*c,v.yaw,(a,b)=>aboard?ark.y+20:w.floor(a,b))
         if(z<=55+fit.reach)y=Math.max(y,v.y+3+fit.incline*(z-55))
       }else y=Math.max(y,v.y+deckFloor(x,z,q.y-v.y))
     }

@@ -192,10 +192,15 @@ try{
     await a.waitForTimeout(250)
     await a.keyboard.press('l')
     const w=server.game.world(0)
-    await until(()=>ship.y<=Math.max(w.floor(ship.x,ship.z),w.water(ship.x,ship.z))+1)
+    await until(()=>!ship.task&&ship.y<=Math.max(w.floor(ship.x,ship.z),w.water(ship.x,ship.z))+1)
     await a.keyboard.press('e')
     const pilot=Object.values(server.game.s.players)[0]
     await until(()=>!pilot.seat)
+    // The pilot cannot recall an occupied ship away from a passenger.
+    await b.bringToFront()
+    await b.keyboard.press('e')
+    await until(()=>!Object.values(server.game.s.players)[1].seat)
+    await a.bringToFront()
     // Place the disposable test pilot just outside pickup range. Only walk
     // input crosses the boundary.
     const item=server.game.items(0)[0]

@@ -181,6 +181,9 @@ test('Meridian lift cycles through three floors while the fortress is berthed',(
   g.s.fleet.alpha.y=1700
   act('dock');step(190)
   assert.equal(g.s.fleet.alpha.docked,ark.id)
+  Object.assign(b,{x:g.s.fleet.alpha.x+47,y:ark.y+20,z:g.s.fleet.alpha.z})
+  step(25)
+  assert.equal(b.y,ark.y+20)
   Object.assign(b,{x:ark.x+116,y:ark.y+20,z:ark.z+233})
   for(const h of [88,116,20]){
     act('lift',{},b);step(10)
