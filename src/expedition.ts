@@ -1136,7 +1136,7 @@ export function expedition(
         s.view+=at.turn;s.yaw=s.view
         const climb=(cruise?s.velocity*Math.sin(s.pitch):0)+(down('Space')-Math.max(down('ControlLeft'),down('KeyQ')))*(boost?260:112)*orbitalGain
         ship.y = clamp(ship.y+dt*climb,
-          Math.max(world.water(ship.x,ship.z)+5,h(ship.x, ship.z) + 5, overFort(ship,12)&&(!s.sky.fortBay||before.y>=FLOOR)?fortress.root.position.y+fortress.deck+5:0, !place && track(ship.x, ship.z).d < 60 ? 67 : 0),
+          Math.max(world.water(ship.x,ship.z)+5,h(ship.x, ship.z) + 5, overFort(ship,12)&&(!s.sky.fortBay||before.y>=FLOOR)?fortress.root.position.y+fortress.deck+5:-Infinity, !place && track(ship.x, ship.z).d < 60 ? 67 : -Infinity),
           CEILING,
         );
         ark.shipMove(before,!!down('KeyQ')||!!down('ControlLeft'))

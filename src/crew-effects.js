@@ -1,0 +1,72 @@
+import * as T from 'three'
+import {group} from './models'
+import {panel,Ti,carbon} from './forge'
+
+const up=new T.Vector3(0,1,0)
+const glow=(color,opacity=1)=>new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,toneMapped:false})
+const ring=new T.TorusGeometry(1,.036,6,36)
+const puff=new T.IcosahedronGeometry(1,1)
+
+// A short hot core breaks up into moving embers and a colder expanding trail.
+// Two shared draw calls per pair of nozzles, independent of the sample count.
+export function burners(root,width,y,z,size,pack=false){
+  const frame=group(root),o=new T.Object3D()
+  if(pack){
+    panel(frame,carbon,0,1.22,.35,.68,.84,.32)
+    for(const sign of [-1,1]){
+      panel(frame,Ti,sign*width,1.26,z,.21,.69,.25,.06)
+      panel(frame,0x69e4fa,sign*width,.95,z,.16,.07,.19)
+    }
+  }
+  const hot=new T.InstancedMesh(puff,glow(0xffffff,.85),28)
+  const smoke=new T.InstancedMesh(puff,glow(0x98afbc,.18),20)
+  hot.frustumCulled=smoke.frustumCulled=false
+  frame.add(hot,smoke)
+  return (on,t)=>{
+    hot.visible=smoke.visible=on
+    if(!on)return
+    for(const mesh of [hot,smoke]){
+      const flame=mesh===hot
+      for(let i=0;i<mesh.count;i++){
+        const u=(t*(flame?4:1.45)+i*.618)%1
+        const r=size*(flame?.35*(1-.77*u):.31+.54*u)
+        const side=i%2?1:-1
+        o.position.set(side*width+Math.sin(i*23+t*12)*u*r,y-size*(flame?3.25*u:2.4+4*u),z+size*u*(flame?.24:.92))
+        o.scale.set(r,r*(flame?2.25:.8),r);o.updateMatrix();mesh.setMatrixAt(i,o.matrix)
+        if(flame)mesh.setColorAt(i,new T.Color(u<.27?0xeaffff:u<.55?0xffde66:0xff6424))
+      }
+      mesh.instanceMatrix.needsUpdate=true
+      if(flame)mesh.instanceColor.needsUpdate=true
+    }
+  }
+}
+
+export function transfer(scene){
+  const root=group(scene),beam=new T.Mesh(new T.CylinderGeometry(1.6,4.6,1,24,1,true),glow(0x43dafa,.18))
+  root.add(beam)
+  const rings=Array.from({length:6},()=>{const o=new T.Mesh(ring,glow(0x6df9f6,.66));root.add(o);o.rotation.x=Math.PI/2;return o})
+  return {root,show(ship,target,t,down){
+    const dir=new T.Vector3().subVectors(ship,target),h=dir.length()
+    root.position.copy(target);root.quaternion.setFromUnitVectors(up,dir.normalize())
+    beam.scale.y=h;beam.position.y=h/2
+    rings.forEach((o,i)=>{
+      const phase=(t*.75+i/6)%1,u=down?1-phase:phase
+      o.position.y=h*u;o.scale.setScalar(4.6-3*u)
+      o.material.opacity=.8*Math.sin(u*Math.PI)
+    })
+  }}
+}
+
+export function portal(scene,i){
+  const root=group(scene),color=i?0xff9158:0x46dcff
+  for(const r of [1.65,1.85]){
+    const hoop=new T.Mesh(ring,glow(color));hoop.position.y=1.8;hoop.scale.setScalar(r);root.add(hoop)
+  }
+  const disc=new T.Mesh(new T.CircleGeometry(1.63,40),glow(color,.25))
+  disc.material.side=T.DoubleSide;disc.position.y=1.8;root.add(disc)
+  for(const sign of [-1,1]){
+    panel(root,Ti,sign*1.55,.38,0,.33,.76,.83)
+    panel(root,color,sign*1.55,.8,0,.28,.11,.7)
+  }
+  return {root,disc}
+}

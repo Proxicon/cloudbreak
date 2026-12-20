@@ -54,3 +54,11 @@ canvas:focus{outline:none}
  #wheel{gap:10px}#wheel article{padding:13px;font-size:13px}#options button{font-size:11px}#spec{font-size:10px;margin:7px 0}#hub{font-size:10px}#hud{font-size:12px}#help{max-height:20vh;overflow:auto}
 }
 @media(max-aspect-ratio:1/1){#wheel{flex-direction:column;gap:12px}#ring{width:min(96vw,54vh)}#wheel article{width:min(92vw,400px);padding:14px}#schematic{display:none}#crew{top:106px}}
+#contextHint{position:absolute;bottom:18%;left:50%;transform:translateX(-50%);padding:7px 14px;color:var(--ice);border:1px solid #56e6c783;background:#051e30df;border-radius:22px;font-weight:650}
+#contextHint:empty{display:none}
+#capture{bottom:26%}
+#radar{position:absolute;top:84px;right:24px;left:auto;bottom:auto;width:clamp(120px,14vw,193px);height:auto;aspect-ratio:1;border-radius:17px;border:1px solid #97efeb63;box-shadow:0 7px 28px #001d3059}
+#options:has(button:nth-child(9)) button{width:18%;height:18%;font-size:12px}
+@media(max-height:570px){#radar{width:110px;top:68px}#contextHint{bottom:24%}}
+#checkpoint{color:#a2dec8;font-size:11px;margin-top:3px}
+#hud:has(#crew:not(:empty)) #radar{top:88px}
