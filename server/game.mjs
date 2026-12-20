@@ -20,7 +20,7 @@ const distance=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 const point=(x,z,planet=0,y=0)=>({x,z,planet,y,yaw:0})
 const maxSeats={Kestrel:5,Bubble:5,Sol:2,ATV:2,Meridian:5,Alpha:5,Bravo:5,Rail:5,Delta:5,Base:1,Anchor:5,Nova:2}
-const speed={Kestrel:62,Bubble:13,Sol:10,ATV:21,Meridian:80,Alpha:9,Bravo:9,Rail:18,Anchor:21,Nova:12}
+const speed={Kestrel:62,Bubble:13,Sol:10,ATV:21,Meridian:80,Anchor:21,Nova:12}
 const aircraft=v=>v.kind==='Kestrel'||v.kind==='Meridian'
 const fortress=v=>['Alpha','Bravo','Delta'].includes(v.kind)
 const craft=(id,kind,location,owner=null)=>({id,kind,...location,owner,driver:null,claimAt:0,carrier:null,items:[],mode:'surface',epoch:0})
@@ -494,7 +494,9 @@ export class Game {
       v.movingUntil=this.s.tick+4
     }
     const yaw=v?.kind==='Meridian'?v.yaw:steering?v.yaw-drive.strafe*.04:drive.yaw??t.yaw,c=Math.cos(yaw),sn=Math.sin(yaw)
-    const dt=.05,rate=dt*(v?speed[v.kind]:5)*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
+    // Every mobile fortress, including a converted Rail, uses the same drivetrain.
+    const drag=v?.kind==='ATV'?1+1.7*Math.max(0,w.water(t.x,t.z)-t.y):1
+    const dt=.05,rate=dt*(steering?9:v?speed[v.kind]:5)/drag*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
     let dx=rate*(c*drive.strafe-sn*drive.move),dz=-rate*(sn*drive.strafe+c*drive.move),climb=drive.lift*rate
     if(steering){dx=-rate*sn*drive.move;dz=-rate*c*drive.move}
     if(v?.kind==='Kestrel'){
@@ -561,7 +563,8 @@ export class Game {
       v.lifting=drive.lift>0
       v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation
     }else if(v){
-      if(water-floor>1||floor-t.y>4)return
+      // The east ford at gate six is 1.2 m deep. Match the solo wading limit.
+      if(water-floor>1.5||floor-t.y>4)return
       q.y=floor
     }else{
       const bed=tunnel?.bottom??w.terrain.height(q.x,q.z)

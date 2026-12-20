@@ -1,4 +1,4 @@
-import {local,relative,fort,mech,hangar,approach} from './operations.mjs'
+import {local,relative,fort,mech,hangar,approach,openPad} from './operations.mjs'
 import {deckFloor,rampFit} from '../src/deck.ts'
 import {motion,snap,nodes,freshRail} from '../src/tracks.ts'
 import {track,damX,damZ,shore} from '../src/terrain-data.ts'
@@ -123,13 +123,15 @@ export function stationAction(g,p,v,m,w,a){
     check(driver&&v===ark&&f&&fort(f.kind)&&f.planet===v.planet&&!f.docked&&g.parked(f)&&
       !all(s.players).some(q=>!q.seat&&near(q,f,93)),'Select an empty fortress below')
     check(!all(s.fleet).some(o=>o!==f&&!o.carrier&&near(o,f,75)),'Clear the deck first')
-    approach(g,f,relative(ark,-300,20,308),'dock',18,{dock:ark.id,entry:relative(ark,-300,66,800)})
+    const pad=relative(ark,-300,20,308)
+    check(openPad(g,f,pad),'Fortress bay occupied')
+    approach(g,f,pad,'dock',18,{dock:ark.id,entry:relative(ark,-300,66,800)})
   }else if(m.op==='berth'){
     const ark=s.fleet.meridian
     check(driver&&(fort(v.kind)||v.kind==='Kestrel')&&!v.docked&&hangar(ark,v),'Fly into the Meridian hangar first')
     const q=local(ark,v)
     check(q.z>105&&q.z<396&&Math.abs(q.x)<393&&
-      !all(s.fleet).some(o=>o!==v&&o.docked===ark.id&&Math.hypot(o.x-v.x,o.z-v.z)<70),'Move onto a clear hangar pad')
+      openPad(g,v,v),'Move onto a clear hangar pad')
     const to=relative(ark,q.x,20,q.z)
     approach(g,v,{...to,yaw:v.yaw},'land',1.6,{dock:ark.id})
   }else return false

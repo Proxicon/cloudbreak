@@ -93,6 +93,13 @@ export function cancel(g,v){
   if(v.task.kind!=='deploy'){Object.assign(o,v.task.site);g.carry(o)}
   delete o.lock;delete v.task
 }
+// Manual approaches, recalls and automatic docking reserve the same space
+// from the first tick of a manoeuvre until departure.
+export function openPad(g,v,q){
+  const a=g.s.fleet.meridian
+  return !values(g.s.fleet).some(o=>o!==v&&(o.docked===a.id||o.task?.dock===a.id)&&
+    range(o.task?.to||o,q)<(fort(o.kind)||fort(v.kind)?70:55))
+}
 export function dock(g,v){
   const a=g.s.fleet.meridian
   check(a.planet===v.planet,'Summon Meridian to this planet first')
@@ -103,10 +110,9 @@ export function dock(g,v){
     return
   }
   check(v.y>=1500,'Climb to 1,500 m to dock')
-  const traffic=values(g.s.fleet).filter(o=>o!==v&&(o.docked===a.id||o.task?.dock===a.id))
   for(const x of fort(v.kind)?[-300]:[0,-75,75,-150,150,-225,225]){
     const q=relative(a,x,20,fort(v.kind)?308:174)
-    if(traffic.some(o=>range(o.task?.to||o,q)<55))continue
+    if(!openPad(g,v,q))continue
     approach(g,v,q,'dock',9,{dock:a.id,entry:relative(a,x,66,800)})
     return
   }

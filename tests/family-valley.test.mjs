@@ -196,3 +196,67 @@ test('train auto route, brake, horn and fixed battery are distinct from legacy R
   assert.equal(copy.s.fleet.rail.kind,'Delta')
   assert.equal(copy.s.fleet.train.kind,'Rail')
 })
+
+test('legacy Rail can drive, lift and carry the gunner safely on Delta',()=>{
+  const {g,p}=scenario()
+  const saved=structuredClone(g.snapshot())
+  saved.fleet.rail={...saved.fleet.alpha,id:'rail',kind:'Rail',x:1010,y:135,air:true}
+  const copy=new Game(saved),q=copy.connect(p.id),f=copy.s.fleet.rail
+  Object.assign(q,{x:f.x+26,y:f.y+26,z:f.z-8})
+  copy.action(q.id,{seq:1,op:'board',target:'rail'})
+  copy.action(q.id,{seq:2,op:'resume',seat:f.id,epoch:f.epoch})
+  copy.action(q.id,{seq:3,op:'input',seat:f.id,epoch:f.epoch,move:1,strafe:0,lift:1,yaw:0,pitch:0})
+  const z=f.z
+  copy.step()
+  assert.ok(f.z<z&&Number.isFinite(f.x)&&q.y>135)
+})
+test('manual berth with a passenger and a single accessible fortress return slot',()=>{
+  const {g,p,b,act,ship,step,board}=scenario()
+  const {meridian:a,alpha,bravo}=g.s.fleet
+  Object.assign(ship,{air:true,x:a.x+300,y:a.y+51,z:a.z+216})
+  board();board(ship,b)
+  act('berth');step(37)
+  assert.equal(ship.docked,a.id)
+  assert.equal(b.y,a.y+20)
+  act('exit');act('board',{target:a.id})
+  Object.assign(alpha,{x:2200,y:30,z:3000})
+  Object.assign(bravo,{x:-2200,y:30,z:3000})
+  act('returnFort',{target:'alpha'})
+  assert.throws(()=>act('returnFort',{target:'bravo'}),/occupied/)
+  step(370)
+  assert.equal(alpha.docked,a.id)
+  assert.throws(()=>act('returnFort',{target:'bravo'}),/full|occupied|clear/i)
+  act('warp',{planet:2})
+  assert.equal(b.planet,2)
+  assert.equal(alpha.planet,2)
+})
+test('Ford Run route and personal best survive a restart',()=>{
+  const {g,p,act,step,board}=scenario(),quad=g.s.fleet[p.id+'-ATV']
+  Object.assign(quad,{carrier:null,x:245,y:g.world(0).floor(245,69),z:69})
+  board(quad);act('resume')
+  for(const [x,z] of [[253,69],[335,42],[421,83],[514,54],[615,81],[705,65],[789,43],[883,84]]){
+    for(let i=0;i<400&&quad.x<x;i++){
+      if(!(i%3))act('input',{move:1,strafe:0,lift:0,yaw:Math.atan2(quad.x-x,quad.z-z),pitch:0})
+      step(1)
+    }
+    assert.ok(quad.x>=x,'stopped at '+quad.x+' '+quad.z)
+  }
+  assert.equal(p.gate,0)
+  assert.ok(p.time>25&&p.time<55)
+  const saved=new Game(structuredClone(g.snapshot()))
+  assert.equal(saved.s.players[p.id].best,p.time)
+})
+test('Ocean find and journal survive reconnect for both crew',()=>{
+  const {g,p,b,ship,act,board}=scenario(),sub=g.s.fleet[p.id+'-Bubble']
+  const item=g.items(6)[1]
+  ship.planet=6
+  Object.assign(sub,{carrier:null,x:item.x,y:item.y,z:item.z,planet:6})
+  board(sub);board(sub,b)
+  act('scan',{species:2});act('salvage')
+  assert.equal(ship.items[0],item.id)
+  assert.equal(g.frame(b.id).items.length,2)
+  const saved=new Game(structuredClone(g.snapshot()))
+  saved.connect(p.id);saved.connect(b.id)
+  assert.equal(saved.frame(b.id).items.length,2)
+  assert.deepEqual(saved.s.players[p.id].journal,[2])
+})
