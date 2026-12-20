@@ -117,7 +117,7 @@ function bubble(g:T.Group){
  let previous=0
  return (t:number,power:number)=>{screws.forEach((q,i)=>q.rotation.z+=(i?1:-1)*Math.min(.1,t-previous)*(3+17*power));previous=t}
 }
-function titan(g:T.Group,index:number){
+function titan(g:T.Group,index:number,externalPlume=false){
  const coat=index===2?0x974b27:0x255173
  const hip=pivot(g,0,5.53,0),body=pivot(hip,0,1.8,0),pod=pivot(body,0,2.77,-.3)
  b(hip,ink,0,0,0,3.46,1.22,2.26)
@@ -239,7 +239,7 @@ function titan(g:T.Group,index:number){
    j.arm.rotation.x=-a*.31+(rider?.08:-.63)
    j.tools.forEach((q,i)=>q.visible=i===mode)
    j.jet.rotation.x=-thrust*.26;j.jet.rotation.z=j.k*.18*thrust
-   j.plume.visible=j.core.visible=flying
+   j.plume.visible=j.core.visible=flying&&!externalPlume
    j.plume.scale.y=5.44+Math.sin(t*39);j.core.scale.y=3.98+Math.sin(t*26)*.57
   }
  }
@@ -262,12 +262,12 @@ function restPose(detail:T.Group,pose:T.Group){
  fixed.visible=false
  return fixed
 }
-export function fleet(scene:T.Scene,indices=fleetNames.map((_,i)=>i)){
+export function fleet(scene:T.Scene,indices=fleetNames.map((_,i)=>i),externalPlume=false){
  return indices.map(i=>{
   const name=fleetNames[i]
   const root=group(scene),pose=group(root),detail=group(pose)
   root.name=name
-  const animate=i===0?boat(detail):i===1?bubble(detail):titan(detail,i)
+  const animate=i===0?boat(detail):i===1?bubble(detail):titan(detail,i,externalPlume)
   if(i>=2)animate(0,0,false,0,false)
   const secured=i>=2?restPose(detail,pose):null
   let lastActive=-Infinity

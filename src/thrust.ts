@@ -28,7 +28,7 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
  const add=(obj:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,l:number)=>{
   o.position.set(x,y,z);o.scale.set(w,h,l);o.updateMatrix();obj.setMatrixAt(obj.count++,o.matrix)
  }
- return (dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number)=>{
+ const tick=(dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number)=>{
   clock+=dt
   const p=ship.position,ground=world.heightAt(p.x,p.z),level=world.water(p.x,p.z),alt=p.y-Math.max(level,ground)
   const dx=clamp((p.x-last.x)/Math.max(dt,.001),-150,150)
@@ -99,4 +99,7 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
   }
   for(const obj of [dust,stones,waves]){obj.visible=obj.count>0;obj.instanceMatrix.needsUpdate=true}
  }
+ return Object.assign(tick,{hide(){
+   for(const obj of [dust,stones,waves])obj.visible=false
+ }})
 }

@@ -10,7 +10,7 @@ const neon = [0, 0xffca47, 0x6dffff, 0xff79c8, 0xff6718, 0xc4ff4d];
 const shell = new T.DodecahedronGeometry(1, 1),
   eye = new T.SphereGeometry(1, 18, 13),
   horn = new T.ConeGeometry(1, 1, 12);
-function creature(parent: T.Object3D, k: number, index: number) {
+export function creature(parent: T.Object3D, k: number, index: number) {
   const body = group(parent),
     head = group(body),
     limbs: T.Group[] = [];
@@ -141,7 +141,7 @@ function creature(parent: T.Object3D, k: number, index: number) {
   }
   return { body, head, tail, limbs, signal, dot, trail, parts, health, bar };
 }
-function field(parent: T.Object3D, r: number, color: number) {
+export function field(parent: T.Object3D, r: number, color: number) {
   const root = group(parent);
   const surface = new T.Mesh(
     new T.SphereGeometry(r, 48, 28),
