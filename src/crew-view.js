@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {WebGPURenderer} from 'three/webgpu'
 import {createWorld} from './world'
+import {harbour} from './harbour'
+import {newSea} from './tides'
 import {TerrainData} from './terrain-data'
 import {createFortress} from './fortress'
 import {createVehicle} from './complex'
@@ -38,7 +40,9 @@ export async function createView(){
     renderer.setSize(innerWidth,innerHeight)
   }
   resize();addEventListener('resize',resize)
+  scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer)
+  const sea=newSea(),dock=harbour(scene,world,()=>{})
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
   let state,me,map,hydro,previous=performance.now(),yaw=0,pitch=.24,received=0,elapsed=0,frames=0
   function model(v){
@@ -103,7 +107,7 @@ export async function createView(){
         if(m.id===2||m.id===6)world.ice.restore(m.ice)
       }else{
         hydro=m.hydro
-        if(hydro)world.hydro(hydro)
+        if(hydro){sea.hydro=hydro;world.hydro(hydro)}
         const data=new TerrainData(m.seed,world.homeData())
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
         world.restore({seed:m.seed,ice:m.ice,count:m.changes.length,edits:data.edits,flood:f.flood})
@@ -154,6 +158,9 @@ export async function createView(){
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
     sound.bed('wind','environment',wet?.03:.18)
     world.tick(pos.x,pos.z);world.lightFocus(pos)
+    // Submit the same ocean meshes as solo play. Only the server routes water.
+    dock.step(sea,state.planet,dt,0)
+    dock.swell(pos,state.planet,t)
     world.update(dt,8.5+(t/1200)%13,low||quality<.72?'low':'balanced',.76,dt,quality<.85)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
@@ -205,6 +212,7 @@ export async function createView(){
     }
     const gallery=me.planet?[]:state.gallery.map((id,i)=>({id,index:i%3,x:150+i*2,y:16,z:53,shown:true}))
     for(const q of state.items.concat(gallery)){
+      if(!q.shown&&pos.distanceToSquared(q)>1000*1000)continue
       const a=get('item'+q.id,()=>{const root=group(scene);relic(root,q.index);return {root}})
       a.root.position.copy(q);a.root.rotation.y=t
       if(!q.shown)tag(a,point(q).add(new T.Vector3(0,3,0)),'Relic · '+Math.round(point(q).distanceTo(pos))+' m','#ffd684')
