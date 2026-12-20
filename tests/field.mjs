@@ -65,3 +65,25 @@ for(const dx of [-300,0,300]){
  }
 }
 console.log('open lanes and closed doors')
+
+// A 32 m cliff crosses eight rock layers in just one terrain quad.
+// Bore above the quad centre and check the actual rendered triangles.
+{
+  const scene=new T.Scene()
+  const cut=caverns(scene,()=>({height:x=>-140+8*x}),()=>-10000)
+  const probe=()=>{
+    const indices=new Uint32Array(32*32*6).fill(1)
+    cut.cut(0,0,4,indices)
+    assert.deepEqual([...indices.slice(0,6)],[0,0,0,0,0,0])
+    assert.equal(indices[6],1)
+    scene.updateMatrixWorld()
+    const hit=y=>new T.Raycaster(new T.Vector3(-1,y,1.25),new T.Vector3(1,0,0)).intersectObjects(scene.children)[0]?.point.x
+    assert.equal(hit(-118),4)
+    assert.equal(hit(-122),2.25)
+    assert.equal(hit(-114),3.25)
+  }
+  const rows=[[0,-30,0,-10000]]
+  cut.receive(rows);probe()
+  cut.restore(rows);probe()
+  console.log('lateral opening, lip and roof match after reload')
+}

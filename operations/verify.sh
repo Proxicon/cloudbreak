@@ -3,6 +3,7 @@ set -eu
 pnpm run build
 pnpm test
 node tests/flow.mjs
+node tests/field.mjs
 node tests/watery-breach.mjs
 node tests/transfer74.mjs
 pnpm run test:family

@@ -11,6 +11,7 @@ const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[]){
   const cells=new Map<number,VoidCell>(), columns=new Map<string,Set<number>>()
   const stone=new T.MeshStandardMaterial({color:0x756c60,roughness:.95,side:T.DoubleSide})
+  stone.userData.surface=1
   // Keep independent 64 m rock sections. A new cell changes only its own
   // faces and those sharing a face, even at a negative section boundary.
   const section=(x:number,y:number,z:number)=>cell(x>>4,y>>4,z>>4)
@@ -31,6 +32,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     chunk.list.push(c)
     if(dirty){
       dirty.add(id)
+      const first=columns.get(k)?.values().next().value
+      if(first!==undefined)dirty.add(section(x,first,z))
       for(const [a,b,d] of directions)dirty.add(section(x+a,y+b,z+d))
       if(!warming)graph?.append(c)
     }
@@ -38,10 +41,31 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     columns.get(k)!.add(y)
   }
   const bed=(x:number,z:number)=>get().height(x*4+2,z*4+2)
-  function open(x:number,z:number){
-    const col=columns.get(key(x,z))
-    if(!col)return false
-    return col.has(grid(bed(x,z)-.001))
+  // The two terrain triangles can span several vertical cells on a cliff.
+  // Split the original surface at the actual floor and ceiling of every
+  // opening. The cell centre alone can hide a tunnel or leave sky cracks.
+  function corners(x:number,z:number){
+    const at=(i:number,j:number)=>new T.Vector3(i*4,get().height(i*4,j*4),j*4)
+    return [at(x,z),at(x,z+1),at(x+1,z),at(x+1,z+1)]
+  }
+  function bands(x:number,z:number,col:Set<number>){
+    const [a,b,c,d]=corners(x,z),min=Math.min(a.y,b.y,c.y,d.y),max=Math.max(a.y,b.y,c.y,d.y)
+    const cuts=[...col].filter(y=>y*4<max&&(y+1)*4>=min).sort((i,j)=>i-j)
+    return {cuts,min,max,triangles:[[a,b,c],[c,b,d]]}
+  }
+  function clip(poly:T.Vector3[],distance:(v:T.Vector3)=>number){
+    const out:T.Vector3[]=[]
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length],u=distance(a),v=distance(b)
+      if(u>=0)out.push(a)
+      if(u*v<0)out.push(a.clone().lerp(b,u/(u-v)))
+    }
+    return out
+  }
+  function emit(points:number[],poly:T.Vector3[]){
+    for(let i=2;i<poly.length;i++){
+      for(const p of [poly[0],poly[i-1],poly[i]])points.push(p.x,p.y,p.z)
+    }
   }
   function floor(x:number,z:number,y:number){
     const h=get().height(x,z)
@@ -149,27 +173,44 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       for(const id of sections.keys())pending.add(id)
     }else for(const id of sections.keys())rebuildSection(id)
   }
-  const corners=[[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]
   function rebuildSection(id:number){
     pending.delete(id)
     const chunk=sections.get(id)
     if(!chunk)return
     const {shell,list}=chunk
     const points:number[]=[]
+    const profiles=new Map<string,ReturnType<typeof bands>>()
     for(const [x,y,z] of list){
-      const h=bed(x,z)
-      if(y*4>=h)continue
+      const k=key(x,z),col=columns.get(k)!
+      let surface=profiles.get(k)
+      if(!surface){surface=bands(x,z,col);profiles.set(k,surface)}
+      const {cuts,min,max,triangles}=surface
+      // Draw the remaining cliff exactly once, even at a section boundary.
+      if(cuts.length&&y===col.values().next().value){
+        let floor=-Infinity
+        for(const cut of [...cuts,Infinity]){
+          const ceiling=cut*4
+          if(ceiling>floor&&floor<max&&ceiling>=min)
+            for(const tri of triangles)emit(points,clip(clip(tri,p=>p.y-floor),p=>ceiling-p.y))
+          floor=ceiling+4
+        }
+      }
+      if(y*4>=max)continue
       for(const [a,b,d] of directions){
-        if(cells.has(cell(x+a,y+b,z+d))||b===1&&(y+1)*4>=h)continue
-        // A lateral mouth must stay open where the adjacent column
-        // is already air. Never stretch rock up the entire cliff.
-        if(!b&&y*4>=bed(x+a,z+d))continue
-        const mx=x*4+2+a*2,my=y*4+2+b*2,mz=z*4+2+d*2
-        for(const [s,t] of corners){
-          const px=mx+(b?2:d*2)*s,pz=mz+(b?b*2*t:-a*2*s)
-          let py=my+(b?0:2*t)
-          if(!b&&t===1&&py>=h)py=Math.max(y*4,Math.min(py,get().height(px,pz)))
-          points.push(px,py,pz)
+        if(cells.has(cell(x+a,y+b,z+d)))continue
+        if(b){
+          const h=(y+(b>0?1:0))*4
+          if(h>=max)continue
+          for(const tri of triangles){
+            const piece=clip(tri,p=>p.y-h).map(p=>new T.Vector3(p.x,h,p.z))
+            emit(points,b>0?piece.reverse():piece)
+          }
+        }else{
+          // On a shared grid edge the terrain is linear, so the clipped
+          // wall meets both neighbouring triangles at the same vertices.
+          const face=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>
+            new T.Vector3(x*4+2+2*a+2*d*u,y*4+2+2*v,z*4+2+2*d-2*a*u))
+          emit(points,clip(face,p=>get().height(p.x,p.z)-p.y))
         }
       }
     }
@@ -230,7 +271,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(!cells.size||step!==4)return
       for(let j=0;j<32;j++)for(let i=0;i<32;i++){
         const offset=(j*32+i)*6
-        if(open(cx*32+i,cz*32+j))indices.fill(0,offset,offset+6)
+        const x=cx*32+i,z=cz*32+j,col=columns.get(key(x,z))
+        if(col&&bands(x,z,col).cuts.length)indices.fill(0,offset,offset+6)
       }
     },
     save:()=>[...cells.values()],
