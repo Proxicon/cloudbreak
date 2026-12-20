@@ -1,0 +1,185 @@
+// Timed manoeuvres are part of the saved world. One ship owns a transfer
+// until the final tick. Cargo stays attached until touchdown.
+const values=Object.values
+const clamp=x=>Math.min(1,Math.max(0,x))
+const ease=x=>clamp(x)**2*(3-2*clamp(x))
+const lerp=(a,b,t)=>a+(b-a)*t
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const range=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
+const pose=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
+export const heavy=k=>['Bubble','Sol','Nova','Anchor'].includes(k)
+export const mech=k=>k==='Sol'||k==='Nova'
+export const fort=k=>['Alpha','Bravo','Rail'].includes(k)
+export function relative(v,x,y,z){
+  const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
+  return {...pose(v),x:v.x+x*c+z*s,y:v.y+y,z:v.z-x*s+z*c}
+}
+export function local(v,q){
+  const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
+  return {x:(q.x-v.x)*c-(q.z-v.z)*s,z:(q.x-v.x)*s+(q.z-v.z)*c}
+}
+export function hangar(v,p){
+  if(v.planet!==p.planet)return false
+  const {x,z}=local(v,p)
+  return Math.abs(x)<440&&z>=72&&z<=452&&p.y>v.y+10&&p.y<v.y+150
+}
+export function approach(g,v,to,kind,seconds,extra={}){
+  check(!v.task,'Manoeuvre in progress')
+  Object.assign(v,{cruise:false,velocity:0,pitch:0,bank:0,rollStart:null,docked:null,
+    task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
+}
+export function pickup(g,v,o,id){
+  if(!o||o===v||v.task||o.lock||o.task||!g.parked(o)||o.owner&&o.owner!==id||
+    !heavy(o.kind)&&o.kind!=='ATV'||range(v,o)>25||v.y-o.y>145||o.y-v.y>5)return false
+  if(o.claimAt>g.s.tick&&o.last!==id)return false
+  return values(g.s.fleet).filter(c=>c.carrier===v.id&&heavy(c.kind)===heavy(o.kind)).length<(heavy(o.kind)?3:1)
+}
+function vacant(g,v,o,q){
+  return !values(g.s.fleet).some(r=>r!==v&&r!==o&&!r.carrier&&range(q,r)<(fort(r.kind)?60:11)&&Math.abs(r.y-q.y)<16)
+}
+export function startBeam(g,p,v,o,load,enter){
+  check(!v.task&&!v.docked&&!v.cruise,'Hover clear of the hangar')
+  check(o&&!o.lock,'Vehicle unavailable')
+  const w=g.world(v.planet)
+  let target
+  if(load){
+    check(pickup(g,v,o,p.id),'Hover over an empty vehicle with a free bay')
+    target=pose(o)
+  }else{
+    check(o.carrier===v.id,'Bay empty')
+    check(!enter||!o.owner||o.owner===p.id,'Owner only')
+    // Prefer directly below. On a shore or ice edge look for a clear,
+    // level patch in the requested medium within tractor range.
+    const wet=['Bubble','Anchor'].includes(o.kind)
+    const sites=[pose(v)]
+    for(const r of [19,30,45,65])for(let i=0;i<16;i++){
+      const a=(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8
+      sites.push(relative(v,Math.sin(a)*r,0,-Math.cos(a)*r))
+    }
+    for(const q of sites){
+      const floor=w.floor(q.x,q.z),water=w.water(q.x,q.z)
+      if(wet?water-floor<3:floor<water-.1)continue
+      q.y=wet?water:floor
+      if(v.y-q.y>(wet?145:180)||q.y-v.y>12||!vacant(g,v,o,q))continue
+      if([[-3,0],[3,0],[0,-4],[0,4]].some(([x,z])=>{
+        const h=w.floor(q.x+x,q.z+z)
+        return wet?h>water-1.5:Math.abs(h-floor)>2.8
+      }))continue
+      target=q;break
+    }
+    check(target,wet?'Hover lower over open water or break through the ice first':'Hover lower over level ground or solid ice')
+  }
+  const top={...pose(v),y:Math.max(v.y,target.y+23)}
+  approach(g,v,top,load?'load':'deploy',3.4,{cargo:o.id,site:target,enter:enter?p.id:null})
+  o.lock=v.id
+}
+// Let a driver bring an occupied vehicle back to the owning Kestrel.
+// Freeze the target during the approach. Only change seat and bay ownership
+// together at the end, and abort in place if the operator disconnects.
+export function retrieve(g,p,o){
+  const ship=g.s.fleet[p.id+'-Kestrel']
+  check(ship&&g.parked(ship)&&!ship.docked&&ship.planet===o.planet,'Your Kestrel must be free on this planet')
+  check(!o.lock&&(!o.owner||o.owner===p.id)&&g.occupants(o).length===1,'Park or disembark other riders first')
+  check(!ship.claimAt||ship.last===p.id||ship.claimAt<=g.s.tick,'Ship reserved')
+  check(values(g.s.fleet).filter(c=>c.carrier===ship.id&&heavy(c.kind)===heavy(o.kind)).length<(heavy(o.kind)?3:1),'Bay full')
+  const w=g.world(o.planet)
+  check(w.floor(o.x,o.z)<=o.y+2,'Move clear of ice or an overhang')
+  const q={...pose(o),y:Math.max(o.y,w.water(o.x,o.z))+26}
+  approach(g,ship,q,'retrieve',3+Math.min(range(ship,o)/110,7),{cargo:o.id,site:pose(o),operator:p.id})
+  o.lock=ship.id
+}
+export function cancel(g,v){
+  const o=g.s.fleet[v.task.cargo]
+  if(v.task.kind!=='deploy'){Object.assign(o,v.task.site);g.carry(o)}
+  delete o.lock;delete v.task
+}
+export function dock(g,v){
+  const a=g.s.fleet.meridian
+  check(a.planet===v.planet,'Summon Meridian to this planet first')
+  check(!a.task,'Meridian busy')
+  if(v.docked===a.id){
+    approach(g,v,relative(a,0,88,860),'depart',5)
+    v.task.to.yaw=a.yaw+Math.PI
+    return
+  }
+  check(v.y>=1500,'Climb to 1,500 m to dock')
+  const traffic=values(g.s.fleet).filter(o=>o!==v&&(o.docked===a.id||o.task?.dock===a.id))
+  for(const x of fort(v.kind)?[-300]:[0,-75,75,-150,150,-225,225]){
+    const q=relative(a,x,20,fort(v.kind)?308:174)
+    if(traffic.some(o=>range(o.task?.to||o,q)<55))continue
+    approach(g,v,q,'dock',9,{dock:a.id,entry:relative(a,x,66,800)})
+    return
+  }
+  throw Error('Hangar full')
+}
+export function transport(g,a,before){
+  // Include walking pilots and all the passengers and cargo of berthed craft.
+  const objects=[...values(g.s.players).filter(p=>!p.seat&&hangar(before,p)),...values(g.s.fleet).filter(o=>o.docked===a.id)]
+  for(const o of objects){
+    const {x,z}=local(before,o),yaw=o.yaw+a.yaw-before.yaw
+    Object.assign(o,relative(a,x,o.y-before.y,z),{yaw})
+    if(o.seat===undefined)g.carry(o)
+    else if(!o.visits.includes(o.planet))o.visits.push(o.planet)
+  }
+}
+export function advance(g,v){
+  const t=v.task,u=clamp((g.s.tick-t.start)/t.duration)
+  const {kind,from,to}=t
+  if(t.cargo){
+    const o=g.s.fleet[t.cargo]
+    const returning=kind==='retrieve',gate=returning?.62:.27
+    if(returning){
+      if(o.driver!==t.operator){cancel(g,v);return true}
+      const k=ease(u/gate)
+      for(const axis of ['x','z','yaw'])v[axis]=lerp(from[axis],to[axis],k)
+      v.y=lerp(from.y,to.y,k)+Math.sin(Math.PI*clamp(u/gate))*36
+    }else v.y=lerp(from.y,to.y,ease(u/.27))
+    if(kind!=='deploy'&&u>=gate){
+      const k=ease((u-gate)/(1-gate))
+      for(const key of ['x','y','z'])o[key]=lerp(t.site[key],v[key],k)
+      if(returning)g.carry(o)
+    }
+    if(u===1){
+      v.air=true;v.shield=false;v.afloat=false
+      delete o.lock
+      if(kind!=='deploy'){
+        o.carrier=v.id;o.air=false
+        if(returning){
+          const p=g.s.players[t.operator]
+          o.driver=null;o.last=null;o.epoch++;o.claimAt=0
+          v.claimAt=0;g.take(p,v);p.seat=v.id
+        }
+      }
+      else if(vacant(g,v,o,t.site)){
+        Object.assign(o,t.site,{carrier:null,air:false,last:null,claimAt:0})
+        if(t.enter&&v.driver===t.enter){
+          const p=g.s.players[t.enter]
+          v.driver=null;v.last=null;v.epoch++;v.claimAt=0
+          p.seat=null;g.take(p,o);p.seat=o.id;g.carry(o)
+        }
+      }
+    }
+  }else{
+    const dock=kind==='dock',recall=kind==='recall'
+    const end=dock&&u<.64?t.entry:to,start=dock&&u>=.64?t.entry:from
+    const k=dock?ease(u<.64?u/.64:(u-.64)/.36):recall?ease((u-.14)/.58):ease(u)
+    for(const key of ['x','z'])v[key]=lerp(start[key],end[key],k)
+    v.yaw=lerp(from.yaw,to.yaw,ease(u))
+    const peak=Math.max(from.y,to.y)+33
+    v.y=recall?lerp(lerp(from.y,peak,ease(u/.24)),to.y,ease((u-.57)/.43)):
+      dock?lerp(start.y,end.y,k):lerp(from.y,to.y,1-(1-u)**2)
+    if(recall&&u<.73){
+      const w=g.world(v.planet)
+      v.y=Math.max(v.y,Math.max(w.floor(v.x,v.z),w.water(v.x,v.z))+12*Math.sin(Math.PI*u))
+    }
+    if(u===1){
+      Object.assign(v,to,{air:kind==='depart',lifting:false,shield:false,afloat:false})
+      if(recall)v.recalled=g.s.nextId++
+      if(t.dock)v.docked=t.dock
+      if(!v.planet&&!t.dock&&v.y<100&&Math.hypot(v.x-42,v.z-62)<140)g.s.gallery.push(...v.items.splice(0))
+    }
+  }
+  if(u===1)delete v.task
+  g.carry(v)
+  return u===1
+}

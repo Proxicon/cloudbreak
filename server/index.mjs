@@ -37,16 +37,19 @@ export async function run(dir,port,origin,options={}){
     try{db.save(game.snapshot(),profile);saved=game.s.tick;saveMs=performance.now()-before}
     catch(e){stopped=true;console.error('Save failed. Stopping simulation.',e.code);throw e}
   }
-  // The worker only flushes occasional snapshots. Authoritative edits still
-  // commit before acknowledgement, and shutdown waits for outstanding writes.
-  let worker,writing=false
+  // Combat starts and world checkpoints share the background writer. Bound
+  // the queue to one active write plus the newest requested world. Inventory,
+  // identity and seat changes still commit synchronously before publication.
+  let worker,writing=false,dirty=false,closing=false
   function periodic(){
-    if(writing)return
+    if(writing){dirty=true;return}
+    dirty=false
     if(!worker){
       worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:dir})
       worker.on('message',m=>{
         writing=false
         if(m.tick>saved){saved=m.tick;saveMs=m.ms}
+        if(dirty&&!closing&&!stopped)periodic()
       })
       worker.on('error',err=>{
         stopped=true
@@ -168,7 +171,7 @@ export async function run(dir,port,origin,options={}){
       if(p.ice.floes.length)f.ice=p.ice
       if(!p.id&&p.changes.length)f.flood=game.world(0).flow.snapshot()
     }
-    f.you=ws.id;f.queued=existsSync(flag('pending'))
+    f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
     ws.send(JSON.stringify(f))
   }
   http.on('upgrade',(req,socket,head)=>{
@@ -190,7 +193,8 @@ export async function run(dir,port,origin,options={}){
           const msg=JSON.parse(buf)
           if(msg.op==='sync')return sendState(ws,true)
           if(game.action(s.id,msg)){
-            save()
+            if(['fire','drop','arm'].includes(msg.op))periodic()
+            else save()
             for(const other of clients.values())sendState(other)
           }
         }catch(e){
@@ -237,7 +241,7 @@ export async function run(dir,port,origin,options={}){
   const clock=setInterval(advance,10)
   report()
   return {game,async close(){
-    clearInterval(clock);clearInterval(heartbeat)
+    closing=true;clearInterval(clock);clearInterval(heartbeat)
     for(const id of clients.keys())drop(id)
     await new Promise(ok=>http.close(ok))
     if(worker){

@@ -5,13 +5,16 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 import {store,pinHash,token,check} from '../server/storage.mjs'
-function setup(n=3){
+function setup(n=3,atDeck=false){
   const game=new Game(firstWorld()),pilots=[]
   for(let i=0;i<n;i++){
     const p=game.create('Player '+i,'#73dacf',i%2)
     game.connect(p.id);pilots.push(p)
   }
   const ship=game.s.fleet[pilots[0].id+'-Kestrel']
+  // Ordinary boarding is local. Stage crew at the loading ramp except
+  // when a test exercises actual Home spawn and the walk to a pad.
+  if(!atDeck)for(const p of pilots)Object.assign(p,{x:ship.x,z:ship.z+12,y:ship.y})
   let seq=0
   const act=(p,op,more={})=>game.action(p.id,{seq:++seq,seat:p.seat,epoch:game.s.fleet[p.seat]?.epoch,op,...more})
   function step(n){for(let i=0;i<n;i++)game.step()}
@@ -51,7 +54,7 @@ test('wheel holds only its driver, bounded input expires, stale packets rejected
   step(14);const after=ship.z;step(20);assert.equal(ship.z,after)
 })
 test('fresh pilots can walk up the stairs, cross the bridge and take the rear ramp',()=>{
-  const {game,pilots,act,step}=setup()
+  const {game,pilots,act,step}=setup(3,true)
   const [p]=pilots
   const walk=(move,strafe,n)=>{
     for(let i=0;i<n;i++){
@@ -59,7 +62,7 @@ test('fresh pilots can walk up the stairs, cross the bridge and take the rear ra
       step(1)
     }
   }
-  for(const q of pilots)assert.equal(game.frame(q.id).boardable[0],q.id+'-Kestrel')
+  for(const q of pilots)assert.deepEqual(game.frame(q.id).boardable,['alpha'])
   act(p,'resume')
   walk(1,0,168)
   assert.equal(p.y,23.5)
@@ -109,15 +112,17 @@ test('14-second reconnect, 15-second takeover, later reconnect cannot seize helm
   step(600);assert.deepEqual([ship.x,ship.z,ship.driver],[x,z,null])
 })
 test('recall from the fortress, safe direct boarding, cargo, landing and pickup survive reload',t=>{
-  const {game,pilots:[a,b],ship,act,step}=setup(2)
+  const {game,pilots:[a,b],ship,act,step}=setup(2,true)
   const dir=mkdtempSync(join(tmpdir(),'cloudbreak-relic-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  act(a,'recall');act(b,'recall');step(5)
+  act(a,'recall');act(b,'recall');step(35)
+  assert.ok(ship.task&&ship.y>16&&!game.inReach(a,ship))
+  step(180)
   assert.equal(ship.y,16)
   for(const p of [a,b]){
     const k=game.s.fleet[p.id+'-Kestrel']
     assert.ok(game.frame(p.id).boardable.includes(k.id))
-    assert.equal(game.frame(p.id).fleet.filter(v=>v.carrier===k.id&&v.x===k.x).length,3)
+    assert.equal(game.frame(p.id).fleet.filter(v=>v.carrier===k.id&&v.x===k.x).length,4)
   }
   act(a,'board',{target:ship.id})
   act(b,'board',{target:ship.id})
@@ -133,11 +138,11 @@ test('recall from the fortress, safe direct boarding, cargo, landing and pickup 
   assert.deepEqual(a.discoveries,[item.id])
   assert.deepEqual(b.discoveries,[])
   assert(!game.frame(b.id).items.some(t=>t.id===item.id))
-  act(a,'recall')
+  act(a,'recall');step(220)
   assert.equal(game.frame(a.id).boardable[0],ship.id)
   act(a,'board',{target:ship.id})
   Object.assign(ship,{x:40,z:100,y:55})
-  act(a,'land')
+  act(a,'land');step(180)
   assert.deepEqual(game.s.gallery,[item.id])
   assert.deepEqual(ship.items,[])
   const db=store(dir,{admin:'test',world:game.snapshot()})
@@ -159,7 +164,7 @@ test('aimed plasma on foot and in flight uses the server surface and validates i
   step(10)
   assert.equal(w.p.changes.length,1)
   assert.ok(w.p.changes[0].x>60)
-  act(p,'recall');act(p,'board',{target:ship.id})
+  act(p,'recall');step(220);act(p,'board',{target:ship.id})
   ship.y=65
   act(p,'fire',{yaw:Math.PI,pitch:-.6})
   step(15)
@@ -175,13 +180,14 @@ test('planet transfers preserve cargo, independent edits, identities and seeds',
   assert.equal(game.s.planets[0].buildings.length,1)
   assert.equal(game.frame(a.id).pilots.length,2)
   const other=game.s.fleet[c.id+'-Kestrel']
+  Object.assign(c,{x:other.x,z:other.z+11,y:other.y})
   act(c,'board',{target:other.id});other.y=1900;act(c,'warp',{planet:2})
   assert.notEqual(other.x,ship.x)
   const seed=game.s.planets[2].seed
   for(const id of [1,3,4,5,6,0,2]){
     ship.y=1700;act(a,'warp',{planet:id})
     assert.equal(b.planet,id);assert.equal(c.planet,2)
-    assert.equal(Object.values(game.s.fleet).filter(v=>v.carrier===ship.id&&v.planet===id).length,3)
+    assert.equal(Object.values(game.s.fleet).filter(v=>v.carrier===ship.id&&v.planet===id).length,4)
   }
   const next=new Game(structuredClone(game.snapshot()))
   assert.equal(next.s.planets[2].seed,seed);assert.equal(next.s.planets[0].buildings.length,1)
