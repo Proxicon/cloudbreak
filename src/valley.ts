@@ -101,6 +101,38 @@ function luminousTexture() {
   return textureFrom(canvas)
 }
 
+export function homeElevations(currentSeed: number, heights = new Float32Array(STRIDE * (DEPTH + 1))) {
+    let elevationCode = 0
+    const ridges: Array<[number, number, number, number, number]> = [
+      [8 + (hash(3, 18, currentSeed) - 0.5) * 25, -211, 47, 60, 63 + hash(6, 2, currentSeed) * 18],
+      [-117, -222 + 30 * hash(2, 3, currentSeed), 81, 91, 75 + hash(4, 5, currentSeed) * 26],
+      [130 + 70 * hash(8, 12, currentSeed), -267, 115, 89, mix(76, 109, hash(7, 7, currentSeed))],
+      [-218, -307, 120, 93, 95], [-287, -206, 104, 72, 76],
+      [286, -262, 91, 78, mix(68, 102, hash(17, 6, currentSeed))],
+      [-369, -370, 140, 133, 119], [-162, -449, 132, 96, mix(111, 143, hash(19, 23, currentSeed))],
+      [14 - 45 * hash(9, 11, currentSeed), -452, 144, 112, 53 + 36 * hash(12, 7, currentSeed)],
+      [205, -471, 162, 123, mix(109, 156, hash(29, 31, currentSeed))],
+      [377, -429, 148, 111, 108], [473, -155, 167, 135, 97], [-478, -117, 165, 126, 90],
+      [198, 117, 111, 106, 49], [-243, 158, 125, 104, 55], [61, 272, 113, 95, 33],
+    ]
+    for (let iz = 0; iz <= DEPTH; iz++) {
+      const z = Z0 + iz * STEP
+      for (let ix = 0; ix <= WIDTH; ix++) {
+        const x = X0 + ix * STEP
+        const address = iz * STRIDE + ix
+        const boundary = Math.max(Math.abs(x) - 62, z - 85, -z - 42)
+        const natural = smooth(0, 39, boundary)
+        let ridge = 0
+        for (const [cx, cz, rx, rz, top] of ridges) ridge = Math.max(ridge, mesa(x, z, cx, cz, rx, rz, top, currentSeed))
+        const roll = (dune(x, z, currentSeed) - 0.32) * 14 + 2.2 * Math.sin(x * 0.021 + z * 0.012)
+        const graded = (z > -45 && z < 115 && Math.abs(x) < 105) ? mix(0.12, 1, smooth(3.7, 9.5, track(x, z))) : 1
+        heights[address] = Math.max(-3, (roll * graded + ridge) * natural)
+        if (ix % 17 === 0 && iz % 13 === 0) elevationCode = Math.imul(elevationCode, 33) ^ Math.round(heights[address] * 100)
+      }
+    }
+    return {heights, elevationCode}
+}
+
 export function createValley(scene: THREE.Scene, initialSeed: number) {
   let currentSeed = initialSeed >>> 0
   let edits = 0
@@ -272,33 +304,7 @@ export function createValley(scene: THREE.Scene, initialSeed: number) {
     currentSeed = seed >>> 0
     edits = 0
     elevationCode = 0
-    const ridges: Array<[number, number, number, number, number]> = [
-      [8 + (hash(3, 18, currentSeed) - 0.5) * 25, -211, 47, 60, 63 + hash(6, 2, currentSeed) * 18],
-      [-117, -222 + 30 * hash(2, 3, currentSeed), 81, 91, 75 + hash(4, 5, currentSeed) * 26],
-      [130 + 70 * hash(8, 12, currentSeed), -267, 115, 89, mix(76, 109, hash(7, 7, currentSeed))],
-      [-218, -307, 120, 93, 95], [-287, -206, 104, 72, 76],
-      [286, -262, 91, 78, mix(68, 102, hash(17, 6, currentSeed))],
-      [-369, -370, 140, 133, 119], [-162, -449, 132, 96, mix(111, 143, hash(19, 23, currentSeed))],
-      [14 - 45 * hash(9, 11, currentSeed), -452, 144, 112, 53 + 36 * hash(12, 7, currentSeed)],
-      [205, -471, 162, 123, mix(109, 156, hash(29, 31, currentSeed))],
-      [377, -429, 148, 111, 108], [473, -155, 167, 135, 97], [-478, -117, 165, 126, 90],
-      [198, 117, 111, 106, 49], [-243, 158, 125, 104, 55], [61, 272, 113, 95, 33],
-    ]
-    for (let iz = 0; iz <= DEPTH; iz++) {
-      const z = Z0 + iz * STEP
-      for (let ix = 0; ix <= WIDTH; ix++) {
-        const x = X0 + ix * STEP
-        const address = iz * STRIDE + ix
-        const boundary = Math.max(Math.abs(x) - 62, z - 85, -z - 42)
-        const natural = smooth(0, 39, boundary)
-        let ridge = 0
-        for (const [cx, cz, rx, rz, top] of ridges) ridge = Math.max(ridge, mesa(x, z, cx, cz, rx, rz, top, currentSeed))
-        const roll = (dune(x, z, currentSeed) - 0.32) * 14 + 2.2 * Math.sin(x * 0.021 + z * 0.012)
-        const graded = (z > -45 && z < 115 && Math.abs(x) < 105) ? mix(0.12, 1, smooth(3.7, 9.5, track(x, z))) : 1
-        heights[address] = Math.max(-3, (roll * graded + ridge) * natural)
-        if (ix % 17 === 0 && iz % 13 === 0) elevationCode = Math.imul(elevationCode, 33) ^ Math.round(heights[address] * 100)
-      }
-    }
+    elevationCode = homeElevations(currentSeed, heights).elevationCode
     original.set(heights)
     tiles.forEach(updateTile)
     scatter()

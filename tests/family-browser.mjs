@@ -1,0 +1,78 @@
+import {chromium} from 'playwright'
+import {strict as assert} from 'node:assert'
+import {mkdtempSync,rmSync,mkdirSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {run,firstWorld} from '../dist-server/index.mjs'
+import {token,pinHash,store} from '../server/storage.mjs'
+const dist=process.env.FAMILY_DIST||'dist',out=process.env.FAMILY_EVIDENCE
+const dir=mkdtempSync(join(tmpdir(),'cloudbreak-e2e-')),password=token(),port=+process.env.FAMILY_PORT||4291
+const origin='http://127.0.0.1:'+port
+const db=store(dir,{admin:await pinHash(password),world:firstWorld()});db.close()
+const server=await run(dir,port,origin,{dist})
+let browser
+const errors=[],pages=[]
+async function snapshot(page,file){
+  if(out){mkdirSync(out,{recursive:true});await page.screenshot({path:join(out,file+'.png'),timeout:30000})}
+}
+try{
+  browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||(process.platform==='win32'?'msedge':'chromium'),args:['--enable-unsafe-swiftshader']})
+  for(const [i,name] of ['Atlas','Vesper'].entries()){
+    const page=await browser.newPage({viewport:{width:1100,height:680}})
+    pages.push(page)
+    page.setDefaultTimeout(50000)
+    page.on('pageerror',e=>{errors.push(e.message);console.log('browser error',e.message.slice(0,160))})
+    page.on('response',r=>{if(!r.ok())console.log('HTTP',r.status(),new URL(r.url()).pathname)})
+    page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,120))})
+    await page.goto(origin+'/?renderer='+(process.env.FAMILY_RENDERER||'webgl'))
+    await page.click('#manage')
+    await page.fill('#pass',password)
+    await page.fill('#callsign','Station '+i)
+    await page.click('#parent .launch')
+    await page.waitForFunction(()=>document.querySelector('#status').textContent==='Ready')
+    await page.selectOption('#command','create')
+    await page.fill('#callsign',name)
+    await page.fill('#newpin','0782')
+    await page.selectOption('#cut',String(i))
+    if(i)await page.fill('#paint','#ee7744')
+    await page.click('#parent .launch')
+    await page.waitForFunction(name=>document.querySelector('#records').textContent.includes(name),name)
+    await page.click('#back')
+    await page.getByRole('button',{name,exact:true}).click()
+    if(i)await snapshot(page,'pilots')
+    await page.fill('#pin','0782')
+    await page.click('#join')
+    await page.waitForSelector('#hud:visible')
+    await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.fps)
+    console.log('Pilot in Home',name)
+  }
+  const [a,b]=pages
+  await a.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Vesper'))
+  await snapshot(a,'deck')
+  await a.keyboard.press('g')
+  await b.keyboard.press('Tab')
+  await b.locator('#options button').filter({hasText:'Build'}).click()
+  await b.waitForFunction(()=>document.querySelector('#wheel').hidden)
+  await a.keyboard.press('Tab')
+  await a.locator('#options button').filter({hasText:'Board'}).click()
+  await a.locator('#options button').filter({hasText:'My Kestrel'}).click()
+  await a.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Pilot'))
+  await b.keyboard.press('e')
+  await b.locator('#options button').filter({hasText:'Atlas'}).click()
+  await b.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Passenger'))
+  await a.mouse.wheel(0,112)
+  await a.locator('#options button').filter({hasText:'Seabed'}).hover()
+  await snapshot(a,'kestrel')
+  await a.keyboard.press('Enter')
+  await a.waitForFunction(()=>document.querySelector('#seat').textContent.includes('seabed'))
+  assert.equal(server.game.s.bombs.length,0)
+  assert.equal(server.game.s.planets[0].changes.length,1)
+  assert.equal(server.game.s.planets[0].buildings.length,1)
+  assert.deepEqual(errors,[])
+  console.log('Two sessions, synchronized edits, crew, wheel OK')
+}finally{
+  for(const p of pages)if(!p.isClosed())await snapshot(p,'last-'+pages.indexOf(p)).catch(()=>{})
+  await browser?.close()
+  await server.close()
+  rmSync(dir,{recursive:true,force:true})
+}

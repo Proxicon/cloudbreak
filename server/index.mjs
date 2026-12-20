@@ -1,0 +1,243 @@
+import {createServer} from 'node:http'
+import {readFileSync,existsSync,writeFileSync,renameSync,createReadStream,statSync,mkdirSync} from 'node:fs'
+import {join,resolve,extname} from 'node:path'
+import {pathToFileURL} from 'node:url'
+import {WebSocketServer} from 'ws'
+import {store,token,digest,pinHash,check} from './storage.mjs'
+import {Game,firstWorld} from './game.mjs'
+export {Game,firstWorld}
+
+const insist=(ok,msg='Request rejected')=>{if(!ok)throw Error(msg)}
+const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.png':'image/png','.ogg':'audio/ogg','.json':'application/json','.webp':'image/webp','.svg':'image/svg+xml','.jpg':'image/jpeg','.wasm':'application/wasm','.woff2':'font/woff2'}
+const cookies=req=>Object.fromEntries((req.headers.cookie||'').split(/; */).map(s=>s.split('=')))
+const limits=new Map()
+function limit(id,n,period=60000){
+  let item=limits.get(id)
+  if(!item||item.until<Date.now())limits.set(id,item={count:0,until:Date.now()+period})
+  insist(++item.count<=n,'Too many attempts. Please wait.')
+}
+function label(s){
+  insist(typeof s==='string'&&/^[\p{L}\d _-]{1,20}$/u.test(s)&&s.trim().length,'Use 1 to 20 letters or digits')
+  return s.trim()
+}
+export async function run(dir,port,origin,options={}){
+  const external=new URL(origin),secure=external.protocol==='https:'
+  insist(external.origin===origin&&(secure||['127.0.0.1','localhost'].includes(external.hostname)),'Use HTTPS for LAN play')
+  const db=store(dir),game=new Game(db.read()),sessions=new Map(),clients=new Map()
+  const control=options.control||dir,flag=name=>join(control,name)
+  const version=options.version||'local'
+  let stopped=false,busy=0,emptySince=0,late=0,maxMs=0,saved=0
+  const blocked=()=>stopped||existsSync(flag('closed'))
+  function save(profile){
+    try{db.save(game.snapshot(),profile);saved=game.s.tick}
+    catch(e){stopped=true;console.error('Save failed. Stopping simulation.',e.code);throw e}
+  }
+  function drop(id){
+    const ws=clients.get(id)
+    if(!ws)return
+    clients.delete(id);game.disconnect(id)
+    if(!clients.size)emptySince=Date.now()
+    if(!stopped)save()
+    ws.terminate()
+  }
+  function invalidate(filter){
+    for(const [k,s] of sessions)if(filter(s)){sessions.delete(k);drop(s.id)}
+  }
+  function cookie(res,name,value,seconds){
+    res.setHeader('Set-Cookie',name+'='+value+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+seconds+(secure?'; Secure':''))
+  }
+  async function api(req,res,path){
+    insist(req.headers.origin===origin&&req.headers['content-type']==='application/json')
+    let body=''
+    for await(const part of req){body+=part;insist(body.length<2048)}
+    const data=JSON.parse(body),{device,session}=cookies(req)
+    const allowed=()=>db.validDevice(device)
+    if(path==='status')return {approved:allowed(),pilots:allowed()?game.pilots():[],maintenance:blocked(),version}
+    insist(!blocked(),'Maintenance in progress')
+    if(path==='logout'){
+      invalidate(s=>s===sessions.get(session))
+      cookie(res,'session','',0);return {}
+    }
+    if(path==='login'){
+      insist(allowed()&&typeof data.id==='string'&&/^\d{4}$/.test(data.pin)&&typeof data.pin==='string','Check pilot and PIN')
+      limit('device'+device,12);limit('pilot'+data.id,6)
+      const pin=db.pin(data.id)
+      insist(pin&&await check(data.pin,pin)&&allowed()&&!blocked(),'Check pilot and PIN')
+      insist(!clients.has(data.id)&&![...clients.values()].some(ws=>ws.device===device),'Already flying')
+      invalidate(s=>s.id===data.id||s.device===device)
+      const key=token()
+      sessions.set(key,{device,id:data.id,until:Date.now()+8*3600000})
+      cookie(res,'session',key,28800);return {id:data.id}
+    }
+    insist(path==='admin'&&typeof data.password==='string'&&data.password.length>=12,'Parent passphrase required')
+    limit('admin',20)
+    insist(await check(data.password,db.admin)&&!blocked(),'Check parent passphrase')
+    if(data.op==='approve'){
+      insist(!allowed(),'Device approved')
+      const key=token()
+      db.approve(key,label(data.name));cookie(res,'device',key,31536000)
+    }else if(data.op==='revoke'){
+      db.revoke(data.id);invalidate(s=>digest(s.device)===data.id)
+    }else if(data.op==='recover'){
+      game.recover(data.id);save()
+    }else if(['create','reset'].includes(data.op)){
+      insist(typeof data.pin==='string'&&/^\d{4}$/.test(data.pin),'Enter four digits')
+      const pin=await pinHash(data.pin)
+      insist(!blocked())
+      if(data.op==='create'){
+        insist(/^#[0-9a-f]{6}$/i.test(data.color)&&[0,1].includes(data.suit),'Invalid suit')
+        const p=game.create(label(data.name),data.color,data.suit)
+        save({id:p.id,pin})
+      }else{
+        insist(Object.hasOwn(game.s.players,data.id))
+        invalidate(s=>s.id===data.id);save({id:data.id,pin})
+      }
+    }
+    return {devices:db.devices(),pilots:game.pilots(),recoverable:Object.values(game.s.fleet).filter(v=>v.carrier&&!v.owner).map(v=>v.id)}
+  }
+  const http=createServer(async(req,res)=>{
+    res.setHeader('Cache-Control','no-store')
+    res.setHeader('X-Content-Type-Options','nosniff')
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+    try{
+      if(req.url==='/health'&&req.method==='GET'){
+        res.writeHead(stopped?503:200,{'Content-Type':'application/json'})
+        return res.end(JSON.stringify({version,tick:game.s.tick,open:!blocked()}))
+      }
+      insist(req.headers.host===external.host)
+      if(req.method==='POST'&&req.url.startsWith('/api/')){
+        busy++
+        try{
+          const reply=await api(req,res,req.url.slice(5))
+          res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(reply))
+        }finally{busy--}
+        return
+      }
+      const url=req.url.split('?')[0],file=url==='/'?'crew.html':url.slice(1)
+      insist(req.method==='GET'&&(file==='crew.html'||/^(assets|audio|textures|vendor|licenses)\/[a-zA-Z0-9_./-]+$/.test(file))&&!file.includes('..'))
+      const src=join(options.dist||'dist',file),size=statSync(src).size
+      res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream','Content-Length':size})
+      createReadStream(src).on('error',()=>res.destroy()).pipe(res)
+    }catch(e){
+      if(res.headersSent)return res.destroy()
+      res.writeHead(400,{'Content-Type':'application/json'})
+      res.end(JSON.stringify({error:e.code||e instanceof SyntaxError?'Request failed':e.message.slice(0,80)}))
+    }
+  })
+  const wss=new WebSocketServer({noServer:true,maxPayload:2048,perMessageDeflate:false})
+  function sendState(ws,force=false){
+    if(ws.readyState!==1||ws.bufferedAmount>512000)return
+    const f=game.frame(ws.id),p=game.s.planets[f.planet]
+    if(force||ws.planet!==p.id||ws.rev!==p.revision){
+      const {flood,...map}=p
+      f.map=map;f.flood=game.world(p.id).flow?.snapshot()
+      ws.planet=p.id;ws.rev=p.revision
+    }else if(f.tick%40===0){
+      f.hydro=p.hydro
+      if(p.ice.floes.length)f.ice=p.ice
+      if(!p.id&&p.changes.length)f.flood=game.world(0).flow.snapshot()
+    }
+    f.you=ws.id;f.queued=existsSync(flag('pending'))
+    ws.send(JSON.stringify(f))
+  }
+  http.on('upgrade',(req,socket,head)=>{
+    socket.on('error',()=>socket.destroy())
+    const {device,session}=cookies(req),s=sessions.get(session)
+    if(blocked()||req.url!=='/play'||req.headers.origin!==origin||req.headers.host!==external.host||
+       !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
+    wss.handleUpgrade(req,socket,head,ws=>{
+      ws.id=s.id;ws.device=device;ws.alive=true
+      game.connect(s.id);clients.set(s.id,ws);emptySince=0
+      ws.on('pong',()=>{ws.alive=true})
+      ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
+      ws.on('error',()=>ws.terminate())
+      ws.on('message',buf=>{
+        if(clients.get(s.id)!==ws||stopped)return
+        try{
+          limit(s.id,65,1000)
+          const msg=JSON.parse(buf)
+          if(msg.op==='sync')return sendState(ws,true)
+          if(game.action(s.id,msg)){
+            save()
+            for(const other of clients.values())sendState(other)
+          }
+        }catch(e){
+          ws.send(JSON.stringify({error:e instanceof SyntaxError||e instanceof TypeError?'Invalid message':e.message}))
+        }
+      })
+      sendState(ws,true)
+    })
+  })
+  const heartbeat=setInterval(()=>{
+    for(const ws of clients.values())if(!ws.alive)drop(ws.id);else{ws.alive=false;ws.ping()}
+    for(const [key,s] of sessions)if(!clients.has(s.id)&&s.until<Date.now())sessions.delete(key)
+    for(const [key,v] of limits)if(v.until<Date.now())limits.delete(key)
+  },4000)
+  const report=()=>{
+    const file=flag('status.json')
+    writeFileSync(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,
+      at:Date.now(),tick:game.s.tick,saved,maxMs,late,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
+    renameSync(file+'.tmp',file)
+  }
+  let next=performance.now()+50
+  function advance(){
+    if(stopped)return
+    let n=0
+    while(performance.now()>=next&&n++<5){
+      const start=performance.now()
+      if(start-next>50)late++
+      game.step()
+      next+=50
+      if(game.s.tick%2===0)for(const ws of clients.values())sendState(ws)
+      if(game.s.tick%200===0)save()
+      maxMs=Math.max(maxMs,performance.now()-start)
+      if(game.s.tick%20===0)report()
+    }
+  }
+  await new Promise((ok,fail)=>http.once('error',fail).listen(port,options.bind||'127.0.0.1',ok))
+  const clock=setInterval(advance,10)
+  report()
+  return {game,async close(){
+    clearInterval(clock);clearInterval(heartbeat)
+    for(const id of clients.keys())drop(id)
+    await new Promise(ok=>http.close(ok))
+    if(!stopped){save();db.checkpoint();report()}
+    db.close()
+  }}
+}
+async function main(){
+  process.umask(0o077)
+  const env=process.env,port=Number(env.PORT||4190)
+  insist(env.CLOUDBREAK_DATA,'Set CLOUDBREAK_DATA to a private directory')
+  const dir=resolve(env.CLOUDBREAK_DATA)
+  if(process.argv.includes('--init')){
+    insist(env.CLOUDBREAK_ADMIN?.length>=12,'Choose a parent passphrase of at least 12 characters')
+    const db=store(dir,{admin:await pinHash(env.CLOUDBREAK_ADMIN),world:firstWorld()})
+    db.checkpoint();db.close();return
+  }
+  if(process.argv.includes('--check')||process.argv.includes('--backup')){
+    const db=store(dir),g=new Game(db.read())
+    if(process.argv.includes('--backup')){
+      const to=resolve(process.argv[process.argv.indexOf('--backup')+1])
+      mkdirSync(to,{recursive:true,mode:0o700})
+      db.backup(join(to,'family.sqlite'))
+      const copy=store(to)
+      insist(JSON.stringify(copy.read())===JSON.stringify(db.read()),'Backup mismatch')
+      copy.close()
+    }
+    db.close()
+    console.log(JSON.stringify({world:g.s.id,tick:g.s.tick,schema:g.s.schema}))
+    return
+  }
+  const bind=env.CLOUDBREAK_BIND||'127.0.0.1'
+  insist(bind==='127.0.0.1'||env.CLOUDBREAK_ORIGIN?.startsWith('https://'),'Configure internal HTTPS first')
+  const server=await run(dir,port,env.CLOUDBREAK_ORIGIN||'http://127.0.0.1:'+port,
+    {bind,version:env.CLOUDBREAK_VERSION,control:env.CLOUDBREAK_CONTROL})
+  console.log('Cloudbreak listening on port',port)
+  let exiting=false
+  for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{
+    if(exiting)return
+    exiting=true;await server.close()
+  })
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await main()

@@ -1,0 +1,65 @@
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto'
+import { promisify } from 'node:util'
+
+const derive=promisify(scrypt)
+export const token=()=>randomBytes(32).toString('base64url')
+export const digest=value=>createHash('sha256').update(value).digest('hex')
+export async function pinHash(pin,salt=token()){
+  const key=await derive(pin,salt,32,{N:32768,r:8,p:3,maxmem:64*1024*1024})
+  return salt+'.'+key.toString('hex')
+}
+export async function check(value,record){
+  const actual=await pinHash(value,record.split('.')[0])
+  return actual.length===record.length && timingSafeEqual(Buffer.from(actual),Buffer.from(record))
+}
+
+export function store(dir,initial){
+  const file=join(dir,'family.sqlite')
+  if(Boolean(initial)===existsSync(file)) throw Error(initial?'World already exists':'Missing world. Restore the backup or initialise a new directory explicitly.')
+  if(initial) mkdirSync(dir,{recursive:true,mode:0o700})
+  const db=new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000')
+  if(initial) {
+    db.exec(`BEGIN;
+      CREATE TABLE world (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL, checksum TEXT NOT NULL);
+      CREATE TABLE pilots (id TEXT PRIMARY KEY, pin TEXT NOT NULL);
+      CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE meta (admin TEXT NOT NULL);`)
+    db.prepare('INSERT INTO meta VALUES (?)').run(initial.admin)
+    const data=JSON.stringify(initial.world)
+    db.prepare('INSERT INTO world VALUES (1,?,?)').run(data,digest(data))
+    db.exec('COMMIT')
+  }
+  if(db.prepare('PRAGMA quick_check').get().quick_check!=='ok') throw Error('Invalid database')
+  const read=()=>{
+    const saved=db.prepare('SELECT * FROM world WHERE id=1').get()
+    if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
+    const state=JSON.parse(saved.data)
+    if(state.schema!==1||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+    return state
+  }
+  const write=db.prepare('UPDATE world SET data=?, checksum=? WHERE id=1')
+  return {
+    read,admin:db.prepare('SELECT admin FROM meta').get().admin,
+    save(world,profile){
+      const data=JSON.stringify(world)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        if(profile) db.prepare('INSERT INTO pilots VALUES (?,?) ON CONFLICT(id) DO UPDATE SET pin=excluded.pin').run(profile.id,profile.pin)
+        write.run(data,digest(data))
+        db.exec('COMMIT')
+      } catch(error){db.exec('ROLLBACK');throw error}
+    },
+    validDevice:key=>Boolean(key && db.prepare('SELECT 1 FROM devices WHERE id=?').get(digest(key))),
+    devices:()=>db.prepare('SELECT * FROM devices').all(),
+    approve(key,label){db.prepare('INSERT INTO devices VALUES (?,?)').run(digest(key),label)},
+    revoke(id){db.prepare('DELETE FROM devices WHERE id=?').run(id)},
+    pin:id=>db.prepare('SELECT pin FROM pilots WHERE id=?').get(id)?.pin,
+    checkpoint(){db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return read()},
+    backup(path){db.prepare('VACUUM INTO ?').run(path)},
+    close(){db.close()}
+  }
+}

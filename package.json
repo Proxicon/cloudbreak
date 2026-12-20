@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node server/build.mjs",
+    "family": "node dist-server/index.mjs",
+    "test:family": "node --test tests/family-*.test.mjs",
     "start": "node runtime/server.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort",
     "test": "node tests/pack-contours.mjs && node tests/pack.mjs",
@@ -15,7 +17,8 @@
   },
   "dependencies": {
     "@gelatin/engine": "1.7.3",
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/three": "0.187.0",

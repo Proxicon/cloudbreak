@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloudbreak · Home Fleet</title>
+<link href="/src/crew.css" rel="stylesheet">
+</head>
+<body>
+<main id="port">
+  <svg class="sky" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="sun"><stop stop-color="#fffbc5"/><stop offset=".11" stop-color="#ffbe7e"/><stop offset=".48" stop-color="#b96258" stop-opacity=".5"/><stop offset="1" stop-color="#462749" stop-opacity="0"/></radialGradient>
+      <linearGradient id="haze" x2="0" y2="1"><stop stop-color="#06182d"/><stop offset=".48" stop-color="#20577a"/><stop offset=".75" stop-color="#dd9a7f"/><stop offset="1" stop-color="#071e34"/></linearGradient>
+      <radialGradient id="planet" cx=".8" cy=".85" r=".92"><stop stop-color="#ffdcad"/><stop offset=".42" stop-color="#5c99af"/><stop offset=".76" stop-color="#234e70"/><stop offset=".98" stop-color="#163653"/><stop offset="1" stop-color="#9ddade"/></radialGradient>
+      <filter id="clouds"><feTurbulence baseFrequency=".006 .031" numOctaves="5" seed="22"/><feColorMatrix type="saturate" values="0"/></filter>
+      <clipPath id="disc"><circle cx="805" cy="395" r="265"/></clipPath>
+      <pattern id="stars" width="345" height="250" patternUnits="userSpaceOnUse"><path d="M39 14h2m126 74h1m73 92h2m-166 7h2m146-163h1m73 104h1m-169-34h1m-10 91h1m-51-145h1m91 174h1" stroke="#d2f9ff" stroke-width="1.5"/></pattern>
+    </defs>
+    <path fill="url(#haze)" d="M0 0h1600v900H0z"/><path fill="url(#stars)" d="M0 0h1600v430H0z"/>
+    <g transform="rotate(-19 805 395)" fill="none" stroke="#addce4"><ellipse cx="805" cy="395" rx="534" ry="94" opacity=".5"/><ellipse cx="805" cy="395" rx="571" ry="105" stroke-width="6" opacity=".16"/></g>
+    <circle cx="805" cy="395" r="265" fill="url(#planet)"/>
+    <g clip-path="url(#disc)" opacity=".45" style="mix-blend-mode:soft-light"><rect class="storm" filter="url(#clouds)" x="160" width="1300" height="900" transform="rotate(-19 805 395)"/></g>
+    <path d="M300 569a534 94 -19 0 0 1010 -348" stroke="#b7f5ff" opacity=".65" fill="none"/>
+    <circle cx="630" cy="660" r="560" fill="url(#sun)"/>
+    <path d="M0 435l156 8 120 77 75-24 94 60 63-14 140 116 170-63 77 17 126-108 48 14 155-145 109 56 130-24 137-151V900H0" fill="#2a4860" opacity=".55"/>
+    <path d="M0 499l101 18 42 54 103-20 49 23 63 9 32 34 51 11 74 61 130-14 70 15 98-36 60-4 66-42 39 8 133-88 82 17 131-60 176-3v418H0" fill="#1a374c"/>
+    <path d="M0 625l144 35 82 39 68-5 210 52 173 9 130-10 118-43 93-15 141-67 147-36 294-10v326H0" fill="#0a2437"/>
+    <path d="M0 694l130 20 74 42 96-6 112 82 197 68H0M670 900l286-110 83 2 88-57 183-74 290-6v245" fill="#061727"/>
+    <g class="fly"><path d="M696 523l152-56 47-5-26 23-99 26-20 18z" fill="#091c32"/><path d="M704 522l142-58 49-2-115 31-39 24z" fill="#f6d09d"/><path d="M817 477l-65-38 28 1 85 29-26 9-17 57-22 12 8-60" fill="#1c3447"/><path d="M719 516l-127 45 141-41m8-7-99 46 120-44" fill="#93ffef"/></g>
+  </svg>
+  <header><span class="badge">◈</span> HOME FLEET <span class="line"></span> 01 / 07</header>
+  <section class="title"><h1>Cloudbreak</h1><p>Sunrise Coast <b>·</b> Home</p></section>
+  <section id="dock">
+    <form id="entry">
+      <label class="eyebrow">Crew access</label><h2>Choose your pilot</h2>
+      <div id="roster"></div>
+      <label id="code">Pilot PIN<input id="pin" type="password" autocomplete="off" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="• • • •" required></label>
+      <button class="launch" id="join" disabled>Join world <span>↗</span></button>
+      <button class="quiet" type="button" id="manage">Manage pilots &amp; devices</button>
+    </form>
+    <form id="parent" hidden autocomplete="off">
+      <label class="eyebrow">Flight control</label><h2>Family settings</h2>
+      <label>Parent passphrase<input type="password" id="pass" minlength="12" autocomplete="current-password" required></label>
+      <select id="command" aria-label="Manage"><option value="approve">Approve this device</option><option value="create">Create a pilot</option><option value="list">Review pilots and devices</option><option value="reset">Reset pilot PIN</option><option value="revoke">Revoke device</option><option value="recover">Recover shared cargo</option></select>
+      <input id="callsign" maxlength="20" placeholder="Device name" aria-label="Name">
+      <select id="target" aria-label="Select record" hidden></select>
+      <div id="suit" hidden><select id="cut" aria-label="Suit"><option value="0">Atlas · broad armour</option><option value="1">Lyra · fitted armour</option></select><input id="paint" type="color" aria-label="Armour colour" value="#62e3cc"></div>
+      <input id="newpin" type="password" placeholder="New four-digit PIN" aria-label="New PIN" inputmode="numeric" maxlength="4" hidden>
+      <button class="launch">Apply</button><button class="quiet" id="back" type="button">Return to pilots</button>
+      <div id="records"></div>
+    </form>
+    <output id="status" aria-live="polite"></output>
+  </section>
+  <footer><span id="connection">Checking world</span><button class="quiet" id="motion">Pause motion</button></footer>
+</main>
+<aside id="hud" hidden>
+  <div class="flight"><strong id="location"></strong><span id="seat"></span></div>
+  <div id="crew"></div><div id="tags"></div>
+  <div class="reticle">＋</div><div id="notice" role="status"></div>
+  <div id="help"></div><button id="leave">Save &amp; exit</button>
+</aside>
+<section id="wheel" role="dialog" aria-label="Action wheel" hidden>
+  <div id="ring"><div id="hub"></div><div id="options"></div></div>
+  <article><div id="context" class="eyebrow"></div><div id="schematic"></div><h2 id="action"></h2><p id="detail"></p><div id="spec"></div><small>Scroll or point · Enter selects · Esc closes</small></article>
+</section>
+<script type="module" src="/src/crew.js"></script>
+</body></html>

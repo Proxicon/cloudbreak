@@ -136,7 +136,8 @@ for(const i of [2,3]){
  act('KeyK');restore();assert(sea().views&(1<<i));act('KeyP');advance();assert.equal(sea().pilot,-1);assert.equal(sea().craft[i].place,0)
 }
 console.log('Overlap beyond 11 m, blocked at handover, both Titan deployments, view memory and P PASS')
-const world={seed:()=>1,heightAt:()=>-8,water:()=>.6}
+const impacts=[]
+const world={seed:()=>1,heightAt:()=>-8,water:()=>.6,motion:{hit:(...args)=>impacts.push(args)}}
 const A=new V(0,16,0),B=new V(200,-24,0)
 for(const level of [.6,22,9.1,-7.99]){
  const hit=firstContact({...world,water:()=>level},A,B)
@@ -151,6 +152,7 @@ fx.send(v,.82);fx.step(.04,false,false)
 assert.equal(fx.report().flight.length,2);assert.equal(edits,0)
 for(let n=0;n<60;n++)fx.step(.04,true,true)
 assert.equal(fx.report().hits.filter(h=>h.wet).length,2);assert.equal(edits,0)
+assert.equal(impacts.length,2)
 world.water=()=>-1000
 for(const extra of [{protected:()=>true},{},{spread:true},{arc:true,ignite:()=>burns++}]){
  fx.send({...v,...extra,speed:930,target:extra.arc?new V(15,-18,0):B},.82)

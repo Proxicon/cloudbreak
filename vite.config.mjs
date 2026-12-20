@@ -5,7 +5,7 @@ const hasClassic = existsSync(new URL('./public/classic/index.html', import.meta
 export default {
   base: './',
   // Keep hashed worker bundles available for tabs open during an update.
-  build: { emptyOutDir: false },
+  build: { emptyOutDir: false, rollupOptions: {input: {main:'index.html',crew:'crew.html'}} },
   plugins: [{
     name: 'cloudbreak-local-archive',
     transformIndexHtml(html) {

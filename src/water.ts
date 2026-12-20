@@ -237,6 +237,13 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean)
       if(amount)dirtyVolume=true
       return amount
     },
+    receive(saved:Flood){
+      if(!home)return
+      worker?.terminate()
+      worker=undefined;local=undefined;busy=false;packet=undefined
+      state=saved
+      rebuild()
+    },
     spills:()=>spills,
     push,
     step,

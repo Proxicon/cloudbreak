@@ -187,7 +187,7 @@ function cylinder(parent: THREE.Object3D, material: THREE.Material, a: THREE.Vec
 
 import {metal,Ti,Au,carbon,nickel,joint,loft,layer,range,batch as fuse,line,ring,panel} from './forge'
 
-function createVehicle(parent: THREE.Object3D, x: number, z: number, paint: number, trimColor: number) {
+export function createVehicle(parent: THREE.Object3D, x: number, z: number, paint: number, trimColor: number) {
   const root = new THREE.Group();
   const start = p(x, 0.08, z);
   const heading = 0;

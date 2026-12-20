@@ -186,6 +186,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
   }
   return {
     push,step,breach,restore,
+    levelAt(x:number,z:number) {
+      const i=slots.get(cell(x,z))
+      return i===undefined||depth[i]<=0?-Infinity:floor[i]+depth[i]
+    },
     // Signed cubic metres, positive from the surface into a passage.
     exchange(x:number,z:number,request:number){
       const i=slots.get(cell(x,z))

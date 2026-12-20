@@ -1,0 +1,108 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {Game,firstWorld} from '../dist-server/index.mjs'
+import {store,pinHash,token,check} from '../server/storage.mjs'
+function setup(n=3){
+  const game=new Game(firstWorld()),pilots=[]
+  for(let i=0;i<n;i++){
+    const p=game.create('Player '+i,'#73dacf',i%2)
+    game.connect(p.id);pilots.push(p)
+  }
+  const ship=game.s.fleet[pilots[0].id+'-Kestrel']
+  let seq=0
+  const act=(p,op,more={})=>game.action(p.id,{seq:++seq,seat:p.seat,epoch:game.s.fleet[p.seat]?.epoch,op,...more})
+  function step(n){for(let i=0;i<n;i++)game.step()}
+  return {game,pilots,ship,step,act}
+}
+test('one permanent world, explicit creation, fail closed, profile and recovery',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'cloudbreak-save-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  assert.throws(()=>store(dir),/Missing/)
+  const {game,pilots,ship,act,step}=setup(1),[a]=pilots
+  const admin=await pinHash(token()),pin=await pinHash('0035')
+  const db=store(dir,{admin,world:game.snapshot()})
+  assert.throws(()=>store(dir,{admin,world:firstWorld()}),/exists/)
+  act(a,'board',{target:ship.id});step(40);game.disconnect(a.id)
+  db.save(game.snapshot(),{id:a.id,pin})
+  db.checkpoint();db.close()
+  const next=store(dir),g=new Game(next.read())
+  assert.equal(g.s.tick,40);assert.equal(g.s.id,game.s.id)
+  assert.equal(g.s.planets[0].seed,2841)
+  assert.equal(g.s.players[a.id].seat,ship.id)
+  assert.equal(Object.keys(g.s.fleet).length,Object.keys(game.s.fleet).length)
+  assert.ok(await check('0035',next.pin(a.id)))
+  assert.equal(JSON.stringify(g.frame(g.connect(a.id).id)).includes(pin),false)
+  next.close()
+})
+test('wheel holds only its driver, bounded input expires, stale packets rejected',()=>{
+  const {pilots:[a,b],game,step,act,ship}=setup()
+  act(a,'board',{target:ship.id});act(b,'board',{target:ship.id})
+  act(a,'resume');act(a,'input',{move:99,strafe:0,lift:0,yaw:0})
+  act(b,'hold');step(1)
+  assert.equal(ship.z,77-62*.05)
+  assert.throws(()=>act(b,'fire'),/Driver/)
+  assert.throws(()=>game.action(a.id,{seq:1,op:'exit'}),/Old/)
+  act(a,'hold');const z=ship.z;step(55);assert.equal(ship.z,z)
+  act(a,'resume');step(5);assert.equal(ship.z,z)
+  act(a,'input',{move:1,strafe:0,lift:0,yaw:0})
+  step(14);const after=ship.z;step(20);assert.equal(ship.z,after)
+})
+test('14-second reconnect, 15-second takeover, later reconnect cannot seize helm',()=>{
+  const {pilots,game,ship,act,step}=setup(),[a,b,c]=pilots
+  for(const p of pilots)act(p,'board',{target:ship.id})
+  game.disconnect(a.id);step(280);assert.throws(()=>act(b,'take'))
+  game.connect(a.id);assert.equal(ship.driver,a.id)
+  game.disconnect(a.id);step(299);assert.throws(()=>act(b,'take'))
+  step(1);act(b,'take');assert.throws(()=>act(c,'take'))
+  game.connect(a.id);assert.equal(ship.driver,b.id)
+  const {x,z}=ship
+  for(const p of pilots)game.disconnect(p.id)
+  step(600);assert.deepEqual([ship.x,ship.z,ship.driver],[x,z,null])
+})
+test('planet transfers preserve cargo, independent edits, identities and seeds',()=>{
+  const {pilots:[a,b,c],game,ship,act}=setup()
+  act(a,'board',{target:ship.id});act(b,'board',{target:ship.id})
+  assert.throws(()=>act(a,'warp',{planet:2}),/1,500/)
+  ship.y=1600;act(a,'warp',{planet:2})
+  act(c,'build')
+  assert.equal(game.s.planets[0].buildings.length,1)
+  assert.equal(game.frame(a.id).pilots.length,2)
+  const other=game.s.fleet[c.id+'-Kestrel']
+  act(c,'board',{target:other.id});other.y=1900;act(c,'warp',{planet:2})
+  assert.notEqual(other.x,ship.x)
+  const seed=game.s.planets[2].seed
+  for(const id of [1,3,4,5,6,0,2]){
+    ship.y=1700;act(a,'warp',{planet:id})
+    assert.equal(b.planet,id);assert.equal(c.planet,2)
+    assert.equal(Object.values(game.s.fleet).filter(v=>v.carrier===ship.id&&v.planet===id).length,3)
+  }
+  const next=new Game(structuredClone(game.snapshot()))
+  assert.equal(next.s.planets[2].seed,seed);assert.equal(next.s.planets[0].buildings.length,1)
+  assert.equal(next.s.players[b.id].planet,2)
+})
+test('seabed penetrates ice, calving and flood simulation continue with no clients',()=>{
+  const {game,pilots:[a],step}=setup(1)
+  game.s.planets[2]={...structuredClone(game.s.planets[0]),id:2,seed:-40005532,hydro:undefined}
+  const g=new Game(structuredClone(game.snapshot())),w=g.world(2),z=650
+  let x=10
+  while(x<8000&&(w.floor(x,z)<1||w.terrain.height(x,z)>-60))x+=5
+  assert.ok(x<8000)
+  const bed=w.terrain.height(x,z)
+  const bomb={x,z,planet:2,y:w.floor(x,z)+1,velocity:28,power:70,mode:'seabed',id:1}
+  g.s.bombs.push(bomb);g.step()
+  assert.equal(bomb.sub,true);assert.equal(w.terrain.height(x,z),bed)
+  for(let i=0;i<600;i++)g.step()
+  assert.equal(g.s.bombs.length,0)
+  assert.ok(w.terrain.height(x,z)<bed)
+  const home=g.world(0)
+  home.dig(0,3760,50,12)
+  const copy=new Game(structuredClone(g.snapshot()))
+  g.connect(a.id)
+  for(let i=0;i<240;i++){g.step();copy.step()}
+  assert.deepEqual(copy.snapshot().planets[0].flood,g.snapshot().planets[0].flood)
+  assert.deepEqual(copy.snapshot().planets[2].ice,g.snapshot().planets[2].ice)
+  assert.ok(home.p.flood.ticks>0)
+})

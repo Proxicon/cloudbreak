@@ -2,10 +2,11 @@ import * as T from 'three'
 import {piece,group} from './models'
 import {Ti,Au,carbon,nickel,joint,windowBlue,line,panel,ring,oval,batch,layer} from './forge'
 const V=T.Vector3
-export function explorer(scene:T.Scene){
+export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:number}){
+ const paint=pilot?Number.parseInt(pilot.color.slice(1),16):Ti
  const body=group(scene),suit=group(body),head=group(suit)
  body.name='Scout • explorer'
- const white=Ti,black=joint,orange=Au,blue=nickel,
+ const white=paint,black=joint,orange=Au,blue=nickel,
  ball=new T.SphereGeometry(1,28,18),shaft=new T.CylinderGeometry(.82,1.02,1,16)
  piece(suit,blue,0,.28,0,.29,.37,.2,ball)
  oval(suit,carbon,0,.018,0,.274,.19,.197)
@@ -15,7 +16,8 @@ export function explorer(scene:T.Scene){
  for(const k of [-1,1]){
   line(suit,carbon,[[k*.2,.494,-.165],[k*.217,.545,.045],[k*.163,.474,.232],[k*.143,.304,.226]],.029)
   line(suit,Au,[[k*.168,.517,.055],[k*.126,.488,.247],[k*.081,.349,.232]],.013)
-  oval(suit,Ti,k*.29,.419,.021,.154,.136,.184)
+  oval(suit,white,k*.29,.419,.021,pilot?.suit?.117:.164,.136,.184)
+  panel(suit,carbon,k*.25,.413,-.13,.113,.158,.085,.035).rotation.z=k*.22
   panel(suit,nickel,k*.25,.089,.059,.119,.155,.165)
  }
  for(let j=0;j<3;j++)panel(suit,carbon,0,.154-j*.058,.173,.37,.044,.062)
@@ -33,9 +35,14 @@ export function explorer(scene:T.Scene){
   piece(head,blue,.31*side,.82,0,.06,.126,.12,ball)
   const links=[nickel,white,carbon,nickel].map((c,i)=>{
    const g=layer(body)
-   piece(g,c,0,0,0,1,1,1,shaft)
-   for(const [y,r] of [[-.36,1.05],[.19,.97],[.34,.94]])piece(g,y<0?Au:joint,0,y,0,r,.043,r,shaft)
-   if(i!==2)oval(g,Ti,side*.35,-.03,.58,.7,.37,.55)
+   // A dark flexible core and a tapered wrap leave the elbow and knee clear.
+   oval(g,joint,0,0,0,.79,.53,.78)
+   const shell=new T.LatheGeometry([[-.37,.66],[-.32,.85],[.08,1],[.28,1.03],[.34,.8]]
+     .map(([y,r])=>new T.Vector2(r,y)),14,.22,Math.PI*1.72)
+   const plate=piece(g,i===2?nickel:i===0?c:white,0,0,0,1,1,1,shell)
+   plate.rotation.y=side*.48
+   oval(g,i===2?white:Ti,side*.33,.11,.57,.71,.29,.57)
+   panel(g,Au,0,-.18,.87,.68,.054,.21,.022)
    batch(g)
    return g
   })
@@ -56,6 +63,12 @@ export function explorer(scene:T.Scene){
   piece(suit,white,k*.21,.25,-.32,.084,.39,.094,shaft)
   piece(suit,0x58fff7,k*.21,.046,-.32,.08,.045,.086,shaft,true)
  }
+ if(pilot){
+  if(pilot.suit)suit.scale.set(.88,1,.94)
+  panel(suit,carbon,0,.33,-.36,.31,.19,.028,.014)
+  for(let n=0;n<4;n++)panel(suit,(pilot.mark-1)&(1<<n)?Au:paint,(n-1.5)*.068,.33,-.381,.043,.116,.021,.01)
+  for(const side of [-1,1])panel(head,paint,.307*side,.83,-.044,.059,.196,.196,.03)
+ }
  batch(suit);batch(head)
  const mirror=body.clone()
  mirror.name='Scout • water reflection';scene.add(mirror)
@@ -65,7 +78,7 @@ export function explorer(scene:T.Scene){
  const up=new V(0,1,0),axis=new V()
  let clock=0
  return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false)=>{
-  body.visible=onFoot||!!atv;head.visible=!!atv;mirror.visible=false
+  body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot;mirror.visible=false
   if(!onFoot&&!atv)return
   clock+=dt
   body.position.copy(atv?atv.position:p);body.rotation.y=atv?atv.rotation.y:yaw+Math.PI
