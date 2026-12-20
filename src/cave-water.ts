@@ -1,0 +1,190 @@
+import type {Module} from './habitat'
+import type {TerrainData} from './terrain-data'
+import type {VoidCell} from './caverns'
+
+export type Exchange=(x:number,z:number,request:number)=>number
+const dry=-10000, eps=1e-7
+const dirs=[[0,-1],[-1,0],[0,1],[1,0]]
+// Save coordinates are integer cell indices in (-80000,80000). This
+// packing is exact in a JS number, including one extra neighbour cell.
+export const cellId=(x:number,y:number,z:number)=>(x*160001+z)*160001+y
+const edge=(x:number,y:number,z:number,axis:number)=>[x,y,z,axis].join()
+
+// Label the positive face of each 4 m cell whose centre-to-centre segment
+// crosses a solid panel. Exact ties belong to the cell on the positive side.
+function walls(parts:Module[]){
+  const blocked=new Set<string>()
+  for(const m of parts){
+    if(!m.hp||m.open||[3,7,8,9].includes(m.k))continue
+    const cap=m.k===0||m.k===2
+    const [dx,dz]=dirs[m.r]
+    const axis=cap?1:dx?0:2
+    const centre=[m.x+(cap?0:6*dx),m.y+(cap?(m.k===2?6:0):3),m.z+(cap?0:6*dz)]
+    const lo=centre.map((c,i)=>Math.ceil((c-2-(i===axis?0:i===1?3:6))/4)-(i===axis?1:0))
+    const hi=centre.map((c,i)=>Math.ceil((c-2+(i===axis?0:i===1?3:6))/4))
+    for(let x=lo[0];x<hi[0];x++)for(let y=lo[1];y<hi[1];y++)for(let z=lo[2];z<hi[2];z++)blocked.add(edge(x,y,z,axis))
+  }
+  return blocked
+}
+
+export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
+  const blocked=walls(parts),neighbors:number[][]=[]
+  const index=new Map<number,number>(),outlets=new Set<number>()
+  const beds:number[]=[],source:number[]=[]
+  const heights=new Map<number,number>()
+  let parent=new Int32Array(list.length),active=new Int32Array(list.length)
+  let settled=false, surfaceExchange:Exchange|undefined
+  function connect(i:number){
+    const [x,y,z]=list[i]
+    index.set(cellId(x,y,z),i)
+    source[i]=dry
+    neighbors.push([])
+    const col=x*160001+z
+    const h=beds[i]=heights.get(col)??land.height(x*4+2,z*4+2)
+    heights.set(col,h)
+    if((y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))outlets.add(i)
+    for(let a=0;a<3;a++)for(let d=-1;d<=1;d+=2){
+      const u=x+(a===0?d:0),v=y+(a===1?d:0),w=z+(a===2?d:0)
+      const j=index.get(cellId(u,v,w))
+      if(j===undefined||j===i)continue
+      if(blocked.size&&blocked.has(d>0?edge(x,y,z,a):edge(u,v,w,a)))continue
+      neighbors[i].push(j);neighbors[j].push(i)
+    }
+  }
+  for(let i=0;i<list.length;i++)connect(i)
+  // A drill adds voids without changing any existing terrain heights.
+  // Rebuild from scratch only for surface deformation or a changed panel.
+  function append(c:VoidCell){
+    const i=list.push(c)-1
+    if(i>=parent.length){
+      const size=Math.max(64,list.length*2)
+      parent=new Int32Array(size);active=new Int32Array(size)
+    }
+    connect(i)
+    settled=false
+  }
+  function root(i:number){
+    while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}
+    return i
+  }
+  // Volume in metres of head across one 16 m² cell. A full cell may
+  // transmit pressure above its ceiling without storing extra liquid.
+  function tick(lake:(x:number,z:number)=>number,exchange?:Exchange){
+    surfaceExchange=exchange
+    for(const i of outlets){
+      const [x,,z]=list[i],h=lake(x*4+2,z*4+2)
+      if(source[i]!==h){source[i]=h;settled=false}
+    }
+    if(settled)return false
+    // Only flooded cells, submerged mouths and their immediate frontier
+    // participate. Dry rock galleries must not allocate one basin per cell.
+    parent.fill(-1)
+    let count=0
+    for(let i=0;i<list.length;i++){
+      const h=list[i][3]
+      const empty=h<=list[i][1]*4
+      if(empty&&source[i]<=beds[i])continue
+      if(parent[i]<0){parent[i]=i;active[count++]=i}
+      if(empty)continue
+      for(const j of neighbors[i]){
+        if(h<=list[j][1]*4+eps)continue
+        if(parent[j]<0){parent[j]=j;active[count++]=j}
+        const a=root(i),b=root(j)
+        if(a!==b)parent[a]=b
+      }
+    }
+    const groups=new Map<number,number[]>()
+    for(let n=0;n<count;n++){
+      const i=active[n],r=root(i)
+      if(!groups.has(r))groups.set(r,[])
+      groups.get(r)!.push(i)
+    }
+    settled=true
+    for(const ids of groups.values()){
+      let volume=0,head=dry,inlets=0,drain=Infinity,vents=0
+      const levels=new Map<number,number>()
+      for(const i of ids){
+        const [,y,,h]=list[i],floor=y*4
+        volume+=Math.max(0,Math.min(4,h-floor))
+        levels.set(floor,(levels.get(floor)??0)+1)
+        if(source[i]>Math.max(beds[i],floor)){head=Math.max(head,source[i]);inlets++}
+        if(outlets.has(i)&&h>Math.max(beds[i],source[i])+eps){drain=Math.min(drain,Math.max(beds[i],source[i]));vents++}
+      }
+      const capacity=(top:number)=>{
+        let sum=0
+        for(const [floor,count] of levels)sum+=count*Math.max(0,Math.min(4,top-floor))
+        return sum
+      }
+      // A submerged opening admits up to 28.8 m³ per tick. Exposed
+      // openings drain down to their sill. A sealed pocket retains its water.
+      if(exchange&&(inlets||vents)){
+        const ceiling=inlets?capacity(head):0,minimum=vents?capacity(drain):Infinity
+        for(const i of ids){
+          if(!outlets.has(i))continue
+          const [x,y,z]=list[i],sill=Math.max(beds[i],y*4)
+          const q=source[i]>sill&&volume<ceiling?Math.min(1.8,ceiling-volume):
+            volume>minimum&&Math.max(source[i],sill)<=drain?Math.max(-1.8,minimum-volume):0
+          if(q)volume+=exchange(x*4+2,z*4+2,q*16)/16
+        }
+      }else{
+        if(inlets)volume=Math.max(volume,Math.min(volume+1.8*inlets,capacity(head)))
+        if(vents)volume=Math.min(volume,Math.max(volume-1.8*vents,capacity(drain)))
+      }
+      const pressurized=inlets&&volume>=capacity(head)-eps
+      let surface=dry
+      for(const [floor,count] of [...levels].sort(([a],[b])=>a-b)){
+        if(volume<=eps)break
+        surface=floor+Math.min(4,volume/count)
+        volume-=4*count
+      }
+      if(surface!==dry&&head>surface&&pressurized)surface=Math.min(head,drain)
+      for(const i of ids){
+        const c=list[i],next=surface>c[1]*4+eps?surface:dry
+        if(Math.abs(next-c[3])>eps){c[3]=next;settled=false}
+      }
+    }
+    return !settled
+  }
+  // A pump transfers actual volume. Never count pressure head above a cell
+  // ceiling as stored water. The next tick redistributes the changed volume.
+  function transfer(x:number,y:number,z:number,request:number){
+    const i=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
+    if(i===undefined)return undefined
+    const c=list[i],base=c[1]*4
+    const volume=Math.min(4,Math.max(0,c[3]-base))*16
+    const moved=Math.min(volume,Math.max(volume-64,request))
+    if(moved){c[3]=volume===moved?dry:base+(volume-moved)/16;settled=false}
+    if(request>=moved)return moved
+    // Displace water through a saturated passage, respecting blocked faces.
+    // A closed, completely full cavity has nowhere to discharge.
+    const queue=[i],visited=new Set(queue)
+    let total=moved
+    for(const j of queue){
+      if(outlets.has(j)){
+        const [u,,v]=list[j],rest=request-total
+        total+=surfaceExchange?surfaceExchange(4*u+2,4*v+2,rest):rest
+        if(total<=request+eps)break
+      }
+      for(const k of neighbors[j]){
+        if(visited.has(k))continue
+        visited.add(k)
+        const t=list[k],floor=t[1]*4,level=Math.max(t[3],floor)
+        if(level<floor+4){
+          const add=Math.min((floor+4-level)*16,total-request)
+          t[3]=level+add/16;total-=add;settled=false
+          if(total<=request+eps)return total
+        }
+        queue.push(k)
+      }
+    }
+    return total
+  }
+  return {transfer,tick,neighbors,outlets,append,at:(x:number,y:number,z:number)=>{
+    const i=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
+    return i===undefined?undefined:list[i][3]
+  }}
+}
+
+export function signature(parts:Module[]){
+  return parts.map(m=>[m.x,m.y,m.z,m.r,m.k,m.hp,+m.open].join()).join('|')
+}

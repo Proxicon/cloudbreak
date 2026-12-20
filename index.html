@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#10252a">
+  <link rel="icon" href="data:,">
+  <title>Gelatin · Cloudbreak Ford</title>
+</head>
+<body>
+  <main id="world" aria-label="Cloudbreak Works game">
+    <div id="canvas-host"></div>
+    <header class="topbar">
+      <div class="signature"><span class="mark" aria-hidden="true"></span><div>Cloudbreak <span>Ford</span></div></div>
+      <div class="compass" aria-hidden="true"><span>W</span><span id="heading">N</span><span>E</span></div>
+      <div class="toolbar">
+        <button id="time-button" aria-label="Open sky settings"><span class="sun-icon" aria-hidden="true">☀</span><span id="clock">16:10</span></button>
+        <button id="settings-button" aria-label="Pause and open settings">Settings</button>
+      </div>
+    </header>
+
+    <section id="start" class="intro" aria-labelledby="game-title">
+      <div class="intro-place">GELATIN · BEACON FALLS</div>
+      <h1 id="game-title">Cloudbreak Ford</h1>
+      <p>Follow three mountain rivers to Beacon Reservoir. Blast a channel through the bank or climb to 1,500 m to meet Meridian.</p>
+      <div class="intro-actions">
+        <button class="primary" id="play" disabled>Loading valley…</button>
+        <button class="quiet" hidden id="fly-falls">Fly to the falls</button>
+        <button class="quiet" id="intro-settings" disabled>Controls and sky</button>
+      </div>
+    </section>
+
+    <aside id="voyage" hidden></aside>
+    <section id="ocean-book" role="dialog" aria-labelledby="book-title" hidden>
+      <button id="book-close" type="button">Close ×</button>
+      <div id="book-content"></div>
+    </section>
+    <div id="cockpit" hidden><div id="sonar"></div><div id="cargo-display"></div><div id="scan-ring" hidden></div></div>
+    <div id="waypoint" class="waypoint" hidden><span class="waypoint-pin" aria-hidden="true">◆</span><span id="waypoint-label">Garage</span></div>
+    <div id="reticle" class="reticle" aria-hidden="true" hidden></div>
+    <div id="flash" class="flash" aria-hidden="true"></div>
+    <div id="interaction" class="interaction" hidden><kbd>E</kbd><button id="interact-button">Interact</button></div>
+    <aside id="expedition"><canvas id="minimap" width="160" height="148" aria-label="World map: gold home, turquoise fortress, white player"></canvas><div id="travel-status"></div><div id="save-status">Preparing saved world…</div></aside><div id="notice" class="notice" aria-live="polite"></div>
+
+    <div id="build-panel" class="build-panel" hidden>
+      <div class="panel-title">Build kit</div>
+      <div class="build-items" aria-label="Choose a piece">
+        <button type="button" data-piece="ramp"><kbd>1</kbd> Ramp</button>
+        <button type="button" data-piece="lookout"><kbd>2</kbd> Platform</button>
+        <button type="button" data-piece="lamp"><kbd>3</kbd> Lamp</button>
+      </div>
+      <p id="placement">Point at the build yard.</p>
+      <div class="build-actions"><button id="rotate-button"><kbd>R</kbd> Rotate</button><button id="undo-button"><kbd>Z</kbd> Undo</button><button id="remove-button"><kbd>X</kbd> Remove</button></div>
+    </div>
+
+    <footer class="hud">
+      <div id="mode-block" class="hud-block" hidden>
+        <div class="hud-title" id="mode-title">Explore</div>
+        <div id="key-guide" class="key-guide"></div>
+      </div>
+      <div class="hud-block world-status">
+        <div class="hud-title" id="region">Juniper Basin</div>
+        <div><span id="seed-readout"></span><span id="impact-readout"></span></div>
+      </div>
+    </footer>
+
+    <dialog id="menu" aria-labelledby="menu-title">
+      <div class="dialog-head"><h2 id="menu-title">Back at base</h2><button id="menu-close" aria-label="Close settings">×</button></div>
+      <div class="settings">
+        <section aria-labelledby="sky-title">
+          <h3 id="sky-title">Sky</h3>
+          <label for="time">Time <output id="time-output" for="time">16:10</output></label>
+          <input type="range" id="time" min="0" max="23.99" step="0.01" value="16.17">
+          <div class="row"><button data-hour="12">Day</button><button data-hour="18.35">Sunset</button><button data-hour="23">Night</button></div>
+          <label class="toggle"><input type="checkbox" id="run-clock" checked> Advance the sky clock</label>
+          <h3>Performance</h3>
+          <div class="graphics-info">
+            <strong id="graphics-device"></strong>
+            <span id="graphics-status"></span>
+            <span id="graphics-detail"></span>
+          </div>
+        </section>
+        <section aria-labelledby="controls-title">
+          <h3 id="controls-title">Controls and display</h3>
+          <label class="select-label" for="quality">Graphics <select id="quality"><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option><option value="ultra">Ultra • adaptive</option></select></label>
+          <label for="fog">Fog density <output id="fog-level"></output></label>
+<input type="range" id="fog" min="0" max="100" step="5">
+<label for="sensitivity">Mouse sensitivity</label>
+          <input type="range" id="sensitivity" min="0.4" max="2" step="0.1" value="1">
+          <label for="volume">Master volume <output id="mix-master" for="volume"></output> · M to mute</label>
+          <input type="range" id="volume" min="0" max="1" step="0.05" value="0.4">
+          <label class="toggle"><input type="checkbox" id="drag-look"> Drag to look · right drag, left fire</label>
+          <label class="toggle"><input type="checkbox" id="reduce-flash"> Reduce flashes</label>
+          <label class="toggle"><input type="checkbox" id="reduce-motion"> Reduce camera shake</label>
+        </section>
+      </div>
+      <details id="mixer">
+        <summary>Audio mixer</summary>
+        <div id="mix-levels"></div>
+        <button type="button" id="reset-mix">Reset cinematic mix</button>
+      </details>
+      <div class="row"><button id="export-classic">Export original 5.2</button><button id="load-classic">Play original 5.2</button><button id="export-save">Export playground</button><button id="import-save">Import playground</button><button id="restore-save">Restore previous playground</button><button id="recover-fortress">Recover fortress</button><input id="save-file" type="file" accept=".json" hidden></div><div class="dialog-actions">
+        <button id="reset">Reset this valley</button><button id="regenerate">New playground</button><button id="resume" class="primary">Resume</button>
+      </div>
+      <div id="confirm-reset" class="confirm" hidden>
+        <p id="confirm-text"></p>
+        <div class="row"><button id="cancel-reset">Keep playing</button><button id="apply-reset" class="primary">Continue</button></div>
+      </div>
+      <p class="help">Tab fleet · N journal · J jetpack · H transport · X cancel transfer · K cockpit · Hold left for plasma · Right drag to look · Right click to drop plasma in flight · P park · U sluices · I breach · O pump · E interact · C summon ship · Y rescue · 1 laser · 2 deploy pad · X pack pad · On board use Space to lift off, Q to descend and L to land. At 1,500 m press M to dock the small ship or T for warp. E at a lift changes decks. On the bridge press R to recall the fortress, T to warp or G for the hangar. Use L for fortress docking or landing. Sail close and press H to recover Anchor. In the train press M for autopilot.</p>
+    </dialog>
+    <div id="render-error" class="render-error" role="alert" hidden></div>
+  </main>
+  <div id="encounter" hidden></div><div id="guide-pin" hidden></div><aside id="routes" hidden></aside><script type="module" src="/src/main.ts"></script>
+</body>
+</html>

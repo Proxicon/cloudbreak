@@ -1,0 +1,378 @@
+import {icePack,type IceState} from './pack'
+import {amplitude,crest} from './swell'
+import {sound} from './audio'
+import {surfaceMotion} from './surface-motion'
+import {frontier} from './frontier'
+import {orbitalSurface} from './planet-lod'
+import {habitat,type Module} from './habitat'
+import {caverns,type VoidCell} from './caverns'
+import {homeRegion,advance,radii} from './globe'
+import {setGlobe} from './projection'
+import {bendSurface} from './projection'
+import {MeshStandardNodeMaterial} from 'three/webgpu'
+import {distantCanopy} from './canopy'
+import {islandGroves} from './coast'
+import {mountainFlow} from './headwaters'
+import {ravine} from './ravine'
+import {lakeWidth} from './terrain-data'
+import {breeze,trunk,crown,grass,stone,swallow} from './growth'
+import {riverSkin} from './river-skin';
+import {planet,surfaceColor,track} from './terrain-data';
+import * as THREE from 'three';
+import {spillMap} from './floodplain'
+import {level,newSea,breach,wave} from './tides'
+import {damX,damZ} from './terrain-data'
+import {waterways} from './water';
+import type {Flood} from './flow';
+import {createValley} from './valley';
+import {TerrainData,terrainMesh,LIMITS,shore,key,hash,biome,riverX,type Edits} from './terrain-data';
+type Chunk={group:THREE.Group;mesh:THREE.Mesh;step:number;cx:number;cz:number};
+type MeshData=ReturnType<typeof terrainMesh>&{cx:number;cz:number;step:number;generation:number};
+// Shared asymmetric branch whorls give each pine a broken silhouette.
+function pine(){
+  const points:number[]=[];
+  for(let tier=0;tier<4;tier++){
+    const y=-4.3+tier*2.02,r=4-tier*.7;
+    const ring=Array.from({length:9},(_,i)=>{
+      const a=i*Math.PI*2/9+tier*1.68;
+      const reach=r*(.68+.42*hash(i,tier,901));
+      return [Math.cos(a)*reach,y+hash(i,tier,321)*1.4,Math.sin(a)*reach];
+    });
+    for(let i=0;i<9;i++){
+      const a=ring[i],b=ring[(i+1)%9],u=(a[0]+b[0])*.5,v=(a[2]+b[2])*.5
+      const tip=[u*1.23,y-.22+hash(i,53,tier),v*1.23],neck=[u*.52,y+2.28,v*.52]
+      points.push(...a,...neck,...tip,...tip,...neck,...b,...a,.23*tier,y+4.2,-.12*tier,...b)
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.computeVertexNormals();
+  return g;
+}
+export function createWorld(scene:THREE.Scene,seed:number,modern=false) {
+  const original=createValley(scene,seed),ground=new THREE.Group(); ground.name='Streamed 256-region world';scene.add(ground);
+  original.ground.visible=false;const scatter=scene.getObjectByName('Ground scatter and saltbush');if(scatter)scatter.visible=false;
+  const sky=scene.getObjectByName('Clouds, canyon haze and sky')!;
+  const sun=sky.children.find(o=>o instanceof THREE.DirectionalLight&&o.castShadow) as THREE.DirectionalLight;
+  scene.add(sun.target);
+  function home(){const values=new Float32Array(289*265);for(let z=0;z<=264;z++)for(let x=0;x<=288;x++)values[z*289+x]=original.heightAt(-576+x*4,-672+z*4);return values;}
+  let data=new TerrainData(seed,home()),generation=0,edits=0,busy=false,paused=false,horizonDirty=true;
+  const distant=orbitalSurface(scene)
+    const baseworks=habitat(scene)
+    const bare=caverns(scene,()=>data,water,baseworks.save)
+    const ice=icePack(scene,()=>data,(x,z,r)=>{
+      motion.hit(x,.6,z,Math.min(7,.45+r*.091))
+      if(r>=10)sound.play('debris','environment',.71,r>30?.76:1.17,{x,z},660,.14)
+      else sound.play('paddle','environment',.32,.81,{x,z},95)
+    })
+    const caves={...bare,
+      floor:(x:number,z:number,y:number)=>Math.max(bare.floor(x,z,y),y>=ice.bottom?ice.top(x,z):-Infinity),
+      roof:(x:number,y:number,z:number)=>Math.min(bare.roof(x,y,z),y<ice.bottom&&ice.top(x,z)>ice.bottom?ice.bottom:Infinity),
+      solid:(x:number,y:number,z:number)=>bare.solid(x,y,z)||ice.solid(x,y,z)
+    }
+    let cleared=new Set<string>();
+  let coastRevision=0
+  const chunks=new Map<string,Chunk>(),want=new Map<string,{cx:number;cz:number;step:number}>();
+  const terrainMat=new (modern?MeshStandardNodeMaterial:THREE.MeshStandardMaterial)({vertexColors:true,roughness:.95,map:((original.ground.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).map});
+  terrainMat.userData.surface=1
+  bendSurface(terrainMat)
+  const leafWind=breeze(modern,0x52784a,.38,-4,9,1.42),meadow=breeze(modern,0x82904e,.24,0,1.3,2.34)
+  const trunkGeo=trunk(),leafGeo=pine(),rockGeo=stone()
+  const trunkMat=new THREE.MeshStandardMaterial({color:'#645344',roughness:1}),leafMat=leafWind.mat,rockMat=new THREE.MeshStandardMaterial({color:'#7e8576',roughness:1})
+  const grassGeo=grass(6),grassMat=meadow.mat,crownGeo=crown()
+  // Bake ambient shading into the shared vegetation meshes once.
+  function grade(geometry:THREE.BufferGeometry,low:string,high:string){
+    const p=geometry.getAttribute('position');
+    geometry.computeBoundingBox();
+    const {min,max}=geometry.boundingBox!;
+    const colors=new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+    const base=new THREE.Color(low),tip=new THREE.Color(high),shade=new THREE.Color();
+    for(let i=0;i<p.count;i++){
+      shade.copy(base).lerp(tip,(p.getY(i)-min.y)/(max.y-min.y));
+      colors.setXYZ(i,shade.r,shade.g,shade.b);
+    }
+    geometry.setAttribute('color',colors);
+  }
+  grade(grassGeo,'#827051','#fff2b4');
+  grade(crownGeo,'#727882','#eeffc4');
+  grade(leafGeo,'#8d8994','#f3ffbd');
+  grade(rockGeo,'#88715c','#ffe5bf');
+  grassMat.vertexColors=leafMat.vertexColors=rockMat.vertexColors=true;
+  const dummy=new THREE.Object3D();
+  const horizonGeometry=new THREE.PlaneGeometry(6144,6144,192,192);horizonGeometry.rotateX(-Math.PI/2);
+  // Streaming removes triangles from the draw list. Compute lighting on the
+  // full grid so uncovered vertices already have valid normals on the next frame.
+  const fullGrid=horizonGeometry.index!.array.slice()
+  function lightHorizon(){
+    horizonGeometry.index!.array.set(fullGrid)
+    horizonGeometry.computeVertexNormals()
+    horizonGeometry.computeBoundingSphere()
+    horizonDirty=true
+    maskHorizon()
+  }
+  const huv=horizonGeometry.getAttribute('uv'),hp=horizonGeometry.getAttribute('position')
+  // Full 32 m cells cover all streamed chunks even just before recentering.
+  // Coarser rings extend past the most distant visible orbital tangent.
+  const stretch=(a:number)=>{
+    const ring=Math.max(0,(Math.abs(a)-1536)/32)
+    // Power-of-two strides keep the far relief anchored when streaming.
+    const extra=Math.min(12,ring)*32+Math.min(8,Math.max(0,ring-12))*96+
+      Math.min(8,Math.max(0,ring-20))*224+Math.max(0,ring-28)**2*313
+    return a+Math.sign(a)*extra
+  }
+  for(let i=0;i<hp.count;i++){hp.setX(i,stretch(hp.getX(i)));hp.setZ(i,stretch(hp.getZ(i)))}
+  for(let i=0;i<hp.count;i++)huv.setXY(i,hp.getX(i)/12,hp.getZ(i)/12)
+  const horizonColors=new Float32Array(hp.count*3);horizonGeometry.setAttribute('color',new THREE.BufferAttribute(horizonColors,3));
+  const horizon=new THREE.Mesh(horizonGeometry,terrainMat);horizon.receiveShadow=false;scene.add(horizon);
+  let hx=0,hz=0;
+  function refreshHorizon(){
+   const id=planet(data.seed),R=radii[id];setGlobe(id)
+   const p=hp
+   for(let i=0;i<p.count;i++){
+    const x=hx+p.getX(i),z=hz+p.getZ(i)
+    const r2=hp.getX(i)**2+hp.getZ(i)**2
+    const far=r2>3000**2
+    const at=far?advance(hx,hz,hp.getX(i),hp.getZ(i),R):{x,z}
+    const bed=data.vertex(Math.round(at.x/4),Math.round(at.z/4))
+    const sea=(id===2||id===6||(!id&&(!homeRegion(at.x,at.z)||at.z>shore(at.x)-26)))&&bed<.6
+    // The wide water grid has longer chords than the terrain mesh. A
+    // second surface at sea level clips through those chords in bands.
+    const wide=id===2||id===6||Math.abs(hx)>8150||Math.abs(hz)>7300
+    p.setY(i,sea&&!wide ? .46 : bed-.3)
+    const region=homeRegion(at.x,at.z)?biome(at.x,at.z):'Grasslands',t=THREE.MathUtils.clamp(p.getY(i)/120,0,1)
+    const rgb=sea?[.026,.22,.32]:planet(data.seed)?surfaceColor(planet(data.seed),p.getY(i)):region==='Desert valley'?[.63+t*.14,.4+t*.19,.24+t*.16]:region==='Riverlands'?[.25,.3,.22]:[.24+t*.3,.34+t*.17,.16+t*.18]
+    const tint=.82+.16*hash(x,z,data.seed)
+    for(let k=0;k<3;k++)horizonColors[i*3+k]=rgb[k]*tint
+   }
+   p.needsUpdate=true;horizonGeometry.getAttribute('color').needsUpdate=true;lightHorizon()
+  }
+  function maskHorizon(){
+    if(!horizonDirty)return
+    horizonDirty=false
+    const index=horizonGeometry.index!,stride=horizonGeometry.parameters.widthSegments+1
+    let count=0
+    for(let z=0;z<stride-1;z++)for(let x=0;x<stride-1;x++){
+      const a=z*stride+x
+      const wx=hx+hp.getX(a),wz=hz+hp.getZ(a)
+      if(Math.abs(wx-hx)<=1536&&Math.abs(wz-hz)<=1536&&chunks.has(key(Math.floor(wx/128),Math.floor(wz/128))))continue
+      for(let i=0;i<6;i++)index.setX(count++,fullGrid[6*(a-z)+i])
+    }
+    index.needsUpdate=true;horizonGeometry.setDrawRange(0,count)
+  }
+  refreshHorizon();
+  let worker=new Worker(new URL('./terrain-worker.ts',import.meta.url),{type:'module'});
+  let result:MeshData|null=null;
+  const initWorker=()=>worker.postMessage({type:'init',seed:data.seed,home:data.home});initWorker();
+  worker.onmessage=e=>{busy=false;if(e.data.generation===generation)result=e.data;};
+  worker.onerror=e=>{console.error('Terrain worker',e.message);busy=false;};
+  function dummyMatrix(){dummy.updateMatrix();return dummy.matrix;}
+  const trees=distantCanopy(scene,modern)
+  const grove=islandGroves(),wilds=frontier()
+  function vegetation(chunk:Chunk) {
+    if(!homeRegion(chunk.cx*128+64,chunk.cz*128+64)||planet(data.seed)&&Math.max(Math.abs(chunk.cx),Math.abs(chunk.cz))>16){
+      wilds.populate(chunk.group,chunk.cx,chunk.cz,chunk.step===4,data,cleared);return
+    }
+    if(!planet(data.seed)&&grove(chunk.group,chunk.cx,chunk.cz,chunk.step===4,(x,z)=>data.height(x,z),cleared))return
+    if(planet(data.seed)||chunk.step!==4)return;
+    const trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,20),leaves=new THREE.InstancedMesh(leafGeo,leafMat,20),rocks=new THREE.InstancedMesh(rockGeo,rockMat,15),crowns=new THREE.InstancedMesh(crownGeo,leafMat,21),grasses=new THREE.InstancedMesh(grassGeo,grassMat,64);
+    let t=0,r=0,c=0,g=0,l=0;
+    for(let i=0;i<35;i++){
+      const x=chunk.cx*128+hash(i,chunk.cx,data.seed+chunk.cz)*128,z=chunk.cz*128+hash(i+70,chunk.cz,data.seed+chunk.cx)*128,y=data.height(x,z),base=data.raw(x,z);if(track(x,z).d<20||y<.7||biome(x,z)==='Beacon Reservoir'&&y<22)continue;
+      if(Math.hypot(x,z)<290||Math.abs(y-base)>2||Math.abs(x-155)<80||Math.abs(z-65)<80||Math.abs(x-riverX(z))<45)continue;
+      if(biome(x,z)==='Woodland'&&t<20) {
+        const scale=.7+hash(i,82,data.seed)*.9;dummy.position.set(x,y+3.5*scale,z);dummy.rotation.set(0,0,0);dummy.scale.set(scale,scale,scale);dummy.updateMatrix();trunks.setMatrixAt(t,dummy.matrix);
+        const yaw=hash(i,134,data.seed)*6.28;
+        const tint=new THREE.Color().setHSL(.25+hash(i,10,data.seed)*.13,.21,.65+hash(i,22,data.seed)*.22);
+        if(t%3===0){
+          for(let j=0;j<3;j++){
+            const angle=yaw+j*2.1;
+            dummy.position.set(x+Math.cos(angle)*1.62*scale,y+(7.1+j*.85)*scale,z+Math.sin(angle)*1.62*scale);
+            dummy.rotation.set(.12,angle,.22);
+            dummy.scale.set(1.16*scale,scale*(.92+j*.1),scale);
+            crowns.setColorAt(c,tint);crowns.setMatrixAt(c++,dummyMatrix());
+          }
+        }else{
+          dummy.position.set(x,y+6.9*scale,z);dummy.rotation.set(.035,yaw,.04);
+          dummy.scale.set(scale,scale*(.96+.38*hash(i,1,data.seed)),scale);
+          leaves.setColorAt(l,tint);leaves.setMatrixAt(l++,dummyMatrix());
+        }
+        t++;
+      } else if(r<15) {dummy.position.set(x,y+.45,z);dummy.rotation.set(.2,hash(i,42,data.seed)*6,.3);dummy.scale.set(1.1+hash(i,31,data.seed)*1.6,.58+hash(i,32,data.seed)*.87,1+hash(i,33,data.seed)*.64);dummy.updateMatrix();rocks.setMatrixAt(r++,dummy.matrix);}
+    }
+    for(let i=0;i<64;i++){const x=chunk.cx*128+hash(i,103,data.seed+chunk.cz)*128,z=chunk.cz*128+hash(i,205,data.seed+chunk.cx)*128,y=data.height(x,z);if(y<.65||z>=damZ&&z<damZ+130&&Math.abs(x-riverX(z))<110&&y<1.5||biome(x,z)==='Beacon Reservoir'&&y<22||track(x,z).d<14||Math.hypot(x,z)<275||Math.abs(x-riverX(z))<40||Math.abs(y-data.raw(x,z))>2)continue;dummy.position.set(x,y,z);dummy.rotation.set(0,hash(i,6,data.seed)*6,0);dummy.scale.setScalar((biome(x,z)==='Desert valley'?.7:1.7)*(.62+hash(i,82,data.seed)*.78));dummy.updateMatrix();grasses.setMatrixAt(g++,dummy.matrix);}
+    grasses.name='Grass';grasses.userData.rest=grasses.instanceMatrix.array.slice()
+    for(const mesh of [trunks,leaves,crowns,rocks,grasses])mesh.userData.fadeDistance=246
+    trunks.count=t;leaves.count=l;rocks.count=r;crowns.count=c;grasses.count=g;
+    for(const mesh of [trunks,leaves,rocks,crowns,grasses]){const positions:{x:number;z:number;visible:boolean}[]=[];for(let i=0;i<mesh.count;i++){const a=mesh.instanceMatrix.array;const x=a[i*16+12],z=a[i*16+14],visible=!cleared.has(key(Math.floor(x/4),Math.floor(z/4)));positions.push({x,z,visible});if(!visible){dummy.position.set(x,-50,z);dummy.scale.setScalar(0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);}}mesh.userData.positions=positions;mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.castShadow=mesh!==grasses;chunk.group.add(mesh);}
+  }
+  function drop(k:string){const c=chunks.get(k);if(!c)return;wilds.unload(k);ground.remove(c.group);c.mesh.dispose();c.mesh.geometry.dispose();c.group.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose();});chunks.delete(k);horizonDirty=true;}
+  function install(m:MeshData){const k=key(m.cx,m.cz);if(want.get(k)?.step!==m.step)return;drop(k);caves.cut(m.cx,m.cz,m.step,m.indices);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(m.positions,3));geometry.setAttribute('color',new THREE.BufferAttribute(m.colors,3));geometry.setIndex(new THREE.BufferAttribute(m.indices,1));geometry.setAttribute('normal',new THREE.BufferAttribute(m.normals,3));const uvs=new Float32Array(m.positions.length/3*2);for(let i=0;i<uvs.length/2;i++){uvs[i*2]=m.positions[i*3]/12;uvs[i*2+1]=m.positions[i*3+2]/12;}geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,terrainMat);mesh.castShadow=m.step===4;mesh.receiveShadow=true;const group=new THREE.Group();group.add(mesh);const c={group,mesh,step:m.step,cx:m.cx,cz:m.cz};vegetation(c);chunks.set(k,c);ground.add(group);}
+  let centerX=NaN,centerZ=NaN;
+  function select(x:number,z:number){const cx=Math.floor(x/128),cz=Math.floor(z/128);if(cx===centerX&&cz===centerZ)return;if(Math.abs(x-hx)>512||Math.abs(z-hz)>512){hx=Math.round(x/512)*512;hz=Math.round(z/512)*512;horizon.position.set(hx,0,hz);refreshHorizon()}centerX=cx;centerZ=cz;want.clear();
+    for(let ring=0;ring<=LIMITS.far;ring++)for(let dz=-ring;dz<=ring;dz++)for(let dx=-ring;dx<=ring;dx++){
+      if(Math.max(Math.abs(dx),Math.abs(dz))!==ring)continue;const a=cx+dx,b=cz+dz;want.set(key(a,b),{cx:a,cz:b,step:ring<=LIMITS.near?4:16});}
+    for(const k of chunks.keys())if(!want.has(k))drop(k);
+  }
+  function tick(x:number,z:number){if(paused)return;select(x,z);ice.stream(x,z);caves.stream(x,z);trees.step(x,z,data,cleared);if(result){install(result);result=null;horizonDirty=true;}
+    // Keep the immediate collision surface visible even at cruise speed.
+    const center=want.get(key(centerX,centerZ))
+    if(center&&chunks.get(key(centerX,centerZ))?.step!==4)install({...terrainMesh(data,centerX,centerZ,4),...center,generation})
+    maskHorizon();if(!busy){const next=[...want.entries()].find(([k,v])=>chunks.get(k)?.step!==v.step);if(next){busy=true;const nearby:Edits={};for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const k=key(next[1].cx+a,next[1].cz+b);if(data.edits[k])nearby[k]=data.edits[k];}worker.postMessage({...next[1],generation,edits:nearby});}}
+    sky.position.set(x,0,z);sun.target.position.set(x,0,z);sun.target.updateMatrixWorld();
+  }
+  select(4,77);for(const v of want.values())if(Math.max(Math.abs(v.cx),Math.abs(v.cz))<=2)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});
+  const river=new THREE.Group();scene.add(river);const {waterMat,clock,waterNormal}=riverSkin(modern)
+  const midnight=new THREE.Color('#274765'),noon=new THREE.Color('#ffffff');
+  let spill:ReturnType<typeof spillMap>|undefined
+  let hyd=newSea().hydro
+  const gorge=ravine(river,waterMat)
+  const bank=(z:number)=>riverX(z)+lakeWidth(z)
+  let homeLand=data,streams=mountainFlow((x,z)=>homeLand.height(x,z),bank)
+  let streamDirty=true
+  function hydro(v:typeof hyd){
+    hyd=v
+    if(!planet(data.seed))homeLand=data
+    streams=mountainFlow((x,z)=>homeLand.height(x,z),bank,v.streams,(x,z)=>{
+      const a=Math.floor(x/128),b=Math.floor(z/128)
+      return Number.isFinite(homeLand.edits[key(a,b)]?.[(z/4-b*32)*32+x/4-a*32])
+    })
+    streamDirty=true
+  }
+  function feed(){
+    streamDirty=true
+    return streams.step()
+  }
+  function reaches(x:number,z:number,q:number){
+    return (spill??=spillMap(data))(x,z,q)
+  }
+  function water(x:number,z:number){
+    const place=planet(data.seed)
+    if(place)return place===6||place===2?.6:-10000
+    if(!homeRegion(x,z))return .6
+    const base=Math.max(flow.level(x,z),streams.sample(x,z))
+    const top=level(hyd,0,x,z,base)
+    if(z>damZ+80&&top>.608&&top>base&&Math.abs(x-riverX(z))>32&&wave(hyd,z)>.008&&!reaches(x,z,top))return base
+    return top
+  }
+  const flow=waterways(river,waterMat,modern);flow.init(data);
+  const motion=surfaceMotion(scene,()=>planet(data.seed),(x,z)=>data.height(x,z),water,()=>[flow.spills(),streams.edges],caves.roof)
+  const birdGeo=swallow(),birdMat=new THREE.MeshBasicMaterial({color:'#293f4d',side:THREE.DoubleSide});const birds=Array.from({length:12},()=>{const b=new THREE.Mesh(birdGeo,birdMat);scene.add(b);return b;});let time=0;
+  let baseFog=.0012
+  function update(dt:number,hour:number,quality:'low'|'balanced'|'high',fog=1,simulation=dt,light=false){original.update(dt,hour,quality,fog);baseFog=fog*THREE.MathUtils.lerp(.0018,.00121,THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44));river.visible=!planet(data.seed);time+=dt;const sunLevel=THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44);
+    waterMat.color.copy(midnight).lerp(noon,sunLevel);
+    clock.value=leafWind.now.value=meadow.now.value=time
+    for(const c of chunks.values()){
+      if(c.step!==4)continue
+      const distance=Math.max(Math.abs(centerX-c.cx),Math.abs(centerZ-c.cz))
+      for(const mesh of c.group.children)if(mesh instanceof THREE.InstancedMesh){
+        mesh.visible=mesh.count>0&&(!light||distance<=(mesh.name==='Grass'?1:3))
+        mesh.castShadow=mesh.name!=='Grass'&&distance<=1
+      }
+    }
+    gorge.spray.visible=gorge.mesh.visible=!planet(data.seed)&&centerZ<-9&&centerZ> -44&&Math.abs(centerX-11)<17
+    if(gorge.mesh.visible&&streamDirty){gorge.refresh(streams,time,centerX*128,centerZ*128);streamDirty=false}
+    gorge.animate(time,sunLevel,light||quality==='low')
+    ice.tick(paused?0:simulation)
+    motion.tick(paused?0:simulation,time)
+    flow.step(paused?0:simulation,time,centerX*128,centerZ*128,sunLevel,light||quality==='low');
+    birds.forEach((b,i)=>{b.visible=!planet(data.seed)&&biome(centerX*128||0,centerZ*128||0)!=='Desert valley';b.position.set(centerX*128+Math.sin(time*.12+i)*140,55+Math.sin(time*.5+i)*8,centerZ*128+Math.cos(time*.12+i)*140);b.rotation.y=-time*.12-i;b.scale.y=.45+Math.sin(time*8+i)*2.45;});
+  }
+  function rayHit(origin:THREE.Vector3,direction:THREE.Vector3){
+    const at=(d:number)=>caves.solid(origin.x+direction.x*d,origin.y+direction.y*d,origin.z+direction.z*d)
+    for(let d=1;d<1500;d+=1){
+      if(!at(d))continue
+      let a=d-1,b=d
+      for(let n=0;n<7;n++){const m=(a+b)/2;if(!at(m))a=m;else b=m}
+      return origin.clone().addScaledVector(direction,b)
+    }
+    return null
+  }
+  function rebuild(touched:Set<string>,impact?:THREE.Vector3,radius=0){
+    if(!touched.size)return;
+    for(const id of touched){
+      const [x,z]=id.split(',').map(Number)
+      trees.invalidate(x*128,z*128)
+    }
+    generation++;
+    result=null;
+    for(const c of [...chunks.values()]){
+      // Include a vertex halo for shared normals, including across LOD edges.
+      if(impact){
+        const dx=Math.max(0,Math.abs(impact.x-c.cx*128-64)-64);
+        const dz=Math.max(0,Math.abs(impact.z-c.cz*128-64)-64);
+        if(dx*dx+dz*dz>(radius+4)**2)continue;
+      }
+      install({...terrainMesh(data,c.cx,c.cz,c.step),cx:c.cx,cz:c.cz,step:c.step,generation});
+    }
+  }
+  function bend(p:THREE.Vector3,strength:number){
+   for(const c of chunks.values()){
+    if(strength<.025&&!c.group.userData.bent)continue
+    const g=(c.group.getObjectByName('Grass')??c.group.getObjectByName('Riverbank rosettes')) as THREE.InstancedMesh
+    if(!g)continue
+    const near=strength>.025&&Math.abs(c.cx*128+64-p.x)<96&&Math.abs(c.cz*128+64-p.z)<96
+    if(!near&&!g.userData.bent)continue
+    const a=g.instanceMatrix.array
+    for(let i=0;i<g.count*16;i+=16){
+     if(a[i+13]<-20)continue
+     const x=a[i+12]-p.x,z=a[i+14]-p.z,d=Math.hypot(x,z),f=near?Math.max(0,1-d/29)*strength/(1+d):0
+     a[i+4]=g.userData.rest[i+4]+x*f*1.8;a[i+6]=g.userData.rest[i+6]+z*f*1.8
+     a[i+5]=g.userData.rest[i+5]*(1-Math.min(.8,d*f))
+    }
+    g.instanceMatrix.needsUpdate=true;c.group.userData.bent=g.userData.bent=near
+   }
+  }
+  let previousScars=0
+  function scorch(patches:{x:number,z:number,t:number}[]){
+    if(!patches.length&&!previousScars)return
+    previousScars=patches.length
+    for(const chunk of chunks.values())for(const obj of chunk.group.children){
+      if(!(obj instanceof THREE.InstancedMesh)||obj.geometry===rockGeo||!obj.userData.positions)continue
+      const info=obj.userData
+      if(!info.scars&&!patches.some(q=>Math.abs(q.x-chunk.cx*128-64)<83&&Math.abs(q.z-chunk.cz*128-64)<83))continue
+      const saved:Map<number,number[]>=info.scars??=new Map()
+      const a=obj.instanceMatrix.array
+      info.positions.forEach((v:{visible:boolean,x:number,z:number},i:number)=>{
+        if(!v.visible){saved.delete(i);return}
+        const patch=patches.find(q=>(q.x-v.x)**2+(q.z-v.z)**2<10)
+        if(!patch&&!saved.has(i))return
+        if(!saved.has(i))saved.set(i,Array.from(a.slice(i*16,i*16+16)))
+        const data=saved.get(i)!
+        const u=patch?THREE.MathUtils.smoothstep(patch.t,113,160):1
+        for(let j=0;j<12;j++)a[i*16+j]=data[j]*u
+        obj.instanceMatrix.needsUpdate=true
+        if(!patch)saved.delete(i)
+      })
+    }
+  }
+  function sampleWater(x:number,y:number,z:number,t=time){
+    const id=planet(data.seed),bed=caves.floor(x,z,Math.min(y,ice.bottom-1)),level=caves.level(x,y,z)
+    const ceiling=caves.roof(x,y,z),lid=ice.top(x,z)
+    const sea=level===.6&&(id===6||id===2||!id&&(!homeRegion(x,z)||z>shore(x)-26))
+    const body=level<=bed?'dry':Number.isFinite(bare.roof(x,y,z))?'room':sea?'ocean':'inland'
+    const swell=body==='ocean'&&lid<level?amplitude(id,x,z)*crest(x,z,t):0
+    return {planet:id,body,level,bed,swell,height:Math.min(ceiling,level+swell),current:motion.current(x,y,z),ceiling,lid}
+  }
+  return {sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:wilds.obstructs,exchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);const changed=caves.carve(at,dir,titan);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:flow.push,haze:()=>baseFog,bend,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z)),rayHit,update,tick,
+    settled:()=>!busy&&!result&&[...want.entries()].every(([k,v])=>chunks.get(k)?.step===v.step),
+    ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
+    deform(point:THREE.Vector3,radius=52,depth=65){
+      const lid=ice.top(point.x,point.z)
+      if(lid>data.height(point.x,point.z)&&point.y>=ice.bottom&&point.y<=lid+1){
+        ice.cut(point.x,point.z,radius)
+        return {before:lid,after:Math.max(data.height(point.x,point.z),ice.top(point.x,point.z))}
+      }
+      if(!planet(data.seed)&&Math.abs(point.z-damZ)<radius+12&&Math.abs(point.x-damX)<115+radius)breach(hyd,Math.min(210,2*Math.sqrt(Math.max(0,radius**2-Math.max(0,Math.abs(point.z-damZ)-12)**2))));const before=data.height(point.x,point.z);const remote=planet(data.seed)||!homeRegion(point.x,point.z);const previous=remote?[]:flow.before(point.x,point.z,radius);const touched=data.deform(point.x,point.z,radius,depth);const half=Math.PI*radii[planet(data.seed)]
+    const seam=Math.abs(point.x)+radius+4>=half||Math.abs(point.z)+radius+4>=half/2
+    rebuild(touched,seam?undefined:point,radius);if(touched.size){spill=undefined;edits++;
+    ice.invalidate(point.x,point.z,radius);
+    if(planet(data.seed)===6||planet(data.seed)===2||point.z+radius>3200)coastRevision++;
+    distant.invalidate();baseworks.damage(point,radius);caves.mesh();if(!remote)streams.edit(point.x,point.z,radius);if(!remote)flow.edit(point.x,point.z,radius,Object.fromEntries([...touched].map(k=>[k,data.edits[k]])),previous);const p=horizonGeometry.getAttribute('position');for(let i=0;i<p.count;i++){const x=hx+p.getX(i),z=hz+p.getZ(i);if(Math.hypot(x-point.x,z-point.z)<radius+64)p.setY(i,data.height(x,z)-.3);}p.needsUpdate=true;lightHorizon();}original.refreshShadows();return {before,after:data.height(point.x,point.z)};},
+    reset(seed:number){ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
+    snapshot:()=>({waterVersion:1,ice:ice.save(),modules:baseworks.save(),caves:caves.save(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
+    restore(saved:{ice?:IceState;modules?:Module[];caves?:VoidCell[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();baseworks.restore(saved.modules);caves.restore(saved.caves);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);edits=saved.count;cleared=new Set(saved.cleared??[]);rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]));refreshHorizon();},
+    crush(position:THREE.Vector3,yaw:number){const sin=Math.sin(yaw),cos=Math.cos(yaw);for(const c of chunks.values()){if(Math.hypot(c.cx*128+64-position.x,c.cz*128+64-position.z)>180)continue;c.group.traverse(o=>{if(!(o instanceof THREE.InstancedMesh))return;const positions=o.userData.positions as {x:number;z:number;visible:boolean}[];positions.forEach((p,i)=>{if(!p.visible)return;const dx=p.x-position.x,dz=p.z-position.z,x=dx*cos-dz*sin,z=dx*sin+dz*cos;if(x < -51.24||x>45.36||z < -37||z>57)return;cleared.add(key(Math.floor(p.x/4),Math.floor(p.z/4)));trees.invalidate(p.x,p.z);p.visible=false;dummy.position.set(p.x,-50,p.z);dummy.scale.setScalar(0);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix);o.instanceMatrix.needsUpdate=true;});});}},
+    stats:()=>({water:flow.stats(),edits,regions:256,tiles:chunks.size,pending:Number(busy),editedChunks:Object.keys(data.edits).length,samples:[...chunks.values()].reduce((n,c)=>n+c.mesh.geometry.getAttribute('position').count,0)}),
+    pause(value:boolean){paused=value;},refreshShadows:original.refreshShadows,
+    dispose(){ice.dispose();motion.dispose();wilds.dispose();distant.dispose();trees.dispose();worker.terminate();for(const k of [...chunks.keys()])drop(k);original.dispose();scene.remove(ground,river,horizon,...birds);flow.dispose();for(const a of [waterNormal,horizonGeometry,terrainMat,trunkGeo,leafGeo,rockGeo,trunkMat,leafMat,rockMat,waterMat,birdGeo,birdMat,grassGeo,grassMat,crownGeo])a.dispose();}
+  };
+}

@@ -1,0 +1,73 @@
+# Cloudbreak Ford · Immersive Audio
+
+Start with **Play Cloudbreak Works.cmd**. If the game is already open in this folder, save and reload that tab. Sound begins with a click. The game uses local Ogg files. Nothing needs to run in the background except the included game server.
+
+## A listening trip
+
+1. At Home, walk away from the plant and turn around. Listen for the motor behind you. Try the valley again at dusk.
+2. On the fortress, listen as the engine strains, the tracks roll and the ramp settles. The terrain pulse has a separate launch and landing. A new channel makes more noise while the basin fills.
+3. From exploration, press **Tab** then **2** to board Bubble on Home. Use **Q** to dive, **Space** to rise and **R** to scan a fish in the window. **N** opens the journal. Listen as the surface fades behind the cabin.
+4. In the ship, **K** switches between the cabin and chase camera. Climb to 1,500 m for the orbit music. Press **T** and then **7** for Ocean World. Let a theme finish. The next passage follows a quiet stretch of 15 to 40 seconds.
+5. Try the boat lock, the train and both Titans. Each travels with its own engine or foot rhythm.
+
+## Meridian
+
+The version 7 bank now contains 99 cues and 131 Ogg files. Production recipes, mastering scripts and the combined catalogue are kept locally under planning/phase-8/audio/. Preserve the earlier bank and catalogue when remastering.
+
+| Action | Listen for |
+| --- | --- |
+| Approach and walk aboard | `cathedral` rises with proximity and softens upstairs. Door drives use `aperture`, landings use `skylock` and the lift uses `skyrail`. The deck reuses steel footsteps. |
+| Launch and sail | `ignite` gives way to the looping `fusion` exhaust. `skywash` marks water contact and `floatdrive` changes with speed. Anchor reuses the beam and splash. |
+| Travel | `rift` charges the remote portal. `arrive` accompanies the fortress or the following mothership. The bridge uses the existing warp cue and orbital score. |
+| Plasma drop | `orbcast` and `orbfall` lead into the existing terrain or water response. A camera drag is silent. |
+
+## The 7.4 fleet
+
+The bank now contains 87 cues and 119 clips. The five launch cues are `wingorb`, `railorb`, `fortorb`, `titanorb` and `anchororb`. A pair of wing shots sounds once. Both Titans use the same voice, with a faster burst for Flame arc. Hold a heavy fortress charge for the rising whine and one ready click, then release to launch.
+
+The closest ball carries one moving `orbrush` sound on Combat effects. Listen for `earthhit` on dry terrain or `vaporhit` where the shot meets water. Each contact has two takes. A miss fades away. Burning plants stay on Environment. Listen on Vehicles for the incoming ship, surfacing, tractor beam and latch. Try **K** in Anchor or either Titan to hear the cabin change.
+
+For future edits, consult the local takes, staging scripts and production catalogue under planning/phase-7/. Keep the original and 7.4 entries together when rebuilding the bank.
+
+## Listening controls
+
+Open **Settings** and expand **Audio mixer**. Use Tab to focus a level, arrow keys for fine changes and Home or End for the full range.
+
+| Control | Starting level | What it changes |
+| --- | ---: | --- |
+| Master | 40% for new players | Everything, including menus |
+| Music | 65% | Planet and orbit themes, musical flourishes |
+| Vehicles | 78% | Propulsion, tracks, cabins, robotics and transfer |
+| Environment | 83% | Water, weather, wildlife, footfalls and local machinery |
+| Combat effects | 74% | Game actions, impacts and contact effects |
+| Interface sounds | 86% | Controls, sonar, prompts, warnings and discoveries |
+
+**M** toggles the master during play. The train route selector and open maps retain their own M shortcut. In orbital flight M docks the small ship. Use Settings for volume there. **Reset cinematic mix** restores only the five groups. Master volume and mute stay where you left them. Settings belong to the browser profile and are separate from the playground save.
+
+Phase 7 adds 16 music passages across seven worlds and orbit. The original 109 edited clips and the ten additions for 7.4 were produced locally using Stable Audio 3 Small via LiteRT. This is the private family build. The optional local 5.2 archive keeps its original audio.
+
+## Beacon Falls
+
+The soundscape uses the existing edited Phase 7 bank. Each active mountain spill competes with nearby spills for a single positional pair, refreshed about ten times per second. Rapids follow the lip, spill follows the impact zone and paddle adds intermittent splashes at the base. As the cut drains, the sound follows the active drop and fades when the drop dries. The side pool uses the river bed. Surf follows distance to the coast and the underwater filter follows camera depth at the moving surface.
+
+These are environment voices. Ship hover, weapons and vehicle operation retain their individual cues. Pausing suspends the scene. Travel clears the previous spill selection. Practice, the upgraded copy and the original keep their save data separate. Gelatin mixer changes use gelatin-mix-v1. No new masters or generated sounds ship in this release.
+
+Validation is in planning/gelatin/evidence. The flight log records active loops and decode errors after shooting. The voyage log and liftoff.wav and recovery.wav cover departure and return. The recorded WAVs are test evidence only.
+
+## Headwaters to sea
+
+The updated canopy, rock surfaces and shore foam are visual details. The waterfall sheets and impact mist follow the same flowing edges already used by the positional water sounds. The shore wash shares the existing surf bed. Starting, draining, submerging, pausing and travelling still use the Beacon Falls cues and mixer. Individual particles, leaf motion and glints stay silent to avoid adding a voice per instance. See planning/gelatin/landscape/evidence/flight-gelatin.log for the browser check.
+
+## Globe preview
+
+The preview uses the existing Phase 7 bank. Switching to cruise and back triggers the servo cue. Lift, hover, landing, boost, paddle, rail and carrier flight retain their movement and contact sounds. Water spray and new dust grains remain silent individually. Dropping a charge uses orbfall and orbcast. Water contact uses vaporhit. Terrain contact uses earthhit and blast. A remote event changes the distant terrain silently. Excavation plays earthhit with a lower pitch for the Titan. Module placement and repair use servo. Crew transfer uses steel. No new sound files were shipped.
+
+The release samples the diver and listener inside the actual cave and storey. A sealed room suppresses the underwater filter and dive loop as its pump drains it. The suit lamp is silent. Water levels use the existing dive, surf and footstep cues. tests/globe-mixer.cjs captures only the test game's compressor in a disposable browser. The five-scene listening sample and logs are in planning/gelatin/globes/release-checks. The clip concatenates short excerpts. The edge and tour checks cover cancellation, mute controls, pause, resume, travel and decoding. The Frontier run repeated these checks. tests/field-mixer.cjs adds two drops, a parked deck and three different emitter distances. The two browser output captures in planning/gelatin/frontier/features/mixer.wav and planning/gelatin/frontier/stress/field.wav were auditioned. The latter has a silent interval around the deck transition. These excerpts verify cue changes and relative levels, without measuring physical speaker output or providing a continuous spatial recording. No new bank entries or runtime masters were added.
+
+## Water and ice, phases 18–30
+
+The existing environment mixer follows the lip and pool on active flow edges. Rapids and spill rise with flow, paddle accents mark the pool and the beds fall away as the edge dries. Damp sand, reflections, individual foam bubbles and the static ice lid are silent. Offshore swell uses the surf bed and boat motion keeps the hull and wake cues.
+
+Breaking a shelf triggers a positional debris impact. Large breaks play lower. Small pieces make short paddle sounds on re-entry and settle without a persistent voice. Seabed bombs use orbcast and orbfall, a fracture at the ice, vaporhit at the water, then earthhit and blast at the bed. Returning pressure can trigger a second fracture. Surface shots stop at the first exposed surface. Plasma steam size and lifetime track shot energy and wet contacts use the existing rate-limited vaporhit. Distant simulation and checkpoint restoration do not replay old impacts.
+
+The water release uses the shipped bank. No masters or generators ship with it. In a disposable Edge session, tests/audio-tour.cjs decoded 131 files and checked theme changes, stale loops and missing-menu fallback. tests/field-mixer.cjs with ICE_AUDIO=1 also records a Frostfall strike from the game compressor. The six-second mono excerpt in planning/gelatin/watery/final/ice.wav was auditioned. The shot and splash stand out over a lower wash. The event log records the debris, impact and secondary break separately. This checks the game mix, with no claim about speaker output or every distance under the ice.

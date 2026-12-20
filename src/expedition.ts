@@ -1,0 +1,1508 @@
+import {advanceIce,freshIce,iceTop,fracture} from './pack'
+import {province} from './frontier'
+import {floodRooms} from './habitat'
+import {distantLevel,distantTransfer,distantFlood,invalidateFlood} from './caverns'
+import {flightStep,canonical,radii,rangeBearing,homeRegion} from './globe'
+import {ORBIT,CX,CZ,CEILING,FLOOR,orbitMix,inBay,newSky,worlds,liftX,liftZ} from './orbital'
+import {carrier} from './carrier'
+import {batch} from './forge'
+import {sound} from './audio'
+import {newSea,anchored,dives} from './tides'
+import {orbit} from './orbit'
+import { guardians } from './guardians';
+import { landmarks } from './landmarks';
+import {counts} from './transport'
+import * as T from 'three';
+import { TerrainData, hash, track, clamp, planet, LIMITS } from './terrain-data';
+import { freshRail, motion, railway, nodes, names, snap, followGrade, type Pair } from './rail';
+import { models, group, piece, relic, relicNames } from './models';
+import type { createWorld } from './world';
+type World = ReturnType<typeof createWorld>;
+type Ground = ReturnType<World['snapshot']>;
+const V = T.Vector3;
+const tint = ['#8fd7fd', '#ed945a', '#b4f3ff', '#bd80ff', '#fd694e', '#60efad','#33dfef'];
+type Point = [number, number, number];
+export type Reserve={
+  stowed?:number
+  dock:number;hull:{position:number[];yaw:number;ramp:boolean;deck:number};place:number;bay:boolean;wet:boolean;
+  atvs:{position:number[];yaw:number;attached:boolean;place:number}[]
+  machines:ReturnType<typeof newSea>['craft']
+}
+const start = () => ({
+  reserve:null as Reserve|null,
+  sea:newSea(),sky:newSky(),bravo:false,
+  dropId:0,charges:[] as {place:number;x:number;y:number;z:number;speed:number;deep:boolean;water:number;entered?:boolean;seed?:number;age?:number;id?:number}[],deep:false,cooldown:0,floodClock:0,
+  ship: [42, 0, 62] as Point,
+  yaw: 0,
+  ride: '',
+  flight: 'park',
+  dock: -1,
+  velocity: 0,
+  rail: freshRail(),railCab:false,
+  pads: [] as Point[],
+  homePads: [] as Point[],
+  cargo: [] as number[],
+  gallery: [] as number[],
+  sites: [] as Point[],
+  visited: [] as number[],
+  visit: null as Ground | null,
+  laser: false,
+  rescue: null as null|{slot:number;stage:number;drop?:number[]},
+  damage: {} as Record<string, number>,
+  summon: null as Point | null,
+  orbit: false,
+  carrier: { slot: -1, stowed: false, rider: -1 },
+  view: 0,
+  pitch: -0.18,
+  weapon: 0,
+});
+export type State = ReturnType<typeof start>;
+const el = (id: string) => document.getElementById(id)!;
+const vec = (a: number[]) => new V().fromArray(a);
+export function expedition(
+  scene: T.Scene,
+  camera: T.PerspectiveCamera,
+  world: World,
+  p: T.Vector3,
+  homeObjects: T.Object3D[],
+  move: (v: T.Vector3) => void,
+  notify: (text: string) => void,
+  save: () => void,
+  burst: (v: T.Vector3) => void,
+  blocked: (v: T.Vector3) => boolean,
+  fortress:ReturnType<typeof import('./fortress').createFortress>,
+  padBusy:(point:T.Vector3)=>boolean,
+  plasma:import('./plasma').Plasma,
+  groundBusy:(v:T.Vector3)=>boolean,
+) {
+  const root = group(scene),
+    home = group(root),
+    alien = group(root),
+    m = models(root),
+    rails = railway(home, world.heightAt);
+  const space=orbit()
+  let jumping=-1,jumpTime=0,landAfter=false,reduced=false
+  const wild = guardians(scene, world.heightAt);
+  const h = world.heightAt,
+    ship = m.ship.position,
+    train = m.train.position;
+  let s = start(),
+    base: Ground | null = null,
+    place = 0,
+    menu = '',
+    selection = 0,
+    landing: T.Vector3 | null = null,
+    recall: T.Vector3 | null = null,
+    age = 0,
+    beamAge = 0,
+    scanTime = 0;
+  let lift = 0;
+  const ark=carrier(scene,world,fortress,()=>s,()=>place,p,ship,move,notify,save,()=>{
+    if(!s.sky.route&&!s.sky.portal&&!recall){menu='space';selection=0;sound.play('menu','interface',.41)}
+  },q=>groundBusy(q)||!!place&&(props.userData.footprints??[]).some((o:{x:number,z:number,r:number})=>Math.hypot(o.x-q.x,o.z-q.z)<o.r+10))
+  const local = (v: T.Vector3) => v.clone().sub(ship).applyAxisAngle(T.Object3D.DEFAULT_UP, -s.yaw);
+  const port = (x: number, z: number) =>
+    new V(x, 0, z).applyAxisAngle(T.Object3D.DEFAULT_UP, s.yaw).add(ship);
+  const overFort=(v:T.Vector3,margin=0)=>ark.here()&&fortress.overHull(v.x,v.z,margin)
+  const support=(x:number,z:number)=>ark.here()&&s.dock>=0&&fortress.overHull(x,z)?fortress.root.position.y+fortress.deck:s.sky.shipBay?FLOOR:h(x,z)
+  function choosePad(from:T.Vector3,called:boolean){
+    const slots=[0,1].map(slot=>({...fortress.pad(slot),slot}))
+    if(!called)slots.sort((a,b)=>a.point.distanceToSquared(from)-b.point.distanceToSquared(from))
+    const target=slots.find(({point})=>(!called||point.distanceTo(p)>15)&&!padBusy(point))
+      ?? slots.find(({point})=>point.distanceTo(p)>10&&!padBusy(point))
+    if(!target)return null
+    s.dock=target.slot
+    s.yaw=target.yaw
+    return target.point
+  }
+  function cancelDispatch(){
+    const a=s.sky,d=a.dispatch
+    if(!d)return
+    ship.fromArray(d.position);a.shipPlace=d.planet;a.shipBay=d.bay
+    s.yaw=d.yaw;s.flight=d.flight;s.velocity=d.velocity;s.sea.afloat=d.wet;s.dock=-1
+    recall=null;s.summon=null;a.dispatch=null
+    sound.play('servo','vehicles',.42);notify('Ship returned to '+worlds[a.shipPlace]);save()
+  }
+  function requestDeck(){
+    if(recall||!ark.here()||s.sky.route||s.sky.portal||s.sky.flying){notify('Wait for the deck to be clear');return}
+    if(s.dock>=0&&s.flight==='park'){notify('Ship on rear deck • E beside ship');return}
+    const origin={position:ship.toArray(),planet:s.sky.shipPlace,yaw:s.yaw,velocity:s.velocity,flight:s.flight,bay:s.sky.shipBay,wet:s.sea.afloat}
+    const target=choosePad(p,true)
+    if(!target){sound.play('menu','interface',.42,.56);notify('Deck blocked • Y to board ship');return}
+    s.sky.dispatch=origin
+    if(!ark.local()||s.sky.shipBay||s.sky.fortBay||ship.y>ORBIT){
+      ship.copy(target);ship.y+=s.sky.fortBay?42:148;sound.play('rift','vehicles',.64)
+    }
+    s.sky.shipPlace=place;s.sky.shipBay=false;s.sea.afloat=false
+    recall=target;landing=null;s.flight='hover';s.velocity=0
+    notify('Ship incoming • rear deck   X Cancel')
+  }
+  function deck(v: T.Vector3) {
+    const q = local(v);
+    if (!ark.local()||s.sea.afloat||s.flight !== 'park' || Math.abs(q.x) > 2.9 || q.z < -5 || q.z > 10.4) return -Infinity;
+    return T.MathUtils.lerp(ship.y + 0.72, support(v.x, v.z), clamp((q.z - 5) / 5.4, 0, 1));
+  }
+  const line = piece(root, 0x42cbff, 0, 0, 0, 0.09, 0.09, 1, undefined, true);
+  line.visible = false;
+  const bridge = group(home);
+  bridge.position.set(-108, 0, 148);
+  piece(bridge, 0x374655, 0, 1.5, -10, 39, 3, 8);
+  piece(bridge, 0x596877, 0, 1.36, -19, 39, 0.28, 10.5).rotation.x = -0.292;
+  piece(bridge, 0xfbb954, 0, 3, -14, 39, 0.12, 0.5);
+  for (const x of [-16, 16]) piece(bridge, 0x66fffb, x, 6, -9, 0.3, 6, 0.3, undefined, true);
+  for(const x of [-18.4,18.4]){
+    for(let j=0;j<7;j++)piece(bridge,0xe2b873,x,3.02,-12.8+j,.35,.07,.55)
+    piece(bridge,0x596578,x,3.49,-9.71,.26,.98,6.4)
+  }
+  const gallery = group(home);
+  gallery.position.set(12, 0, 43);
+  piece(gallery, 0x204252, 0, 0.03, 0, 44, 0.12, 5);
+  for(let i=0;i<18;i++){
+    const x=(i-8.5)*2.38
+    piece(gallery,0x202737,x,.087,0,2.27,.11,3.49)
+    piece(gallery,0xe2b873,x,.149,1.45,1.47,.045,.14)
+  }
+  const display = relicNames.map((_, i) => {
+    const r = relic(gallery, i);
+    r.position.x = (i - 8.5) * 2.38;
+    return r;
+  });
+  batch(gallery,false);batch(bridge)
+  const finds = relicNames.map((_, i) => {
+    const r = relic(alien, i);
+    piece(r, 0xffdf66, 0, 12, 0, 0.12, 19, 0.12, undefined, true);
+    return r;
+  });
+  const props = group(alien),
+    detail = landmarks(props,h,world.modern);
+  const rock = new T.DodecahedronGeometry(),
+    spire = new T.ConeGeometry(1, 1, 6);
+  const landforms = [0xc45324, 0xb5efff, 0x53308a, 0x231928, 0x23744c].map((c, i) => {
+    const a = new T.InstancedMesh(
+      i === 1 || i === 3 ? spire : rock,
+      new T.MeshStandardMaterial({ color: c, flatShading: true }),
+      220,
+    );
+    props.add(a);
+    return a;
+  });
+  const lights = new T.InstancedMesh(rock, new T.MeshBasicMaterial({ color: 0x64ecff }), 220);
+  props.add(lights);
+  let last = '';
+  function scenery() {
+    if (!place||place===6){if(place===6){landforms.forEach(o=>o.visible=false);lights.visible=false;props.visible=false}return}props.visible=true;
+    const a = Math.floor(p.x / 96),
+      b = Math.floor(p.z / 96),
+      id = [a, b, s.visit!.seed].join();
+    if (id === last) return;
+    last = id;
+    detail(place, a, b, s.visit!.seed, s.sites);
+    const obj = new T.Object3D(),
+      mesh = landforms[place - 1];
+    landforms.forEach((o) => (o.visible = o === mesh && place === 3));
+    lights.visible = place === 3;
+    lights.material.color.set(tint[place]);
+    let n = 0;
+    for (let i = a - 6; i <= a + 6; i++)
+      for (let j = b - 6; j <= b + 6; j++) {
+        const f = hash(i, j, s.visit!.seed),
+          x = (i + f) * 96,
+          z = (j + hash(j, i, s.visit!.seed)) * 96,
+          r = 4 + f * 12;
+        if (Math.hypot(x - 42, z - 62) < 50 || s.sites.some((q) => Math.hypot(x - q[0], z - q[2]) < 35))
+          continue;
+        const y = h(x, z);
+        obj.position.set(x, y, z);
+        obj.scale.set(r, r * (place === 2 ? 5 : place === 3 ? 0.65 : 2), r);
+        obj.rotation.y = f * 6;
+        obj.updateMatrix();
+        mesh.setMatrixAt(n, obj.matrix);
+        obj.position.y += place === 3 ? r * 0.51 : r;
+        obj.scale.setScalar(place === 5 ? r * 1.4 : r * 0.18);
+        obj.updateMatrix();
+        lights.setMatrixAt(n++, obj.matrix);
+      }
+    for (const o of [mesh, lights]) {
+      o.count = n;
+      o.instanceMatrix.needsUpdate = true;
+      o.computeBoundingSphere();
+    }
+  }
+  const moon = group(alien);
+  const orb = new T.Mesh(
+    new T.SphereGeometry(74, 44, 26),
+    new T.MeshStandardMaterial({ color: 0xaadfff, fog: false, roughness: 0.94 }),
+  );
+  moon.add(orb);
+  for (let i = 0; i < 5; i++) {
+    const ring = new T.Mesh(
+      new T.RingGeometry(90 + i * 7, 96 + i * 7, 112),
+      new T.MeshBasicMaterial({
+        color: i % 2 ? 0xd7b7ea : 0xffe4c7,
+        transparent: true,
+        opacity: 0.48 - i * 0.065,
+        side: T.DoubleSide,
+        fog: false,
+      }),
+    );
+    ring.rotation.set(1.25, 0.22, 0.4);
+    moon.add(ring);
+  }
+  const dots = new T.BufferGeometry().setFromPoints(
+    Array.from({ length: 1900 }, () => new V().randomDirection().multiplyScalar(13800)),
+  );
+  const stars = new T.Points(dots, new T.PointsMaterial({ size: 28, color: 0xd9edff, fog: false }));
+  root.add(stars);
+  const initial = new Map<T.Object3D, boolean>();
+  function sites() {
+    place = planet(s.visit?.seed ?? 0);
+    home.visible = m.train.visible = !place;
+    alien.visible = !!place;
+    for (const o of homeObjects) {
+      if (place) {
+        if (!initial.has(o)) initial.set(o, o.visible);
+        o.visible = false;
+      } else if (initial.has(o)) {
+        o.visible = initial.get(o)!;
+        initial.delete(o);
+      }
+    }
+    if(place===6){props.userData.footprints=[];s.sites=dives.map(([x,z])=>[x,h(x,z)+2,z])}
+    if (place)
+      for (let k = 0; k < 3; k++) {
+        const i = (place - 1) * 3 + k,
+          seed = s.visit!.seed;
+        if (s.sites[k]) {
+          finds[i].position.fromArray(s.sites[k]);
+          continue;
+        }
+        for (let j = 0; j < 200; j++) {
+          const angle = k * 2.094 + hash(j, i, seed) * 1.5,
+            d = [450, 2100, 5200][k] * (0.7 + hash(i, j, seed) * 0.6);
+          const x = Math.cos(angle) * d,
+            z = Math.sin(angle) * d,
+            y = h(x, z);
+          if (j < 199 && !flat(x, z, 9)) continue;
+          finds[i].position.set(x, y, z);
+          s.sites[k] = [x, y, z];
+          break;
+        }
+      }
+    refresh();
+  }
+  function refresh() {
+    display.forEach((r, i) => (r.visible = s.gallery.includes(i)));
+    finds.forEach(
+      (r, i) =>
+        (r.visible = place === 1 + Math.floor(i / 3) && !s.gallery.includes(i) && !s.cargo.includes(i)),
+    );
+    m.pads.forEach((o, i) => {
+      o.visible = !!s.pads[i];
+      if (o.visible) o.position.fromArray(s.pads[i]);
+    });
+  }
+  function settlement(x:number,z:number){
+    let best=world.caves.nearestSection(x,z,1800**2)
+    function check(u:number,v:number){best=Math.min(best,(x-u)**2+(z-v)**2)}
+    for(const m of world.baseworks.save())if(m.hp)check(m.x,m.z)
+    if(ark.here())check(fortress.root.position.x,fortress.root.position.z)
+    for(const v of s.sea.craft)if(v.place===place)check(v.x,v.z)
+    const other=s.reserve
+    if(other){
+      if(other.place===place)check(other.hull.position[0],other.hull.position[2])
+      for(const v of other.machines)if(v.place===place)check(v.x,v.z)
+      other.atvs.forEach((v,i)=>{if(!v.attached&&v.place===place&&other.stowed!==i+3)check(v.position[0],v.position[2])})
+    }
+    for(const pad of s.pads)check(pad[0],pad[2])
+    api.groundVehicles(check)
+    return best
+  }
+  function groundAt(id:number){
+    return id===place?world.snapshot():id?s.sea.worlds[id]?.ground:base
+  }
+  function snapshot() {
+    s.sea.hydro.streams=world.saveStreams();
+    s.ship = ship.toArray();
+    s.orbit = menu === 'space';
+    s.summon = recall?.toArray() ?? null;
+    if (place) s.visit = world.snapshot();
+    if(base)base.flood=world.flood();
+    return { world: base ?? world.snapshot(), expedition: s };
+  }
+  function restore(state?: State) {
+    resetPreview=-1;together=false;jumping=-1;jumpTime=0;landAfter=false;m.lift.rotation.z=0;
+    s = state ? structuredClone(state) : start();s.bravo??=false;s.reserve??=null;s.charges??=[];s.deep??=false;s.cooldown??=0;if(!(s.floodClock>=0&&s.floodClock<.2))s.floodClock=0;if(!s.sea)s.sea=newSea();s.sea.views??=0;s.sky??=newSky(planet(s.visit?.seed??0));s.sky.meridian??=planet(s.visit?.seed??0);world.hydro(s.sea.hydro)
+    const active=planet(s.visit?.seed??0)===2
+    const legacy=active?s.visit:s.sea.worlds[2]?.ground
+    if(legacy&&!legacy.waterVersion&&!legacy.ice){
+      const terrain=new TerrainData(legacy.seed,world.homeData())
+      terrain.edits=legacy.edits
+      const region=active?s:s.sea.worlds[2]
+      for(const [x,,z] of [...region.pads,...region.sites])terrain.retainFoundation(x,z,32)
+      for(const m of legacy.modules??[])terrain.retainFoundation(m.x,m.z,10)
+      if(s.sky.shipPlace===2&&s.flight==='park')terrain.retainFoundation(s.ship[0],s.ship[2],48)
+      if(active&&p.y<terrain.raw(p.x,p.z,false,false,true)+6)terrain.retainFoundation(p.x,p.z,12)
+      legacy.waterVersion=1
+    }
+    if(s.dock!==0&&s.dock!==1)s.dock=-1
+    s.rescue ??= null;
+    s.damage ??= {};
+    s.carrier ??= start().carrier;
+    lift = 0;
+    base = null;
+    recall = landing = null;
+    menu = s.orbit && (s.ride === 'ship'||s.sky.level===2) ? 'space' : '';
+    selection = 0;
+    last = '';
+    if (s.visit) {
+      base = world.snapshot();
+      world.reset(s.visit.seed);
+      world.restore(s.visit);
+    }
+    sites();
+    wild.reset(!!s.visit);
+    ship.fromArray(s.ship);ark.reset();
+    m.ramp.rotation.x = s.flight === 'park' ? 0.135 : -Math.PI / 2;
+    if (s.summon) recall = vec(s.summon);
+    if(s.sky.shipPlace!==s.sky.fortPlace||(!recall&&s.flight!=='park'))s.dock=-1
+    if(ark.local()&&!s.sky.shipBay&&!s.sky.fortBay&&!s.sky.flying&&s.flight==='park'&&s.dock<0&&overFort(ship)){
+      // Recover an older save where the ship sank through the carrier.
+      const target=choosePad(p,!s.ride)
+      if(target){ship.copy(target);if(s.ride==='ship')p.copy(ship)}
+      else {s.flight='hover';ship.y=fortress.root.position.y+65}
+    }
+    world.prepare(p.x, p.z);
+    syncTrain();
+  }
+  let together=false,resetPreview=-1,resetting=false
+  function relocate(dest:number,overhead=false){
+    const a=s.sky
+    const radius=radii[dest]
+    // Leave space for an inbound ship and a 1 km approach lane at a chart edge.
+    const [x,z]=overhead?[clamp(ship.x,-Math.PI*radius+1100,Math.PI*radius-1100),clamp(ship.z-1250,-Math.PI*radius/2+1100,Math.PI*radius/2-1100)]:[42,-1780]
+    const dx=x-CX,dz=z-CZ
+    if(a.fortBay)fortress.root.position.add(new V(dx,0,dz))
+    if(s.reserve?.bay){const v=s.reserve.hull.position;v[0]+=dx;v[2]+=dz}
+    if(a.shipBay||s.dock>=0&&a.fortBay||s.reserve?.bay&&s.reserve.dock>=0)ship.add(new V(dx,0,dz))
+    if(a.level)p.add(new V(dx,0,dz))
+    a.anchor=[x,z];ark.syncStation()
+    a.meridian=dest
+    if(s.reserve?.bay){if(s.reserve.dock>=0)a.shipPlace=dest;s.reserve.place=dest;for(const v of s.reserve.atvs)if(v.attached)v.place=dest}
+    if(a.fortBay)a.fortPlace=dest
+    if(a.shipBay||s.dock>=0&&a.fortBay)a.shipPlace=dest
+    a.follow=3.5
+  }
+  function travel(dest: number, arrival=false,crew=false) {
+    if (dest === place) return;
+    const bridgeTrip=s.sky.level===2&&!s.ride
+    const oldHour=api.clock()
+    const old = world.snapshot(),
+      oldBase = base,
+      oldState = structuredClone(s),
+      oldP = p.clone(),
+      oldShip = ship.clone();
+    try {
+      if(!crew&&!s.carrier.stowed&&s.carrier.slot>=0){s.sea.atvs[s.carrier.slot]=place;s.carrier.slot=-1}
+      if(!crew&&s.carrier.slot>=0)s.sea.atvs[s.carrier.slot]=0
+      if(place)s.sea.worlds[place]={ground:old,pads:s.pads,sites:s.sites,visited:s.visited,damage:s.damage,hour:api.clock()}
+      const memory=s.sea.worlds[dest]
+      if(!bridgeTrip&&!crew)s.sea.afloat=false
+      if (!place) {
+        base = old;
+        s.homePads = s.pads;
+      }
+      const seed = memory?memory.ground.seed:dest ? -(1 + Math.floor(Math.random() * 10000000)) * 10 - dest : base!.seed;
+      if(base)base.flood=world.flood();
+      if(old.caves.length)world.caves.depart(old.caves)
+      world.reset(seed);
+      if (!dest) {
+        world.restore(base!);
+        base = null;
+      }
+      if(memory){world.restore(memory.ground);api.clock(memory.hour);delete s.sea.worlds[dest]}
+      s.visit = dest ? world.snapshot() : null;
+      s.pads = memory?.pads??(dest ? [] : s.homePads);
+      s.visited = memory?.visited??[];
+      s.sites = memory?.sites??[];
+      s.damage = memory?.damage??{};
+      world.prepare(42, 62);
+      sites();
+      landing = recall = null;
+      wild.reset();
+      const a=s.sky
+      if(crew){menu='';return}
+      if(bridgeTrip||together)relocate(dest)
+      together=false
+      if(bridgeTrip){
+        menu='';fortress.root.visible=ark.here()
+        notify('Meridian • '+worlds[dest]+' • G Hangar');save();return
+      }
+      a.shipPlace=dest;a.shipBay=false;a.level=0
+      s.dock=-1;ship.set(42,FLOOR+145,62);m.lift.rotation.z=0;
+      p.copy(ship);
+      s.flight = 'hover';
+      s.view = s.yaw = 0;
+      s.pitch = .13;
+      s.velocity = 0;
+      menu = '';
+      notify((dest ? 'Welcome to ' + worlds[dest] : 'Welcome home') + '  •  L to land');
+      save();
+    } catch (e) {
+      api.clock(oldHour);base = oldBase;
+      s = oldState;world.hydro(s.sea.hydro);
+      world.reset(old.seed);
+      world.restore(old);
+      sites();
+      p.copy(oldP);
+      ship.copy(oldShip);
+      menu = '';
+      sound.play('menu','interface',.43,.57);notify('Travel cancelled. Try again.');
+      console.error(e);
+    }
+  }
+  function flat(x: number, z: number, r: number) {
+    const y = h(x, z);
+    if (
+      place &&
+      s.sites.length === 3 &&
+      r !== 9 &&
+      (props.userData.footprints as { x: number; z: number; r: number }[]).some(
+        (a) => (a.x - x) ** 2 + (a.z - z) ** 2 < (a.r + r) ** 2,
+      )
+    )
+      return false;
+    if (!place && r > 3 && x > -98 && x < 33 && z > -65 && z < 54) return false;
+
+    if (
+
+      y < 0 || world.water(x,z)>y+.12 || world.ridge(x,y,z,r,9) ||
+      (!place && (track(x, z).d < (r > 3 ? 63 : 12) || blocked(new V(x, y, z))))
+    )
+      return false;
+    for (let i = 0; i < 8; i++)
+      if (Math.abs(h(x + r * Math.cos(i * 0.785), z + r * Math.sin(i * 0.785)) - y) > Math.max(0.65, r * 0.4))
+        return false;
+    return true;
+  }
+  function clear(x: number, z: number, heading = s.yaw) {
+    if (
+      (ark.here()&&fortress.overHull(x,z,16))||
+      !flat(x, z, 14) ||
+      finds.some((o) => o.visible && Math.hypot(o.position.x - x, o.position.z - z) < 100)
+    )
+      return false;
+    const y = h(x, z);
+    for (const d of [-4, 4, 10]) {
+      const a = x + Math.sin(heading) * d,
+        b = z + Math.cos(heading) * d;
+      if (Math.abs(h(a, b) - y) > 1.6) return false;
+    }
+    return true;
+  }
+  function waterPad(x:number,z:number){
+    const at=world.water(x,z)
+    if(world.ridge(x,at-1,z,16,10)||world.baseworks.blocked(x,at,z,12,9)||at-h(x,z)<2||ark.here()&&fortress.overHull(x,z,22))return null
+    for(let i=0;i<16;i++){
+      const a=x+Math.cos(i*Math.PI/8)*17,b=z+Math.sin(i*Math.PI/8)*17
+      if(Math.abs(world.water(a,b)-at)>1||at-h(a,b)<2||padBusy(new V(a,at,b)))return null
+    }
+    return new V(x,at,z)
+  }
+  function meetDiver(){
+    const start=world.caves.exit(p)
+    if(!start)return null
+    // Search from the swimmer outwards and reject disconnected shores.
+    for(let r=20;r<=260;r+=12)for(let i=0;i<24;i++){
+      const dx=Math.sin(i*2.4),dz=Math.cos(i*2.4)
+      const at=waterPad(start.x+r*dx,start.z+r*dz)
+      if(!at)continue
+      let connected=true
+      for(let j=0;j<r;j+=3){
+        const x=start.x+j*dx,z=start.z+j*dz
+        if(world.water(x,z)-h(x,z)<.8){connected=false;break}
+      }
+      if(connected)return at
+    }
+    return null
+  }
+  function site(v: T.Vector3, min = 0) {
+    const goal = finds.find((o) => o.visible && Math.hypot(o.position.x - v.x, o.position.z - v.z) < 100);
+    if (goal) {
+      for (let i = 0; i < 300; i++) {
+        const a =
+            Math.atan2(v.z - goal.position.z, v.x - goal.position.x) +
+            (i % 2 ? 1 : -1) * Math.min(3.14, Math.ceil(i / 2) * 0.025),
+          r = 101 + (i % 49);
+        const x = goal.position.x + Math.cos(a) * r,
+          z = goal.position.z + Math.sin(a) * r;
+        if (!clear(x, z) || !clear(x, z, Math.atan2(goal.position.x - x, goal.position.z - z))) continue;
+        let ok = true,
+          last = h(x, z);
+        for (let k = 1; k <= 40; k++) {
+          const y = h(x - ((x - goal.position.x) * k) / 40, z - ((z - goal.position.z) * k) / 40);
+          if (Math.abs(y - last) > (r / 40) * 0.75) {
+            ok = false;
+            break;
+          }
+          last = y;
+        }
+        if (ok) return new V(x, h(x, z), z);
+      }
+    }
+    for (let i = 0; i < 1100; i++) {
+      const radius = min + i * 0.32,
+        x = v.x + Math.sin(2.4 * i) * radius,
+        z = v.z + Math.cos(2.4 * i) * radius;
+      if (clear(x, z)) return new V(x, h(x, z), z);
+    }
+    return null;
+  }
+  function near() {
+    let best = -1,
+      d = Infinity;
+    finds.forEach((o, i) => {
+      if (o.visible && p.distanceTo(o.position) < d) {
+        best = i;
+        d = p.distanceTo(o.position);
+      }
+    });
+    return { best, d };
+  }
+  function bearing(v: T.Vector3) {
+    const {bearing:a,range}=rangeBearing(p.x,p.z,v.x,v.z,radii[place]);
+    return (
+      ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][(Math.round((a * 4) / Math.PI) + 8) % 8] +
+      ' ' +
+      Math.round(Math.hypot(range,p.y-v.y)) +
+      ' m'
+    );
+  }
+  function board() {
+    if(ark.rescue())return
+    if(s.sky.portal||s.sky.route==='return'){notify('Wait for docking');return}
+    s.sky.level=0
+    if (recall) {
+      s.sky.dispatch=null;s.dock=-1; s.flight = 'hover';
+      if (!s.carrier.stowed&&s.carrier.slot>=0){s.sea.atvs[s.carrier.slot]=place;s.carrier.slot=-1}
+    }
+    s.ride = 'ship';
+    s.view = s.yaw;
+    s.pitch = -0.24;
+    p.copy(ship);
+    recall = null;
+    save();
+  }
+  function syncTrain() {
+    const r = s.rail;
+    const heading = Math.atan2(-r.dx, -r.dz);
+    if (train.x===r.x && train.z===r.z && m.train.rotation.y===heading) return;
+    train.set(r.x, track(r.x, r.z).y, r.z);
+    m.train.rotation.y = heading;
+    followGrade(r,m.coachBody,m.axles);
+  }
+  function interaction() {
+    if (menu || lift > 0||s.sea.afloat&&s.ride==='ship'||s.sea.pilot>=0) return null;
+    const act = (label: string, fn: () => void) => ({
+      label,
+      act: () => {
+        fn();
+        save();
+      },
+    });
+    const dockAction=ark.interaction()
+    if(dockAction)return dockAction
+    if (s.ride === 'ship')
+      return s.flight === 'park'
+        ? act('Step outside', () => {
+            s.ride = '';
+            const q = s.sky.shipBay?port(6,14):port(5,8);
+            q.y = support(q.x, q.z);
+            move(q);
+            if(s.sky.shipBay)ark.face(Math.atan2(q.x-liftX,q.z-liftZ),.022)
+            if (s.carrier.stowed) notify('V • Drive your ATV out');
+          })
+        : null;
+    const r = s.rail;
+    if (s.ride)
+      return act(r.speed ? 'Stop train' : 'Step off', () => {
+        if (r.speed) {
+          r.speed = 0;
+          r.goal = null;
+          return;
+        }
+        s.ride = '';
+        const x = r.x + r.dz * 5,
+          z = r.z - r.dx * 5;
+        move(new V(x, train.y, z));
+      });
+    const { best, d } = near();
+    if (place && place!==6 && d < 6)
+      return act('Collect ' + relicNames[best], () => {
+        if (s.cargo.length === 3) return sound.play('menu','interface',.46,.58),notify('Cargo full! Fly home to unload');
+        s.cargo.push(best);
+        sound.play('reward','interface',.68);notify(relicNames[best] + ' found!');
+        refresh();
+      });
+    const j = s.pads.findIndex((a) => vec(a).distanceTo(p) < 2.6);
+    if (j >= 0 && s.pads.length === 2)
+      return act('Warp to other pad', () => {
+        const q = vec(s.pads[1 - j]);
+        if (Math.abs(h(q.x, q.z) - q.y) > 1 || (blocked(q) && !place))
+          return sound.play('menu','interface',.45,.54),notify('Exit blocked • pick up a pad with X');
+        world.prepare(q.x, q.z);
+        move(q);
+        sound.play('portal','environment',.84);sound.play('menu','interface',.26,1.17);notify('Warp complete');
+      });
+    if (ark.local()&&p.distanceTo(ship) < (s.sky.shipBay?17:s.sea.afloat?22:13) && !recall && s.flight === 'park') return act('Board starship', board);
+    if (!place) {
+      if (Math.abs(p.x - 12) < 23 && Math.abs(p.z - 43) < 5)
+        return act('Discovery gallery • ' + s.gallery.length + '/18', () => {
+          sound.play('menu','interface',.41);menu = 'gallery';
+        });
+      if (train.distanceTo(p) < 16 && !r.speed)
+        return act('Board rail fortress', () => {
+          s.ride = 'train';
+          p.copy(train);
+          s.view = m.train.rotation.y;
+          s.pitch = -0.18;
+        });
+      if (track(p.x, p.z).d < 21 && Math.abs(p.x) < 8730 && Math.abs(p.z) < 7962)
+        return act('Call rail fortress', () => {
+          r.goal = snap(p.x, p.z);
+          r.calling = true;
+          sound.play('horn','vehicles',.38,.96);notify('Train approaching');
+        });
+    }
+    return null;
+  }
+  function unload() {
+    if (!place && ship.distanceTo(new V(42, 0, 62)) < 105 && s.cargo.length) {
+      s.gallery.push(...s.cargo);
+      s.cargo = [];
+      refresh();
+      sound.play('reward','music',.7);if(s.gallery.length%3===0)sound.play('shield','interface',.44,s.gallery.length===18?1.42:1.05);notify('Delivered! Gallery ' + s.gallery.length + ' /18');
+    }
+  }
+  function key(code: string, animate=false) {
+    if(code==='KeyX'&&s.sky.dispatch){cancelDispatch();return true}
+    if(jumping!==-1){
+      if(code==='KeyM'&&s.ride==='ship')s.sky.queued=true
+      if(code==='KeyL')landAfter=true
+      return true
+    }
+    if(s.rescue){
+      if(code==='KeyY'){board();notify('Rescue in progress')}
+      return true
+    }
+    if (menu) {
+      if(resetting)return true
+      if(menu==='space'&&resetPreview>0){
+        const id=resetPreview;resetPreview=-1
+        if(code==='KeyB'){
+          resetting=true
+          void api.regenerate(id).finally(()=>{resetting=false;menu=''})
+        }
+        return true
+      }
+      if(menu==='space'&&code==='KeyR'){
+        if(!selection)notify('Home is protected')
+        else if(selection===place||!s.sea.worlds[selection])notify('Select a visited world you have left')
+        else if(s.sky.meridian===selection)notify('Summon Meridian here with M first')
+        else if(s.charges.some(c=>c.place===selection))notify('Wait for impacts to resolve')
+        else resetPreview=selection
+        return true
+      }
+      if(menu==='space'&&code==='KeyF'&&s.sky.level!==2){together=!together;return true}
+      if(menu==='space'&&code==='KeyM'&&s.sky.level!==2){
+        if(s.sky.route||s.sky.portal||s.sky.dispatch||s.sky.follow||s.sky.reserveETA||s.sky.meridian===place&&ship.distanceTo(ark.entry)<690){notify('Clear the docking route first');return true}
+        relocate(place,true);menu='';notify('Meridian inbound • 3.5 s');save();return true
+      }
+      if (code === 'KeyM' || code==='KeyT' || code === 'Escape' || (code === 'KeyE' && menu === 'gallery')) {
+        sound.play('menu','interface',.33,.79);menu = '';
+        return true;
+      }
+      const count = menu === 'space' ? 7 : 9;
+      const change = (
+        {
+          ArrowLeft: -1,
+          ArrowRight: 1,
+          ArrowUp: -3,
+          ArrowDown: 3,
+          KeyA: -1,
+          KeyD: 1,
+          KeyW: -3,
+          KeyS: 3,
+        } as Record<string, number>
+      )[code];
+      if(change)sound.play('click','interface',.29,1.35)
+      if (change) selection = (selection + change + count) % count;
+      if (code === 'Enter' || code === 'KeyE' || /^Digit[1-9]$/.test(code)) {
+        if(menu==='space'&&(s.sky.follow||s.sky.reserveETA)){notify('Wait for arrival');return true}
+        const i = code.startsWith('Digit') ? Number(code.slice(-1)) - 1 : selection;
+        if (menu === 'space' && i < 7) {
+          if (i === place) menu = '';
+          else if(animate){
+            jumping=i;jumpTime=.65;landAfter=false;menu=''
+            space.warp(worlds[i],reduced);sound.play('warp','vehicles',.7)
+          }else travel(i);
+        } else if (menu === 'rail') {
+          sound.play('click');s.rail.goal = nodes[i];
+          s.rail.calling = false;
+          menu = '';
+        }
+      }
+      return true;
+    }
+    if(code==='KeyM'&&s.ride==='ship'&&ship.y>=ORBIT)landing=null
+    if(ark.key(code))return true
+    if (code === 'KeyE') {
+      const a = interaction();
+      if (a) {
+        a.act();
+        return true;
+      }
+    }
+    if (s.ride === 'train') {
+      if(code==='KeyK'){s.railCab=!s.railCab;sound.play('click','vehicles',.42);return true}
+      if(code==='KeyY'){s.rail.speed=0;s.rail.goal=null;board();return true}
+      if (code === 'KeyM') {
+        sound.play('menu','interface',.41);menu = 'rail';
+        selection = 4;
+      }
+      if (code === 'KeyA' || code === 'KeyD') s.rail.turn = code === 'KeyA' ? -1 : 1;
+      if (code === 'Space') {
+        s.rail.goal = null;
+        s.rail.speed = 0;
+      }
+      if (code === 'KeyR') {
+        s.weapon = (s.weapon + 1) % 3;
+        sound.play('servo','vehicles',.27,1.42);notify(['Pulse', 'Nova', 'Twin plasma'][s.weapon]);
+      }
+      if (code === 'KeyH') sound.play('horn','vehicles',.65);
+      return true;
+    }
+    if (s.ride) {
+      if (lift > 0) return true;
+      if(code==='KeyB'){s.deep=!s.deep;notify(s.deep?'Heavy • seabed detonation':'Heavy • surface detonation');save();return true}
+      if (code === 'KeyF' && s.flight !== 'park') {
+        landing = null;s.dock=-1;
+        s.flight = s.flight === 'cruise' ? 'hover' : 'cruise';if(s.flight==='hover')s.velocity=0;sound.play('servo','vehicles',.4,s.flight==='hover'?.79:1.22)
+      }
+      if (code === 'KeyL' && s.flight !== 'park') {
+        if(s.sky.meridian===place&&Math.abs(ship.y-FLOOR)<300&&Math.abs(ship.x-CX)<490&&Math.abs(ship.z-CZ)<490){notify('Move clear of Meridian first');return true}
+        s.dock=-1
+        const above=overFort(ship,4)
+        landing = above?choosePad(ship,false):waterPad(ship.x,ship.z)??site(ship);
+        if(above&&!landing){notify('Deck blocked • clear the landing area');return true}
+        const find = finds.findIndex(o => o.visible && landing && Math.hypot(o.position.x - landing.x, o.position.z - landing.z) < 151);
+        if (landing && find >= 0) {
+          const v = finds[find].position;
+          if (Math.hypot(v.x - landing.x, v.z - landing.z) < 151) {
+            const orig = s.yaw;
+            s.yaw = Math.atan2(v.x - landing.x, v.z - landing.z);
+            if (!clear(landing.x, landing.z)) s.yaw = orig;
+          }
+        }
+        s.flight = 'hover';
+        s.velocity = 0;
+        sound.play(landing?'servo':'menu','interface',.49,landing?1:.58);notify(landing ? 'Landing assist' : 'No clear ground • move and try again');
+      }
+      if (code === 'KeyT' && ship.y >= ORBIT&&!s.sky.shipBay) {
+        sound.play('menu','interface',.41);menu = 'space';
+        selection = 0;
+      }
+      return true;
+    }
+    if (code === 'Digit1') {
+      s.laser = !s.laser;
+      sound.play('servo','combat',.39,s.laser?1.39:.8);notify(s.laser ? 'Laser ready • click to fire' : 'Laser stowed');
+    } else if (code === 'Digit2') {
+      if (s.pads.length === 2) {sound.play('menu','interface',.44,.56);notify('Both pads deployed • stand on one and press X');}
+      else if (
+        !flat(p.x, p.z, 2) ||
+        Math.abs(h(p.x, p.z) - p.y) > 1 ||
+        s.pads.some((a) => vec(a).distanceTo(p) < 5)
+      )
+        {sound.play('menu','interface',.44,.67);notify('Find open level ground');}
+      else {
+        s.pads.push(p.toArray());
+        refresh();
+        sound.play(s.pads.length===2?'shield':'click','interface');notify(s.pads.length === 2 ? 'Linked • E to warp' : 'Place one more pad');
+        save();
+      }
+    } else if (code === 'KeyX') {
+      if(s.pads.some(a=>vec(a).distanceTo(p)<=3))sound.play('click','environment',.5,.83)
+      s.pads = s.pads.filter((a) => vec(a).distanceTo(p) > 3);
+      refresh();
+      save();
+    } else if (code === 'KeyC') {
+      if(ark.here()&&fortress.aboard(p)){requestDeck();return true}
+      if(!ark.local()||ark.inHall()||s.sky.shipBay){notify('Use C on the fortress deck • Y Rescue');return true}
+      const swimming=world.baseworks.waterLevel(p.x,p.y,p.z,world.caves.level(p.x,p.y,p.z))>p.y+.7
+      recall = swimming?meetDiver():site(p,25);
+      if (recall) {
+        s.sea.afloat=false;s.dock=-1;
+        s.flight = 'hover';
+        landing = null;
+      }
+      sound.play(recall?'scan':'menu','interface',.49,recall?1:.58);notify(recall ? swimming?'Follow Pickup • ship landing on floats':'Ship on the way' : swimming?'No open water nearby • Y Rescue':'No landing site • press Y for rescue');
+    } else if (code === 'KeyY') {
+      if(ark.rescue())return true
+      if(s.sky.portal||s.sky.route==='return')return true
+      world.prepare(ship.x, ship.z);
+      board();
+      sound.play('click','vehicles');notify('Rescued!');
+    } else if (place && (code === 'KeyG' && !ark.here() || code === 'KeyB')) notify('Available at home');
+    else return false;
+    return true;
+  }
+  function canDrop(){
+    return s.ride==='ship'&&s.flight!=='park'&&!menu&&jumping<0&&!lift&&!landing&&!s.rescue&&!s.sky.route&&!s.sky.queued&&!ark.inHall()
+  }
+  function drop(){
+    if(!canDrop()||s.cooldown>0||s.charges.length>=256)return
+    const {x,y,z}=ship
+    s.dropId=(s.dropId??0)+1
+    s.charges.push({id:s.dropId,age:0,seed:world.seed(),x,y:y-2.3,z,place,speed:28,deep:s.deep,water:world.water(x,z)})
+    s.cooldown=.74
+    sound.play('orbfall','combat',.46,1,ship,560);sound.play('orbcast','combat',.75)
+    save()
+  }
+
+  function falling(dt:number){
+    s.floodClock+=dt
+    while(s.floodClock>=.2-1e-8){
+      s.floodClock=Math.max(0,s.floodClock-.2)
+      world.caves.flow(.2,place?undefined:world.exchange)
+      world.baseworks.flow(world.caves.level,(x,y,z,q)=>world.caves.transfer(x,y,z,q)??(place?q:world.exchange(x,z,q)))
+      for(const id of [0,1,2,3,4,5,6]){
+        const g=id===0?base:s.sea.worlds[id]?.ground
+        if(g?.ice&&id!==place)advanceIce(g.ice,.2)
+        if(!g||id===place||!g.caves?.length&&!g.modules?.length)continue
+        const water=(x:number,z:number)=>id===6||id===2?.6:id!==0?-10000:!homeRegion(x,z)?.6:world.homeLevel(x,z)
+        if(g.caves?.length){
+          const land=new TerrainData(g.seed,world.homeData());land.edits=g.edits
+          distantFlood(g.caves,land,.2,water,g.modules,id?undefined:world.exchange)
+        }
+        if(g.modules?.length)floodRooms(g.modules,(x,y,z)=>distantLevel(g.caves,x,y,z,water),undefined,(x,y,z,q)=>distantTransfer(g.caves,x,y,z,q)??(id?q:world.exchange(x,z,q)))
+      }
+
+    }
+    s.cooldown=Math.max(0,s.cooldown-dt)
+    for(let i=s.charges.length-1;i>=0;i--){
+      const c=s.charges[i],local=c.place===place
+      c.speed=Math.min(690,c.speed+102*dt)
+      const before=c.y
+      c.age=(c.age??0)+dt;c.y-=c.speed*dt
+      const {x,z}=c
+      if(local&&c.y<32000&&Math.abs(c.y-p.y)<42000&&!c.entered)
+        for(let py=before;py>c.y;py-=12)plasma.trail(new V(x,py,z),c.speed)
+      if(c.y>1600)continue
+      const away=c.place?s.sea.worlds[c.place]:null
+      const record=local?null:c.place?away?.ground:base
+      if(!local&&!record)continue
+      const data=record?new TerrainData(record.seed,world.homeData()):null
+      if(data&&record)data.edits=record.edits
+      const bed=data?data.height(x,z):world.bedAt(x,z)
+      if(c.seed!==undefined&&c.seed!==(record?.seed??world.seed())){s.charges.splice(i,1);continue}
+      const lake=local?world.water(x,z):c.place===0&&homeRegion(x,z)?world.homeLevel(x,z):c.water
+      const lid=record&&data?iceTop(data,record.ice??freshIce(),x,z):world.ice.top(x,z)
+      const frozen=lid>Math.max(lake,bed)
+      const wet=lake>bed,target=c.deep?bed:Math.max(bed,lake,lid)
+      if(frozen&&c.deep&&!c.entered&&c.y<=lid){
+        if(record)fracture(record.ice??=freshIce(),x,z,17)
+        else world.ice.cut(x,z,17)
+        save()
+      }
+      if(wet&&c.deep&&c.y<=lake&&!c.entered){
+        c.entered=true
+        if(local)plasma.splash(new V(x,lake,z))
+        save()
+      }
+      if(c.y>target)continue
+      s.charges.splice(i,1)
+      const point=new V(x,target,z)
+      const protectedSite=local?finds.some(o=>o.visible&&o.position.distanceTo(point)<50):away?.sites.some(v=>vec(v).distanceTo(point)<50)
+      if(!protectedSite){
+        if(local){
+          const shot={family:'orbcast' as const,origins:[point],target:point,speed:0,size:3.5,radius:145,depth:160}
+          if(c.deep&&wet)world.ice.pressure(x,z,lake-bed)
+          if(frozen&&!c.deep)world.ice.cut(x,z,145)
+          else if(wet&&!c.deep)plasma.contact({point:new V(x,lake,z),wet:true},shot)
+          if(!wet||c.deep)plasma.contact({point,wet:false},shot)
+        }else if(record&&frozen&&!c.deep)fracture(record.ice??=freshIce(),x,z,145)
+        else if(record&&data&&(!wet||c.deep)&&data.deform(x,z,145,160).size){
+          if(c.deep&&wet&&(c.place===2||!c.place&&Math.abs(z)>1.28*radii[0]))(record.ice??=freshIce()).waves.push([x,z,Math.max(.18,(lake-bed)/112)])
+          invalidateFlood(record.caves)
+          record.count++
+          for(const m of record.modules??[])if(Math.hypot(m.x-x,m.y-target,m.z-z)<145)m.hp=0
+        }
+      }
+      save()
+    }
+  }
+  function fire() {
+    if (s.sky.piloting||s.sky.route||ark.inHall()||jumping!==-1 || menu || (!s.ride && !s.laser) || beamAge > 0) return;
+    const dir = camera.getWorldDirection(new V())
+    const protectedSite=(point:T.Vector3)=>{
+      if(!finds.some(o=>o.visible&&o.position.distanceTo(point)<50))return false
+      sound.play('shield','combat',.45);notify('Treasure protected');return true
+    }
+    if(s.ride){
+      const flying=s.ride==='ship',twin=s.weapon===2
+      const origins=flying?[-1,1].map(k=>m.hull.localToWorld(new V(k*15.06,2.18,-3.18))):
+        (twin?[-1,1]:[0]).map(k=>train.clone().add(new V(k*1.25,7,-2.6).applyAxisAngle(T.Object3D.DEFAULT_UP,s.view)))
+      plasma.send({family:flying?'wingorb':'railorb',origins,target:flying?ship.clone().add(new V(0,5,0)).addScaledVector(new V(0,0,-1).applyEuler(new T.Euler(s.pitch,s.view,0,'YXZ')),1500):plasma.aim(),
+        speed:flying?930:415,size:flying?1.56:twin?1:1.8,radius:flying?43:[43,95,9][s.weapon],
+        depth:!flying&&twin?4:28,spread:!flying&&twin,protected:protectedSite},.82)
+      return
+    }
+    const end=world.rayHit(camera.position,dir),from=m.tool.position.clone()
+    const hit=wild.strike(camera.position,dir,end?camera.position.distanceTo(end):900,s.damage)
+    const to=hit?.point??end??camera.position.clone().addScaledVector(dir,900)
+    line.position.lerpVectors(from, to, 0.5);
+    line.lookAt(to);
+    line.scale.z = from.distanceTo(to);
+    line.visible = true;
+    beamAge = 0.17;
+    sound.shot('hand')
+    if (hit) {
+      sound.play('spark','combat',.57,hit.gone?.77:1.24);
+      notify(hit.gone ? 'Alien defeated!' : 'Hit! One more!');
+      return;
+    }
+
+    if(end&&!protectedSite(end)){
+      if(end.y<h(end.x,end.z)-.5){world.drill(end,dir,false);burst(end);return}
+      sound.impact(end,world.water(end.x,end.z)>end.y,6)
+      world.deform(end,6,3)
+      burst(end)
+    }
+  }
+
+  function step(dt: number, keys: Set<string>,holding=false) {
+    age += dt;if(!menu&&!holding)falling(dt);
+    if(s.reserve&&s.reserve.dock>=0&&(s.flight!=='park'||s.dock>=0||s.sky.shipBay))s.reserve.dock=-1;
+    if(place===3||place===5)detail.tick(age)
+    if(jumping>=0){
+     jumpTime-=dt
+     if(jumpTime>0)return
+     const to=jumping;jumping=-1;travel(to,true)
+     if(place===to){sound.play('shield','interface',.43);if(landAfter)key('KeyL')}
+     landAfter=false
+    }
+    const autoShip=ark.step(menu?0:dt,keys)
+    if(ark.here()&&s.dock>=0){
+      const pad=fortress.pad(s.dock)
+      s.yaw=pad.yaw
+      if(recall)recall.copy(pad.point)
+      else if(landing)landing.copy(pad.point)
+      else if(s.flight==='park')ship.copy(pad.point)
+    }
+    // If a parked ship loses the shelf under its feet, settle onto a
+    // clear pool or lift clear of the remaining edge and colliding floes.
+    if(ark.local()&&s.flight==='park'&&!s.sea.afloat&&!lift&&s.dock<0&&!s.sky.shipBay&&
+       (place===2||place===0&&Math.abs(ship.z)>=1.28*radii[0])&&world.water(ship.x,ship.z)>h(ship.x,ship.z)+1){
+      s.sea.afloat=!!waterPad(ship.x,ship.z)
+      if(!s.sea.afloat){s.flight='hover';ship.y=Math.max(ship.y,12)}
+    }
+    const slope = Math.asin(clamp((ship.y + 0.72 - support(port(0, 10).x, port(0, 10).z)) / 5.4, -0.4, 0.55));
+    const open = s.flight === 'park' && !lift&&!s.sea.afloat;
+    m.ramp.rotation.x += clamp((open ? slope : -Math.PI / 2) - m.ramp.rotation.x, -dt * 4, dt * 4);
+    beamAge -= dt;
+    line.visible = beamAge > 0;
+    const down = (k: string) => Number(keys.has(k) && !menu),
+      forward = down('KeyW') - down('KeyS'),
+      right = down('KeyD') - down('KeyA');
+    if (!place) {
+      const r = s.rail,
+        riding = s.ride === 'train',
+        oldHeading = m.train.rotation.y;
+      motion(r, dt, riding ? forward : 0, riding && !!down('Space'), notify, world.water);
+      syncTrain();
+      for (const w of m.wheels) w.rotation.x -= r.speed * dt;
+      if (riding) {
+        s.view += m.train.rotation.y - oldHeading;
+        p.copy(train);
+        m.turret.rotation.y = s.view - m.train.rotation.y;
+      }
+    }
+    if(holding||autoShip){if(s.ride==='ship')p.copy(ship);m.ship.rotation.y=s.yaw
+      m.legs.forEach(o=>o.visible=s.flight==='park')
+      m.jets.forEach(o=>o.visible=false)
+      return}
+    if(s.rescue){if(s.ride)p.copy(ship);return}
+    if (recall) {
+      const d = Math.hypot(ship.x - recall.x, ship.z - recall.z);
+      if (d > 1) {
+        const y = Math.max(115, h(ship.x, ship.z) + 30, recall.y + 25);
+        ship.y = Math.min(Math.max(y, ship.y), ship.y + dt * 200);
+        if (ship.y >= y - 1) {
+          const f = Math.min(1, dt * (Math.min(2,900/d) + 30 / d));
+          ship.x += (recall.x - ship.x) * f;
+          ship.z += (recall.z - ship.z) * f;
+          ship.y = Math.max(ship.y, h(ship.x, ship.z) + 60);
+        }
+      } else {
+        if(s.dock>=0&&(padBusy(recall)||p.distanceTo(recall)<10)){
+          ship.y=Math.max(ship.y,recall.y+22)
+          recall=choosePad(p,true)
+          if(!recall){if(s.sky.dispatch)cancelDispatch();else s.dock=-1;notify('Deck blocked • clear the pad')}
+          return
+        }
+        ship.y -= dt * 65;
+        if (ship.y <= recall.y) {
+          const wetPad=s.dock<0&&world.water(recall.x,recall.z)-h(recall.x,recall.z)>1&&Math.abs(recall.y-world.water(recall.x,recall.z))<1
+            if(wetPad&&!waterPad(recall.x,recall.z)){recall=meetDiver();ship.y+=20;notify(recall?'Moving pickup':'Pickup blocked • Y Rescue');return}
+            if (s.dock<0&&!wetPad&&(
+            !clear(recall.x, recall.z) ||
+            p.distanceTo(recall) < 16 ||
+            Math.abs(h(recall.x, recall.z) - recall.y) > 0.8
+          )) {
+            ship.y += 45;
+            recall = site(p, 32);
+            notify(recall ? 'Finding clear ground' : 'No safe landing • Y for rescue');
+            return;
+          }
+          ship.copy(recall);s.sea.afloat=wetPad;
+          recall = null;s.sky.dispatch=null;
+          s.flight = 'park';
+          unload();
+          sound.play('landing','vehicles',.7,1,ship,220);notify('Ship ready • ' + bearing(ship));
+          save();
+        }
+      }
+    }
+    let bank=0;
+    if (s.ride === 'ship' && !menu) {
+      if (s.flight === 'park' && down('Space') && !lift&&!ark.inhibited) {
+        if (api.obstructed()) {
+          notify('ATV '+api.blocker()+' blocks the ramp • E to exit, then reverse it clear');
+          return;
+        }
+        if (!s.carrier.stowed&&s.carrier.slot>=0){s.sea.atvs[s.carrier.slot]=place;s.carrier.slot=-1}
+        sound.play('lift','vehicles',.74);lift = 0.58;
+      }
+      if (lift > 0) {
+        lift = Math.max(0, lift - dt);
+        if (!lift) {
+          s.dock=-1;s.sky.shipBay=false;s.flight = 'hover';
+          ship.y += 3;
+        }
+      }
+
+      const cruise = s.flight === 'cruise',
+        boost = down('ShiftLeft') || down('ShiftRight');
+      if (landing) {
+        const climb=s.dock>=0&&Math.hypot(landing.x-ship.x,landing.z-ship.z)>16&&ship.y<landing.y+39
+        if(climb)ship.y=Math.min(landing.y+40,ship.y+dt*70)
+        else {
+          ship.x += (landing.x - ship.x) * Math.min(1, dt * 4);
+          ship.z += (landing.z - ship.z) * Math.min(1, dt * 4);
+        }
+        const d = Math.hypot(ship.x - landing.x, ship.z - landing.z);
+        if(!climb)ship.y = Math.max(ship.y - dt * Math.min(3600,138+Math.max(0,ship.y-landing.y-200)*.52), s.dock>=0&&d>14?landing.y+40:d > 0.4 ? Math.max(landing.y,support(ship.x, ship.z)) + 10 : landing.y);
+        if (d < 0.4 && ship.y <= landing.y + 0.1) {
+          const afloat=s.dock<0&&!!waterPad(landing.x,landing.z)&&Math.abs(world.water(landing.x,landing.z)-landing.y)<1
+          if (afloat||(s.dock>=0?!padBusy(landing):clear(landing.x, landing.z) && Math.abs(h(landing.x, landing.z) - landing.y) < 0.8)) {
+            s.sea.afloat=afloat
+            ship.copy(landing);
+            s.flight = 'park';
+            s.velocity = 0;
+            sound.play('landing','vehicles',.74);notify('Landed • E to explore');
+            unload();
+          } else {s.dock=-1;ship.y+=10;notify('Landing site blocked');}
+          landing = null;
+          p.copy(ship);
+          save();
+        }
+      } else if (s.flight !== 'park') {
+        const before=ship.clone()
+        const closeBay=s.sky.meridian===place&&Math.abs(ship.y-FLOOR)<500&&ship.distanceTo(ark.entry)<1200
+          const orbitalGain=closeBay?(cruise?.45:.29):1+10*T.MathUtils.smoothstep(ship.y,2000,24000)
+        const speed = cruise ? orbitalGain*(boost ? 390 : 185) * (1 + forward * 0.8) : (boost ? 147 : 64) * forward;
+        s.velocity += (speed - s.velocity) * Math.min(1, dt * (cruise ? 2 : 7));
+        if (cruise) s.view -= right * dt * 1.22;
+        const turn=s.view-s.yaw;
+        const rate=Math.atan2(Math.sin(turn),Math.cos(turn))/Math.max(dt,1/120);
+        bank=clamp(rate*.3-(cruise?0:right*.16),-.41,.41);
+        s.yaw = s.view;
+        const side = cruise ? 0 : right * 60;
+        const speedAlongSurface=s.velocity*(cruise?Math.cos(s.pitch):1)
+        const east = side*Math.cos(s.yaw)-speedAlongSurface*Math.sin(s.yaw)
+        const south = -side*Math.sin(s.yaw)-speedAlongSurface*Math.cos(s.yaw)
+        const at=flightStep(ship.x,ship.z,east*dt,south*dt,radii[place],ship.y,s.view,settlement)
+        ship.x=at.x;ship.z=at.z
+        s.view+=at.turn;s.yaw=s.view
+        const climb=(cruise?s.velocity*Math.sin(s.pitch):0)+(down('Space')-Math.max(down('ControlLeft'),down('KeyQ')))*(boost?260:112)*orbitalGain
+        ship.y = clamp(ship.y+dt*climb,
+          Math.max(world.water(ship.x,ship.z)+5,h(ship.x, ship.z) + 5, overFort(ship,12)&&(!s.sky.fortBay||before.y>=FLOOR)?fortress.root.position.y+fortress.deck+5:0, !place && track(ship.x, ship.z).d < 60 ? 67 : 0),
+          CEILING,
+        );
+        ark.shipMove(before,!!down('KeyQ')||!!down('ControlLeft'))
+      }
+      p.copy(ship);
+      if (place) {
+        const cell = Math.floor((p.x + 9216) / 1152) + 16 * Math.floor((p.z + 8448) / 1056);
+        if (Math.abs(p.x)<9216&&Math.abs(p.z)<8448&&!s.visited.includes(cell)) s.visited.push(cell);
+        const { d } = near();
+        if (d < 600 && s.cargo.length < 3 && age > scanTime) {
+          sound.play('scan','interface',.19,1.25);
+          scanTime = age + 0.22 + d / 380;
+        }
+      }
+    }
+    // Bank the visible aircraft around the wing roots. Docking stays in the level frame.
+    m.ship.rotation.set(s.flight==='cruise'&&s.ride==='ship'?s.pitch:0,s.yaw,0,'YXZ');
+    if(!menu) m.lift.rotation.z=s.flight==='park'?0:T.MathUtils.damp(m.lift.rotation.z,bank,6.8,dt);
+    m.jets.forEach(o=>o.visible=false);
+    m.legs.forEach((o) => (o.visible = s.flight === 'park' || !!landing));
+  }
+  function look(x: number, y: number) {
+    if (menu) return;
+    s.view -= x;
+    s.pitch = clamp(s.pitch - y, -1.553, 1.553);
+  }
+  function view(active: boolean,dt=0,reduce=false,steady=reduce) {
+    reduced=reduce
+    if (!place) rails(p, world.seed());
+    m.pads.forEach((g, i) => {
+      if (g.visible)
+        g.children.at(-1)!.scale.x = s.pads.length === 2 ? 2.6 + 0.14 * Math.sin(age * 4 + i) : 0.82;
+    });
+    scenery();
+    const high=orbitMix(p.y)
+    space.view(dt)
+    moon.visible=high<.5
+    moon.position.copy(p).add(new V(-310, 153, -680));
+    moon.rotation.z = 0.27 + place * 0.24;
+    orb.material.color.set(tint[(place + 2) % 6]);
+    const sky = world.sky.children[0] as T.Mesh<T.SphereGeometry, T.MeshBasicMaterial>;
+    sky.scale.setScalar(Math.max(1,p.y/8500));sky.material.color
+      .set(place ? tint[place] : 0xffffff)
+      .lerp(new T.Color(0xffffff), 0.42)
+      .multiplyScalar(1 - high);
+    stars.visible = high > .01;
+    stars.material.transparent=true;stars.material.opacity=high;stars.material.depthWrite=false;
+    stars.position.copy(p);stars.scale.setScalar(Math.max(1,p.y/750));
+    world.sky.position.y = Math.max(p.y-200,0)
+    scene.background = new T.Color(tint[place]).lerp(new T.Color(0x030719),high);
+    sky.material.color.lerp(new T.Color(0x04091a),high);
+    if(scene.fog instanceof T.FogExp2){
+     if(place)scene.fog.color.set(tint[place])
+     const altitude=clamp((p.y-120)/960,0,1)
+     scene.fog.density=world.haze()*(1-altitude)+altitude*.000205-high*.000139
+     scene.fog.color.lerp(new T.Color(0x427fb9),altitude*.7).lerp(new T.Color(0x030719),high)
+    }
+    if (s.ride && active) {
+      const riding = s.ride === 'train',
+        inside =
+          riding &&
+          (s.railCab || track(p.x, p.z).y < 2 ||
+            (Math.abs(p.x + 160) < 9 && p.z < -445 && p.z > -840) ||
+            h(p.x + 29, p.z) > 27 ||
+            h(p.x, p.z + 29) > 27);
+      const dir = new V(0, 0, -1).applyEuler(new T.Euler(s.pitch, s.view, 0, 'YXZ'));
+      const target = p.clone();
+      target.y += riding ? 7 : 6;
+      camera.position.copy(target).addScaledVector(dir, inside ? 10 : riding ? -32 : -46);
+      camera.position.y += inside ? 2 : 4;
+      if (inside) camera.position.y = p.y + 8.65;
+      if (!riding)
+        camera.position.y = Math.max(camera.position.y, h(camera.position.x, camera.position.z) + 3);
+      target.y += inside ? 1 : 7;
+      const reveal=!riding&&!s.sky.route&&!ark.inHall()?high*T.MathUtils.smoothstep(p.distanceTo(ark.entry),500,1230):0
+      if(reveal){
+        camera.position.addScaledVector(dir,-20*reveal)
+        camera.position.y+=reveal*11
+        target.y+=reveal*22
+      }
+      if(riding)camera.lookAt(inside ? camera.position.clone().add(dir) : target.addScaledVector(dir, 18))
+      else camera.lookAt(ship.clone().add(new V(0,5,0)).addScaledVector(dir,1500))
+      if(!riding&&s.sky.route==='ship'&&!steady){
+        const pull=T.MathUtils.smoothstep(ship.z,-1425,-1180)
+        camera.position.x+=pull*28;camera.position.z+=pull*36
+        camera.position.y+=pull*8
+        camera.lookAt(ship.x,ship.y+6,ship.z-29)
+      }
+      if(!riding&&!steady) camera.rotateZ(m.lift.rotation.z*.19);
+      camera.updateMatrixWorld();
+    }
+    ark.view(camera,dt)
+    m.tool.visible = active && !s.ride && s.laser;
+    if (m.tool.visible) {
+      m.tool.position.set(0.31, -0.24, -0.67).applyQuaternion(camera.quaternion).add(camera.position);
+      m.tool.quaternion.copy(camera.quaternion);
+    }
+    el('routes').hidden = !menu || !active;
+    if (!active) el('guide-pin').hidden = true;
+  }
+  let chartSeed=NaN
+  const chart=document.createElement('canvas');chart.width=160;chart.height=148
+  const impact=document.createElement('span')
+  impact.id='impact-pin';impact.hidden=true
+  el('guide-pin').parentElement?.appendChild(impact)
+  function tracking(){
+    impact.hidden=true
+    if(menu||s.ride!=='ship'||s.sky.shipBay||ark.inHall())return
+    const drop=s.charges.find(c=>c.place===place)
+    const x=drop?.x??ship.x,z=drop?.z??ship.z
+    if(!drop&&(!canDrop()||s.pitch>-.6))return
+    const deep=drop?.deep??s.deep
+    const bed=world.bedAt(x,z),lake=world.water(x,z)
+    const y=deep?bed:Math.max(bed,lake,world.ice.top(x,z))
+    const v=new V(x,y,z).project(camera)
+    const visible=v.z<1&&v.z>0&&Math.abs(v.x)<.93&&Math.abs(v.y)<.82
+    if(!visible&&!drop)return
+    const speed=drop?.speed??28,h=Math.max(0,(drop?.y??ship.y-2.3)-y)
+    const boost=Math.min((690-speed)/102,(Math.sqrt(speed*speed+204*h)-speed)/102)
+    const eta=boost+Math.max(0,h-boost*(speed+51*boost))/690
+    impact.hidden=false
+    impact.style.left=visible?50+v.x*50+'%':'50%'
+    impact.style.top=visible?50-v.y*50+'%':'79%'
+    impact.textContent=(visible?'⊕ ':'↓ ')+(drop?'Impact '+(drop.id??''):'Drop')+' · '+(lake<=bed?'Ground':deep?'Seabed':'Surface')+' · '+eta.toFixed(1)+' s'
+  }
+  function hud(ctx: CanvasRenderingContext2D, dot: (x: number, z: number, c: string, r: number) => void) {
+    tracking()
+    if (place) {
+      ctx.fillStyle = '#0b1929';
+      ctx.fillRect(0, 0, 160, 148);
+      ctx.fillStyle = tint[place];
+      for (const n of s.visited) ctx.fillRect((n % 16) * 10, Math.floor(n / 16) * 9.25, 9, 8);
+      el('region').textContent = worlds[place] + ' • ' + s.visited.length + '/256';
+    } else {
+      ctx.strokeStyle = '#365154';
+      ctx.lineWidth = 0.6;
+      for (let i = 1; i < 16; i++) {
+        ctx.beginPath();
+        ctx.moveTo(10 * i, 0);
+        ctx.lineTo(10 * i, 148);
+        ctx.moveTo(0, i * 9.25);
+        ctx.lineTo(160, i * 9.25);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#fdc969';
+      for (const [x, z] of nodes) {
+        ctx.fillRect(80 + (x / 9216) * 78, 6, 1, 136);
+        ctx.fillRect(6, 74 + (z / 8448) * 72, 148, 1);
+      }
+      dot(train.x, train.z, '#ff8745', 3);
+    }
+    if(!place){
+      ctx.fillStyle='#258395';ctx.fillRect(4,111,152,34);ctx.fillRect(81,40,10,16);ctx.fillRect(85,3,2,110)
+      dot(625,-2048,'#ffe681',3)
+    }
+    for(const v of s.sea.craft)if(v.place===place)dot(v.x,v.z,'#fbac51',2.8)
+    for (const [x, , z] of s.pads) dot(x, z, '#70ffbd', 3);
+    if(ark.local())dot(ship.x, ship.z, '#40ccff', 4);
+    if(ark.here())dot(fortress.root.position.x,fortress.root.position.z,'#ffcc77',3)
+    dot(p.x, p.z, 'white', 2);
+    el('seed-readout').textContent = place ? 'Visit ' + Math.abs(s.visit!.seed) : 'Seed ' + world.seed();
+    if(!homeRegion(p.x,p.z)||p.y>=ORBIT){
+      const r=radii[place],half=r*Math.PI
+      if(chartSeed!==world.seed()){
+      chartSeed=world.seed()
+      const ctx=chart.getContext('2d')!
+      ctx.fillStyle='#0c2633';ctx.fillRect(0,0,160,148)
+      for(let i=0;i<80;i++)for(let j=0;j<50;j++){
+        const u=(i-39.5)*half/40,v=(j-24.5)*half/50
+        const y=h(u,v)
+        const land=place?tint[place]:y>125?'#aea686':'#6c986d'
+          const shade=clamp(.55+y/420,.5,1.14)
+          const color=parseInt(land.slice(1),16)
+          ctx.fillStyle=y<.6?'#13617a':'rgb('+[16,8,0].map(k=>Math.min(255,Math.round(((color>>k)&255)*shade))).join(',')+')'
+        ctx.fillRect(i*2,24+j*2,2,2)
+      }
+      }
+      ctx.drawImage(chart,0,0)
+      const mark=(x:number,z:number,c:string)=>{const at=canonical(x,z,r);ctx.fillStyle=c;ctx.beginPath();ctx.arc(80+80*at.x/half,74+100*at.z/half,3,0,Math.PI*2);ctx.fill()}
+      if(!place)mark(42,62,'#ffcf72')
+      if(ark.local())mark(ship.x,ship.z,'#40ccff')
+      if(ark.here())mark(fortress.root.position.x,fortress.root.position.z,'#ffbc54')
+      if(s.reserve?.place===place)mark(s.reserve.hull.position[0],s.reserve.hull.position[2],'#d5a7ff')
+      if(s.sky.meridian===place)mark(CX,CZ,'#72ffe5')
+      for(const c of s.charges)if(c.place===place)mark(c.x,c.z,'#ff794b')
+      mark(p.x,p.z,'#fff')
+      ctx.font='bold 10px sans-serif';ctx.fillText(worlds[place].toUpperCase(),7,16)
+      const geo=canonical(p.x,p.z,r)
+      ctx.fillText(Math.abs(geo.z*180/half).toFixed(2)+'° '+(geo.z<0?'N':'S')+'    '+Math.abs(geo.x*180/half).toFixed(2)+'° '+(geo.x<0?'W':'E'),6,140)
+    }
+    if(!homeRegion(p.x,p.z))el('region').textContent=worlds[place]+' • '+province(place,p.x,p.z)
+    if(p.y>=ORBIT)el('region').textContent = worlds[place]+' orbit'
+    if(ark.inHall()){
+      ark.deckMap(ctx)
+      el('region').textContent = 'Meridian • '+worlds[place]
+      el('seed-readout').textContent = '01 Fortress   /   02 Ship'
+    }
+    const r = s.rail,
+      { best, d } = near();
+    const target =
+      s.sky.piloting&&s.sky.flying&&p.y>1050&&!ark.inHall()?ark.entry:p.y>=ORBIT&&!ark.inHall()?ark.entry:ark.inHall()?null:recall ??
+      (place && best >= 0 && s.cargo.length < 3
+        ? finds[best].position
+        : !place && s.ride === 'ship'
+          ? new V(42, 0, 62)
+          : !s.ride&&ark.local()
+            ? ship
+            : null);
+    const pin = el('guide-pin');
+    pin.hidden = !target || !!menu || p.distanceTo(target) < 10 || !!s.sky.route||s.sky.piloting&&p.y<=1050||!ark.local()&&target===ship;
+    if (!pin.hidden && target) {
+      const dir = camera.getWorldDirection(new V());
+      const theta = rangeBearing(p.x,p.z,target.x,target.z,radii[place]).bearing - Math.atan2(dir.x, -dir.z);
+      const angle = Math.atan2(Math.sin(theta), Math.cos(theta));
+      pin.style.left = 'clamp(82px, '+(50 + clamp(angle * 53, -43, 43))+'%, max(54%, 100% - 294px))';
+      pin.textContent =
+        (angle < -0.3 ? '◀ ' : angle > 0.3 ? '▶ ' : '◆ ') +
+        (target===ark.entry?'Hangar':recall ? 'Pickup' : target === ship ? 'Ship' : place ? 'Treasure' : 'Base') +
+        ' ' +
+        Math.round(Math.hypot(rangeBearing(p.x,p.z,target.x,target.z,radii[place]).range,target.y-p.y)) +
+        ' m';
+    }
+    if (s.ride === 'train' && r.goal) dot(r.goal[0], r.goal[1], '#80ff98', 5);
+    const scan =
+      place && s.cargo.length === 3
+        ? 'Full • go home ↑'
+        : place && best >= 0
+          ? 'Find • ' + bearing(finds[best].position)
+          : place
+            ? 'All found!'
+            : 'Base • ' + bearing(new V(42, 0, 62));
+    el('travel-status').textContent =
+      s.ride === 'ship'
+        ? scan
+        : 'Ship ' +
+          bearing(ship) +
+          (place ? ' • ' + scan : ' • Rail ' + Math.round(track(p.x, p.z).d) + ' m');
+    el('mode-title').textContent =
+      s.ride === 'ship'
+        ? worlds[place] +
+          ' / ' +
+          (landing ? 'Landing' : s.flight) +
+          ' • ' +
+          Math.round(ship.y) +
+          ' m • ' + counts(s) + ' • B '+(s.deep?'Seabed':'Surface')+' • Falling '+s.charges.length
+        : s.ride
+          ? ['Pulse', 'Nova', 'Twin plasma'][s.weapon] +
+            ' • ' +
+            Math.round(r.speed * 3.6) +
+            ' km/h • ' +
+            (r.goal
+              ? 'Auto → ' + names[nodes.findIndex((a) => a[0] === r.goal![0] && a[1] === r.goal![1])]
+              : r.turn < 0
+                ? 'Left'
+                : r.turn
+                  ? 'Right'
+                  : 'Straight')
+          : (s.laser ? 'Laser' : 'Explore') +
+            ' • Pads ' +
+            (2 - s.pads.length) +
+            ' • Gallery ' +
+            s.gallery.length +
+            '/18';
+    el('key-guide').textContent =
+      s.ride === 'ship'
+        ? 'WASD Fly   F Cruise / Hover   Space ↑   Q ↓   Shift Boost   L Land   Left Fire   Right Drop   B Mode   T Warp (1,500 m+)'
+        : s.ride
+          ? 'W / S Drive   A / D Turn   M Auto   K View   Space Brake   H Horn   R Tool   Hold left to fire   E Exit'
+          : 'WASD Walk   Shift Run   E Use   1 Laser   2 Pad   X Pack   C Call ship   Y Rescue' +
+            (place ? '' : '   B Build');
+    if (menu) {
+      const list = menu === 'space' ? worlds : menu === 'rail' ? names : relicNames;
+      const panel=el('routes')
+      panel.classList.toggle('system',menu==='space')
+      const markup =
+        '<small>' +
+        (menu === 'space'
+          ? 'STAR MAP  /  '+(s.sky.level===2?'Carrier jump':together?'F • With Meridian':'F • Solo')+'   /   Meridian at '+worlds[s.sky.meridian]+(s.sky.level===2?'':s.sky.meridian!==place?'   M Summon':'   M Relocate here')
+          : menu === 'rail'
+            ? 'AUTOPILOT  /  Choose a stop'
+            : 'DISCOVERY GALLERY • ' + s.gallery.length + '/18') +
+        '</small><section>' +
+        list
+          .map(
+            (v, i) =>
+              '<div class="' +
+              (selection === i && menu !== 'gallery' ? 'pick' : '') +
+              '">' +
+              (menu==='space'?'<b style="--tint:'+space.hues[i]+'" id="planet'+i+'"></b>':'')+
+              (menu === 'gallery' ? (s.gallery.includes(i) ? '★ ' + v : '?') : i + 1 + ' · ' + v+(menu==='space'&&i===place?' • Here':menu==='space'&&i&&anchored(s.sea,i)?' • Parked':'')) +
+              '</div>',
+          )
+          .join('') +
+        '</section>' +
+        (menu==='space'?(resetting?'Securing backup…':resetPreview>0?
+          'Regenerate '+worlds[resetPreview]+'? Lose '+s.sea.worlds[resetPreview].ground.count+' edits, '+(s.sea.worlds[resetPreview].ground.modules?.length??0)+' modules, caves, pads and surveyed terrain. B Evacuate fleet and regenerate • Esc Cancel':
+          'Arrows + Enter • R Regenerate selected planet • Esc Close') :menu === 'gallery'?'E to close':'Arrows + Enter or number keys • M close');
+      if(panel.dataset.screen!==markup){panel.dataset.screen=markup;panel.innerHTML=markup;if(menu==='space')space.icons()}
+    }
+  }
+  restore();
+  const api = {
+    groundVehicles:(_check:(x:number,z:number)=>void)=>{},
+    regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},
+    preparePlanet:space.prepare,wild,model:m.ship,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
+    get warping(){return jumping>=0},
+    requestDeck,
+    rescue(slot:number){s.dock=-1;recall=landing=null;s.rescue={slot,stage:0};s.flight='hover';s.velocity=0},
+    encounters(dt: number, atv: boolean, reduced: boolean) {
+      if (!menu) wild.step(dt, world.seed(), p, ship, ark.local()&&s.flight === 'park'&&!s.sky.shipBay&&p.y<ORBIT, p.y>=ORBIT||s.sky.piloting||!!s.ride||s.sea.pilot!==-1, atv, finds, reduced, s.damage);
+    },
+    local,
+    port,
+    deck,
+    obstructed: () => false,blocker:()=>0,
+    get descending(){return !!landing},
+    get closing() {
+      return lift > 0;
+    },
+    get pickup() {
+      return recall;
+    },
+    call(yaw: number, speed: number) {
+      if (!ark.local()||s.sky.shipBay){notify('Use C on the fortress deck • Y Rescue');return}
+      if (recall) return;
+      const lead = Math.max(76, Math.abs(speed) * 5.4);
+      const old = s.yaw;
+      s.yaw = yaw + Math.PI;
+      const dir = new V(Math.sin(yaw), 0, Math.cos(yaw));
+      let target = site(p.clone().addScaledVector(dir, lead));
+      if (target && target.clone().sub(p).dot(dir) < 35)
+        target = site(p.clone().addScaledVector(dir, lead + 120));
+      if (target) {
+        const a = Math.atan2(p.x - target.x, p.z - target.z);
+        s.yaw = a;
+        if (!clear(target.x, target.z)) s.yaw = yaw + Math.PI;
+      } else s.yaw = old;
+      if (!target) {
+        notify('No safe landing • Y rescue');
+        return;
+      }
+      s.dock=-1;recall = target;
+      s.flight = 'hover';
+      landing = null;
+      notify('Pickup ahead • follow the beacon');
+    },
+    key,
+    step,
+    view,
+    look,
+    hud,
+    fire,
+    restore,
+    snapshot,
+    interaction,
+    get state() {
+      return s;
+    },
+    get away() {
+      return !!place;
+    },
+    get menu() {
+      return menu;
+    },
+    finds,
+    ship,
+  };
+  return api;
+}

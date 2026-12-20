@@ -1,0 +1,67 @@
+// A throwaway profile, native mouse input, one dirt impact and a splash.
+const {chromium}=require('playwright'),assert=require('node:assert/strict')
+const out=process.env.WWQA,game=process.env.GAME
+;(async()=>{
+ const b=await chromium.launch({channel:'msedge'}),p=await b.newPage({viewport:{width:1320,height:740}})
+ const errors=[];p.on('pageerror',e=>errors.push(e.message))
+ const ev=f=>p.evaluate(f),key=k=>p.keyboard.press(k),wait=t=>p.waitForTimeout(t)
+ const until=(f,t=16000)=>p.waitForFunction(f,null,{timeout:t})
+ const start=async()=>{
+  await until(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled,96000)
+  await p.click('#play');await wait(710)
+  console.log('Capture',await ev(()=>cloudbreakQA.state().pointerLocked?'locked':'drag'))
+ }
+ const right={button:'right'},count=()=>ev(()=>(cloudbreakQA.trip.state.dropId??0)+cloudbreakQA.orbs.report().launches)
+ try{
+  await p.goto(game+'?qa');await start()
+  await ev(()=>{const q=cloudbreakQA;q.reset(2841);q.trip.board()})
+  await p.mouse.move(620,404);await p.mouse.down(right);await p.mouse.up(right);assert.equal(await count(),0)
+  const before=await ev(()=>{const q=cloudbreakQA,t=q.trip
+   Object.assign(t.state,{flight:'hover',pitch:-1.12,yaw:0,view:0,dock:-1});t.ship.set(990,118,360)
+   return q.bed(990,360)})
+  await wait(850)
+  await p.mouse.down(right)
+  await ev(()=>document.querySelector('canvas').dispatchEvent(new Event('pointercancel')))
+  await p.mouse.up(right);assert.equal(await count(),0)
+  await p.mouse.down(right);await p.mouse.up(right)
+  await until(()=>cloudbreakQA.trip.state.charges.length===1)
+  await until(()=>cloudbreakQA.orbs.report().landings===1)
+  await wait(200);await p.screenshot({path:out+'/plasma-ground.jpg',quality:94})
+  const after=await ev(()=>cloudbreakQA.bed(990,360));assert(after<before)
+  assert.equal(await count(),1);assert(await ev(()=>cloudbreakQA.save()))
+  await p.reload();await start();assert(Math.abs(await ev(()=>cloudbreakQA.bed(990,360))-after)<.1)
+  console.log('Parked and lost-input guards, one free-flight orb and terrain reload PASS',before,after)
+  await ev(()=>{const q=cloudbreakQA,t=q.trip;t.ship.y=1650;t.key('KeyT');t.key('Digit7')})
+  await until(()=>cloudbreakQA.trip.planet===6)
+  await ev(()=>{const t=cloudbreakQA.trip;t.ship.set(42,96,560);t.state.pitch=-1.12})
+  await wait(1050);await p.mouse.move(624,404)
+  await until(()=>cloudbreakQA.trip.canDrop()&&cloudbreakQA.trip.state.cooldown<=0)
+  console.log('Ready for water drop',await ev(()=>{const q=cloudbreakQA,t=q.trip;return [t.ship.toArray(),q.tideWater(t.ship.x,t.ship.z),q.bed(t.ship.x,t.ship.z),t.state.deep,t.state.dropId,q.state().mode]}))
+  const edits=await ev(()=>{const q=cloudbreakQA,t=q.trip
+    if(t.state.sites.some(([x,y,z])=>Math.hypot(42-x,.6-y,560-z)<50))throw Error('Water fixture overlaps a protected treasure')
+    return q.snapshot().expedition.visit.count
+  })
+  await p.mouse.down(right);await p.mouse.up(right)
+  console.log('Falling',await ev(()=>cloudbreakQA.trip.state.charges))
+  await until(()=>cloudbreakQA.orbs.report().hits.some(h=>h.family==='orbcast'&&h.wet))
+  assert.equal(await ev(()=>cloudbreakQA.snapshot().expedition.visit.count),edits)
+  await p.screenshot({path:out+'/plasma-sea.jpg',quality:92})
+  const prior=await count()
+  await p.mouse.down();await wait(320);await p.mouse.down(right)
+  await p.mouse.move(740,392,{steps:6});await p.mouse.up(right);await p.mouse.up()
+  assert(await count()>prior)
+  const waves=await ev(()=>cloudbreakQA.orbs.report())
+  assert.equal(await ev(()=>cloudbreakQA.trip.state.charges.length),0)
+  assert.equal(waves.hits.filter(h=>h.family==='orbcast').length,1)
+  await ev(()=>{const t=cloudbreakQA.trip;t.ship.y=18400
+    if(t.state.sky.meridian!==t.planet){t.key('KeyT');t.key('KeyM')}
+  })
+  await until(()=>{const t=cloudbreakQA.trip;return t.state.sky.meridian===t.planet&&!t.state.sky.follow})
+  await key('m')
+  await until(()=>cloudbreakQA.trip.state.sky.route==='ship'&&!cloudbreakQA.trip.canDrop())
+  const n=await count();await p.mouse.down(right);await p.mouse.up(right)
+  assert.equal(await count(),n)
+  console.log('Water, drag during primary fire and docking guards PASS')
+  assert.deepEqual(errors,[])
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

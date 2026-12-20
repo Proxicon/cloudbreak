@@ -1,0 +1,1710 @@
+import {fleet as deckMachines} from './fleet'
+import {evacuate} from './regenerate'
+import {compatibilityFlight} from './projection'
+import {listenToWorld} from './scene-audio'
+import {mountMixer} from './mixer'
+import {sound} from './audio'
+import {weather} from './weather'
+import {explorer} from './explorer'
+import {thrust} from './thrust'
+import {recovery} from './rescue'
+import { expedition } from './expedition';
+import {createFordRun} from './ford-run';
+import * as THREE from 'three';
+import { WebGPURenderer } from 'three/webgpu';
+import { createWorld } from './world';
+import {ORBIT,FLOOR,CX,CZ} from './orbital'
+import { createFortress } from './fortress';
+import { checkpointIssue,createSaves, type Playground } from './saves';
+import { biome, LIMITS, track } from './terrain-data';
+import { createComplex } from './complex';
+import { createEffects } from './effects';
+import { createBuilding } from './building';
+import { createVolume } from './volume';
+import { addOverlook, arrival, createNavigation } from './navigation';
+import './style.css';
+import {plasma} from './plasma'
+import {migrate} from './migrate'
+import {atvFull} from './transport'
+import {moduleBlocked} from './habitat'
+import {waterworld} from './waterworld'
+import {frameBudget, renderScales, type Preset as Quality} from './pacing'
+
+type Mode = 'explore' | 'atv' | 'cannon' | 'build' | 'fortress';
+type Renderer = THREE.WebGLRenderer | WebGPURenderer;
+type Settings = { fog:number; quality: Quality; sensitivity: number; volume: number; drag: boolean; reducedFlash: boolean; reducedMotion: boolean };
+
+function element<T extends HTMLElement = HTMLElement>(id: string) {
+  return document.getElementById(id) as T;
+}
+
+const prefs: Settings = {
+  fog:65, quality: 'balanced', sensitivity: 1, volume: .4, drag: false,
+  reducedFlash: matchMedia('(prefers-reduced-motion: reduce)').matches,
+  reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches
+};
+try {
+  const prior=localStorage.getItem('cloudbreak-preferences-v1')
+  if(prior&&!localStorage.getItem('gelatin-preferences-v1'))localStorage.setItem('gelatin-preferences-v1',prior)
+  const saved = JSON.parse(localStorage.getItem('gelatin-preferences-v1') || '{}') as Partial<Settings>;
+  if (['low', 'balanced', 'high','ultra'].includes(saved.quality || '')) prefs.quality = saved.quality!;
+  if (typeof saved.volume === 'number') prefs.volume = THREE.MathUtils.clamp(saved.volume, 0, 1);
+  if(Number.isFinite(saved.fog))prefs.fog=THREE.MathUtils.clamp(saved.fog!,0,100);
+  if (typeof saved.sensitivity === 'number') prefs.sensitivity = THREE.MathUtils.clamp(saved.sensitivity, 0.4, 2);
+  if (typeof saved.drag === 'boolean') prefs.drag = saved.drag;
+  if (typeof saved.reducedFlash === 'boolean') prefs.reducedFlash = saved.reducedFlash;
+  if (typeof saved.reducedMotion === 'boolean') prefs.reducedMotion = saved.reducedMotion;
+} catch { /* Preferences are optional in a private browser. */ }
+
+const query = new URLSearchParams(location.search);
+const practice=query.has('falls')
+const openingSeed = 2841;
+const idleYaw = 1.37;
+const baseYaw = 0.13;
+const basePitch = 0.18;
+import {attachDetails,details} from './forge'
+const cloudSamples = {ultra:[32,24,18,12,8],high:[24,18,14,10,8],balanced:[14,12,9,7,6],low:[8,7,6,6,6]}
+const start = element('start');
+const play = element<HTMLButtonElement>('play');
+const introSettings = element<HTMLButtonElement>('intro-settings');
+const settings = element<HTMLDialogElement>('menu');
+const confirmBox = element('confirm-reset');
+const clock = element<HTMLInputElement>('time');
+const heading = element('heading');
+const notice = element('notice');
+const aim = element('reticle');
+const headingWords = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+const pressed = new Set<string>();
+const modeTitles: Record<Mode, string> = { explore: 'Explore', atv: 'ATV', cannon: 'Terrain cannon', build: 'Build yard', fortress:'Mobile fortress' };
+const modesHelp: Record<Mode, string> = {
+  fortress:'<span><kbd>WASD</kbd> Drive</span><span><kbd>G</kbd> Ramp</span><span><kbd>C</kbd> Deck pickup</span><span><kbd>Mouse</kbd> Aim</span><span><kbd>Hold left</kbd> Charge / plasma</span><span><kbd>Wheel</kbd> Weapon</span><span><kbd>Space</kbd> Brake</span><span><kbd>E</kbd> Park & exit</span>',
+  explore: '<span><kbd>WASD</kbd> Walk</span><span><kbd>Space</kbd> Hop</span><span><kbd>Shift</kbd> Run</span><span><kbd>E</kbd> Interact</span><span><kbd>B</kbd> Build</span><span><kbd>Esc</kbd> Settings</span>',
+  atv: '<span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Brake</span><span><kbd>E</kbd> Exit</span><span><kbd>R</kbd> Recover</span>',
+  cannon: '<span><kbd>Mouse / arrows</kbd> Aim</span><span><kbd>Click / Space</kbd> Launch pulse</span><span><kbd>F</kbd> Center on valley</span><span><kbd>E</kbd> Exit</span>',
+  build: '<span><kbd>WASD</kbd> Move</span><span><kbd>Click</kbd> Place</span><span><kbd>B</kbd> Exit</span><span><kbd>Esc</kbd> Settings</span>'
+};
+
+async function getRenderer(): Promise<Renderer> {
+  const requested = query.get('renderer');
+  if (requested !== 'webgl' && requested !== 'compat') {
+    try {const {createCinema}=await import('./gelatin.js');return await createCinema() as unknown as Renderer;}
+    catch(error){console.warn('Gelatin WebGPU unavailable, using compatibility graphics',error)}
+  }
+  if (requested !== 'webgl') {
+    const modern = new WebGPURenderer({ antialias: true, forceWebGL: true, alpha: false, powerPreference:'high-performance' });
+    try {
+      await modern.init();
+      return modern;
+    } catch (error) {
+      await modern.dispose().catch(() => undefined);
+      console.warn('Modern graphics could not start. Switching to WebGL 2.', error);
+    }
+  }
+  return new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+}
+
+async function startGame() {
+  const renderer = await getRenderer();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(48, 1, 0.18, 400000);
+  const canvas = renderer.domElement;
+  const reusableEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  canvas.setAttribute('aria-label', 'Interactive valley. Use WASD to move and mouse or arrow keys to look.');
+  canvas.tabIndex = 0;
+  element('canvas-host').append(canvas);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const gel = 'engine' in renderer ? renderer as unknown as {engine:{device:GPUDevice},world:number,time:number,submerged:boolean,detail:number,adapterInfo:GPUAdapterInfo} : null;
+  const nativeWebGPU = !!gel;
+  const adapterInfo=gel?.adapterInfo;
+  const adapterLabel = () => {
+    if (nativeWebGPU) {
+      const {description, vendor, architecture} = adapterInfo ?? {}
+      return description || [vendor?.toUpperCase(), architecture?.replace(/^./, c=>c.toUpperCase())].filter(Boolean).join(' ') || 'Device name unavailable'
+    }
+    const gl = renderer instanceof THREE.WebGLRenderer ? renderer.getContext()
+      : (renderer.backend as unknown as {gl?:WebGL2RenderingContext})?.gl
+    const info = gl?.getExtension('WEBGL_debug_renderer_info')
+    return gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'Device name unavailable'
+  }
+  const graphics = (nativeWebGPU ? 'Gelatin WebGPU' : 'WebGL 2') + ' · ' + adapterLabel()
+  element('graphics-device').textContent = graphics
+  // Same adapter request as play, with no writer, world, or save loaded.
+  if (query.has('graphics-check')) {
+    const title = element('game-title'), result = document.createElement('p')
+    title.textContent = 'Graphics check'
+    result.textContent = graphics
+    start.replaceChildren(title, result)
+    element('world').replaceChildren(start)
+    return
+  }
+  scene.userData.nativeOcean=!!gel;
+  const valley = createWorld(scene, openingSeed,renderer instanceof WebGPURenderer);
+  if(!nativeWebGPU)compatibilityFlight(scene)
+  const volume = nativeWebGPU ? createVolume(scene) : null;
+  const clouds=weather(scene,renderer instanceof WebGPURenderer)
+  const homeStart=scene.children.length;
+  const complex = createComplex(scene);
+  const fortress = createFortress(scene,valley);
+  const fordRun=createFordRun(scene,valley.heightAt);
+  const vehicles = [...complex.vehicles,...fortress.complex.vehicles];
+  const vehicleParents=vehicles.map(v=>v.root.parent!);
+  const deckParent=vehicleParents[3];
+  const headlamp = new THREE.SpotLight('#ffe6b5', 0, 42, 0.46, 0.8, 1.35);
+  headlamp.visible = false;
+  scene.add(headlamp, headlamp.target);
+  const overlook = addOverlook(scene);
+  const builder = createBuilding(scene, valley.heightAt);
+  const homeObjects=scene.children.slice(homeStart);
+  const navigation = createNavigation(
+    (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y)), (x,z,y)=>{
+      const rail=track(x,z)
+      const station=x>=-128&&x<=-88&&z>=124&&z<=144
+      const deck=station?Math.min(3,(z-124)*.3):rail.d<6&&Math.abs(x)<8705&&Math.abs(z)<7937?rail.y:-Infinity
+      return Math.max(deck,builder.floorAt(x,z,y),fleetFloor(x,y,z))
+    },
+    [...complex.floors, ...overlook.floors],
+    [...complex.solids, ...overlook.solids], fleetSolid
+  );
+  const player = navigation.player;
+  let seed = openingSeed;
+  let started = false;
+  let mode: Mode = 'explore';
+  let hour = 16.17;
+  let paused = false;
+  let showRoute = true;
+  let waitingForLock = false;
+  let releasingForBook = false;
+  let dropTap=false,dragDistance=0
+  let dragActive = false;
+  let dragMoved = false;
+  let ignoreClickUntil = 0;
+  let launchTime = -1;
+  let softFlash = 0;
+  let shake = 0;
+  let lastImpact: { x: number; z: number; before: number; after: number } | null = null;
+  let hudTimer = 0;
+  let toastTime = 0;
+  let walkYaw = -0.4;
+  const habitat=valley.baseworks
+  const waterAt=(x:number,y:number,z:number)=>habitat.waterLevel(x,y,z,valley.sampleWater(x,y,z).height)
+  navigation.setModular((x,y,z,w,h)=>valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||habitat.blocked(x,y,z,w,h)||valley.ridge(x,y,z,w,h))
+  navigation.setCeiling(valley.caves.roof)
+let drilling=false
+let walkPitch = 0.039;
+  let gunYaw = baseYaw;
+  let gunPitch = basePitch;
+  let vehicleSlot = -1;
+  let speed = 0;
+  let resetChoice: 'same' | 'new' | null = null;
+  let pointerNote = false;
+  let interact: { label: string; act: () => void } | null = null;
+  const pulseFrom = new THREE.Vector3();
+  const pulseDirection = new THREE.Vector3();
+  const pulseRotation = new THREE.Quaternion();
+  const farPoint = new THREE.Vector3();
+  const lookPoint = new THREE.Vector3();
+  const focus = new THREE.Vector3();
+  const followPosition = new THREE.Vector3();
+  const projected = new THREE.Vector3();
+  const frameTimes: number[] = [];
+  let aimingAtRidge = false;
+  let debugView:number[]|null=null;
+  let cameraInitialized = false;
+  let lastFrame = performance.now();
+  const budget = frameBudget()
+  let preset: Quality | undefined
+  const lightEffects = () => budget.level >= 1 || prefs.quality === 'low'
+  let shadowRefreshes=0
+  let weapon=0,heldFire=false,repeating='',saveClock=0,renderCount=0;
+  let impactRadius=52,impactDepth=65,dirtyFrame=true;
+  const weaponNames=['Charged cannon','Mini-nuke','Twin plasma'];
+  const saves=await createSaves(text=>{element('save-status').textContent=text;},practice);
+
+  const effects = createEffects(scene, point => {
+    sound.impact(point,valley.water(point.x,point.z)>point.y,impactRadius)
+    lastImpact = { x: point.x, z: point.z, ...valley.deform(point,impactRadius,impactDepth) };
+
+    shake = prefs.reducedMotion ? 0 : 0.48;
+    notify('The ridgeline has changed.');
+    syncWorldStatus();
+  },valley.heightAt);
+
+  const orbs=plasma(scene,valley,camera,effects.burst,(point,radius,depth)=>{
+    lastImpact={x:point.x,z:point.z,...valley.deform(point,radius,depth)}
+
+    if(!prefs.reducedMotion&&point.distanceTo(camera.position)<160)shake=Math.max(shake,.14)
+    syncWorldStatus()
+  })
+  const trip=expedition(scene,camera,valley,player,homeObjects,navigation.moveTo,notify,()=>void saveGame(),p=>effects.burst(p,.45),v=>navigation.blocked(v.x,v.y,v.z,2,3),fortress,
+    at=>ocean.pad(at)||vehicles.some(v=>v.root.visible&&v.root.getWorldPosition(new THREE.Vector3()).distanceTo(at)<12),orbs,(q):boolean=>!trip.away&&builder.floorAt(q.x,q.z,q.y+30)>q.y+.4||
+     vehicles.some((v,i)=>v.root.parent===scene&&v.root.visible&&!(trip.state.carrier.stowed&&trip.state.carrier.slot===i)&&v.root.position.distanceToSquared(q)<93));
+  const ocean=waterworld(scene,camera,valley,trip,player,fortress,navigation.moveTo,notify,()=>void saveGame(),effects.burst,navigation.blocked,orbs)
+  const ark=trip.ark
+  // Only the crewed deck uses active vehicle controllers. The second deck
+  // keeps its own cargo manifest and hull pose while parked or unloaded.
+  type Reserve=import('./expedition').Reserve
+  let parked:ReturnType<typeof createFortress>|undefined
+  let shown:Reserve|null=null
+  let secondary:ReturnType<typeof deckMachines>|undefined
+  function reserve(){
+    const s=trip.state
+    if(!s.reserve)s.reserve={
+      dock:-1,hull:{position:[CX+300,FLOOR,CZ+174],yaw:0,ramp:true,deck:fortress.deck},
+      place:s.sky.meridian,bay:true,wet:false,
+      atvs:vehicles.slice(3).map(v=>({position:v.start.toArray(),yaw:0,place:s.sky.meridian,attached:true})),
+      machines:[0,3].map(()=>({place:-2,x:65,z:58,y:0,yaw:0}))
+    }
+    return s.reserve
+  }
+  function standBy(){
+    const a=reserve(),v=a.hull.position
+    const near=a.place===trip.planet&&!(a.bay&&trip.state.sky.follow)&&Math.hypot(player.x-v[0],player.y-v[1],player.z-v[2])<2350
+    if(!secondary&&(near||a.machines.some(q=>q.place===trip.planet)))secondary=deckMachines(scene,[0,3])
+    if(!near&&parked)parked.root.visible=false
+    if(secondary)for(const [i,machine] of secondary.entries()){
+      const q=a.machines[i],deck=q.place===-2
+      machine.root.visible=deck?near:q.place===trip.planet&&Math.hypot(q.x-player.x,q.y-player.y,q.z-player.z)<1800
+      if(machine.root.visible&&!deck){
+        machine.root.position.set(q.x,q.y,q.z)
+        machine.root.rotation.y=q.yaw
+        machine.update(player.distanceTo(machine.root.position),0,0,false,0,false)
+      }
+    }
+    const loose=a.atvs.some((v,i)=>!v.attached&&(a.stowed===i+3?ark.local()&&trip.state.flight==='park':
+      v.place===trip.planet&&Math.hypot(player.x-v.position[0],player.y-v.position[1],player.z-v.position[2])<1800))
+    if(!parked){
+      if(!near&&!loose)return
+      parked=createFortress(scene,valley)
+      parked.root.name='Reserve fortress'
+    }
+    if(shown!==a){
+      parked.orbit(a.bay);parked.restore(a.hull)
+      shown=a
+    }
+    parked.root.visible=near
+    // Detached vehicles retain world coordinates even when their crew or
+    // deck has left. Reuse the parked deck's models, including the shared hold.
+    const upper=parked.complex.yaw.parent!
+    for(const [i,v] of parked.complex.vehicles.entries()){
+      const q=a.atvs[i],loaded=a.stowed===i+3
+      const parent=q.attached?upper:scene
+      if(v.root.parent!==parent)parent.add(v.root)
+      v.root.name='Reserve ATV '+(i+4)
+      v.root.visible=loaded?ark.local()&&trip.state.flight==='park'&&!trip.state.sea.afloat:
+        q.attached?near:q.place===trip.planet&&Math.hypot(player.x-q.position[0],player.y-q.position[1],player.z-q.position[2])<1800
+      if(!v.root.visible)continue
+      if(loaded){
+        v.root.position.copy(trip.port(0,1));v.root.position.y+=.8
+        v.root.rotation.y=trip.state.yaw+Math.PI
+      }else{
+        v.root.position.fromArray(q.position);v.root.rotation.y=q.yaw
+      }
+    }
+    if(!near)return
+    for(const [i,machine] of secondary!.entries()){
+      if(a.machines[i].place!==-2)continue
+      machine.root.position.copy(parked.toWorld(i?-39:-41,parked.deck+.88,i?-18:31))
+      machine.root.rotation.y=parked.root.rotation.y
+      machine.update(player.distanceTo(machine.root.position),0,0,false,0,false)
+    }
+  }
+  trip.groundVehicles=check=>{
+    const s=trip.state
+    vehicles.forEach((v,i)=>{
+      if(v.root.parent===scene&&s.sea.atvs[i]===trip.planet&&!(s.carrier.stowed&&s.carrier.slot===i))
+        check(v.root.position.x,v.root.position.z)
+    })
+  }
+  trip.transferCrew=()=>{
+    const s=trip.state,a=s.sky,next=reserve()
+    if(mode!=='explore'||ocean.holding||s.ride||s.sea.pilot!==-1||a.route||a.piloting||a.flying||a.follow||a.reserveETA||a.portal||a.ignition||a.dispatch||s.summon||s.rescue||trip.warping||Math.abs(fortress.speed())>.2){
+      notify('Stop, step out and finish transfers before changing crew');return
+    }
+    const c=s.carrier
+  const destination=new THREE.Vector3().fromArray(next.hull.position)
+  const consoleOffset=fortress.root.worldToLocal(fortress.console())
+  const spawn=destination.clone().add(consoleOffset.applyAxisAngle(new THREE.Vector3(0,1,0),next.hull.yaw))
+  const ground=trip.groundAt(next.place)
+  const blocked=!ground||moduleBlocked(ground.modules??[],spawn.x,spawn.y,spawn.z,.8,2)
+    ||next.atvs.some((v,i)=>next.stowed!==i+3&&(v.attached||v.place===next.place)&&
+      (v.attached?new THREE.Vector3().fromArray(v.position).add(deckParent.position).applyAxisAngle(new THREE.Vector3(0,1,0),next.hull.yaw).add(destination):
+        new THREE.Vector3().fromArray(v.position)).distanceTo(spawn)<3)
+    ||[...next.machines,...s.sea.craft].some(v=>v.place===next.place&&Math.hypot(v.x-spawn.x,v.y-spawn.y,v.z-spawn.z)<6)
+    ||vehicles.some((v,i)=>v.root.parent===scene&&s.sea.atvs[i]===next.place&&!(c.stowed&&c.slot===i)&&v.root.position.distanceTo(spawn)<3)
+    ||a.shipPlace===next.place&&trip.ship.distanceTo(spawn)<8
+  if(blocked){notify('Destination console obstructed • crew stayed aboard');return}
+  const old:Reserve={stowed:c.stowed&&c.slot>=3?c.slot:undefined,dock:s.dock,hull:fortress.snapshot(),place:a.fortPlace,bay:a.fortBay,wet:a.floating,
+      atvs:vehicles.slice(3).map((v,i)=>({position:v.root.position.toArray(),attached:v.root.parent===deckParent,yaw:v.root.rotation.y,place:s.sea.atvs[i+3]})),
+      machines:[s.sea.craft[0],s.sea.craft[3]]}
+    if(next.place!==trip.planet)trip.travel(next.place,false,true)
+    if(next.place!==trip.planet)return
+    if(c.slot>=3){c.slot=-1;c.stowed=false}
+  if(next.stowed!=null){c.slot=next.stowed;c.stowed=true}
+  s.bravo=!s.bravo;s.reserve=old;s.dock=next.dock??-1
+    a.fortPlace=next.place;a.fortBay=next.bay;a.floating=next.wet;a.level=0
+    fortress.orbit(next.bay);fortress.restore(next.hull)
+    next.atvs.forEach((v,j)=>{
+      const o=vehicles[j+3].root
+      ;(v.attached?deckParent:scene).add(o);o.position.fromArray(v.position);o.rotation.y=v.yaw;s.sea.atvs[j+3]=v.place
+    })
+    ;[s.sea.craft[0],s.sea.craft[3]]=next.machines
+    navigation.moveTo(fortress.console());navigation.setAway(trip.away);ark.reset();ocean.reset();syncBay();standBy()
+    notify('Crew transferred • Fortress '+(s.bravo?'Bravo':'Alpha'));sound.play('steel','vehicles',.52);void saveGame()
+  }
+  ark.face=(yaw,pitch)=>{walkYaw=yaw;walkPitch=pitch}
+  function fleetFloor(x:number,y:number,z:number):number{
+   return Math.max(ark.floor(x,y,z),parked?.root.visible?parked.floorAt(x,z,y):-Infinity,ark.here()?fortress.floorAt(x,z,y):-Infinity)
+  }
+  function fleetSolid(x:number,y:number,z:number,width:number,height:number):boolean{
+   if(parked&&trip.state.reserve?.atvs.some((v,i)=>!v.attached&&v.place===trip.planet&&trip.state.reserve?.stowed!==i+3&&
+      y<v.position[1]+1.7&&y+height>v.position[1]&&Math.hypot(x-v.position[0],z-v.position[2])<width+1.1))return true
+    if(parked?.root.visible){
+     if(parked.blocked(x,y,z,width,height))return true
+     const hull=parked.root.position
+     if(y<hull.y+3&&y+height>hull.y&&parked.overHull(x,z)&&trip.state.reserve?.bay&&
+       !(x>hull.x-26&&x<hull.x-16&&z>hull.z+46))return true
+   }
+   return ark.blocked(x,y,z)||ark.here()&&fortress.blocked(x,y,z,width,height)
+  }
+  navigation.roaming(fleetFloor,fleetSolid)
+  ark.occupants=rampOccupants
+  ark.blocker=()=>{
+   const loose=vehicles.findIndex((v,i)=>{
+    if(v.root.parent!==scene||!v.root.visible||trip.state.carrier.stowed&&trip.state.carrier.slot===i)return false
+    const at=v.root.position
+    return fortress.aboard(at)||fortress.ramp()&&at.distanceTo(fortress.rampTip())<15
+   })
+   return loose>=0?'Clear ATV '+(loose+1)+' from the ramp or park it on deck':''
+  }
+  ark.busy=(pt,r=18)=>{
+    const s=trip.state,other=s.reserve
+    if(vehicles.some((v,i)=>v.root.parent===scene&&s.sea.atvs[i]===trip.planet&&!(s.carrier.stowed&&s.carrier.slot===i)&&v.root.position.distanceTo(pt)<r))return true
+    if(other?.atvs.some((v,i)=>!v.attached&&other.stowed!==i+3&&v.place===trip.planet&&Math.hypot(v.position[0]-pt.x,v.position[1]-pt.y,v.position[2]-pt.z)<r))return true
+    // The cutter cradle (8 m) checks the other active machines itself.
+    const obstructs=(v:typeof s.sea.craft[number])=>v.place===trip.planet&&Math.hypot(v.x-pt.x,v.y-pt.y,v.z-pt.z)<r
+    return !!other?.machines.some(obstructs)||r>=18&&s.sea.craft.some(obstructs)
+  }
+  habitat.setClearance(m=>{
+    const x=m.x,z=m.z,y=m.y+3
+    if(valley.ridge(x,m.y,z,8,6)||ark.busy(new THREE.Vector3(x,y,z),9))return false
+    if(ark.local()&&Math.abs(trip.ship.y-y)<9&&Math.hypot(x-trip.ship.x,z-trip.ship.z)<23)return false
+    if(ark.here()&&fortress.overHull(x,z)&&Math.abs(fortress.root.position.y-y)<32)return false
+    if(parked?.root.visible&&parked.overHull(x,z)&&Math.abs(parked.root.position.y-y)<32)return false
+    // Sample the wall footprint. Floors may clip slightly into the ground.
+    const wall=[1,4,5,6,10].includes(m.k)
+    const a=[0,-1,0,1][m.r],b=[-1,0,1,0][m.r]
+    for(const u of [-5,0,5])for(const v of wall?[6]:[-5,0,5])
+      if(valley.caves.solid(x+a*v+b*u,m.y+(m.k===0?.6:m.k===2?6:3),z+b*v-a*u))return false
+    return true
+  })
+  trip.clock=(v?:number)=>{if(v!==undefined)setTime(v);return hour}
+  const scout=explorer(scene),wash=thrust(scene,trip.model,valley,trip.hull)
+  const rescue=recovery(scene,valley,trip.ship,v=>navigation.blocked(v.x,v.y,v.z,1.5,3)||vehicles.some((o,i)=>trip.state.rescue?.slot!==i&&o.root.visible&&o.root.getWorldPosition(focus).distanceTo(v)<4),notify)
+  const submerged=(i:number)=>{const v=vehicles[i].root.getWorldPosition(focus);return valley.water(v.x,v.z)-v.y>1.5}
+  const listen=listenToWorld(camera,valley,trip,fortress,ocean,navigation)
+  function syncBay(){
+   const c=trip.state.carrier
+   vehicles.forEach((v,i)=>{
+    const loaded=c.slot===i&&c.stowed
+    const onDeck=v.root.parent===deckParent
+    if(onDeck)trip.state.sea.atvs[i]=trip.state.sky.fortPlace
+    v.root.visible=loaded?ark.local()&&trip.state.flight==='park'&&!trip.state.sea.afloat:
+     onDeck?fortress.root.visible:trip.state.sea.atvs[i]===trip.planet||c.slot===i
+    if(loaded){
+     if(v.root.parent!==scene)scene.add(v.root)
+     v.root.position.copy(trip.port(0,1));v.root.position.y+=.8;v.root.rotation.y=trip.state.yaw+Math.PI
+    }
+   })
+  }
+  function rampBlocker(){
+   const c=trip.state.carrier
+   return vehicles.findIndex((v,i)=>{
+    if(c.stowed&&i===c.slot||!v.root.visible)return false
+    const q=trip.local(v.root.getWorldPosition(new THREE.Vector3()))
+    return Math.abs(q.x)<4&&q.z> -5&&q.z<11&&Math.abs(q.y)<4
+   })
+  }
+  trip.obstructed=()=>rampBlocker()>=0
+  trip.blocker=()=>rampBlocker()+1
+  function parkOutside(){
+   const c=trip.state.carrier
+   if(c.slot>=0&&!c.stowed){c.slot=-1}
+  }
+  function driveOut(){
+   const c=trip.state.carrier
+   if(!c.stowed)return
+   const i=c.slot
+   vehicles[i].root.rotation.y=trip.state.yaw
+   trip.state.sea.atvs[i]=trip.planet
+    c.stowed=false;parkOutside();mount(i);player.copy(vehicles[i].root.position)
+  }
+  function secure(i:number){
+   if(atvFull(trip.state)||trip.state.sea.atvs[i]!==trip.planet&&trip.state.carrier.slot!==i){notify('ATV unavailable');return}
+   const assigned=trip.state.carrier.slot
+   if(assigned>=0&&assigned!==i)trip.state.sea.atvs[assigned]=trip.planet
+   trip.state.sea.atvs[i]=0
+   Object.assign(trip.state.carrier,{slot:i,stowed:true,rider:-1})
+   sound.play('click','vehicles',.8,.74);syncBay();notify('ATV '+(i+1)+' secured • ATV 1/1 • E to fly');void saveGame()
+  }
+  function bayAction(){
+   if(!ark.local()||trip.state.sky.piloting||trip.state.ride||trip.menu||trip.state.sea.afloat||trip.state.sea.pilot>=0)return null
+   const c=trip.state.carrier,q=trip.local(player)
+   if(trip.state.flight==='park'&&Math.abs(q.y)<5){
+    const i=rampBlocker()
+    if(i>=0&&vehicles[i].root.getWorldPosition(focus).distanceTo(player)<6)
+     return {label:'Drive ATV '+(i+1)+' clear',act:()=>mount(i)}
+    if(c.stowed&&q.z>1&&q.z<14&&Math.abs(q.x)<4)return {label:'Drive ATV out',act:driveOut}
+   }
+   return null
+  }
+  function notify(message: string) {
+    notice.textContent = message;
+    toastTime = 3.3;
+  }
+
+  function syncWorldStatus() {
+    element('region').textContent = seed === openingSeed ? 'Juniper Basin' : 'Cloudbreak Valley';
+    element('seed-readout').textContent = `Seed ${seed}`;
+    const edits = valley.stats().edits;
+    element('impact-readout').textContent = edits > 0 ? ` · ${edits} terrain ${edits === 1 ? 'change' : 'changes'}` : '';
+  }
+
+  const quality=()=>prefs.quality==='ultra'?'high' as const:prefs.quality
+  function showGraphics() {
+    const rate = budget.fps ? budget.fps + ' FPS last played' : 'Waiting for play'
+    element('graphics-status').textContent = rate + ' · ' + canvas.width + ' × ' + canvas.height
+    element('graphics-detail').textContent = budget.level >= 2 ? 'Shorter detail range, fewer effects and reduced resolution' :
+      budget.level ? 'Shorter detail range and fewer effects' : 'Full preset detail'
+  }
+
+  function syncQuality() {
+    if (preset !== prefs.quality) {
+      preset = prefs.quality
+      const area = innerWidth * innerHeight
+      budget.reset(preset === 'ultra' && area > 4700000 ? 2 : preset === 'balanced' && area >= 1800000 ? 1 : 0)
+      renderer.shadowMap.enabled = preset !== 'low'
+    }
+    effects.setOptions({volume:prefs.volume, reducedFlash:prefs.reducedFlash, quality:lightEffects()?'low':quality()})
+
+    applyResolution()
+    showGraphics()
+  }
+
+  function applyResolution() {
+    const ceiling = prefs.quality === 'low' ? (innerWidth*innerHeight >= 1800000 ? .62 : .78)
+      : prefs.quality === 'high' ? 1.55 : prefs.quality === 'ultra' && gel ? Math.min(1.65,Math.max(1,Math.sqrt(3100000/(innerWidth*innerHeight)))) : 1
+    // Preserve thin foliage and foam at intermediate Ultra quality levels.
+    const scale = prefs.quality==='ultra' && gel ? [1,1,.92,.78,.52][budget.level] : renderScales[budget.level]
+    const ratio = query.has('qa')&&query.has('nativePixels') ? 1 : Math.min(devicePixelRatio || 1, ceiling) * scale
+    if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio)
+  }
+
+  function resize() {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / Math.max(1, innerHeight);
+    camera.fov = camera.aspect < 1.55 ? 70 : 64;
+    camera.updateProjectionMatrix();
+  }
+
+  function formatHour(value: number) {
+    const minutes = Math.floor(value * 60);
+    return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  }
+
+  function setTime(time: number) {
+    dirtyFrame=true;
+    hour = ((time % 24) + 24) % 24;
+    const formatted = formatHour(hour);
+    element('clock').textContent = formatted;
+    element('time-output').textContent = formatted;
+    clock.value = String(hour);
+  }
+
+  function showMode(next: Mode) {
+    cancelFire();
+    fordRun.reset();
+    mode = next;
+    cameraInitialized = false;
+    pressed.clear();
+    element('mode-title').textContent = modeTitles[mode];
+    element('key-guide').innerHTML = modesHelp[mode];
+    element('build-panel').hidden = next !== 'build';
+    element('interaction').hidden = true;
+    interact = null;
+    aim.classList.toggle('large', mode === 'cannon'||mode==='fortress');
+    aim.hidden = !started || paused || mode === 'atv';
+    if (mode !== 'atv') {
+      headlamp.visible = false;
+    }
+    if (mode !== 'build') builder.update(camera, false, player);
+    if (mode === 'build') refreshPieces();
+    if (mode !== 'cannon') {
+      launchTime = -1;
+      complex.setCharge(0);
+      effects.charge(0);
+    }
+  }
+
+  function openMenu() {
+    if (settings.open) return;
+    ocean.closeBook();
+    paused = true;
+    showGraphics()
+    cancelFire(); fortress.park(); valley.pause(true); effects.audioSuspend(); void saveGame();
+    pressed.clear();
+    dragActive = false;
+    aim.hidden = true;
+    element('build-panel').hidden = true;
+    element('waypoint').hidden = true;
+    element('interaction').hidden = true;
+    effects.charge(0);
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    settings.showModal();
+    element('resume').textContent = started ? 'Resume' : 'Explore';
+  }
+
+  function pointerFallback() {
+    waitingForLock = false;
+    prefs.drag = true;
+    element<HTMLInputElement>('drag-look').checked = true;
+    if (!pointerNote) {
+      notify('Drag with the right button to look. Hold left to fire. Arrow keys also work.');
+      pointerNote = true;
+    }
+  }
+
+  function capture() {
+    if (prefs.drag || document.pointerLockElement === canvas) return;
+    if (!canvas.requestPointerLock) {
+      pointerFallback();
+      return;
+    }
+    waitingForLock = true;
+    try {
+      canvas.requestPointerLock()?.catch(pointerFallback);
+    } catch {
+      pointerFallback();
+    }
+  }
+
+  function resume() {
+    if (settings.open) settings.close();
+    confirmBox.hidden = true;
+    resetChoice = null;
+    paused = false;
+    budget.reset()
+    lastFrame=performance.now(); valley.pause(false);
+    started = true;
+    start.hidden = true;
+    element('mode-block').hidden = false;
+    element('build-panel').hidden = mode !== 'build';
+    canvas.focus({ preventScroll: true });
+    ignoreClickUntil = performance.now() + 170;
+    aim.hidden = mode === 'atv';
+    effects.audioStart();
+    capture();
+  }
+
+  function closeMenu() {
+    if (started) {
+      resume();
+    } else {
+      settings.close();
+      confirmBox.hidden = true;
+      resetChoice = null;
+      paused = false;
+      play.focus();
+    }
+  }
+
+  function reset(nextSeed: number) {
+    orbs.clear();cancelFire()
+    effects.clear();
+    valley.reset(nextSeed);trip.restore();ocean.reset();syncBay();
+    valley.refreshShadows();
+    builder.clear();
+    fortress.recover();
+    lastImpact = null;
+    seed = nextSeed;
+    showRoute = true;
+    speed = 0;
+    vehicleSlot = -1;
+    vehicles.forEach((vehicle,index) => {
+      vehicleParents[index].add(vehicle.root);
+      vehicle.root.position.copy(vehicle.start);
+      vehicle.root.rotation.set(0, vehicle.heading, 0);
+      vehicle.wheels.forEach(wheel => { wheel.rotation.x = 0; });
+    });
+    gunYaw = baseYaw;
+    gunPitch = basePitch;
+    walkYaw = -0.4;
+    walkPitch = 0.039;
+    complex.yaw.rotation.y = idleYaw;
+    complex.pitch.rotation.x = 0.025;
+    navigation.moveTo(arrival);
+    launchTime = -1;
+    softFlash = 0;
+    shake = 0;
+    showMode('explore');
+    syncWorldStatus();
+    notify('Back at the overlook.');
+  }
+
+  function enterCannon() {
+    showMode('cannon');
+    ignoreClickUntil = performance.now() + 220;
+    showRoute = false;
+    aimCannon();
+  }
+
+  function centerOnValley() {
+    const lastYaw = gunYaw;
+    gunPitch = basePitch;
+    gunYaw = baseYaw + Math.round((lastYaw - baseYaw) / (Math.PI * 2)) * Math.PI * 2;
+    aimCannon();
+    if (valley.rayHit(pulseFrom, pulseDirection)) return;
+    const center = gunYaw;
+    for (const offset of [-0.17, 0.17, -0.32, 0.32]) {
+      gunYaw = center + offset;
+      aimCannon();
+      if (valley.rayHit(pulseFrom, pulseDirection)) return;
+    }
+    gunYaw = center;
+  }
+
+  function exitCannon() {
+    walkYaw = Math.atan2(player.x - 10, player.z - 12);
+    walkPitch = -0.04;
+    showMode('explore');
+  }
+
+  function attachUpright(parent:THREE.Object3D,root:THREE.Object3D){
+    const direction=root.getWorldDirection(new THREE.Vector3());
+    direction.applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    parent.attach(root);
+    root.rotation.set(0,Math.atan2(direction.x,direction.z),0);
+  }
+
+  function mount(index: number) {
+    attachUpright(scene,vehicles[index].root);
+    vehicleSlot = index;
+    speed = 0;
+    showRoute = false;
+    showMode('atv');
+  }
+
+  function dismount() {
+    if (vehicleSlot < 0) return;
+    const { root } = vehicles[vehicleSlot];
+    const distance = 2.4;
+    followPosition.copy(root.position);
+    for (const side of [1, -1, 2]) {
+      const angle = root.rotation.y + (side === 2 ? Math.PI : side * Math.PI / 2);
+      const x = root.position.x + Math.sin(angle) * distance;
+      const z = root.position.z + Math.cos(angle) * distance;
+      const y = navigation.surface(x,z,root.position.y);
+      if (!navigation.blocked(x, y, z, 0.38, 1.7)) {
+        followPosition.set(x, y, z);
+        break;
+      }
+    }
+    navigation.moveTo(followPosition);
+    if(ark.here()&&fortress.aboard(root.position))attachUpright(deckParent,root);
+    walkYaw = root.rotation.y + Math.PI;
+    walkPitch = 0;
+    vehicleSlot = -1;
+    speed = 0;
+    showMode('explore');
+  }
+
+  function recover() {
+    fordRun.reset();
+    if (vehicleSlot < 0) return;
+    const vehicle = vehicles[vehicleSlot];
+    const safePoint=vehicleParents[vehicleSlot].localToWorld(vehicle.start.clone())
+    if(valley.water(safePoint.x,safePoint.z)>safePoint.y){
+     const patch=rescue.nearest(safePoint)
+     if(patch){scene.add(vehicle.root);vehicle.root.position.copy(patch);player.copy(patch);speed=0;notify('Garage flooded • ATV moved to dry ground');return}
+     dismount();trip.key('KeyY');return
+    }
+    vehicleParents[vehicleSlot].add(vehicle.root);
+    vehicle.root.position.copy(vehicle.start);
+    vehicle.root.rotation.y = vehicle.heading;
+    attachUpright(scene,vehicle.root);
+    speed = 0;
+    cameraInitialized = false;
+    notify('ATV returned to its bay.');
+  }
+
+  function updateInteraction() {
+    interact = null;
+    if (!started || paused) {
+      element('interaction').hidden = true;
+      return;
+    }
+    if(trip.wild.held||trip.state.rescue){element('interaction').hidden=true;return}
+    if (mode === 'atv') interact = { label: submerged(vehicleSlot)?'Stalled • C to lift ATV • E to swim':'Step off ATV', act: dismount };
+    if (mode === 'cannon') interact = { label: 'Leave console', act: exitCannon };
+    if (mode === 'fortress') interact = {label:'Park and leave controls',act:()=>{fortress.park();navigation.moveTo(fortress.console());showMode('explore');}};
+    if (mode === 'explore'&&!trip.state.ride) {
+      if(ark.here()&&player.distanceTo(fortress.console())<5&&!trip.state.sky.fortBay){interact={label:'Drive mobile fortress',act:()=>{showMode('fortress');gunYaw=fortress.root.rotation.y;gunPitch=.12;showRoute=false;}};}
+      else if(ark.here()&&(player.distanceTo(fortress.rampTip())<9||player.distanceTo(fortress.entry())<6)){interact={label:fortress.ramp()?'Raise rear ramp':'Lower rear ramp',act:operateRamp};}
+      else if (!trip.away&&player.distanceTo(complex.consolePoint) < 4.2) {
+        interact = { label: 'Use terrain cannon', act: enterCannon };
+      } else {
+        let closest = 4.2;
+        vehicles.forEach((vehicle, index) => {
+          const distance = player.distanceTo(vehicle.root.getWorldPosition(focus));
+          if (vehicle.root.visible && !(trip.state.carrier.stowed&&trip.state.carrier.slot===index) && distance < closest) {
+            closest = distance;
+            interact = { label: `Drive ATV ${index + 1}`, act: () => mount(index) };
+          }
+        });
+      }
+    }
+    if(mode==='explore')interact=(bayAction()??trip.interaction())??interact;
+    if(mode==='explore'&&parked?.root.visible&&player.distanceTo(parked.console())<5&&!trip.state.ride&&trip.state.sea.pilot===-1)
+      interact={label:'Transfer to Fortress '+(trip.state.bravo?'Alpha':'Bravo'),act:trip.transferCrew}
+    if(trip.state.sky.piloting&&(trip.state.sky.flying||trip.state.sky.ignition))interact=null
+    element('interaction').hidden = !interact;
+    if (interact) element('interact-button').textContent = interact.label;
+  }
+
+  const rampUsers=[player,...vehicles.map(()=>new THREE.Vector3())];
+  function rampOccupants(){
+    vehicles.forEach((v,i)=>v.root.getWorldPosition(rampUsers[i+1]));
+    return rampUsers;
+  }
+  let rampBlocked=false,shortRamp=false;
+  function operateRamp(){if(!ark.here()||trip.state.sky.flying)return;const moved=fortress.toggleRamp(rampOccupants());if(!moved)sound.play('menu','interface',.4,.64);notify(moved?'Rear ramp moving':Math.abs(fortress.speed())>.2?'Park before lowering the ramp':'Step clear of the ramp to raise it');}
+
+  function aimCannon() {
+    const gun=mode==='fortress'?fortress.complex:complex;
+    gun.yaw.rotation.y = gunYaw-(mode==='fortress'?fortress.root.rotation.y:0);
+    gun.pitch.rotation.x = gunPitch;
+    gun.muzzle.getWorldPosition(pulseFrom);
+    gun.muzzle.getWorldQuaternion(pulseRotation);
+    pulseDirection.set(0, 0, -1).applyQuaternion(pulseRotation).normalize();
+  }
+
+  function startCharge() {
+    if (launchTime >= 0 || effects.active()) return;
+    launchTime = 0;
+    heldFire=true;
+    notify('Charging terrain pulse…');
+  }
+
+  function launchPulse() {
+    const power=THREE.MathUtils.clamp(launchTime/2,0,1);
+    impactRadius=(mode==='fortress'&&weapon===1?145:52)*(.65+.35*power);
+    impactDepth=mode==='fortress'&&weapon===1?30+power*130:30+power*50;
+    heldFire=false;launchTime=-1;effects.charge(0);complex.setCharge(0);fortress.complex.setCharge(0);
+    aimCannon();
+    const point = valley.rayHit(pulseFrom, pulseDirection);
+    const destination = point ?? farPoint.copy(pulseFrom).addScaledVector(pulseDirection, 340);
+    orbs.charge(pulseFrom,0)
+    if(mode==='fortress'){
+      orbs.resetHold()
+      orbs.send({family:'fortorb',origins:[pulseFrom.clone()],target:destination,speed:205+power*230,size:1.7+power*1.8,
+        radius:impactRadius,depth:impactDepth,power},.36)
+    }else{
+      sound.shot('base',power)
+      effects.launch(pulseFrom,destination,point!==null,140+power*180,Math.min(1.65,.85+impactRadius/180))
+    }
+    softFlash = prefs.reducedFlash ? 0 : 0.105;
+    shake = prefs.reducedMotion ? 0 : 0.3;
+    if(mode!=='fortress')notify(point ? 'Pulse crossing the valley' : 'Pulse missed. Aim at a distant ridge.');
+  }
+
+  function cancelFire(){
+    dropTap=false
+    repeating='';heldFire=false;launchTime=-1;effects.charge(0);complex.setCharge(0)
+    fortress.complex.setCharge(0);orbs.charge(pulseFrom,0)
+  }
+  function seat(){return [mode,trip.state.ride,trip.state.sea.pilot,trip.state.sea.mode,trip.state.weapon,weapon].join('/')}
+  function regular(){
+    if(repeating!==seat()||trip.menu||trip.warping||ocean.holding||trip.wild.held){cancelFire();return}
+    if(!orbs.ready())return
+    if(mode==='fortress'){
+      aimCannon()
+      const side=new THREE.Vector3(1,0,0).applyQuaternion(pulseRotation)
+      const origins=[-1,1].map(k=>pulseFrom.clone().addScaledVector(side,k*1.54))
+      orbs.send({family:'fortorb',origins,target:pulseFrom.clone().addScaledVector(pulseDirection,1400),
+       speed:460,size:1.42,radius:9,depth:4},.82)
+    }else if(trip.state.sea.pilot>=0)ocean.fire()
+    else trip.fire()
+  }
+
+  function snapshot():Playground {reserve();syncBay();trip.state.carrier.rider=mode==="atv"&&vehicleSlot>=0?vehicleSlot:-1;return {version:6,savedAt:Date.now(),seed,hour,...trip.snapshot(),fortress:fortress.snapshot(),vehicles:vehicles.map(v=>({position:v.root.position.toArray(),yaw:v.root.rotation.y,attached:v.root.parent!==scene,deck:v.root.parent===deckParent})),building:builder.snapshot(),player:player.toArray(),look:[walkYaw,walkPitch]};}
+  let savingReset=false
+  trip.regenerate=async(id:number)=>{
+    if(savingReset||practice||id===0||trip.planet===id)return false
+    savingReset=true
+    try{
+      const original=structuredClone(snapshot())
+      const candidate=evacuate(original,id,valley.homeData())
+      if(!await saves.save(original))throw Error('Cannot back up the current fleet')
+      await saves.preserve()
+      if(!await saves.save(candidate))throw Error('Fleet retained • evacuation not committed')
+      try{restoreGame(candidate)}catch(error){restoreGame(original);await saves.save(original);throw error}
+      notify('Fleet evacuated • new terrain on next visit')
+      return true
+    }catch(error){notify(String(error));return false}
+    finally{savingReset=false}
+  }
+  let saveFailed=false
+  async function saveGame(){
+    if(savingReset)return false
+    if(practice){element('save-status').textContent='Free flight · Saving off';return true}
+    let ok=false
+    try{ok=await saves.save(snapshot())}catch(error){console.error(error)}
+    if(!ok&&!saveFailed)sound.play('menu','interface',.48,.54)
+    saveFailed=!ok
+    return ok
+  }
+  function restoreGame(source:Playground){
+    const {game:s,report}=migrate(source,valley.homeData())
+    reset(s.seed);valley.restore(s.world as ReturnType<typeof valley.snapshot>);fortress.restore(s.fortress as ReturnType<typeof fortress.snapshot>);builder.restore(s.building as ReturnType<typeof builder.snapshot>);
+    const legacy=!(s.fortress as {deck?:number}).deck;
+    (s.vehicles as {position:number[];yaw:number;attached:boolean;deck?:boolean}[]).slice(0,vehicles.length).forEach((v,i)=>{(v.attached?(v.deck?deckParent:vehicleParents[i]):scene).add(vehicles[i].root);vehicles[i].root.position.fromArray(v.position);
+      if(legacy&&i>=3){
+        const pos=vehicles[i].root.position;
+        if(v.attached){
+          pos.x*=fortress.scaleX;
+          if(pos.z>20&&pos.x>-31*fortress.scaleX&&pos.x< -19*fortress.scaleX)
+            pos.y+=Math.max(3,16-(pos.z-20)*.5)-Math.max(3,10-(pos.z-20)*.35)-6;
+        }else fortress.migratePoint(pos);
+      }
+      vehicles[i].root.rotation.set(0,v.yaw,0);});
+    const restored=new THREE.Vector3().fromArray(s.player);
+    if(legacy)fortress.migratePoint(restored);
+    if(s.look){walkYaw=s.look[0];walkPitch=s.look[1]}
+    navigation.moveTo(restored);trip.restore(s.version>=3?s.expedition:undefined);parkOutside();ocean.reset();syncBay();navigation.setAway(trip.away);if(trip.state.carrier.rider>=0)mount(trip.state.carrier.rider);setTime(s.hour);if(player.y<7500)valley.tick(player.x,player.z);syncWorldStatus();notify(report||'Saved playground restored.');if(report)toastTime=11;
+  }
+
+  function look(dx: number, dy: number) {
+    if (paused || !started) return;
+    const gain = 0.0024 * prefs.sensitivity;
+    if(ocean.busy||ocean.holding&&trip.state.ride==='ship')return
+    if(trip.state.sea.pilot>=0){ocean.look(dx*gain,dy*gain);return}
+    if(trip.state.sky.piloting){ark.look(dx*gain,dy*gain);return}
+    if(trip.state.ride){trip.look(dx*gain,dy*gain);return}
+    if (mode === 'cannon'||mode==='fortress') {
+      gunYaw -= dx * gain;
+      gunPitch = THREE.MathUtils.clamp(gunPitch - dy * gain, -0.45, 0.75);
+    } else if (mode !== 'atv') {
+      walkYaw -= dx * gain;
+      walkPitch = THREE.MathUtils.clamp(walkPitch - dy * gain, -1.36, 1.36);
+    }
+  }
+
+  function refreshPieces() {
+    document.querySelectorAll<HTMLButtonElement>('[data-piece]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.piece === builder.selected()));
+    });
+  }
+
+  function place() {
+    if (builder.place()) {sound.play('click','environment',.73,.75)
+      valley.refreshShadows();
+      notify('Piece placed.');
+    }else sound.play('menu','interface',.39,.6)
+  }
+
+  function undoBuild() {
+    if (!builder.undo()) return;
+    sound.play('servo','environment',.48,1.24)
+    valley.refreshShadows();
+    notify('Last build change undone.');
+  }
+
+  function removeBuild() {
+    if (!builder.remove()) return;
+    sound.play('servo','environment',.48,1.24)
+    valley.refreshShadows();
+    notify('Piece removed.');
+  }
+
+  function toggleBuild() {
+    if (mode === 'explore' || mode === 'build') {
+      sound.play('click');showMode(mode === 'build' ? 'explore' : 'build');
+      showRoute = false;
+    }
+  }
+
+  const refreshMixer=mountMixer(element<HTMLInputElement>('volume'))
+  let audible=prefs.volume||sound.previous;
+  function toggleAudio(){
+    if(prefs.volume>0)audible=prefs.volume;
+    prefs.volume=prefs.volume>0?0:audible;
+    element<HTMLInputElement>('volume').value=String(prefs.volume);refreshMixer()
+    effects.audioStart();
+    effects.setOptions({volume:prefs.volume,quality:lightEffects()?'low':quality(),reducedFlash:prefs.reducedFlash});
+    try{localStorage.setItem('gelatin-preferences-v1',JSON.stringify(prefs));}catch{}
+    notify(prefs.volume?'Sound on':'Sound muted');
+  }
+  function updateSettings() {
+    prefs.quality = element<HTMLSelectElement>('quality').value as Quality;
+    prefs.fog=element<HTMLInputElement>('fog').valueAsNumber;
+    element('fog-level').textContent=prefs.fog+'%';dirtyFrame=true;
+    prefs.sensitivity = element<HTMLInputElement>('sensitivity').valueAsNumber;
+    prefs.volume = element<HTMLInputElement>('volume').valueAsNumber;
+    prefs.drag = element<HTMLInputElement>('drag-look').checked;
+    prefs.reducedFlash = element<HTMLInputElement>('reduce-flash').checked;
+    prefs.reducedMotion = element<HTMLInputElement>('reduce-motion').checked;
+    try { localStorage.setItem('gelatin-preferences-v1', JSON.stringify(prefs)); } catch { /* Optional storage. */ }
+    sound.unlock();refreshMixer();
+    syncQuality();
+  }
+
+  function askReset(choice: 'same' | 'new') {
+    resetChoice = choice;
+    confirmBox.hidden = false;
+    element('confirm-text').textContent = choice === 'same'
+      ? 'Restore this valley and clear its terrain changes and placed pieces?'
+      : 'Generate a new landscape and clear this valley’s edits?';
+    element('cancel-reset').focus();
+  }
+
+  const fogControl=element<HTMLInputElement>('fog')
+  fogControl.value=String(prefs.fog);element('fog-level').textContent=prefs.fog+'%'
+  fogControl.addEventListener('input',updateSettings)
+  const controlIds = ['quality', 'sensitivity', 'volume', 'drag-look', 'reduce-flash', 'reduce-motion'];
+  element<HTMLSelectElement>('quality').value = prefs.quality;
+  element<HTMLInputElement>('sensitivity').value = String(prefs.sensitivity);
+  element<HTMLInputElement>('volume').value = String(prefs.volume);
+  element<HTMLInputElement>('drag-look').checked = prefs.drag;
+  element<HTMLInputElement>('reduce-flash').checked = prefs.reducedFlash;
+  element<HTMLInputElement>('reduce-motion').checked = prefs.reducedMotion;
+  refreshMixer()
+  element('volume').addEventListener('input',updateSettings)
+  for (const id of controlIds) element(id).addEventListener('change', updateSettings);
+  for (const id of ['settings-button', 'time-button', 'intro-settings']) element(id).addEventListener('click', openMenu);
+  element('resume').addEventListener('click',resume)
+  play.addEventListener('click',()=>{if(practice)location.search='';else resume()})
+  if(practice){
+    for(const id of ['reset','regenerate','import-save','restore-save','export-classic','load-classic'])element(id).hidden=true
+    const back=document.createElement('button')
+    back.textContent='Return to playground'
+    back.onclick=()=>{location.search=''}
+    element('export-save').before(back)
+    element('save-status').textContent='Free flight · Saving off'
+  }
+  element('menu-close').addEventListener('click', closeMenu);
+  settings.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (!started) closeMenu();
+    else element('resume').focus();
+  });
+  clock.addEventListener('input', () => {setTime(clock.valueAsNumber);sound.play('click','interface',.16,1.43,undefined,100,.22)});
+  document.querySelectorAll<HTMLButtonElement>('[data-hour]').forEach(button => {
+    button.addEventListener('click', () => setTime(Number(button.dataset.hour)));
+  });
+  element('reset').addEventListener('click', () => askReset('same'));
+  element('regenerate').addEventListener('click', () => askReset('new'));
+  element('cancel-reset').addEventListener('click', () => { confirmBox.hidden = true; resetChoice = null; });
+  element('apply-reset').addEventListener('click', async () => {
+    if (!resetChoice) return;
+    await saveGame();
+    await saves.preserve();
+    reset(resetChoice === 'same' ? seed : (seed + 1009 + Math.floor(Math.random() * 809000)) % 999983);
+    resume();sound.play('shield','interface',.45);
+  });
+  element('export-classic').addEventListener('click',async()=>{const v=await saves.classic();if(v)saves.export(v);else notify('No original save yet')})
+  element('load-classic').addEventListener('click',async()=>{
+    if(!await saves.classic()){notify('No original save yet');return}
+    if(!started||await saveGame())location.assign('/classic/index.html')
+  })
+  element('export-save').addEventListener('click',()=>{saves.export(snapshot());sound.play('shield','interface',.33,1.3)});
+  element('import-save').addEventListener('click',()=>element<HTMLInputElement>('save-file').click());
+  element('restore-save').addEventListener('click',async()=>{const previous=await saves.previous();if(previous){restoreGame(previous);if(await saveGame())sound.play('shield','interface',.45);}else notify('No previous playground has been saved yet.');});
+  element<HTMLInputElement>('save-file').addEventListener('change',async event=>{const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;try{const s=await saves.import(file);await saves.preserve();restoreGame(s);if(await saveGame())sound.play('shield','interface',.45);}catch(error){sound.play('menu','interface',.44,.57);notify(String(error));}});
+  element('recover-fortress').addEventListener('click',()=>{if(!ark.here()||trip.away||trip.state.sky.flying||trip.state.sky.fortBay||trip.state.sky.piloting||trip.state.sky.portal){notify('Use the bridge to recall the fortress');return}fortress.recover();notify('Fortress recovered to its home parking area.');void saveGame();});
+  element('interact-button').addEventListener('click', () => interact?.act());
+  element('rotate-button').addEventListener('click', () => builder.rotate());
+  element('undo-button').addEventListener('click', undoBuild);
+  element('remove-button').addEventListener('click', removeBuild);
+  document.querySelectorAll<HTMLButtonElement>('[data-piece]').forEach(button => {
+    button.addEventListener('click', () => {
+      builder.select(button.dataset.piece as ReturnType<typeof builder.selected>);
+      refreshPieces();
+    });
+  });
+
+  // A captured mouse lets the browser consume Escape before the game sees it.
+  // Release it when opening either book so Escape and the Close button both work.
+  function releaseBookPointer() {
+    if (document.pointerLockElement !== canvas || releasingForBook) return;
+    waitingForLock = false;
+    releasingForBook = true;
+    document.exitPointerLock();
+  }
+  function bookInput(code: string) {
+    ocean.action(code,mode,walkYaw);
+    if (ocean.open) return;
+    canvas.focus({preventScroll:true});
+    if (!releasingForBook) capture();
+  }
+  element('book-content').addEventListener('click',event=>{
+    const target=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-command]')
+    if(ocean.open&&!paused&&target&&!target.disabled)bookInput(target.dataset.command!)
+  })
+  element('book-close').addEventListener('click', () => {
+    if (ocean.open && !paused) bookInput('Escape');
+  });
+  document.addEventListener('pointerlockchange', () => {
+    dropTap=false
+    pressed.clear();
+    if (document.pointerLockElement === canvas) {
+      waitingForLock = false;
+      if (paused) document.exitPointerLock();
+      else if (ocean.open) releaseBookPointer();
+      return;
+    }
+    // Edge can deliver both events from a fast lock/unlock while the next
+    // request is still pending. A duplicate unlock is not a new Escape.
+    if (waitingForLock) return;
+    cancelFire();dragActive=false
+    const bookRelease = releasingForBook;
+    releasingForBook = false;
+    if (!started || paused || prefs.drag || ocean.open) return;
+    // A fast Tab + number can finish before the browser delivers the unlock.
+    if (bookRelease) capture();
+    else openMenu();
+  });
+  document.addEventListener('pointerlockerror', () => { if (waitingForLock) pointerFallback(); });
+  document.addEventListener('mousemove', event => {
+    if(dropTap&&(dragDistance+=Math.abs(event.movementX)+Math.abs(event.movementY))>5)dropTap=false
+    if (document.pointerLockElement === canvas) {
+      look(event.movementX, event.movementY);
+    } else if (dragActive && (event.buttons & 2)) {
+      if (Math.abs(event.movementX) + Math.abs(event.movementY) > 1) dragMoved = true;
+      look(event.movementX, event.movementY);
+    }
+  });
+  for(const event of ['pointercancel','lostpointercapture'])canvas.addEventListener(event,()=>{dropTap=false})
+  canvas.addEventListener('contextmenu',event=>{
+    if(started&&!paused&&!ocean.open&&!trip.menu)event.preventDefault()
+  })
+  canvas.addEventListener('mousedown',event=>{
+    if(!started||paused||ocean.open||trip.menu||trip.warping)return
+    if(event.button===2){
+      dragDistance=0;dropTap=mode==='explore'&&!ocean.holding&&trip.canDrop();event.preventDefault()
+    }
+    if(event.button===2&&document.pointerLockElement!==canvas){
+      dragActive=true;dragMoved=false;event.preventDefault();return
+    }
+    if(event.button!==0||performance.now()<ignoreClickUntil||ocean.holding||trip.wild.held)return
+    dragMoved=false
+  if(habitat.enabled&&mode==='explore'){habitat.place(player,notify);void saveGame();return}
+  if(drilling&&mode==='explore'&&!trip.state.ride&&[-1,2,3].includes(trip.state.sea.pilot)){
+    const titan=trip.state.sea.pilot>=2
+    const dir=camera.getWorldDirection(new THREE.Vector3())
+    const start=player.clone();start.y+=titan?3:1.45
+    if(valley.drill(start,dir,titan)){
+      sound.play('earthhit','combat',.55,titan?.7:1.3,start,120)
+      effects.burst(start.addScaledVector(dir,titan?9:4),.32)
+      void saveGame()
+    }else notify('No rock in reach • check depth or protected ground')
+    return
+  }
+  if(mode==='cannon'||mode==='fortress'&&weapon!==2){startCharge();return}
+    if(mode==='explore'&&!trip.state.ride&&trip.state.sea.pilot<0){trip.fire();return}
+    if(mode==='fortress'||mode==='explore'){repeating=seat();regular()}
+  })
+  window.addEventListener('mouseup',event=>{
+    if(event.button===2){
+      if(dropTap&&!paused&&!ocean.holding&&!ocean.open&&mode==='explore')trip.drop()
+      dropTap=false;dragActive=false;dragMoved=false;return
+    }
+    if(event.button!==0)return
+    repeating=''
+    if(heldFire&&(mode==='cannon'||mode==='fortress')&&launchTime>=0)launchPulse()
+  })
+  canvas.addEventListener('wheel',event=>{if(mode!=='fortress'||paused||ocean.open)return;event.preventDefault();cancelFire();weapon=(weapon+(event.deltaY>0?1:2))%3;notify(weaponNames[weapon]);},{passive:false});
+  canvas.addEventListener('click', () => {
+    if (!started || paused || ocean.open || dragMoved || performance.now() < ignoreClickUntil) return;
+    if (mode === 'build') place();
+    else if (mode === 'explore' && !trip.state.laser&&!trip.state.ride&&trip.state.sea.pilot<0&&!ocean.busy&& interact) interact.act();
+  });
+  window.addEventListener('blur', () => {
+    pressed.clear();
+    dragActive = false;
+    if (started && !paused) openMenu();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {pressed.clear();cancelFire();effects.audioSuspend();valley.pause(true);if(started&&!paused)openMenu();void saveGame();}
+  });
+  window.addEventListener('keydown', event => {
+    const code = event.code;
+    if (paused || !started || (event.ctrlKey&&code!=='ControlLeft') || event.metaKey || event.altKey) return;
+    if(code==='Tab')event.preventDefault()
+    if (code === 'Escape' && event.repeat) return;
+    if (ocean.open) {
+      if (code === 'Escape') event.preventDefault();
+      if (!event.repeat) bookInput(code);
+      return;
+    }
+    if(trip.warping){trip.key(code,true);return}
+    if(trip.state.rescue&&code==='KeyY'){trip.key(code);return}
+    if(code==='Escape'&&trip.menu){trip.key(code);return}
+    if (code === 'Escape') {
+      event.preventDefault();
+      openMenu();
+      return;
+    }
+    if (/^(ControlLeft|Key[QWASDEBRFZX]|Arrow(Left|Right|Up|Down)|Space|Digit[123]|Shift(Left|Right))$/.test(code)) {
+      event.preventDefault();
+      pressed.add(code);
+    }
+    if (event.repeat) return;
+    if(['KeyE','KeyY','KeyC','KeyP','KeyJ','KeyM','KeyT','KeyL','KeyR','KeyH','Digit1','Digit2','Digit3'].includes(code)&&mode==='explore')cancelFire()
+    if(mode==='explore'&&!trip.menu&&!ocean.open&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)){
+    if(habitat.key(code)){event.preventDefault();return}
+    if(habitat.enabled&&code==='KeyX'){habitat.place(player,notify,true);void saveGame();return}
+    if(code==='KeyE'&&habitat.use(player,notify)){void saveGame();return}
+  }
+  if(code==='Digit4'&&mode==='explore'&&!trip.state.ride&&[-1,2,3].includes(trip.state.sea.pilot)){
+    drilling=!drilling
+    if(trip.state.sea.pilot===-1)trip.state.laser=drilling
+    notify(drilling?'Drill • aim and click to excavate':'Drill stowed');return
+  }
+  if(/^Digit[123]$/.test(code))drilling=false
+  if(trip.wild.held&&!['KeyC','KeyY'].includes(code))return;
+    if(mode==='atv'&&code==='KeyP'&&vehicleSlot>=0){
+      const a=trip.state.carrier
+      trip.state.sea.atvs[vehicleSlot]=trip.planet
+      if(a.slot===vehicleSlot){a.slot=-1;a.stowed=false}
+      dismount();notify('ATV parked here • E to ride again');void saveGame();return
+    }
+    if(mode==='explore'&&trip.state.sea.pilot<0&&!trip.state.ride&&!trip.menu&&code==='KeyE'){
+      const i=vehicles.findIndex((v,i)=>v.root.visible&&!(trip.state.carrier.stowed&&trip.state.carrier.slot===i)&&v.root.position.distanceTo(player)<4.2&&trip.away)
+      if(i>=0){mount(i);return}
+    }
+    // Reserve M for an open chart, the rail selector and the orbital map.
+    if(code==='KeyM'&&!trip.menu&&trip.state.ride!=='train'&&!(trip.state.ride==='ship'&&trip.ship.y>=ORBIT)){
+      toggleAudio();return
+    }
+    if(mode==='explore'&&!trip.menu&&trip.state.sky.piloting){trip.key(code,true);return}
+    if (ocean.action(code,mode,walkYaw)) {
+      if (ocean.open) {
+        pressed.clear();
+        dragActive = false;
+        cancelFire();
+        releaseBookPointer();
+      }
+      return;
+    }
+    if(mode==='explore'&&ark.local()&&!trip.state.sea.afloat&&code==='KeyV'&&trip.state.carrier.stowed&&!trip.state.ride&&trip.state.flight==='park'&&trip.ship.distanceTo(player)<15){driveOut();return}
+    if(trip.state.rescue&&code==='KeyC'){notify('Tractor beam active');return}
+    if(ark.here()&&!trip.state.ride&&code==='KeyC'&&(mode==='fortress'||((mode==='explore'||mode==='atv')&&fortress.aboard(player)))){
+      if(mode==='fortress'){fortress.park();navigation.moveTo(fortress.console());showMode('explore')}
+      trip.requestDeck();return
+    }
+    if(ark.local()&&!trip.state.sky.shipBay&&!trip.away&&!trip.state.ride&&code==='KeyC'&&(mode==='atv'||mode==='explore')){
+      const i=mode==='atv'?vehicleSlot:vehicles.map((v,j)=>({j,d:v.root.getWorldPosition(focus).distanceTo(player)})).filter(({j,d})=>vehicles[j].root.visible&&d<64&&submerged(j)).sort((a,b)=>a.d-b.d)[0]?.j
+      if(i>=0&&submerged(i)&&(mode==='atv'||valley.water(player.x,player.z)<player.y+.8)){
+       if(mode==='atv')dismount()
+       attachUpright(scene,vehicles[i].root)
+       trip.rescue(i);notify('Tractor beam incoming • Y to board');return
+      }
+    }
+    if(mode==='atv'&&code==='KeyC'&&vehicleSlot>=0){
+      if(atvFull(trip.state)){sound.play('menu','interface',.43,.59);notify('Bay occupied');return}
+      trip.call(vehicles[vehicleSlot].root.rotation.y,speed);return
+    }
+    if(mode==='atv'&&(code==='KeyY'||trip.away&&code==='KeyR')){dismount();trip.key('KeyY');return}
+    if(trip.state.rescue&&code==='KeyE'&&mode==='explore')return;
+    if(mode==='explore'&&code==='KeyE'){const a=bayAction();if(a){a.act();return}}
+    if(mode==='explore'&&trip.key(code,true))return;
+    if (code === 'KeyE') { updateInteraction(); interact?.act(); }
+    if (code === 'KeyB') toggleBuild();
+    if (code === 'Space' && mode === 'explore') navigation.jump(ark.here()&&fortress.aboard(player));
+    if (code === 'Space' && mode === 'cannon') startCharge();
+    if (code === 'KeyF' && mode === 'cannon') centerOnValley();
+    if (code === 'KeyR' && mode === 'atv'&&!trip.away) recover();
+    if(code==='KeyR'&&mode==='fortress'&&!trip.away){fortress.recover();notify('Fortress returned to home parking.');}
+    if(code==='KeyG'&&(mode==='explore'||mode==='fortress'))operateRamp();
+    if (mode === 'build') {
+      if (code === 'KeyR') {builder.rotate();sound.play('click','interface',.3,1.5)}
+      if (code === 'KeyZ') undoBuild();
+      if (code === 'KeyX') removeBuild();
+      const piece = { Digit1: 'ramp', Digit2: 'lookout', Digit3: 'lamp' }[code] as ReturnType<typeof builder.selected> | undefined;
+      if (piece) { builder.select(piece);sound.play('menu','interface',.3); refreshPieces(); }
+    }
+  });
+  window.addEventListener('keyup', event => { pressed.delete(event.code);if(event.code==='Space'&&mode==='cannon'&&heldFire)launchPulse(); });
+  window.addEventListener('resize', () => { applyResolution(); resize(); showGraphics(); });
+
+  function axis(positive: string, negative: string) {
+    return Number(pressed.has(positive)) - Number(pressed.has(negative));
+  }
+
+  function drive(dt: number, forward: number, steer: number) {
+    const vehicle = vehicles[vehicleSlot];
+    const root = vehicle.root;
+    const depth=valley.water(root.position.x,root.position.z)-root.position.y
+    if(depth>1.5){speed=0;player.copy(root.position);return}
+    const maxSpeed = (forward < 0 ? 9.7 : 24)/(1+Math.max(0,depth)*1.7);
+    speed = THREE.MathUtils.damp(speed, pressed.has('Space') ? 0 : forward * maxSpeed, pressed.has('Space') ? 12 : 3, dt);
+    root.rotation.y -= steer * Math.min(Math.abs(speed) / 3, 1) * Math.sign(speed) * dt * 1.67;
+    const travel = speed * dt;
+    const c=trip.state.carrier,old=trip.local(root.position)
+    const parked=ark.local()&&!trip.state.sea.afloat&&trip.state.flight==='park'&&Math.abs(old.y)<4
+    const turn=trip.state.yaw+Math.PI-root.rotation.y
+    const assist=parked&&!atvFull(trip.state)&&old.z>0&&old.z<11.55&&Math.abs(old.x)<1.85&&
+        Math.cos(turn)>.78&&forward>0&&travel>0&&!pressed.has('Space')&&Math.abs(trip.door.rotation.x)<.6
+    if(assist)root.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-travel*.58))
+    let x = root.position.x + Math.sin(root.rotation.y) * travel;
+    let z = root.position.z + Math.cos(root.rotation.y) * travel;
+    const at=new THREE.Vector3(x,root.position.y,z),q=trip.local(at)
+    if(assist){
+     q.x*=Math.exp(-travel*.38)
+     const adjusted=trip.port(q.x,q.z)
+     x=at.x=adjusted.x;z=at.z=adjusted.z
+    }
+    const bay=parked&&Math.abs(q.x)<4&&q.z> -6&&q.z<10.5
+    // Old saves can start in the clearance zone. Keep an escape path.
+    const retreat=old.z> -5&&old.z<11&&Math.abs(old.x)<4&&q.z>old.z
+    if(bay&&!retreat&&(atvFull(trip.state)||Math.abs(q.x)>1.55||q.z< -3||Math.abs(trip.door.rotation.x)>.6)){speed=0;return}
+    const surface=trip.deck(at)
+    const y = Number.isFinite(surface)?surface:navigation.surface(x,z,root.position.y);
+    if ((retreat&&parked&&Math.abs(y-root.position.y)<2||Math.abs(y - root.position.y) <= Math.max(0.46, Math.abs(travel) * (trip.away?2.6:1.2)))
+        && !navigation.blocked(x, y, z, 0.84, 2.1)
+        && valley.ready(x,z)
+        && !vehicles.some(other => {other.root.getWorldPosition(focus);return other.root.visible&&other!==vehicle&&Math.abs(y-focus.y)<2&&Math.hypot(x-focus.x,z-focus.z)<2.3;})) {
+      root.position.set(x, y + 0.07, z);
+      vehicle.wheels.forEach(wheel => {
+        wheel.rotation.order='YXZ'
+        wheel.rotation.x += travel / .64
+        wheel.rotation.y=THREE.MathUtils.damp(wheel.rotation.y,wheel.position.z>0?-steer*.36:0,12,dt)
+        const wx=x+Math.cos(root.rotation.y)*wheel.position.x+Math.sin(root.rotation.y)*wheel.position.z
+        const wz=z-Math.sin(root.rotation.y)*wheel.position.x+Math.cos(root.rotation.y)*wheel.position.z
+        const tread=trip.deck(at.set(wx,y,wz))
+        const offset=Number.isFinite(tread)?tread-y:THREE.MathUtils.clamp(navigation.surface(wx,wz,y)-y,-.12,.12)
+        wheel.position.y=Number.isFinite(tread)?.62+offset:THREE.MathUtils.damp(wheel.position.y,.62+offset,14,dt)
+      });
+    } else {
+      speed *= -0.14;
+    }
+    player.copy(root.position);
+    if(assist&&bay&&trip.local(root.position).z<=1.22&&Math.abs(q.x)<.85){
+     const i=vehicleSlot;dismount();const side=trip.port(5,7);side.y=navigation.surface(side.x,side.z,trip.ship.y);navigation.moveTo(side);secure(i);return
+    }
+  }
+
+  function updateCamera(dt: number) {
+    if (mode === 'atv') {
+      const root = vehicles[vehicleSlot].root;
+      focus.set(root.position.x, root.position.y + 1.2, root.position.z);
+      followPosition.set(root.position.x - Math.sin(root.rotation.y) * 6.8, root.position.y + 4.1, root.position.z - Math.cos(root.rotation.y) * 6.8);
+      if(trip.state.flight==='park'&&Number.isFinite(trip.deck(root.position))){
+       followPosition.copy(trip.port(0,16));followPosition.y+=4.5
+      }
+      followPosition.y = Math.max(followPosition.y, valley.heightAt(followPosition.x, followPosition.z) + 2);
+      if (navigation.blocked(followPosition.x, followPosition.y, followPosition.z, .18, .3)) {
+        followPosition.lerp(focus, 0.65);
+      }
+      if(trip.wild.held){followPosition.y+=4.5;followPosition.x+=4}
+      camera.position.lerp(followPosition, cameraInitialized ? 1 - Math.exp(-9 * dt) : 1);
+      camera.lookAt(focus);
+    } else if(mode==='fortress'){
+      const pivot=fortress.complex.yaw.getWorldPosition(focus);
+      followPosition.set(Math.sin(gunYaw)*120,55,Math.cos(gunYaw)*120).add(pivot);
+      camera.position.lerp(followPosition,cameraInitialized?1-Math.exp(-5*dt):1);
+      lookPoint.copy(pulseFrom).addScaledVector(pulseDirection,100);camera.lookAt(lookPoint);
+    } else if (mode === 'cannon') {
+      const pivot = complex.yaw.position;
+      followPosition.set(-9, 6.3, 11.8).applyAxisAngle(THREE.Object3D.DEFAULT_UP, gunYaw).add(pivot);
+      followPosition.y = Math.max(18.6, followPosition.y);
+      camera.position.lerp(followPosition, cameraInitialized ? 1 - Math.exp(-8 * dt) : 1);
+      lookPoint.copy(pulseFrom).addScaledVector(pulseDirection, 240);
+      camera.lookAt(lookPoint);
+    } else {
+      camera.position.set(player.x, player.y + 1.72, player.z);
+      reusableEuler.set(walkPitch, walkYaw, 0);
+      camera.quaternion.setFromEuler(reusableEuler);
+    }
+    cameraInitialized = true;
+    if (shake > 0 && !prefs.reducedMotion && (mode === 'cannon'||mode==='fortress')) {
+      camera.position.y += Math.cos(performance.now() * 0.043) * shake * 0.13;
+      camera.position.x += Math.sin(performance.now() * 0.061) * shake * 0.18;
+    }
+    camera.updateMatrixWorld();
+  }
+
+  function camHeading(){
+    camera.getWorldDirection(focus);
+    const angle = (Math.atan2(focus.x, -focus.z) * 180 / Math.PI + 360) % 360;
+    heading.textContent = `${headingWords[Math.round(angle / 45) % 8]} ${String(Math.round(angle) % 360).padStart(3, '0')}°`;
+  }
+  function updateHud(){updateInteraction();camHeading()
+    element('region').textContent=biome(player.x,player.z);
+    element('travel-status').textContent=`Home ${Math.round(Math.hypot(player.x,player.z))} m · Fortress ${Math.round(player.distanceTo(fortress.root.position))} m`;
+    const map=element<HTMLCanvasElement>('minimap'),ctx=map.getContext('2d')!;ctx.clearRect(0,0,160,148);ctx.fillStyle='#173239';ctx.fillRect(0,0,160,148);ctx.strokeStyle='#456468';
+    for(let i=0;i<=4;i++){ctx.beginPath();ctx.moveTo(i*40,0);ctx.lineTo(i*40,148);ctx.moveTo(0,i*37);ctx.lineTo(160,i*37);ctx.stroke();}
+    const dot=(x:number,z:number,color:string,r:number)=>{ctx.fillStyle=color;ctx.beginPath();ctx.arc(80+x/LIMITS.x*78,74+z/LIMITS.z*72,r,0,Math.PI*2);ctx.fill();};dot(0,0,'#f3cc81',4);if(ark.here())dot(fortress.root.position.x,fortress.root.position.z,'#75e3dc',4);dot(player.x,player.z,'#ffffff',2.5);
+    if(mode==='fortress'){
+      element('mode-title').textContent=`Fortress · ${Math.round(Math.abs(fortress.speed())*3.6)} km/h · ${weaponNames[weapon]}${launchTime>=0?' · '+Math.round(Math.min(1,launchTime/2)*100)+'%':''}`;
+    } else if (mode === 'cannon') {
+      aimingAtRidge = !!valley.rayHit(pulseFrom, pulseDirection);
+      const ready = launchTime < 0 && !effects.active();
+      element('mode-title').textContent = launchTime >= 0 ? 'Terrain cannon · Charging' : ready
+        ? `Terrain cannon · ${aimingAtRidge ? 'Ridge in view' : 'Ready'}` : 'Terrain cannon · Pulse in flight';
+      aim.classList.toggle('aiming', aimingAtRidge && ready);
+    } else if (mode === 'atv') {
+      const [gx,gz]=fordRun.goal();
+      dot(gx,gz,'#67ffda',2.5);
+      element('travel-status').textContent=trip.away?'C Pickup • Y Rescue':fordRun.status(player);
+      element('mode-title').textContent = `ATV ${vehicleSlot + 1} · ${Math.round(Math.abs(speed) * 3.6)} km/h`;
+    } else {
+      aim.classList.remove('aiming');
+    }
+  }
+
+  function updateWaypoint() {
+    const marker = element('waypoint');
+    if (!started || paused || mode !== 'explore' || trip.away||!!trip.state.ride||trip.state.sky.piloting||player.y>1050|| !showRoute || player.z < 16) {
+      marker.hidden = true;
+      return;
+    }
+    projected.set(-26.8, 4.8, 13).project(camera);
+    marker.hidden = projected.z > 1 || Math.abs(projected.x) > 0.9 || Math.abs(projected.y) > 0.8;
+    if (!marker.hidden) {
+      marker.style.left = `${(projected.x * 0.5 + 0.5) * 100}%`;
+      marker.style.top = `${(0.5 - projected.y * 0.5) * 100}%`;
+      element('waypoint-label').textContent = `Garage · ${Math.round(Math.hypot(player.x + 26.8, player.z - 13))} m`;
+    }
+  }
+
+  function updateHeadlamp(night: number) {
+    if(mode==='explore'&&!trip.state.ride&&trip.state.sea.pilot<0&&!trip.state.sky.piloting&&
+      (waterAt(player.x,player.y,player.z)>player.y+1.5||Number.isFinite(valley.caves.roof(player.x,player.y,player.z)))){
+      headlamp.visible=true
+      headlamp.position.copy(player);headlamp.position.y+=1.46
+      headlamp.target.position.set(-Math.sin(walkYaw)*Math.cos(walkPitch),Math.sin(walkPitch),-Math.cos(walkYaw)*Math.cos(walkPitch)).multiplyScalar(12).add(headlamp.position)
+      headlamp.intensity=36
+      headlamp.angle=.72
+      headlamp.color.setHex(0xd6f7ff)
+      return
+    }
+    headlamp.visible = mode === 'atv' && night > 0.06;
+    if (!headlamp.visible) return;
+    headlamp.angle=.46;headlamp.color.setHex(0xffe6b5)
+    const root = vehicles[vehicleSlot].root;
+    const fx = Math.sin(root.rotation.y);
+    const fz = Math.cos(root.rotation.y);
+    headlamp.position.set(root.position.x + fx * 1.6, root.position.y + 0.92, root.position.z + fz * 1.6);
+    headlamp.target.position.set(root.position.x + fx * 18, root.position.y - 0.42, root.position.z + fz * 18);
+    headlamp.intensity = night * 350;
+  }
+
+  function adjustResolution(elapsed: number) {
+    if (started && !paused && !trip.menu && budget.sample(elapsed, prefs.quality)) syncQuality()
+  }
+
+  // The cached light matrix is valid only while nearby caster poses stay fixed.
+  // Sample after the deck, ship, passengers and boarding ramps have moved.
+  const casters=[fortress.root,fortress.door,trip.model,trip.hull.parent!,trip.door,complex.yaw,complex.pitch,
+    fortress.complex.yaw,fortress.complex.pitch,...vehicles.map(v=>v.root)]
+  const lastPose=casters.map(()=>new THREE.Matrix4()),lastFocus=new THREE.Vector3(Infinity,0,0)
+  function updateShadows(){
+    if(prefs.quality==='low')return
+    let changed=lastFocus.distanceToSquared(player)>.000025
+    if(changed)lastFocus.copy(player)
+    for(let i=0;i<casters.length;i++){
+      const o=casters[i]
+      o.updateMatrix()
+      // Ignore settling noise under 5 mm or 0.006 degrees. Compare with the
+      // last rendered pose so sub-pixel increments can still accumulate.
+      const e=o.matrix.elements,prev=lastPose[i].elements
+      let moved=false
+      for(let j=0;j<15;j++)if(Math.abs(e[j]-prev[j])>(j>=12?.005:.0001)){moved=true;break}
+      if(moved){
+        changed=true
+        lastPose[i].copy(o.matrix)
+      }
+    }
+    if(changed||trip.state.sea.pilot>=0||ocean.transfer){
+      valley.refreshShadows()
+      shadowRefreshes++
+    }
+  }
+
+  function frame(now: number) {
+    if(document.hidden){lastFrame=now;return;}
+    if(!started&&!dirtyFrame&&valley.settled()){lastFrame=now;return;}
+    if(paused&&!dirtyFrame){lastFrame=now;return;}
+    dirtyFrame=false;
+    const elapsed = Math.max(0, now - lastFrame);
+    const dt = Math.min(0.045, elapsed / 1000);
+    lastFrame = now;
+    if(player.y<7500)valley.tick(player.x,player.z);
+    adjustResolution(elapsed);
+    if (query.has('qa') && elapsed > 0) {
+      frameTimes.push(elapsed);
+      if (frameTimes.length > 12000) frameTimes.shift();
+    }
+    if (element<HTMLInputElement>('run-clock').checked) setTime(hour + dt * (hour<5||hour>20?.083:.043));
+    const waterDt=started&&!paused&&!trip.menu&&!ocean.open?Math.min(.25,elapsed/1000):0
+    valley.update(dt, hour, quality(),prefs.fog/100,waterDt,lightEffects());
+    volume?.update(hour, quality() === 'high' && !lightEffects(),prefs.fog/100);
+    const night = 1 - THREE.MathUtils.smoothstep(Math.cos((hour - 12) * Math.PI / 12), -0.14, 0.3);
+    complex.setNight(night);
+    if(!paused&&started&&ark.here()){
+      const driving=mode==='fortress';
+      const throttle=driving?axis('KeyW','KeyS'):0;
+      const steer=driving?axis('KeyA','KeyD'):0;
+      const raising=fortress.ramp()&&!!(throttle||steer)&&!pressed.has('Space');
+      // Carry a standing pilot through heave before the next floor or beam clearance check.
+      const oldHeight=fortress.root.position.y,crew=trip.state.sea
+      const ridingDeck=mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&
+        (crew.pilot<0||crew.pilot===2||crew.pilot===3)&&fortress.aboard(player)&&
+        Math.abs(player.y-fortress.floorAt(player.x,player.z,player.y))<1.05
+      const blocked=fortress.step(dt,throttle,steer,!driving||pressed.has('Space'),night,fortress.ramp()?rampOccupants():undefined,trip.state.sky.flying,trip.away);
+      const a=trip.state.sky,b=fortress.root.position
+      if(ridingDeck&&b.y!==oldHeight){
+        player.y+=b.y-oldHeight
+        if(crew.pilot>=0)crew.craft[crew.pilot].y=player.y
+      }
+      if(!a.flying&&!a.fortBay)a.floating=valley.water(b.x,b.z)-valley.heightAt(b.x,b.z)>(a.floating?1.3:2.1)&&b.y<valley.water(b.x,b.z)+.2
+      if(blocked&&!rampBlocked){sound.play('menu','interface',.45,.61);notify('Move the ATV clear of the rear ramp to drive.');}
+      if(raising&&!blocked)notify('Raising rear ramp…');
+      rampBlocked=blocked;
+      const limited=fortress.ramp()&&fortress.rampLimited()
+      if(limited&&!shortRamp)notify('Ramp stopped • move clear to extend')
+      shortRamp=limited
+    }
+    if (started && !paused) {
+      look(axis('ArrowRight', 'ArrowLeft') * 540 * dt, axis('ArrowDown', 'ArrowUp') * 365 * dt);
+      const forward = axis('KeyW', 'KeyS');
+      const right = axis('KeyD', 'KeyA');
+      navigation.setAway(trip.away);
+      const job=trip.state.rescue
+      rescue.step(trip.state,dt,job?vehicles[job.slot].root:undefined)
+      standBy();trip.step(dt,pressed,ocean.holding);syncBay();ocean.step(dt,pressed,waterDt)
+      if(trip.wild.held){speed=0}
+      else if(trip.state.sky.piloting||trip.state.ride||trip.menu||trip.state.sea.pilot>=0||ocean.busy){
+        // The expedition controller owns movement while aboard or choosing a route.
+      }else if (mode === 'explore' || mode === 'build') {
+        const waterY=waterAt(player.x,player.y,player.z)
+      const fast=pressed.has('ShiftLeft')||pressed.has('ShiftRight')
+      if(player.y<waterY-.85&&waterY-valley.caves.floor(player.x,player.z,player.y)>1.08){
+        const pitch=mode==='build'||habitat.enabled?0:walkPitch
+        const vertical=axis('Space','KeyQ')+forward*Math.sin(pitch)
+        const distance=dt*(fast?11:5)/Math.max(1,Math.hypot(forward,right,vertical))
+        const across=forward*Math.cos(pitch)
+        const drift=valley.motion.current(player.x,player.y,player.z)
+        const x=player.x+drift.u*dt+distance*(right*Math.cos(walkYaw)-across*Math.sin(walkYaw))
+        const z=player.z+drift.v*dt-distance*(right*Math.sin(walkYaw)+across*Math.cos(walkYaw))
+        const floor=navigation.surface(x,z,player.y)
+        const surface=waterAt(x,player.y,z)
+        const y=Math.max(floor,Math.min(Math.max(surface-1.22,player.y-distance),player.y+distance*vertical+(vertical>0?Math.min(12*dt,Math.max(0,surface-player.y-1.22)):0)))
+        if(y<player.y+1.5&&!navigation.blocked(x,y,z,.36,1.7)){
+          navigation.moveTo(followPosition.set(x,y,z))
+        }
+      }else navigation.walk(dt,walkYaw,forward,right,fast)
+      } else if (mode === 'atv') {
+        drive(dt, forward, right);
+        if(!trip.away&&vehicleSlot>=0)fordRun.update(dt,player,notify);
+      } else if (mode === 'cannon'||mode==='fortress') {
+        if(mode==='fortress')player.copy(fortress.console());
+        aimCannon();
+        if (launchTime >= 0&&heldFire) {
+          launchTime += dt;
+          const power = Math.min(1, launchTime / 2);
+          (mode==='fortress'?fortress.complex:complex).setCharge(power);
+          effects.charge(power);
+          if(mode==='fortress')orbs.charge(pulseFrom,power)
+        }
+      }
+    }
+    if (!paused&&started){if(repeating)regular();orbs.step(dt,lightEffects(),prefs.reducedFlash);trip.encounters(dt,mode==='atv',prefs.reducedMotion||prefs.reducedFlash);effects.step(dt)}
+    const message=element('encounter')
+    if(trip.wild.held)element("interaction").hidden=true
+    message.classList.toggle('caught',trip.wild.held)
+    message.textContent=trip.wild.status
+    message.hidden=!started||paused||!trip.wild.status
+    if(!paused){saveClock+=dt;if(saveClock>12){saveClock=0;void saveGame();}}
+    updateHeadlamp(night);
+    if (toastTime > 0) {
+      toastTime -= dt;
+      if (toastTime <= 0) notice.textContent = '';
+    }
+    if (softFlash > 0) {
+      element('flash').style.opacity = String(softFlash);
+      softFlash = Math.max(0, softFlash - dt * 0.68);
+    } else if (element('flash').style.opacity !== '0') {
+      element('flash').style.opacity = '0';
+    }
+    shake = Math.max(0, shake - dt);
+    const near=player.y>1050&&!ark.inHall()&&!trip.state.sea.cockpit&&
+      (trip.state.ride==='ship'||trip.state.sky.piloting)?2.5:.18
+    if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
+    updateCamera(dt);
+    trip.view(started&&!paused&&mode==='explore'&&trip.state.sea.pilot<0,paused?0:dt,prefs.reducedFlash,prefs.reducedMotion);
+    const activeRescue=trip.state.rescue
+    if(activeRescue&&!prefs.reducedMotion&&activeRescue.stage>0&&player.distanceTo(trip.ship)<110){
+     const target=vehicles[activeRescue.slot].root.position
+     camera.position.copy(trip.ship).add(new THREE.Vector3(21,4,29))
+     camera.position.y=Math.max(camera.position.y,valley.heightAt(camera.position.x,camera.position.z)+4)
+     camera.lookAt(target.x,trip.ship.y-3,target.z)
+    }
+    if (mode === 'build' && !paused) element('placement').textContent = builder.update(camera, true, player);
+    updateWaypoint();
+    hudTimer += dt;
+    if (hudTimer >= 0.1) {
+      hudTimer = 0;
+      if(ark.here()&&!trip.state.sky.flying&&!trip.state.sky.fortBay)valley.crush(fortress.root.position,fortress.root.rotation.y);
+      updateHud();
+      if(started&&!paused&&(mode==='explore'||mode==='atv'&&(trip.away||trip.pickup)))trip.hud(element<HTMLCanvasElement>('minimap').getContext('2d')!, (x,z,c,r)=>{const ctx=element<HTMLCanvasElement>('minimap').getContext('2d')!;ctx.fillStyle=c;ctx.beginPath();ctx.arc(80+x/LIMITS.x*78,74+z/LIMITS.z*72,r,0,Math.PI*2);ctx.fill()})
+    }
+    if(mode==='atv'&&(trip.away||trip.pickup)){
+      element('mode-title').textContent='Expedition ATV • '+Math.round(Math.abs(speed)*3.6)+' km/h'
+      element('key-guide').textContent='WASD Drive   Space Brake   E Step off   C Call ship   P Park here   Y Rescue'
+    }
+    clouds(camera,dt,hour,cloudSamples[prefs.quality][budget.level])
+    const riding=mode==='atv'?vehicles[vehicleSlot]?.root:undefined
+    const water=waterAt(player.x,player.y,player.z)
+    const swim=water-player.y>1
+    scout(dt,player,riding,walkYaw,mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0,Math.min(1,Math.abs(axis('KeyW','KeyS'))+Math.abs(axis('KeyD','KeyA'))),axis('KeyA','KeyD'),water,swim,camera.position,lightEffects())
+    const heavy=mode==='fortress'
+    wash(dt,ark.local()&&(trip.state.flight!=='park'||trip.closing),pressed.has('ShiftLeft')||pressed.has('ShiftRight'),trip.state.velocity,trip.closing,heavy?fortress.root:riding,Math.abs(heavy?fortress.speed():speed),heavy,prefs.quality==='low'?.3:1-budget.level*.16)
+    if(activeRescue)element('key-guide').textContent='ATV recovery • Y to board ship';else if(swim&&mode==='explore'&&!trip.state.ride)element('key-guide').textContent='WASD Swim   Q Dive   Space Rise   C Pickup   Y Rescue'
+    ocean.render(dt,started&&!paused,lightEffects(),prefs.reducedFlash,prefs.reducedMotion,mode==='explore')
+    if(started&&!paused){
+      if(mode==='explore'&&!trip.menu&&!ocean.open){
+       ark.hud()
+       const construction=habitat.update(player,camera.getWorldDirection(pulseDirection),valley.caves.floor)
+       if(construction)element('key-guide').textContent=construction
+       else if(drilling&&!trip.state.ride)element('key-guide').textContent='Drill • Click Bore   4 Stow   5 Modules'
+       else if(!trip.state.ride&&[-1,1,2,3].includes(trip.state.sea.pilot)&&!element('key-guide').textContent?.includes('5 Modules'))element('key-guide').textContent+='   4 Drill   5 Modules'
+       if(trip.state.sky.piloting||player.y>=ORBIT){
+        element('voyage').hidden=true;element('encounter').hidden=true
+       }
+      }
+      if(effects.inFlight())sound.flight(effects.inFlight())
+      listen(dt,hour,mode,speed,pressed,false)
+    }
+    if(trip.state.sea.pilot>=0){
+      camHeading()
+    }
+    if(debugView){camera.position.fromArray(debugView.slice(0,3));camera.lookAt(debugView[3],debugView[4],debugView[5]);camera.updateMatrixWorld()}
+    valley.lightFocus(player)
+    details(scene,camera,budget.level)
+    updateShadows()
+    if(gel){
+      gel.world=trip.planet
+      gel.time=ocean.clock
+      gel.detail=prefs.quality==='ultra'?3:prefs.quality==='high'?2:prefs.quality==='balanced'?1:0
+      gel.submerged=waterAt(camera.position.x,camera.position.y,camera.position.z)>camera.position.y
+    }
+    renderer.render(scene, camera);renderCount++;
+  }
+
+  resize()
+  attachDetails(scene)
+  syncQuality();
+  const saved=practice?null:await saves.load();if(saved&&saved.version<4)await saves.preserve();if(saved&&saved.version===4&&!(saved.world as {flood?:unknown}).flood)await saves.preserve("phase4-backup");if(saved){await saves.beforeWater(saved);restoreGame(saved)}
+  element('save-status').textContent=saved?'Saved playground loaded':'New playground · saves automatically';
+  syncWorldStatus();
+  setTime(hour);
+  if(vehicleSlot<0)showMode('explore');
+  complex.yaw.rotation.y = idleYaw;
+  complex.pitch.rotation.x = 0.025;
+  updateCamera(0);
+  valley.update(0, hour, quality(),prefs.fog/100);
+  volume?.update(hour, quality() === 'high' && !lightEffects(),prefs.fog/100);
+  let nextPlanet=0
+  while(player.y<7500&&!valley.settled()) {
+    if(nextPlanet<7)trip.preparePlanet(nextPlanet++)
+    if(player.y<7500)valley.tick(player.x,player.z);
+    play.textContent=`Preparing landscape · ${valley.stats().tiles} chunks`;
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+  }
+  // Prepare every weapon variant before play so its first use does not compile new pipelines.
+  orbs.prepare();
+  try { await effects.prepare(async () => { await renderer.compileAsync(scene, camera); renderer.render(scene,camera); }); }
+  finally { orbs.clear(); }
+  syncQuality()
+  lastFrame = performance.now();
+  renderer.render(scene, camera);
+  play.textContent = saved?'Continue playground':'Explore';
+  play.disabled = false;
+  const fallsButton=element<HTMLButtonElement>('fly-falls')
+  fallsButton.hidden=false
+  if(saved)fallsButton.textContent='Visit falls · No autosave'
+  if(practice){play.textContent='Return to playground';fallsButton.textContent='Fly to the falls · No autosave'}
+  fallsButton.addEventListener('click',()=>{
+    if(started)return
+    if(saved){const url=new URL(location.href);url.searchParams.set('falls','');location.href=url.href;return}
+    valley.prepare(1457,-3276);trip.ship.set(1457,106,-3276)
+    trip.state.flight='hover';trip.state.yaw=-Math.PI/2
+    trip.board();trip.state.pitch=-.23;setTime(11.6);resume()
+  })
+  introSettings.disabled = false;
+  renderer.setAnimationLoop(frame);
+  function graphicsLost(){paused=true;cancelFire();effects.audioSuspend();valley.pause(true);void saveGame();renderer.setAnimationLoop(null);const panel=element('render-error');panel.hidden=false;panel.textContent='Graphics paused after a device reset. Your latest checkpoint is retained. ';const reload=document.createElement('button');reload.textContent='Reopen in compatibility mode';reload.onclick=()=>{location.search='?renderer=webgl';};panel.append(reload);}
+  canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();graphicsLost();});
+  if(gel)void gel.engine.device.lost.then(graphicsLost);else if(renderer instanceof WebGPURenderer)renderer.onDeviceLost=graphicsLost;
+  window.addEventListener('pagehide',()=>{if(started)void saveGame();cancelFire();effects.audioSuspend();valley.pause(true);renderer.setAnimationLoop(null);});
+  window.addEventListener('pageshow',event=>{if(event.persisted){lastFrame=performance.now();paused=true;renderer.setAnimationLoop(frame);if(started)openMenu();}});
+
+  if (query.has('qa')) {
+    const dev = {waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>{debugView=v;if(v)valley.prepare(v[0],v[2])},streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
+      state: () => ({
+        seed, mode, hour, paused, started, renderCount, adapter:adapterInfo?{description:adapterInfo.description,vendor:adapterInfo.vendor,architecture:adapterInfo.architecture}:null, fortress:fortress.snapshot(),world:valley.stats(), pointerLocked: document.pointerLockElement === canvas,
+        vehicleSlot, speed, yaw: mode === 'cannon' ? gunYaw : walkYaw, pitch: mode === 'cannon' ? gunPitch : walkPitch,
+        at: player.toArray(), camera: camera.position.toArray(), built: builder.count(), lastImpact,
+        effect: effects.stats(), fortressEffects:fortress.effectsStats(), terrain: valley.stats(), quality: prefs.quality,
+        backend: nativeWebGPU ? 'WebGPUBackend' : renderer instanceof WebGPURenderer ? 'WebGLBackend' : 'WebGLRenderer',
+        pacing:{graphics,shadowRefreshes,level:budget.level,fps:budget.fps,light:lightEffects()},
+        volumetric: !!volume && quality() === 'high' && !lightEffects(), render: { ...renderer.info.render }, memory: { ...renderer.info.memory },
+        pixelRatio: renderer.getPixelRatio()
+      }),
+      jumpTo: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
+        valley.prepare(x,z);
+        navigation.moveTo(new THREE.Vector3(x, y, z));
+        vehicleSlot = -1;
+        walkYaw = yaw;
+        walkPitch = pitch;
+        showMode('explore');
+        updateInteraction();
+      },
+      reset, setTime,
+      relocateFortress:(x:number,z:number,yaw=0)=>{fortress.park();fortress.root.position.set(x,valley.heightAt(x,z),z);fortress.root.rotation.y=yaw;player.copy(fortress.console());if(player.y<7500)valley.tick(player.x,player.z);showMode('fortress');gunYaw=yaw;gunPitch=.1;},
+      damage:(x:number,z:number,radius=52,depth=65)=>valley.deform(new THREE.Vector3(x,valley.heightAt(x,z),z),radius,depth),
+      sprayTest:(x:number,z:number)=>{
+        const point=new THREE.Vector3(x,Math.max(valley.water(x,z),valley.heightAt(x,z)),z)
+        effects.burst(point)
+        effects.burst(point,2)
+      },
+      floor:(x:number,z:number,y:number)=>navigation.surface(x,z,y),
+      ramp:()=>fortress.toggleRamp(),mount,
+      deckPoint:fortress.toWorld,rampTip:fortress.rampTip,
+      muzzle:()=>({from:pulseFrom.toArray(),direction:pulseDirection.toArray()}),
+      aim:(yaw:number,pitch:number)=>{gunYaw=yaw;gunPitch=pitch;},
+      save:saveGame, snapshot, restore:restoreGame,
+      fortress:()=>{showMode('fortress');started=true;paused=false;start.hidden=true;gunYaw=0;gunPitch=.1;},
+      park:()=>{fortress.park();showMode('explore');navigation.moveTo(fortress.console());},
+      sample: (x: number, z: number) => valley.heightAt(x, z),
+      collision: (x: number, z: number) => {
+        const ray = new THREE.Raycaster(new THREE.Vector3(x, 180, z), new THREE.Vector3(0, -1, 0), 0, 350);
+        return ray.intersectObject(valley.ground, true)[0]?.point.y ?? null;
+      },
+      frames: (clear = false) => { const sample = frameTimes.slice(); if (clear) frameTimes.length = 0; return sample; }
+    };
+    Object.assign(window, { cloudbreakQA: dev });
+  }
+}
+
+startGame().catch((error: unknown) => {
+  console.error(error);
+  const message = element('render-error');
+  message.textContent = error instanceof Error ? error.message : 'Cloudbreak could not start. Try the compatibility link ?renderer=webgl.';
+  message.hidden = false;
+  play.textContent = 'Graphics unavailable';
+});

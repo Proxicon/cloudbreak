@@ -1,0 +1,622 @@
+// Cloudbreak's metre-scale, Y-up world. The engine supplies the reversed Z camera.
+struct Frame {
+  vp: mat4x4f, light: mat4x4f, eye: vec4f, sun: vec4f, haze: vec4f, flags: vec4f,
+  lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
+}
+@group(0) @binding(0) var<uniform> f: Frame;
+@group(0) @binding(7) var background: texture_2d<f32>;
+@group(0) @binding(8) var sceneDepth: texture_depth_2d;
+@group(0) @binding(1) var shadow: texture_depth_2d;
+@group(0) @binding(2) var compare: sampler_comparison;
+@group(1) @binding(0) var albedo:texture_2d<f32>;
+@group(1) @binding(1) var linearSampler:sampler;
+@group(0) @binding(3) var tiles:texture_2d_array<f32>;
+@group(0) @binding(4) var grainMap:texture_2d<f32>;
+@group(0) @binding(6) var minerals:texture_2d<f32>;
+@group(0) @binding(5) var swellSampler:sampler;
+struct Vertex {
+  @location(9) uv:vec3f,
+  @location(0) pos: vec3f, @location(1) normal: vec3f, @location(2) colour: vec3f,
+  @location(3) x: vec4f, @location(4) y: vec4f, @location(5) z: vec4f,
+  @location(6) origin: vec4f, @location(7) tint: vec4f, @location(8) material: vec4f,
+}
+struct Surface {
+  @location(4) uv:vec3f,
+  @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1) n: vec3f,
+  @location(2) tint: vec4f, @location(3) @interpolate(flat) mat: vec4f,
+}
+fn world(v:Vertex)->vec3f{
+  var p=v.origin.xyz+v.pos.x*v.x.xyz+v.pos.y*v.y.xyz+v.pos.z*v.z.xyz;
+  if(v.material.x==16.){
+    let root=vec3f(v.uv.x,abs(v.uv.z),v.uv.y);
+    let d=distance(f.eye.xz,root.xz);
+    let start=select(150.,363.,v.uv.z>0.);
+    let end=1450.+min(f.flags.y,3.)*205.;
+    let fade=smoothstep(start,start*1.45,d)*(1.-smoothstep(end*.68,end,d));
+    p=mix(root,p,fade);
+  }else if(v.x.w>0.){
+    let d=distance(f.eye.xz,v.origin.xz);
+    p=mix(p,v.origin.xyz,smoothstep(.68*v.x.w,v.x.w,d));
+  }
+  if(v.material.x==11.||v.material.x==12.){
+    let h=max(0.,v.pos.y);
+    let gust=sin(p.z*.15+p.x*.12+f.eye.w*1.23)+.5*sin(p.x*.35+f.eye.w*2.53);
+    let swing=gust*(.002*h*h+.021*min(h,1.));
+    p+=vec3f(swing,.14*swing,swing*.4);
+  }
+  return p;
+}
+@vertex fn vs_shadow(v:Vertex)->@builtin(position) vec4f{
+  return f.light*vec4f(world(v),1.);
+}
+// Exponential map from the flight's tangent plane. Bend every ground
+// layer identically, retaining unprojected coordinates for light and flow.
+fn projectGround(p:vec3f,kind:f32)->vec3f{
+  if(kind==17.||kind==6.||kind==9.||(p.y>550.&&kind!=1.)||f.eye.y<55.){return p;}
+  let delta=p.xz-f.eye.xz;
+  let r=length(delta);
+  let radius=f.globe.x;
+  let angle=min(r/radius,f.globe.z+.062+.34*(1.-smoothstep(55.,260.,f.eye.y)));
+  let h=p.y*(1.-smoothstep(.90*f.globe.z,f.globe.z+.05,r/radius)*smoothstep(100.,650.,f.eye.y));
+  let ground=vec2f((radius+h)*sin(angle),(radius+h)*cos(angle)-radius)*f.globe.y;
+  let xy=f.eye.xz+delta*(ground.x/max(.001,r));
+  let amount=smoothstep(55.,260.,f.eye.y)*select(1.-smoothstep(420.,550.,p.y),1.,kind==1.);
+  return mix(p,vec3f(xy.x,ground.y,xy.y),amount);
+}
+const span=vec4f(1./264.,1./31.,1./5.75,1.08);
+// Undisplaced labels stay attached to each crest, including its horizontal chop.
+fn offshoreOffset(label:vec2f,dist:f32)->vec3f{
+  let size=f32(textureDimensions(tiles).x);
+  let pitch=max(.19,dist*f.lens.x);
+  let a=seaCoord(label,span.x,vec2f(0.),size);
+  let b=seaCoord(label,span.y,vec2f(0.),size);
+  let c=seaCoord(label,span.z,vec2f(0.),size);
+  return seaTile(a,0,seaLod(pitch,span.x,size),tiles,swellSampler).xyz+
+         seaTile(b,1,seaLod(pitch,span.y,size),tiles,swellSampler).xyz+
+         seaTile(c,2,seaLod(pitch,span.z,size),tiles,swellSampler).xyz;
+}
+fn shorePhase(p:vec2f,t:f32)->f32{
+  let shore=3710.+180.*sin(p.x/480.)+80.*sin(p.x/127.);
+  return (p.y-.87*shore)*.259+p.x*.017+1.63*t+1.12*sin(.051*p.x+.011*p.y-.18*t)+.46*sin(.097*p.x-.023*p.y+.29*t);
+}
+fn impact(p:vec2f)->f32{
+  if(f.calving.w<=0.){return 0.;}
+  let age=f.calving.z;
+  let x=distance(p,f.calving.xy)-age*15.+1.92*sin(.36*p.x+.61*sin(.42*p.y));
+  return f.calving.w*(1.-smoothstep(0.,7.,age))*smoothstep(0.,.24,age)*
+    (exp(-x*x*.053)-.44*exp(-pow(abs(x+7.),2.)*.037));
+}
+@vertex fn vs_main(v:Vertex)->Surface{
+  var p=world(v);
+  let axes=mat3x3f(v.x.xyz,v.y.xyz,v.z.xyz);
+  let lengths=max(vec3f(dot(v.x.xyz,v.x.xyz),dot(v.y.xyz,v.y.xyz),dot(v.z.xyz,v.z.xyz)),vec3f(.0000001));
+  let n=axes*(v.normal/lengths);
+  var uv=v.uv;
+  if(v.material.x==4.){
+    uv=vec3f(p.xz,uv.z);
+    if(textureDimensions(tiles).x>1u&&p.y> -4.){
+      let d=distance(p.xz,f.eye.xz);
+      let near=(1.-smoothstep(53.,92.,d))*(1.-smoothstep(64.,96.,f.eye.y));
+      let scale=smoothstep(2.,12.,.6-uv.z)*near;
+      if(f.flags.w==0.&&p.z>3200.&&near>0.&&uv.z> -8.){
+        // Compress the shoreward face of the crest, with a wider, slower
+        // backwash. Give the lip a forward throw just before it collapses.
+        let phase=shorePhase(uv.xy,f.eye.w);
+        let shoal=smoothstep(.18,1.42,.6-uv.z)*(1.-smoothstep(3.,8.,.6-uv.z));
+        let curl=smoothstep(.49,1.,sin(phase));
+        p.z+=near*shoal*(2.28*cos(phase)-1.13*curl);
+        p.y+=near*shoal*curl*.37;
+      }
+      if(scale>0.){
+        p=mix(p,vec3f(p.x,.6,p.z)+offshoreOffset(p.xz,d),scale);
+        p.y+=impact(uv.xy)*scale;
+      }
+    }
+  }
+  if(v.material.x==8.){uv.z=v.pos.y;}
+  var clip=f.vp*vec4f(projectGround(p,v.material.x),1.);
+  // Gelatin writes reversed depth even for the sky dome. Keep it behind the entire globe.
+  if(v.material.x==6.){clip.z=clip.w*0.00000001;}
+  // Draw the globe after the local water. Move it partway along the
+  // same view ray during the crossfade to clear the shallow depth buffer
+  // differences between tessellations, without covering the near ship.
+  if(v.material.x==17. && v.tint.a<1.){
+    clip=f.vp*vec4f(mix(f.eye.xyz,p,.22),1.);
+  }
+  return Surface(uv,clip,p,normalize(n+vec3f(0,.000001,0)),v.tint*vec4f(v.colour,1.),v.material);
+}
+fn hash(p:vec2f)->f32{
+  var a=fract(vec3f(p.xyx)*vec3f(.1031,.1030,.0973));
+  a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);
+}
+fn noise(p:vec2f)->f32{
+  let i=floor(p);let a=fract(p);let t=a*a*(3.-2.*a);
+  return mix(mix(hash(i),hash(i+vec2f(1,0)),t.x),mix(hash(i+vec2f(0,1)),hash(i+1.),t.x),t.y);
+}
+fn fbm(q:vec2f)->f32{
+  let r=mat2x2f(vec2f(1.68,1.16),vec2f(-1.16,1.68));
+  let b=r*q;let c=r*b;let d=r*c;
+  return .51*noise(q)+.26*noise(b)+.15*noise(c)+.08*noise(d);
+}
+fn shade(p:vec3f,n:vec3f)->f32{
+  let q=(f.light*vec4f(p+n*.07,1.)).xyz;
+  let uv=q.xy*vec2f(.5,-.5)+.5;
+  let v=textureSampleCompareLevel(shadow,compare,uv,q.z-.00018);
+  let k=max(abs(q.x),abs(q.y));
+  let depthFade=smoothstep(0.,.08,q.z)*(1.-smoothstep(.87,1.,q.z));
+  return mix(1.,v,depthFade*(1.-smoothstep(.72,.99,k))*f.flags.x);
+}
+fn air(d:vec3f)->vec3f{
+  let day=f.sun.w;
+  let h=max(d.y,0.);
+  let s=clamp(dot(d,f.sun.xyz),0.,1.);
+  let sky=mix(vec3f(.29,.713,1.1),vec3f(.004,.082,.271),pow(h,.29));
+  return mix(vec3f(.004,.009,.031),sky,day)+vec3f(1.,.85,.58)*(pow(s,12.)*.2+pow(s,400.)*.83)*day;
+}
+fn relief(uv:vec2f,lod:f32)->vec4f{
+  return textureSampleLevel(minerals,swellSampler,uv,max(0.,lod));
+}
+fn seaNormal(p:vec2f,t:f32)->vec3f{
+  // Two crossing wave trains. Slow gusts change their local amplitude and
+  // the phase field bends the crests without rotating the whole lake.
+  let wind=vec2f(noise(p*.017+vec2f(-.033,.011)*t),noise(p.yx*.032+vec2f(.017,.025)*t));
+  let q=p+wind*9.+vec2f(noise(p*.23),noise(p.yx*.164))*2.1;
+  let a=vec2f(.42,-.73)*t;
+  let r=mat2x2f(vec2f(.59,.807),vec2f(-.807,.59))*q;
+  let m=sin(r*vec2f(.89,1.19)+a+2.7*noise(q*.49+a*.37));
+  let s=sin(q.yx*vec2f(2.26,3.81)-a.yx*1.83+3.8*noise(r*.84-a*.52));
+  let z=sin(r.yx*8.6+q*2.17+a*3.+s*1.45);
+  let slope=m*(.025+.054*wind.x)+s*(.019+.044*wind.y)+z*.022;
+  return vec3f(slope.x,0.,slope.y);
+}
+fn rotorWash(p:vec3f)->f32{
+    var foam=0.;
+    // Four lift columns entrain foam on the water itself. Advect the
+    // disturbance along the flight path and break crests with existing waves.
+    if(f.wash.w>.005&&abs(p.y-f.drift.z)<2.&&distance(p.xz,f.wash.xy)<45.){
+      let offset=p.xz-f.wash.xy+f.drift.xy*.084;
+      let c=cos(f.wash.z);let s=sin(f.wash.z);
+      let local=abs(vec2f(offset.x*c-offset.y*s,offset.x*s+offset.y*c));
+      let zone=length(local-vec2f(4.6,4.3));
+      let field=normalize(offset+.001);
+      let age=f.drift.w;
+      // Crossfade two advected samples before their coordinates stretch.
+      let phase=fract(age*.66);
+      let curlNoise=fbm(p.zx*2.6+vec2f(.51,-.77)*age);
+      let warp=fbm(p.xz*.32+vec2f(.43,.25)*age);
+      let flowDir=field*4.+vec2f(field.y,-field.x)*(warp-.5)*4.;
+      let q=offset*.62+vec2f(warp,curlNoise)*.89;
+      let churn=mix(fbm(q-flowDir*phase),fbm(q-flowDir*fract(phase+.5)),abs(phase*2.-1.));
+      let fall=(1.-smoothstep(1.,16.,zone))*min(1.,f.wash.w*1.8);
+      let foamEdge=smoothstep(.46,.78,churn+.48*(curlNoise-.5)+.24*(warp-.5));
+      foam=max(foam,fall*(.035+.93*foamEdge));
+    }
+    return foam;
+}
+fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
+  let light=vec4f(1.,.89,.70,f.lens.y);
+  let time=vec4f(f.eye.w,0.,f.eye.y-.6,.00047);
+  let gauge=vec4f(0.,0.,.6,f32(textureDimensions(tiles).x));
+  let sun=vec4f(f.sun.xyz,1.67);
+  let sea=oceanPixel(p,label,1.,gauge,vec4f(f.eye.xyz,.67*f.lens.x),span,vec4f(0.),vec4f(0.),
+      sun,light,vec4f(.50,.73,.90,5.2),vec4f(.07,.25,.58,.34),vec4f(.009,.064,.089,1.04),
+      time,vec4f(.64,0.,0.,0.),tiles,swellSampler,grainMap,swellSampler);
+  let blue=sea.rgb*mix(vec3f(.54,1.07,1.35),vec3f(1.14,1.21,1.29),smoothstep(.08,.58,sea.r));
+  let water=mix(blue,vec3f(1.3,1.64,1.78),smoothstep(.42,1.98,impact(label))*.71);
+  return water*(.06+1.18*f.sun.w)*(.47+.53*lit);
+}
+@fragment fn fs_main(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  let view=f.eye.xyz-v.p;let dist=length(view);let eye=view/max(.0001,dist);
+  let p=v.p;let t=f.eye.w;let l=f.sun.xyz;let day=f.sun.w;
+  let kind=v.mat.x;let halfV=normalize(l+eye);
+  var n=normalize(v.n);var base=v.tint.rgb;var alpha=v.tint.a;
+  let altitude=f.globe.w;
+  let arc=length(view.xz)/f.globe.x;
+  if(kind==17.){
+    // The shared glass pass is two-sided and has no depth writes.
+    // Blend only the near hemisphere during the transition.
+    if(!front){discard;}
+    let radial=normalize(vec3f(p.x-f.eye.x,p.y+f.globe.x,p.z-f.eye.z));
+    let limb=pow(1.-clamp(dot(eye,radial),0.,1.),2.);
+    let light=max(.12,.56+.67*dot(l,radial));
+    let coord=radial.xz*10.+radial.y*vec2f(3.,-4.)+vec2f(t*.001,0.);
+    let vapour=fbm(coord+fbm(coord*1.9)*1.5);
+    let wisp=fbm(coord*6.+vapour*.9);
+    let cloud=smoothstep(.55,.763,vapour+.31*(wisp-.47)+.17*(fbm(coord*25.)-.55));
+    var land=v.tint.rgb*light*(.77+.4*fbm(coord*13.));
+    if(f.flags.w==0.||f.flags.w==6.){land=mix(land,vec3f(.86,.95,1.)*light*(.53+wisp),cloud*.88);}
+    return vec4f(mix(land,vec3f(.12,.47,1.)*light,.042+.75*limb),alpha);
+  }
+  if(f.eye.y>=5750.&&kind!=6.&&kind!=9.&&p.y<1100.){discard;}
+  // The transparent rear ocean must never fold back onto the near side.
+  if(kind!=6. && kind!=9. && p.y<550. && f.eye.y>260. && arc>f.globe.z+.055){discard;}
+  let texel=textureSampleLevel(albedo,linearSampler,v.uv.xy,0.);
+  var rough=clamp(abs(v.mat.y),.04,1.);
+  if(v.mat.y<0.){rough*=texel.g;}else{base*=texel.rgb;alpha*=texel.a;}
+  if(kind==10.){alpha*=clamp(v.uv.z,0.,1.);}
+  if(kind==9.||kind==10.){return vec4f(base,alpha);}
+  let metallic=v.mat.z;
+  let sun=vec3f(1.,.91,.78)*day*2.24;
+  let lit=shade(p,n);
+  let fog=1.-exp(-pow(max(.0,dist*f.haze.w),1.55));
+  // The offshore shader already includes aerial perspective. Fade out
+  // the scene haze when mixing into it to avoid a second, angular fog line.
+  var seaHaze=0.;
+  var rgb=base;
+  if(kind==14.){
+    let a=v.uv.x;let b=v.uv.y;
+    let q=vec2f((p.x+p.z)*1.85+.15*sin(11.*b+t),b*3.6-1.56*t);
+    let flow=fbm(q);
+    let drop=fbm(q*vec2f(3.65,1.42)+vec2f(.34*flow,-t));
+    let strands=relief(q*vec2f(.21,.046)+.023*flow,dist*.016).r;
+    let fringe=smoothstep(0.,.19,min(a,1.-a));
+    let veil=smoothstep(.36,.75,flow*.33+drop*.36+strands*.31);
+    let volume=(.07+.8*veil)*fringe*smoothstep(.0,.14,b)*(1.-smoothstep(.89,1.,b));
+    let shadeMist=mix(vec3f(.24,.72,.83),vec3f(1.78,2.05,2.19),veil);
+    return vec4f(shadeMist*(.17+.83*day)*(.52+.48*lit),volume);
+  }
+  if(kind==19.){
+    let fluff=fbm(p.xz*2.3+vec2f(.84*p.y-t,.63*p.y+t));
+    let veil=pow(abs(dot(eye,n)),1.34)*smoothstep(.29,.77,fluff);
+    return vec4f(vec3f(1.63,1.91,2.04)*(.11+day)*(.71+.29*lit),veil*.51);
+  }
+  if(kind==8.){
+    let fuzz=fbm(p.xz*1.7+vec2f(p.y*1.1-t*1.3,t*.31));
+    return vec4f(vec3f(1.5,1.8,1.9)*(.16+.84*day)*(.74+.26*lit),smoothstep(.25,.76,fuzz)*.36*pow(abs(dot(n,eye)),1.46)*smoothstep(-.49,-.08,v.uv.z));
+  }
+  if(kind==6.){
+    let d=-eye;
+    let projected=d.xz/(max(d.y,.0)+.145);
+    let coord=projected*1.45+vec2f(t*.003,0.);
+    let cloud=fbm(coord+fbm(coord*2.2)*.7);
+    let feather=fbm(coord*6.1);
+    let edge=fbm(coord*10.+feather*.86);
+    let shadeCloud=fbm(coord*2.5+vec2f(.18,.23)+edge*.41);
+    let billow=relief(coord*.17+.05*edge,1.2);
+    let fringe=relief(coord*.48+.12*feather,1.).r;
+    let cover=smoothstep(.535,.702,cloud+.14*feather+.1*edge-.074+.091*(billow.r-.51)+.055*(fringe-.5))*smoothstep(.0,.13,d.y);
+    let light=clamp(.1+1.84*(cloud-.5)+.39*edge-1.08*(shadeCloud-.38)+.33*(billow.r-.55)+.19*(fringe-.5),.0,1.);
+    let clouds=mix(vec3f(.158,.263,.394),vec3f(2.3,2.26,2.14),light)*(.016+day);
+    let sky=mix(air(d),clouds,cover);
+    let stars=smoothstep(.997,1.,hash(floor(projected*220.)))*(1.-day);
+    let limb=abs(asin(clamp(d.y,-1.,1.))+f.globe.z);
+    let glow=exp(-limb*(16.+40.*altitude))*altitude;
+    let starCell=d.xz/(1.22+abs(d.y))*510.;
+    let dust=smoothstep(.996,1.,hash(floor(starCell)))*(1.-smoothstep(.06,.43,length(fract(starCell)-.5)));
+    let space=vec3f(.001,.003,.012)+dust*.59+vec3f(.07,.35,.95)*glow*(.12+.88*day);
+    let result=mix(sky+stars,space,altitude);
+    return vec4f(select(result,vec3f(.026,.31,.39),f.flags.z>0.),1.);
+  }
+  if(kind==2. || kind==4. || kind==5. || kind==13. || kind==15.){
+    let k=1.-smoothstep(120.,1500.,dist);
+    let shore=3710.+180.*sin(p.x/480.)+80.*sin(p.x/127.);
+    let coast=select(select(0.,smoothstep(-168.,-34.,p.z-shore),kind==15.),1.,kind==4.);
+    let ocean=coast>0.;
+    let spectral=kind==4.&&textureDimensions(tiles).x>1u&&f.flags.z==0.;
+    var bed=v.uv.z;
+    // Flight uses a coarse mesh. Reconstruct the vertical depth from the
+    // actual opaque seabed where it is in view. Reversed Z is proportional
+    // to inverse distance along the same view ray. Ice has its own shelf.
+    if(spectral&&f.flags.w!=2.&&dist<960.&&f.eye.y>52.&&eye.y>.09&&textureDimensions(background).x>1u){
+      let solidZ=textureLoad(sceneDepth,vec2i(v.clip.xy),0);
+      let depth=clamp((f.eye.y-p.y)*(v.clip.z-solidZ)/max(solidZ,.0000001),0.,90.);
+      let coverage=smoothstep(52.,75.,f.eye.y)*smoothstep(.09,.31,eye.y)*(1.-smoothstep(620.,960.,dist));
+      bed=mix(bed,p.y-depth,coverage);
+    }
+    let deepMix=select(0.,smoothstep(2.,11.,.6-bed),spectral);
+    seaHaze=deepMix;
+    if(deepMix>=1.&&(f.flags.w!=2.||dist>540.)&&altitude==0.){
+      let colour=openSea(p,v.uv.xy,lit);
+      let wake=rotorWash(p);
+      return vec4f(mix(colour,vec3f(1.44,1.64,1.79)*(.08+day),wake),1.);
+    }
+    let falls=kind==5. || ((kind==2.||kind==13.||kind==15.) && abs(n.y)<.58);
+    let q=p.xz+vec2f(.71,.95)*p.y;
+    var swell=seaNormal(q,t);
+    let windPatch=noise(p.xz*.009+vec2f(.012,-.015)*t);
+    let fineScale=1.-smoothstep(110.,940.,dist);
+    let currents=vec2f(noise(q*.064+vec2f(.08,-.11)*t),noise(q.yx*.093+vec2f(-.06,.04)*t))-.5;
+    swell=swell*(.27+.73*fineScale)*(.53+.72*windPatch)+vec3f(currents.x,0.,currents.y)*.11;
+
+    if(f.flags.y>=2. && dist<900. && coast<1.){
+      let turbulence=vec2f(fbm(q*2.6+vec2f(.51,-.73)*t),fbm(q.yx*2.3+vec2f(.23,.58)*t))-.5;
+      swell+=vec3f(turbulence.x,0.,turbulence.y)*.25*(1.-coast)*fineScale;
+    }
+    let fineRipple=1.-smoothstep(12.,85.,dist)*(1.-smoothstep(.08,.35,abs(eye.y)));
+    let micro=relief(q*.193+vec2f(t*.029,-t*.061)+swell.xz*.04,log2(max(1.,dist*.24)));
+    n=normalize(n+swell*(.22+1.48*k)*(.35+.65*fineRipple)+vec3f(micro.g-.5,0.,micro.b-.5)*.4*fineRipple);
+    // Orient wave faces toward the air even at grazing angles. Reflections use both sides.
+    if(!falls&&n.y<0.){n=-n;}
+    let fres=.025+.975*pow(1.-clamp(abs(dot(eye,n)),0.,1.),4.);
+    let sky=air(reflect(-eye,n));
+    let spark=pow(max(dot(n,halfV),0.),740.)*8.+pow(max(dot(n,halfV),0.),98.)*.32;
+    // The depth channel comes from the edited seabed. At a receding front
+    // the shell of microbubbles stays behind over the newly exposed sand.
+    let mountain=kind==13.;
+    let waterDepth=select(select(4.,max(0.,v.uv.z),mountain),max(0.,p.y-bed),ocean||kind==15.);
+    let lod=log2(max(1.,dist*.054));
+    let coastalNoise=fbm(p.xz*.042+currents*.34);
+    let phase=shorePhase(select(p.xz,v.uv.xy,kind==4.),t);
+    let ride=sin(phase+(coastalNoise-.5)*1.24+currents.y*.69);
+    let foamUV=p.xz+vec2f(.22,-.71)*t;
+    let film=fbm(q*.39+vec2f(t*.17,-t*.43));
+    let eddy=relief(foamUV*.061+.058*film,lod-1.);
+    let spray=relief(foamUV*.341+eddy.gb*.021+film*.064,lod+.25);
+    let reef=fbm(p.xz*.029+noise(p.xz*.075)*.57);
+    let reefMask=smoothstep(.493,.72,reef+.105*(eddy.r-.5));
+    let lagoon=vec3f(.006,.391,.391)*(1.-reefMask*.81);
+    let deep=vec3f(.004,.064,.116);
+    let shallow=vec3f(.078,.58,.556);
+    let pool=mix(vec3f(.006,.339,.328),vec3f(.004,.163,.181),smoothstep(.35,6.,waterDepth));
+    let sea=mix(mix(shallow,lagoon,smoothstep(.26,5.8,waterDepth)),deep,smoothstep(3.,21.,waterDepth));
+    let offshore=coast*smoothstep(6.,22.,waterDepth);
+    let body=mix(sea,vec3f(.014,.31,.39),offshore*.52*smoothstep(.43,.86,coastalNoise+.27*(windPatch-.5)));
+    let water=mix(pool,body,coast)*(.86+.26*windPatch+.17*currents.x)*(.59+film*.44+.25*eddy.r);
+    let froth=mix(eddy.a,spray.a,.52);
+    let turbulence=clamp(.22+froth*.76+1.24*(spray.r-.42)+.57*(film-.48),.03,1.);
+    let crest=smoothstep(.74,1.,film+(.948-n.y)*1.54);
+    let shoaling=(1.-smoothstep(1.6,9.,waterDepth))*smoothstep(.17,.55,coastalNoise)*k;
+    let runup=1.-smoothstep(.0,.36,waterDepth+.124*(film-.52));
+    let breaker=smoothstep(.61,1.02,ride*.88+.64*(film-.39)+.46*(eddy.r-.5))*shoaling;
+    let lace=smoothstep(.26,.75,turbulence)*(.34+.6*spray.a+.21*eddy.a);
+    let curl=smoothstep(.836,1.093,ride*.94+.21*(film-.35)+.29*(spray.r-.45));
+    let lip=curl*shoaling*(.32+.91*turbulence+.29*spray.a);
+    let streaks=smoothstep(.19,.72,turbulence+film*.49-.33);
+    // Advection stretches bubbly film behind a spilling lip. A separate
+    // wash edge stays in contact with the rocks and shallow sand.
+    let surgeUV=p.xz+vec2f(-.26,.84)*t+currents*.59;
+    let cells=textureSampleLevel(grainMap,swellSampler,surgeUV*.182+eddy.gb*.088,max(0.,lod));
+    let air=clamp(.5+1.15*(film-.46)+.6*(eddy.r-.45)+.67*(cells.a-.42),0.,1.);
+    let raft=smoothstep(.36,.78,air+.4*(spray.r-.47));
+    let spent=smoothstep(.1,.93,sin(phase-.88+.93*(film-.5)))*shoaling;
+    let rim=(1.-smoothstep(.06,1.3,waterDepth+.46*(coastalNoise-.5)))*k;
+    let white=clamp(.17*crest*k+breaker*(.37*lace+.62*raft)+
+      runup*k*(lace*.37+.15*streaks)+lip*(.44+.53*raft)+spent*raft*.34+rim*raft*.48,0.,.98);
+    var foam=mix(k*(crest*.18+select(0.,.48*lace*(1.-smoothstep(.02,.46,waterDepth)),mountain||kind==15.)),white,coast);
+    foam=max(foam,offshore*smoothstep(.66,.85,coastalNoise+.31*(film-.5))*lace*streaks*.72);
+    foam=max(foam,rotorWash(p));
+    // Broad sky response and small sun flashes through the capillary waves.
+    let grazing=pow(max(0.,1.-abs(eye.y)),2.);
+    let diffuseSky=sky*vec3f(.47,.78,.96)*(.35+grazing*.14+film*.27);
+    let glint=pow(max(0.,dot(n,halfV)),194.)*.72;
+    let glitter=(.025+.6*pow(max(0.,dot(n,normalize(vec3f(.12,.935,.31)))),16.))*pow(max(0.,(spray.r-.32)*1.47),4.);
+    let glints=pow(clamp(eddy.g+spray.b*.76-.23,0.,1.),13.)*smoothstep(.16,.56,film)*mix(.086,.36,coast);
+    let lightScale=(.1+.9*fineScale)*(.48+.64*windPatch);
+    let through=1.-coast*shoaling*.27*smoothstep(.36,.93,ride)*grazing;
+    rgb=mix(water*(.09+day*.81)*(.44+.56*lit)*through,diffuseSky,fres*.86)+sun*((spark+glint+glitter)*lightScale+glints*k)*lit;
+    rgb=mix(rgb,vec3f(1.52,1.67,1.76)*(.065+day)*(.57+.43*lit),foam);
+    if(deepMix>0.){
+      let foamLight=vec3f(1.44,1.64,1.79)*(.08+day);
+      rgb=mix(rgb,mix(openSea(p,v.uv.xy,lit),foamLight,rotorWash(p)),deepMix);
+    }
+    alpha=clamp(.34+.62*smoothstep(.06,mix(1.65,3.8,coast),waterDepth)+fres*.74+foam,.24,1.);
+    alpha=mix(alpha,1.,smoothstep(2.,7.,waterDepth));
+    // Same-frame refraction. Reject foreground samples on the raised side of a rock.
+    let extent=vec2i(textureDimensions(background));
+    if(!falls && extent.x>1 && dist<680.){
+      let pix=vec2i(v.clip.xy);
+      let limit=extent-vec2i(1);
+      let groundZ=textureLoad(sceneDepth,pix,0);
+      let column=clamp((v.clip.z-groundZ)/max(v.clip.z,.000001)*dist,0.,42.);
+      let warpUV=vec2i((n.xz*vec2f(1.,-.68)+.024*currents)*min(68.,column*29.)*f32(extent.y)/880.);
+      let hit=clamp(pix+warpUV,vec2i(0),limit);
+      let sampleUV=select(hit,pix,textureLoad(sceneDepth,hit,0)>v.clip.z);
+      let bedLight=textureLoad(background,sampleUV,0).rgb;
+      let penetration=exp(-vec3f(.39,.155,.105)*column);
+      let caustic=pow(max(0.,1.-abs(eddy.g-spray.b)*5.),3.)*.37;
+      let transmission=bedLight*(.97+caustic*day);
+      // Opaque geometry gives an instantaneous contact contour for stones,
+      // freshly excavated shores and hulls as the swash rises or drains.
+      let edgeband=(1.-smoothstep(.0,1.28,column))*(1.-smoothstep(90.,330.,dist));
+      let laceContact=edgeband*smoothstep(.27,.76,spray.r+.33*eddy.g+.18*sin(column*22.-4.*t));
+      let optics=mix(mix(rgb,transmission,penetration*(1.-fres)*(1.-foam)*.94),vec3f(1.32,1.49,1.56)*(.06+day),laceContact*.86);
+      let mir=clamp(pix+vec2i(warpUV.x*2,-max(1,i32(column*9.))+warpUV.y),vec2i(0),limit);
+      let reflected=textureLoad(background,mir,0).rgb;
+      let mirror=select(1.-offshore*.83,1.,f.flags.w==2.);
+      let reflectivity=smoothstep(.015,.88,fres)*.52*(1.-foam)*mirror*(1.-smoothstep(330.,540.,dist));
+      let useCoast=select(1.-deepMix,1.,f.flags.w==2.);
+      rgb=mix(rgb,mix(optics,reflected,reflectivity),useCoast);
+      alpha=mix(1.,alpha,smoothstep(540.,680.,dist));
+    }
+    if(falls){
+      let streak=vec2f((p.x+p.z)*.72,p.y*.121+t*1.61);
+      let stream=.47*fbm(streak)+.36*fbm(streak*vec2f(4.36,1.63)+film*.84)+.17*spray.r;
+      let frosty=smoothstep(.367,.704,stream);
+      rgb=mix(vec3f(.036,.37,.415),vec3f(1.51,1.82,1.91),frosty)*(.1+day)*(.49+.51*lit);
+      alpha=.58+frosty*.37;
+    }
+  }else if(kind!=3.){
+    if(kind==18.){
+      let cliff=1.-smoothstep(.37,.91,abs(n.y));
+      let lod=log2(max(1.,dist*.078));
+      // Independent projections keep the striations vertical even when a
+      // face runs along a diagonal. Dense blue ice shows through the snow.
+      let drift=fbm(p.xz*.044+vec2f(.018,-.033)*p.y);
+      let offset=vec2f(.059*p.y+.81*drift,p.y*.25);
+      let a=vec2f(p.x,0.)+offset;
+      let b=vec2f(p.z,0.)+offset;
+      let grain=mix(relief(a*.23,lod),relief(b*.23,lod),abs(n.x));
+      let chalk=mix(fbm(a*.46),fbm(b*.46),abs(n.x));
+      let vein=mix(fbm(a*vec2f(.18,.036)),fbm(b*vec2f(.18,.036)),abs(n.x));
+      let fissure=abs(vein+.11*(grain.r-.5)+.07*(chalk-.5)-.437);
+      let fracture=1.-smoothstep(.001,.025,fissure);
+      let edge=smoothstep(.36,.79,grain.r*.45+chalk*.55+vein*.22-.25*fracture);
+      let depth=smoothstep(-2.,18.,p.y+5.*(drift-.5));
+      let clear=mix(vec3f(.008,.071,.24),vec3f(.042,.41,.89),depth);
+      let salt=mix(vec3f(.17,.56,.78),vec3f(1.61,1.86,2.02),depth);
+      // Project snow and pressure cracks onto the plane of the floes.
+      // Keep the vertical ice grain confined to exposed faces.
+      let snow=relief(p.xz*.085+vec2f(drift*.69,-drift*.33),lod);
+      let strain=fbm(p.xz*vec2f(.045,.026)+.36*drift);
+      let fiss=1.-smoothstep(.0,.028,abs(strain+.12*(snow.r-.5)-.446));
+      let melt=smoothstep(.51,.73,drift+.19*(snow.r-.5));
+      let sheet=mix(base*(.85+.31*snow.r),vec3f(.056,.52,.79),.26*fiss*melt+.57*melt);
+      base=mix(sheet,mix(clear,salt,edge)*( .46+.65*chalk)*(1.-.54*fracture),cliff);
+      let detail=mix(snow,grain,cliff);
+      n=normalize(n+vec3f(detail.g-.5,detail.r-.5,detail.b-.5)*(.08+.78*cliff));
+      rough=mix(.52,.24,cliff);
+    }
+    if(kind==1.||kind==7.){
+      let weight=pow(abs(n),vec3f(4.));
+      let w=weight/max(.001,weight.x+weight.y+weight.z);
+      let q=p.xz+vec2f(.58,1.2)*p.y;
+      let far=fbm(q*.043);
+      let small=fbm(q*1.32);
+      let grain=mix(noise(q*14.),.5,smoothstep(30.,135.,dist));
+      let cliff=select(smoothstep(.075,.42,1.-n.y),1.,kind==7.);
+      let layer=abs(fract(p.y*.38+q.x*.043+small*.24+far*1.1)-.5);
+      var chips=fbm(q*.31+far*1.2);
+      if(cliff>.1 && dist<450.){
+        let r=p*.34+small*.17;
+        chips=dot(w,vec3f(fbm(r.zy),fbm(r.xz),fbm(r.xy)));
+      }
+      let vein=smoothstep(.008,.064,layer);
+      let rock=mix(vec3f(.042,.056,.067),vec3f(.29,.262,.221),smoothstep(.09,.91,chips+small*.18-.09))*(.66+.34*vein);
+      let moss=vec3f(.033,.113,.018);
+      let breakup=smoothstep(.392,.655,small*.4+far*.6);
+      let sand=vec3f(.82,.68,.48);
+      if(f.flags.w==0. && p.z>2940.){
+        let shore=3710.+180.*sin(p.x/480.)+80.*sin(p.x/127.);
+        let lush=mix(moss*.61,base,far*.095);
+        let beach=mix(sand*(.62+.38*smoothstep(.6,2.2,p.y)),lush,smoothstep(3.,10.,p.y+far*2.));
+        base=mix(base,beach,smoothstep(shore-480.,shore-195.,p.z));
+      }
+      if(f.flags.w==0. && p.z< -2048.){base=mix(base,mix(vec3f(.015,.061,.022),vec3f(.086,.16,.037),far),smoothstep(2048.,2400.,-p.z));}
+      base=mix(base,mix(rock,moss,breakup*.8*max(n.y,0.)),cliff);
+      if(f.flags.w==0. && p.z>3300. && p.y<1.35){ base*=.67+.33*smoothstep(.45,1.35,p.y); }
+      let broad=fbm(p.xz*.0037);
+      let field=mix(.12+.53*far+.71*small+.36*grain,.54+.46*far+.62*broad,smoothstep(400.,1950.,dist));
+      base*=field;
+      if(cliff>.035){
+        // Triplanar mineral grains prevent stretches on vertical faces.
+        let mip=log2(max(dist*.066,1.));
+        let stone=p*vec3f(.055,.078,.061)+vec3f(.075*far,.024*small+.04*far,.026*chips);
+        let a=relief(stone.zy,mip);let b=relief(stone.xz,mip);let c=relief(stone.xy,mip);
+        let strata=a*w.x+b*w.y+c*w.z;
+        let finePos=vec3f(p.z*.62+p.x*.24,p.y*.66+p.x*.19,p.x*.55-p.y*.24);
+        let fine=relief(finePos.xy+.05*strata.r,mip+1.3)*w.x+relief(finePos.zx+.05*strata.r,mip+1.3)*w.y+relief(finePos.yz+.05*strata.r,mip+1.3)*w.z;
+        let mantle=smoothstep(.49,.729,far*.57+strata.r*.26+.247*max(n.y,0.)+.19*(small-.52)-.04*layer);
+        let rockTone=.39*strata.r+.35*chips+.26*far;
+        let wetRock=mix(vec3f(.028,.061,.086),vec3f(.413,.37,.313),smoothstep(.22,.84,rockTone));
+        let lichen=mix(vec3f(.016,.054,.022),vec3f(.09,.17,.025),smoothstep(.32,.78,fine.r+.25*far));
+        let mossMask=smoothstep(.14,.87,mantle*(.69+.47*small))*.79*select(1.,smoothstep(1.,12.,p.y),p.z>2600.);
+        let seam=1.-smoothstep(.153,.317,strata.r);
+        let patina=mix(wetRock,lichen,mossMask)*(.26+.39*strata.r+.91*fine.r)*(1.-.27*seam);
+        base=mix(base,patina*(.76+.24*vein),cliff*.99);
+        let reliefNormal=vec3f((c.g-.5)*w.z+(b.g-.5)*w.y,(a.b-.5)*w.x+(c.b-.5)*w.z,(a.g-.5)*w.x+(b.b-.5)*w.y);
+        n=normalize(n+reliefNormal*cliff*.82+vec3f(fine.g-.5,fine.b-.5,fine.r-.5)*cliff*.42);
+        rough=mix(rough,.55+.34*mossMask,cliff);
+      }
+      if(((f.flags.w==0. && p.z>3040.)||f.flags.w==6.) && kind==1. && p.y<5.){
+        let detail=relief(p.xz*.21,log2(max(1.,dist*.23)));
+        let fine=relief(p.xz*1.16,log2(max(1.,dist*1.02)));
+        let fleck=noise(q*53.);
+        let pits=smoothstep(.65,.86,grain*.55+fleck*.45);
+        base*=mix(.46+.51*fine.r+.21*detail.r+.34*fleck-.73*pits,1.,smoothstep(9.,48.,dist));
+        n=normalize(n+vec3f(detail.g-.5,0.,detail.b-.5)*.18);
+        let margin=3710.+180.*sin(p.x/480.)+80.*sin(p.x/127.);
+        let surge=shorePhase(p.xz,t);
+        let swash=.81+.48*sin(surge-.49)-.091*cos(surge*2.)+.104*sin(p.x*.31-p.z*.145+1.24*t)+.21*(small-.5);
+        let beach=select(smoothstep(-16.,5.,p.z-margin),1.,f.flags.w==6.)*(1.-cliff);
+        // Retain the last up-rush, decaying through the receding half cycle.
+        var recent=swash;
+        for(var sample=1;sample<=5;sample++){
+          let lag=f32(sample)*.59;
+          let prev=surge-lag;
+          recent=max(recent,.81+.48*sin(prev-.49)-.091*cos(prev*2.)-.071*lag);
+        }
+        let wet=beach*(1.-smoothstep(recent+.03,recent+.41,p.y+.16*detail.r));
+        rough=mix(rough,.14,wet);
+        base*=1.-.36*wet;
+        let run=beach*(1.-smoothstep(swash-.06,swash+.057,p.y));
+        let left=relief(p.xz*.36+vec2f(0.,t*.12)+.045*small,log2(max(1.,dist*.38)));
+        let trace=1.-smoothstep(.0,.12,abs(p.y-swash+.035));
+        let bubbles=clamp(.06+left.a*.43+detail.a*.39+2.16*(left.r-.51)+.46*trace+.34*(small-.44),0.,1.);
+        let tide=mix(vec3f(.17,.27,.255),vec3f(.96,1.,.97),bubbles);
+        base=mix(base,tide,run*(.39+.54*bubbles));
+        base=mix(base,vec3f(.038,.146,.112),smoothstep(.32,6.,-p.y)*.41);
+      }
+      if(f.flags.w==0. && p.z< -2050. && kind==1.){
+        base*=mix(vec3f(.3,.43,.37),vec3f(.82,.92,.69),smoothstep(.12,.8,far+small*.21));
+      }
+      if(f.flags.w==2.){
+        // Frostfall cliffs expose cold rock and wind-packed snow, no moss.
+        let snow=smoothstep(.43,.80,n.y+.33*(small-.5)+.22*(far-.5));
+        base=mix(rock*vec3f(.53,.58,.72),vec3f(.78,.94,1.09)*(.73+.5*far),snow);
+      }
+      n=normalize(n+vec3f(grain-.5,small-.5,chips-.5)*(.23+cliff*.59)*(1.-smoothstep(12.,165.,dist)));
+    }
+    if(kind==16.){
+      let canopy=fbm(p.xz*.47+p.y*.19);
+      base*=vec3f(.54,.88,.59)*(.29+1.22*canopy);
+      n=normalize(n+vec3f(.24*canopy,.86,.19));
+    }
+    if(kind==11.||kind==12.){
+      let detail=relief((p.xz+vec2f(p.y*.34,p.y*.71))*.16,log2(max(1.,dist*.17)));
+      let twig=detail.r-.5;
+      let vein=relief((p.xz+vec2f(p.y*.44,p.y*.09))*.3,log2(max(1.,dist*.24)));
+      if(kind==12. && detail.r+.34*vein.r<.61 && base.g>base.r){discard;}
+      let leaf=clamp((base.g-base.r)*16.,0.,1.);
+      base*=mix(vec3f(.34,.38,.33),vec3f(1.31,1.29,.91),clamp(.51+twig*1.92,.04,1.));
+      base*=mix(vec3f(.71,.7,.6),vec3f(.67,.83,.75),leaf);
+      n=normalize(n+vec3f(detail.g-.5,.39*leaf,detail.b-.5)*.82);
+      if(kind==12.&&leaf>.2){base*=vec3f(.43,.5,.57)*(.69+.92*vein.r); n=normalize(vec3f(n.x*.32+detail.g-.5,.56+.31*leaf+vein.r-.5,n.z*.32+detail.b-.5));}
+      if(n.y<0. && leaf>.3){n=-n;}
+      rough=.73;
+    }
+    let diffuse=max(.0,dot(n,l));
+    let amb=mix(vec3f(.107,.093,.088),vec3f(.32,.429,.57),.5+.5*n.y);
+    let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));
+    let refl=mix(vec3f(.036),base,metallic);
+    rgb=base*(.042+amb*day+sun*diffuse*lit)*(1.-metallic*.56)+refl*(shine*sun*lit*(2.8-rough*2.)+metallic*air(reflect(-eye,n))*.52)+base*v.mat.w;
+    if(kind==11.||kind==12.){rgb+=base*sun*.35*pow(max(0.,dot(-eye,l)),2.)*lit;}
+    for(var i=0;i<8;i++){
+      let lamp=f.lamps[i*2];if(lamp.w<=0.){break;}
+      let delta=lamp.xyz-p;let d=length(delta);
+      let light=f.lamps[i*2+1];
+      let energy=lamp.w*max(0.,1.-d/light.w)/max(d*d,1.);
+      rgb+=base*light.rgb*max(.0,dot(n,normalize(delta)))*energy;
+    }
+  }else{rgb*=1.38;}
+  if(f.flags.z>0.){
+    let a=p.xz*1.24+fbm(p.zx*.56+t*.44)*2.5;
+    let ray=pow(.5+.5*cos(a.x+sin(a.y*1.47+t)+t)*cos(a.y+sin(a.x+t*.39)),5.)*2.4;
+    rgb=mix(rgb*(.66+.42*ray)*vec3f(.51,.96,1.),vec3f(.01,.23,.29)*(.25+.75*day),1.-exp(-dist*.022));
+  }else{
+    var mist=select(fog,1.-exp(-dist*.00053),f.flags.w==2.);
+    if(f.flags.w==0. && f.eye.y<870. && (p.z>2800.||p.z< -2180.)){
+      let range=1.-exp(-max(0.,dist-18.)*.00046);
+      mist=max(mist,range*(1.-smoothstep(180.,650.,f.eye.y))*.94);
+    }
+    let coastal=select(0.,smoothstep(2850.,3500.,f.eye.z),f.flags.w==0.);
+    let maritime=select(coastal,1.,f.flags.w==2.||f.flags.w==6.);
+    let landFog=select(f.haze.rgb,mix(f.haze.rgb,vec3f(.25,.43,.56)*day,.32),f.flags.w==0.);
+    let tint=mix(landFog,vec3f(.41,.7,.98)*(.04+day),maritime*.91);
+    // Keep landmarks registered through ascent. The slant path through
+    // the atmosphere grows near the limb, even as the zenith turns black.
+    let lower=mix(rgb,tint,mist*(1.-seaHaze));
+    if(altitude>0. && p.y<550.){
+      let radial=clamp(arc/f.globe.z,0.,1.);
+      let sunward=dot(normalize(p.xz-f.eye.xz+.001),l.xz);
+      let sunlight=clamp(day*(.89+.44*sunward*sin(arc)),.06,1.);
+      let rim=pow(radial,5.);
+      let airlight=mix(vec3f(.04,.21,.50),vec3f(.28,.69,1.4),rim);
+      var planet=rgb*(.68+.37*sunlight);
+    if(kind==1.){
+      let continental=mix(v.tint.rgb*vec3f(.74,.96,.87),vec3f(.012,.123,.23),smoothstep(.0,.07,v.tint.b-v.tint.g));
+      planet=mix(planet,continental*sunlight,smoothstep(2000.,6400.,dist));
+    }
+      if(f.flags.w==0. || f.flags.w==6.){
+        let uv=p.xz*.00019+vec2f(t*.002,0.);
+        let weather=fbm(uv+vec2f(.87,-.62)*fbm(uv*1.8));
+        let vapour=fbm(uv*6.1+.92*weather);
+        let cirrus=fbm(uv*27.+vapour*1.4);
+        let cloud=smoothstep(.52,.75,weather+.22*(vapour-.42)+.15*(cirrus-.5));
+        planet=mix(planet,vec3f(.86,.95,1.09)*sunlight*(.48+vapour+.51*cirrus),cloud*.89);
+      }
+      planet=mix(planet,airlight*sunlight,.06+.21*radial+.69*rim);
+      rgb=mix(lower,planet,altitude);
+    }else{rgb=lower;}
+  }
+  return vec4f(rgb,alpha);
+}

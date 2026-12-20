@@ -1,0 +1,120 @@
+import * as T from 'three'
+import {piece,group} from './models'
+import {Ti,Au,carbon,nickel,joint,windowBlue,line,panel,ring,oval,batch,layer} from './forge'
+const V=T.Vector3
+export function explorer(scene:T.Scene){
+ const body=group(scene),suit=group(body),head=group(suit)
+ body.name='Scout • explorer'
+ const white=Ti,black=joint,orange=Au,blue=nickel,
+ ball=new T.SphereGeometry(1,28,18),shaft=new T.CylinderGeometry(.82,1.02,1,16)
+ piece(suit,blue,0,.28,0,.29,.37,.2,ball)
+ oval(suit,carbon,0,.018,0,.274,.19,.197)
+ panel(suit,white,0,.389,.126,.493,.245,.217,.074)
+ panel(suit,carbon,0,.222,.171,.338,.104,.087)
+ panel(suit,Au,0,.054,.172,.168,.079,.067)
+ for(const k of [-1,1]){
+  line(suit,carbon,[[k*.2,.494,-.165],[k*.217,.545,.045],[k*.163,.474,.232],[k*.143,.304,.226]],.029)
+  line(suit,Au,[[k*.168,.517,.055],[k*.126,.488,.247],[k*.081,.349,.232]],.013)
+  oval(suit,Ti,k*.29,.419,.021,.154,.136,.184)
+  panel(suit,nickel,k*.25,.089,.059,.119,.155,.165)
+ }
+ for(let j=0;j<3;j++)panel(suit,carbon,0,.154-j*.058,.173,.37,.044,.062)
+ ring(suit,Au,0,.573,0,.224,1.2).rotation.x=Math.PI/2
+ piece(suit,black,0,.24,-.21,.42,.53,.17)
+ piece(suit,orange,0,.32,-.312,.36,.27,.065)
+ piece(suit,0x57faff,0,.32,-.35,.2,.045,.03,undefined,true)
+ piece(suit,black,0,.59,0,.245,.1,.245,shaft)
+ piece(head,white,0,.84,0,.326,.313,.327,ball)
+ piece(head,black,0,.84,.135,.32,.238,.26,ball)
+ piece(head,windowBlue,0,.86,.17,.303,.19,.24,ball)
+ piece(head,0x8ffcff,0,.935,.385,.28,.019,.015,undefined,true)
+ piece(head,orange,0,.99,-.19,.087,.17,.15,ball)
+ const limbs=[-1,1].map(side=>{
+  piece(head,blue,.31*side,.82,0,.06,.126,.12,ball)
+  const links=[nickel,white,carbon,nickel].map((c,i)=>{
+   const g=layer(body)
+   piece(g,c,0,0,0,1,1,1,shaft)
+   for(const [y,r] of [[-.36,1.05],[.19,.97],[.34,.94]])piece(g,y<0?Au:joint,0,y,0,r,.043,r,shaft)
+   if(i!==2)oval(g,Ti,side*.35,-.03,.58,.7,.37,.55)
+   batch(g)
+   return g
+  })
+  const joints=[orange,black,white,black].map(c=>piece(body,c,0,0,0,.125,.125,.125,ball))
+  const hand=layer(body),boot=layer(body)
+  panel(boot,carbon,0,-.068,.055,.245,.094,.409,.043)
+  panel(boot,Ti,0,.018,.13,.244,.135,.265,.062)
+  panel(boot,Au,0,-.006,.259,.176,.028,.025)
+  oval(hand,carbon,0,0,0,.091,.126,.111)
+  for(let j=0;j<4;j++)oval(hand,nickel,side*.011,-.079,(-1.5+j)*.044,.069,.096-j*.008,.027)
+  oval(hand,Au,-side*.062,-.016,.087,.04,.062,.059)
+  panel(hand,Ti,side*.078,.008,0,.047,.118,.129)
+  batch(hand);batch(boot)
+  return {side,links,joints,glove:hand,shoe:boot}
+ })
+ for(const k of [-1,1]){
+  piece(suit,black,k*.21,.31,-.17,.069,.57,.21)
+  piece(suit,white,k*.21,.25,-.32,.084,.39,.094,shaft)
+  piece(suit,0x58fff7,k*.21,.046,-.32,.08,.045,.086,shaft,true)
+ }
+ batch(suit);batch(head)
+ const mirror=body.clone()
+ mirror.name='Scout • water reflection';scene.add(mirror)
+ const parts:T.Object3D[]=[],copies:T.Object3D[]=[]
+ body.traverse(o=>{parts.push(o);o.castShadow=true})
+ mirror.traverse(o=>{copies.push(o);if(o instanceof T.Mesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.79;o.material.depthWrite=false;o.material.color.multiplyScalar(.56);o.renderOrder=2}})
+ const up=new V(0,1,0),axis=new V()
+ let clock=0
+ return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false)=>{
+  body.visible=onFoot||!!atv;head.visible=!!atv;mirror.visible=false
+  if(!onFoot&&!atv)return
+  clock+=dt
+  body.position.copy(atv?atv.position:p);body.rotation.y=atv?atv.rotation.y:yaw+Math.PI
+  if(onFoot&&!atv){
+   // The swimmer's spine tilts forward. Keep the collar behind the eye
+   // throughout the stroke, including when looking straight down.
+   const setback=swim?1.08:.316
+   body.position.x+=Math.sin(yaw)*setback
+   body.position.z+=Math.cos(yaw)*setback
+  }
+  const stride=Math.sin(clock*8)*walk
+  suit.position.set(0,atv?1.94:swim?1.06:.91+Math.abs(stride)*.045,atv?-.42:0)
+  suit.rotation.set(atv?.25:swim?1.12:-.083,0,atv?-turn*.13:0)
+  head.rotation.x=swim?-.98:atv?-.18:0
+  head.rotation.y=turn*.25
+  suit.updateMatrix()
+  for(const {side:s,links,joints,glove,shoe} of limbs){
+   const arm=new V(.295*s,.43,0).applyMatrix4(suit.matrix),hip=new V(.17*s,0,0).add(suit.position)
+   const swing=stride*s
+   const stroke=s*Math.sin(clock*6)
+   const elbow=atv?new V(.56*s,2.12,-.14):swim?new V(.53*s,1.19,.68+.18*stroke):new V(.38*s,1.095,.114-swing*.2)
+   const hand=atv?new V(.71*s,2.25,.31):swim?new V((.42-.13*stroke)*s,1.21+Math.cos(clock*6)*.13,1.01+.31*stroke):new V(.324*s,.802,.468-swing*.229)
+   const knee=atv?new V(.71*s,1.46,.18):new V(.17*s,swim?1.08:.53,swim?-.35:.23+swing*.22)
+   const boot=atv?new V(.88*s,.83,-.13):new V(.18*s,swim?1+swing*.17:.13+Math.max(0,s*Math.cos(clock*8))*walk*.18,swim?-.84:.288+swing*.34)
+   glove.position.copy(hand);shoe.position.copy(boot)
+   glove.rotation.x=atv?-.88:swim?-1.26:-.12-swing*.25
+   shoe.rotation.x=swim?1.13:atv?-.16:-swing*.16
+   const starts=[arm,elbow,hip,knee]
+   ;[elbow,hand,knee,boot].forEach((v,i)=>{
+    const m=links[i],r=i<2?.102:.131
+    m.position.lerpVectors(starts[i],v,.5);axis.subVectors(v,starts[i])
+    m.scale.set(r,axis.length(),r);m.quaternion.setFromUnitVectors(up,axis.normalize())
+    joints[i].position.copy(v);if(i===1)joints[i].scale.set(.076,.098,.087)
+   })
+  }
+  if(!low&&level>body.position.y-.9&&level<body.position.y+2.2){
+   parts.forEach((o,i)=>{copies[i].position.copy(o.position);copies[i].quaternion.copy(o.quaternion);copies[i].scale.copy(o.scale)})
+   mirror.scale.y=-1;mirror.position.y=2*level-body.position.y;mirror.visible=true
+   mirror.updateMatrixWorld(true)
+   copies.forEach(o=>{
+    if(!(o instanceof T.Mesh))return
+    // Preserve the mirror projection, moving it to the plane so the riverbed cannot occlude it.
+    const v=new V().setFromMatrixPosition(o.matrixWorld),ratio=(eye.y-level)/Math.max(.001,eye.y-v.y)
+    o.visible=ratio>0&&ratio<1&&v.y<level
+    if(!o.visible)return
+    const hit=eye.clone().lerp(v,ratio)
+    o.position.copy(hit.applyMatrix4(o.parent!.matrixWorld.clone().invert()))
+    o.scale.multiplyScalar(ratio)
+   })
+  }
+ }
+}

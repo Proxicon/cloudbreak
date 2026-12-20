@@ -1,0 +1,288 @@
+import {flightProjection} from './projection'
+// Gelatin owns the canvas, camera projection, sky, HDR frame graph and GPU submission.
+// The existing procedural assemblies are retained as CPU geometry and pose data.
+import * as T from 'three'
+import {WebGpuCinemaRenderer} from '@gelatin/engine/gpu'
+import {OrbitCameraController} from '@gelatin/engine/viewer'
+import {createScene} from '@gelatin/engine'
+import {reliefMap,mipTexture} from './relief.js'
+import {makeWaterGrain} from '../vendor/wateryjs/src/microstructure.js'
+import {createOceanSpectrum} from '../vendor/wateryjs/src/offshore/spectrum.js'
+import {createOceanTransform} from '../vendor/wateryjs/src/offshore/transform.js'
+import {seaShaders} from '../vendor/wateryjs/src/offshore/swell-shader.js'
+import meridian from './meridian.wgsl?raw'
+const wgsl=meridian+'\n'+seaShaders().shade.wgsl
+
+const vertexBuffers=[
+  ...[0,1,2].map(shaderLocation=>({arrayStride:12,attributes:[{shaderLocation,format:'float32x3',offset:0}]})),
+  {arrayStride:96,stepMode:'instance',attributes:Array.from({length:6},(_,i)=>({shaderLocation:3+i,format:'float32x4',offset:i*16}))},
+  {arrayStride:12,attributes:[{shaderLocation:9,format:'float32x3',offset:0}]}
+]
+const blend={color:{operation:'add',srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{operation:'add',srcFactor:'one',dstFactor:'one-minus-src-alpha'}}
+export async function createCinema(){
+  const canvas=document.createElement('canvas')
+  const engine=new WebGpuCinemaRenderer({powerPreference:'high-performance',msaa:1,ssao:false,ssgi:false,ssr:false,taa:false,shadows:false,pbrTexSize:256})
+  const adapter=await engine.init(canvas)
+  await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
+  const device=engine.device,queue=device.queue
+  const camera=new OrbitCameraController()
+  const frame=new Float32Array(132)
+  const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+  const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
+  const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
+  const module=device.createShaderModule({code:wgsl})
+  const messages=(await module.getCompilationInfo()).messages.filter(x=>x.type==='error')
+  if(messages.length)throw Error(messages.map(x=>x.lineNum+' '+x.message).join('\n'))
+  const shadow=device.createRenderPipeline({layout:'auto',vertex:{module,entryPoint:'vs_shadow',buffers:vertexBuffers},
+    depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less',depthBias:2,depthBiasSlopeScale:1.8}})
+  // Only draw the spectral bands at sea. The shared metre-scale crest drives
+  // the surface, hull, wake and camera even while the compute passes warm up.
+  const calm=device.createTexture({size:[1,1,9],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView({dimension:'2d-array'})
+  const relief=reliefMap(device),grain=mipTexture(device,256,makeWaterGrain(),'WateryJS microstructure')
+  const oceanSampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'})
+  let spectrum=null,resolution=0,loading=null
+  // Supply Open Sea's nine displacement, gradient and foam-history layers
+  // directly to the game's existing render pass. No framebuffer copy.
+  async function seaState(size){
+    if(size===resolution)return
+    loading?.abort()
+    resolution=size
+    spectrum?.sim.dispose()
+    spectrum?.texture.destroy()
+    spectrum=null
+    if(!size)return
+    loading=new AbortController()
+    const signal=loading.signal
+    const texture=device.createTexture({label:'WateryJS Open Sea',size:[size,size,9],
+      format:'rgba16float',mipLevelCount:1+Math.log2(size),
+      usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.STORAGE_BINDING})
+    try{
+      const sim=await createOceanTransform(device,createOceanSpectrum({n:size}),texture,{signal})
+      if(signal.aborted){sim.dispose();texture.destroy();return}
+      spectrum={size,sim,texture,view:texture.createView({dimension:'2d-array'})}
+    }catch(e){
+      texture.destroy()
+      if(!signal.aborted)console.warn('Using analytic swell',e)
+    }
+  }
+  const emptyColor=device.createTexture({size:[1,1],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()
+  const bind=(pipeline,solid=false,color=emptyColor,bed=depth)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:uniform}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
+    {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed}])]})
+  const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
+  lightCam.coordinateSystem=T.WebGPUCoordinateSystem; lightCam.updateProjectionMatrix()
+  const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
+  const tmp=new T.Matrix4(),mat=new T.Matrix4(),target=new T.Vector3(),dir=new T.Vector3(),up=new T.Vector3()
+  const solid=[],glass=[],casters=[],lights=[],lines=[],points=[]
+  let records=new Float32Array(24*8192),instances,used=0,ratio=1,width=1,height=1,raf,loop,serial=0
+  const cache=new Map(),unit=new T.Color(),quad=new T.PlaneGeometry()
+  const info={render:{calls:0,triangles:0},memory:{geometries:0,textures:1}}
+  const upload=(prev,typed,index=false)=>{
+    const size=(typed.byteLength+3)&~3
+    if(!prev||prev.size<size){
+      prev?.destroy()
+      prev=device.createBuffer({size:Math.max(size,4),usage:GPUBufferUsage.COPY_DST|(index?GPUBufferUsage.INDEX:GPUBufferUsage.VERTEX)})
+    }
+    if(size>0)queue.writeBuffer(prev,0,size===typed.byteLength?typed:new Uint32Array(typed))
+    return prev
+  }
+  function geometry(g){
+    let data=cache.get(g)
+    if(!data){data={buffers:[],stamp:[],attrs:[]};cache.set(g,data)}
+    if(data.frame===serial)return data
+    data.frame=serial
+    const at=g.attributes
+    const count=at.position.count
+    const list=[at.position,at.normal,at.color,g.index]
+    for(let i=0;i<4;i++){
+      const a=list[i]
+      if(i===3&&!a)continue
+      if(data.attrs[i]===a&&data.stamp[i]===(a?.version??-1))continue
+      let array=a?.array
+      if(i!==3){
+        if(!a)array=new Float32Array(count*3).fill(i===2?1:0)
+        else if(a.itemSize!==3||a.isInterleavedBufferAttribute||!(array instanceof Float32Array)){
+          array=new Float32Array(count*3)
+          for(let j=0;j<count;j++){array[j*3]=a.getX(j);array[j*3+1]=a.getY(j);array[j*3+2]=a.getZ(j)}
+        }
+      }else if(!(array instanceof Uint32Array))array=new Uint32Array(array)
+      data.buffers[i]=upload(data.buffers[i],array,i===3)
+      data.attrs[i]=a; data.stamp[i]=a?.version??-1
+      if(a?.updateRanges?.length)a.clearUpdateRanges()
+    }
+    if(at.uv&&(data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version)){
+      const uv=new Float32Array(count*3)
+      for(let i=0;i<count;i++){
+        uv[3*i]=at.uv.getX(i);uv[3*i+1]=at.uv.getY(i);uv[3*i+2]=at.seabed?.getX(i)??at.rootHeight?.getX(i)??at.foamFade?.getX(i)??1
+      }
+      data.buffers[4]=upload(data.buffers[4],uv)
+      data.bed=at.seabed?.version;data.uv=at.uv;data.uvVersion=at.uv.version;data.fade=at.foamFade?.version
+    }
+    return data
+  }
+  const textures=new Map()
+  const wrap=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'})
+  const clamp=device.createSampler({magFilter:'linear',minFilter:'linear'})
+  const white={version:0,image:{width:1,height:1,data:new Uint8Array([255,255,255,255])}}
+  function materialGroup(map,pipeline){
+    let entry=textures.get(map)
+    const source=map.image
+    if(!entry||entry.version!==map.version){
+      entry?.texture.destroy()
+      const texture=device.createTexture({size:[source.width,source.height],format:map.colorSpace===T.SRGBColorSpace?'rgba8unorm-srgb':'rgba8unorm',
+        usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
+      if(source.data)queue.writeTexture({texture},source.data,{bytesPerRow:source.width*4},[source.width,source.height])
+      else queue.copyExternalImageToTexture({source,flipY:map.flipY},{texture},[source.width,source.height])
+      entry={texture,view:texture.createView(),version:map.version,groups:new Map()}
+      textures.set(map,entry)
+    }
+    entry.frame=serial
+    if(!entry.groups.has(pipeline))entry.groups.set(pipeline,device.createBindGroup({layout:pipeline.getBindGroupLayout(1),entries:[
+      {binding:0,resource:entry.view},{binding:1,resource:map.wrapS===T.RepeatWrapping?wrap:clamp}]}))
+    return entry.groups.get(pipeline)
+  }
+  function draw(pass,group,list,pipeline){
+    if(!list.length)return
+    pass.setBindGroup(0,group)
+    pass.setVertexBuffer(3,instances)
+    let last=null,lastMap=null
+    for(const o of list){
+      if(pipeline&&o.map!==lastMap){
+        pass.setBindGroup(1,materialGroup(o.map,pipeline));lastMap=o.map
+      }
+      const buffers=o.geo.buffers
+      if(last!==buffers){
+        for(let i=0;i<3;i++)pass.setVertexBuffer(i,buffers[i])
+        pass.setVertexBuffer(4,buffers[4]??buffers[0])
+        if(buffers[3])pass.setIndexBuffer(buffers[3],'uint32')
+        last=buffers
+      }
+      if(buffers[3])pass.drawIndexed(o.size,o.n,o.start,0,o.first)
+      else pass.draw(o.size,o.n,o.start,o.first)
+    }
+  }
+  for(const list of [solid,glass,lines,points]){
+    const transparent=list!==solid
+    const topology=list===points?'point-list':list===lines?'line-list':'triangle-list'
+    engine.addRenderPass({id:transparent?'cloudbreak-'+topology:'cloudbreak-world',topology,stage:transparent?'transparent':'postOpaque',
+      needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:transparent?blend:undefined,wgsl,vertexBuffers,
+      createResources:({pipeline})=>({group:bind(pipeline),pipeline,spectrum}),
+      draw:(pass,{resources,opaqueColorView,resolvedDepthView})=>{
+        const color=list===glass?opaqueColorView:null,bed=list===glass?resolvedDepthView:null
+        if(resources.spectrum!==spectrum||resources.color!==color||resources.bed!==bed){
+          resources.color=color;resources.bed=bed
+          resources.group=bind(resources.pipeline,false,color??emptyColor,bed??depth);resources.spectrum=spectrum
+        }
+        draw(pass,resources.group,list,resources.pipeline)
+      }})
+  }
+  function size(){
+    canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio))
+    canvas.style.width=width+'px';canvas.style.height=height+'px'
+    engine.resize(canvas.width,canvas.height)
+  }
+  let sun,eye,rotation
+  const collect=o=>{
+    if(o.isDirectionalLight&&o.castShadow)sun=o
+    if(o.isPointLight&&o.intensity>0){lights.push(o);return}
+    if(!(o.isMesh||o.isSprite||o.isLineSegments||o.isPoints)||o.count===0||!o.material)return
+    if(o.renderOrder===-25||o.name==='High graphics canyon haze volume'||o.name.startsWith('Cloudbank'))return
+    const g=o.isSprite?quad:o.geometry
+    if(!g?.attributes.position?.count)return
+    // Culling in the tangent plane can otherwise remove patches that bend into view.
+    if(o.frustumCulled&&!o.isSprite&&!frustum.intersectsObject(o)){
+      if(eye.y<250||(!o.userData.flowing&&o.material.userData?.surface!==1&&o.material.userData?.surface!==13))return
+    }
+    const m=Array.isArray(o.material)?o.material[0]:o.material
+    if(!m||!m.visible||m.opacity<.002||!m.colorWrite)return
+    const start=g.drawRange.start
+    const size=Math.min(g.drawRange.count,(g.index?.count??g.attributes.position.count)-start)
+    if(size<(o.isPoints?1:o.isLineSegments?2:3))return
+    const n=o.isInstancedMesh?o.count:1, first=used
+    if((used+n)*24>records.length){const a=new Float32Array(Math.max(records.length*2,(used+n)*24));a.set(records);records=a}
+    const c=o.userData.sea?unit:m.color??unit
+    const kind=g.attributes.foamFade?10:o.isLineSegments||o.isPoints||m.fog===false&&m.isMeshBasicMaterial&&o.renderOrder!==-30?9:o.renderOrder===-30?6:o.userData.sea?4:o.userData.flowing?15:m.userData.surface??(m.isMeshBasicMaterial||o.isSprite?3:0)
+    for(let j=0;j<n;j++){
+      let matrix=o.matrixWorld
+      if(o.isInstancedMesh){o.getMatrixAt(j,tmp);matrix=mat.multiplyMatrices(o.matrixWorld,tmp)}
+      else if(o.isSprite){matrix=mat.makeRotationFromQuaternion(rotation).scale(o.scale).copyPosition(o.matrixWorld)}
+      const offset=used++*24,a=o.instanceColor?.array
+      records.set(matrix.elements,offset)
+      records[offset+3]=o.userData.fadeDistance??0
+      records[offset+16]=c.r*(a?.[3*j]??1)
+      records[offset+17]=c.g*(a?.[3*j+1]??1)
+      records[offset+18]=c.b*(a?.[3*j+2]??1)
+      records[offset+19]=m.opacity
+      records[offset+20]=kind;records[offset+21]=(m.roughness??.8)*(m.roughnessMap&&!m.map?-1:1);records[offset+22]=m.metalness??0
+      records[offset+23]=(m.emissive?.getHSL(hsl).l??0)*(m.emissiveIntensity??0)
+    }
+    const item={map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
+    if(o.isPoints){points.push(item);return}
+    if(o.isLineSegments){lines.push(item);return}
+    if(kind===17?m.opacity<1:m.transparent||kind===2||kind===4||kind===5)glass.push(item)
+    else solid.push(item)
+    // Terrain and foliage store coordinates inside their geometry or instance matrices.
+    if(o.castShadow){
+      const bounds=o.isInstancedMesh?o.boundingSphere:g.boundingSphere
+      const distance=bounds?target.copy(bounds.center).applyMatrix4(o.matrixWorld).distanceToSquared(eye):item.d
+      if(distance<64000||o.userData.trackSpan)casters.push(item)
+    }
+    info.render.triangles+=size*n/3
+  }
+  const hsl={},center=new T.Vector3(),axis=new T.Vector3(),pos=new T.Vector3()
+  function render(scene,cam){
+    if(engine.deviceLost)return
+    serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=0
+    info.render.triangles=0
+    scene.updateMatrixWorld();cam.updateMatrixWorld()
+    eye=cam.position;rotation=cam.quaternion
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
+    cam.getWorldDirection(dir); target.copy(eye).addScaledVector(dir,10);up.set(0,1,0).applyQuaternion(rotation)
+    camera.setPose({eye:eye.toArray(),target:target.toArray(),up:up.toArray(),fovDeg:cam.fov,near:cam.near,far:cam.far},{immediate:true})
+    const view=camera.getCameraState(cam.aspect,true)
+    scene.traverseVisible(collect)
+    glass.sort((a,b)=>a.order-b.order||b.d-a.d)
+    if(used)instances=upload(instances,records.subarray(0,used*24))
+    if(serial%60===0)for(const [g,o] of cache)if(serial-o.frame>90){o.buffers.forEach(b=>b.destroy());cache.delete(g)}
+    if(serial%60===0)for(const [map,o] of textures)if(serial-o.frame>180){o.texture.destroy();textures.delete(map)}
+    const day=sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6
+    axis.copy(sun?.position??up).normalize()
+    center.copy(eye).addScaledVector(dir,52)
+    lightCam.position.copy(center).addScaledVector(axis,300);lightCam.lookAt(center);lightCam.updateMatrixWorld()
+    const atSea=eye.y<6000&&(api.world===6||api.world===2||
+      (api.world===0&&(eye.z>(resolution?2690:3020)||Math.abs(eye.x)>8100||eye.z< -7300)))
+    seaState(atSea?(api.detail===0?64:api.detail===3?256:128):0)
+    const gain=api.world===2||api.world===0&&Math.abs(eye.z)>67000?.65:1
+    spectrum?.sim.update(api.time,gain,gain)
+    info.render.ocean=spectrum?.size??0
+    frame.set(view.viewProjReversedZ);frame.set(shadowVP.multiplyMatrices(lightCam.projectionMatrix,lightCam.matrixWorldInverse).elements,16)
+    frame.set(eye.toArray(),32);frame[35]=api.time
+    frame.set(axis.toArray(),36);frame[39]=day
+    frame.set((scene.fog?.color??unit).toArray(),40);frame[43]=(scene.fog?.density??0)*.86
+    frame[44]=+api.shadowMap.enabled;frame[45]=api.detail;frame[46]=+api.submerged;frame[47]=api.world
+    frame.fill(0,48)
+    // Visual projection only. The camera, weapons and flight all use metres.
+    frame.set(flightProjection(eye.y),112)
+    frame[124]=2/(Math.max(1,canvas.height)*cam.projectionMatrix.elements[5])
+    frame[125]=gain
+    if(scene.userData.calving)frame.set(scene.userData.calving,128)
+    if(scene.userData.downwash)frame.set(scene.userData.downwash,116)
+    lights.sort((a,b)=>pos.setFromMatrixPosition(a.matrixWorld).distanceToSquared(eye)-pos.setFromMatrixPosition(b.matrixWorld).distanceToSquared(eye))
+    lights.slice(0,8).forEach((l,i)=>{const j=48+i*8;frame.set(pos.setFromMatrixPosition(l.matrixWorld).toArray(),j);frame[j+3]=l.intensity;frame.set(l.color.toArray(),j+4);frame[j+7]=l.distance||100})
+    queue.writeBuffer(uniform,0,frame)
+    if(api.shadowMap.enabled){
+      const enc=device.createCommandEncoder()
+      const pass=enc.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
+      pass.setPipeline(shadow);draw(pass,shadowGroup,casters);pass.end();queue.submit([enc.finish()])
+    }
+    if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:api.submerged?.35:day*.75+.23})
+    info.memory.textures=textures.size+2;info.render.calls=solid.length+glass.length+points.length+lines.length;info.memory.geometries=cache.size
+    engine.render(view,api.time)
+  }
+  function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}
+  const api={domElement:canvas,info,render,shadowMap:{enabled:true,type:0},time:0,world:0,detail:1,submerged:false,
+    adapterInfo:adapter?.adapterInfo??engine.adapter?.info,engine,compileAsync:async()=>{},
+    getPixelRatio:()=>ratio,setPixelRatio:r=>{ratio=r;size()},setSize:(w,h)=>{width=w;height=h;size()},
+    setAnimationLoop:fn=>{cancelAnimationFrame(raf);loop=fn;if(fn)raf=requestAnimationFrame(step)}}
+  return api
+}

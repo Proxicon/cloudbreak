@@ -1,0 +1,67 @@
+import {registerHooks,stripTypeScriptTypes} from 'node:module'
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+registerHooks({
+ resolve(s,ctx,next){
+   if(ctx.parentURL?.endsWith('.ts')&&s.startsWith('.')&&!s.endsWith('.ts'))s+='.ts'
+   return next(s,ctx)
+ },
+ load(url,ctx,next){
+   if(url.endsWith('.ts'))return {format:'module',shortCircuit:true,source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8'),{mode:'transform'})}
+   return next(url,ctx)
+ }
+})
+const {TerrainData,track}=await import('../src/terrain-data.ts')
+const {caverns,distantFlood}=await import('../src/caverns.ts')
+const {habitat}=await import('../src/habitat.ts')
+const {hullContact}=await import('../src/launch.ts')
+const land=new TerrainData(2841,new Float32Array(289*265))
+let samples=0,worst=-Infinity
+for(const vertical of [true,false]){
+ const half=vertical?7936:8704
+ for(const axis of vertical?[-8704,-160,8704]:[-7936,148,7936]){
+   for(let j=-half;j<=half;j+=4)for(const offset of [-4,0,4]){
+     const x=vertical?axis+offset:j,z=vertical?j:axis+offset
+     const d=land.height(x,z)-track(x,z).y
+     samples++;worst=Math.max(d,worst)
+   }
+ }
+}
+console.log({samples,worst})
+assert.ok(worst<-.8)
+for(const [x,z] of [[14100,4260],[48316,32000]]){
+ const original=land.height(x,z)
+ for(let n=0;n<13;n++)land.deform(x,z,145,160)
+ assert.ok(Math.abs(original-land.height(x,z)-2080)<.01)
+ for(let n=0;n<2;n++)land.deform(x,z,145,160)
+ assert.ok(Math.abs(original-land.height(x,z)-2112)<.01)
+ console.log('excavated',x,z,original-land.height(x,z))
+}
+const scene=new T.Scene(),lake=()=>6
+const caves=caverns(scene,()=>land,lake)
+const list=[[0,-1,0,-10000],[0,-2,0,-10000],[1,-2,0,-10000],[4,-2,0,-10000]]
+const away=structuredClone(list)
+caves.restore(list)
+for(let i=0;i<60;i++)caves.flow(.2)
+distantFlood(away,land,12,lake)
+assert.deepEqual(list,away)
+assert.equal(caves.level(6,-7,2),6)
+assert.equal(caves.level(18,-7,2),-10000)
+assert.ok(caves.exit(new T.Vector3(6,-7,2)))
+console.log('connected and sealed',list)
+const base=habitat(scene),parts=[]
+for(let i=0;i<5;i++)for(let k of [0,1,1,1,4,2])parts.push({x:i*24,y:6,z:0,k,r:Math.max(0,parts.length%6-1),hp:100,open:false})
+base.restore(parts)
+assert.ok(base.dry(0,7,0)&&base.dry(24,7,0))
+base.damage(new T.Vector3(0,6,0),8)
+assert.ok(!base.dry(0,7,0)&&base.dry(24,7,0))
+console.log('independent rooms',parts.length)
+for(const dx of [-300,0,300]){
+ for(let z=80;z<=550;z++){
+  const pos=new T.Vector3(42+dx,18031,-1780+z)
+  if(z>=(dx?150:145))assert.equal(hullContact(pos,dx!==-300,1),false)
+  if(z===429)assert.equal(hullContact(pos,dx!==-300,0),true)
+ }
+}
+console.log('open lanes and closed doors')

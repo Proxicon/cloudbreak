@@ -1,0 +1,51 @@
+# Cloudbreak Ford contributor guide
+
+## Repository and scope
+
+This is the playable Gelatin edition of Cloudbreak, a browser sandbox with a destructible landscape, rivers, ocean travel, ice, a mobile fortress and a fleet spanning seven planets. Work from this root. Ford is part of the game title. There is one maintained source tree. Read [README.md](README.md) for the supported commands and launch URLs.
+
+- Start with `git status -sb`. Keep unrelated work intact. For ongoing development, branch from current `main` using `feature/...`, `fix/...` or `chore/...` and make focused commits. Push your branch when requested and propose a pull request to `main`. Include scope, validation, graphics evidence for visual changes, save impact and a rollback plan. Use direct pushes to main only when explicitly requested.
+- Use Node.js 24, pnpm 11.25.0 and `pnpm install --frozen-lockfile`. Commit package and lockfile updates together. Never hand-edit `node_modules`, compiled bundles or test-generated module copies. Keep `planning/`, evidence, exports, credentials, caches, runtime state and local archives out of commits. Check `git diff --cached --stat` before pushing.
+- Keep durable task notes, local test reports and explicit next steps under `planning/<topic>/`. Paths under planning and the audio workstation below refer to optional local material. A fresh clone must build and play without any of it. Link shared decisions and reproducible steps in tracked documentation or the PR.
+- The local Node server is a loopback static host. Keep gameplay and persistence out of that launcher. Use a fresh workspace for future CI builds since Vite preserves older bundles locally. Multiplayer, authoritative simulation, identity, transport and deployment need their own design before implementation.
+
+## Engine and simulation
+
+- `src/main.ts` wires the UI, input, fixed game logic, renderer and checkpoints. `src/expedition.ts` handles travel. `src/saves.ts` validates imports and reads IndexedDB. Keep old saves readable. Test migration, save, reload, recovery and duplicate tabs before changing storage. Keep the origin `http://127.0.0.1:4173`, redirect for old Gelatin bookmarks and existing storage keys stable.
+- Three.js owns procedural geometry, transforms and fallback rendering. `src/gelatin.js` bridges the scene to Gelatin WebGPU and incorporates `src/meridian.wgsl`. Inspect both WebGPU and the Three.js paths before assuming a material or shader change reaches all players. Use `src/relief.js` for procedural texture detail. Keep mesh generation deterministic where a seed controls gameplay.
+- `src/terrain-data.ts` and the terrain and globe workers supply geometry. `src/flow.ts` and `src/flow-worker.ts` advance floodwater. Keep worker transfers and synchronous fallback consistent. Use `src/swell.ts` for ocean motion and vessel sampling, `src/whitewater.ts` for spill effects and `src/pack.ts` for ice fracture, pressure and floating pieces. Check a wide crater breach against the 20–30 second goal for 90% fill. Preserve playable currents, destructible ice, underwater seabed impacts through ice and power-scaled steam.
+- Gelatin uses the WateryJS Open Sea spectrum, transform and surface shader. Check the shoreline, breaking crests, deck and flight views and Frostfall calving in motion. Avoid repeated stripes, disconnected foam or floating ice meshes. Keep the vendored source pinned under `vendor/wateryjs/`. Record upstream revisions and any changes in `THIRD-PARTY-NOTICES.txt`, preserve licenses under `public/` and keep the lockfile in sync with the engine.
+- Aim for 40–60 FPS. Profile in real scenes. Lower distant rendering costs first and check for worker stalls and GPU allocations. Preserve player graphics choices, gameplay timing and sound.
+
+## Private installs
+
+These rules apply to every new feature. Preserve the private family playground, its browser origin and preferences, and the original 5.2 option where installed. Use disposable browser profiles and read-only inputs for replays. The optional `public/classic/` archive and its WAVs stay local. A clean build hides the old player button.
+
+## Models and light
+
+- Design original Cloudbreak assets. The 7.3 ship and fortress set the close-up standard. Review the ramp, wing and deck captures in planning/phase-7/7.3/evidence. Match the reference finish with wide brushed titanium surfaces, inset graphite, restrained champagne gold trim, shaped seals and readable glazing. Let wildlife, vegetation and planet palettes retain their own identities.
+- Build a high-poly near model with a considered silhouette, smooth curved sections, bevels that catch light, a finished underside, believable thickness, working joints and real scale. Model features that change the outline or cast recognisable shadows. Use surface maps for grain and fine seams. A pile of unmodified primitives or a higher segment count alone fails this standard.
+- Keep contact points, paths, seats, controls and clearance dimensions in simulation coordinates. Drive the visual model, attachments, lighting and sound from the same pose. Check boarding, turns, reversals, slopes, moving decks, camera modes, saves and recovery wherever applicable. Give viewers a steady horizon and respect Reduce camera shake independently of Reduce flashes.
+- Reuse the materials and helpers in src/forge.ts. Combine fixed pieces, instance repeats, keep moving pivots independent and simplify distant silhouettes in stages with hysteresis. Budget by projected size and distance. Release or reuse resources on scene changes. Keep nearby detail legible while reducing distant foliage, reflections and spray under pressure. Never change the saved preset, simulation or audio to recover frame time.
+- Review near, play and distant views in sun, shade and motion. Include contact shadows with the sky clock running and stopped. Moving subjects must refresh their shadows in the current frame. Keep Low shadow-free. Check all presets with WebGPU, ?renderer=compat and ?renderer=webgl. Record actual backend, timings and screenshots. Check for flicker, clipping, popping and accumulating resources.
+
+## Every audible feature needs sound
+
+- List starts, sustained motion, load, contact, stops and any deliberate silence. Match realistic cues in public/audio/phase-7/bank.json first. Use an existing clip when it convincingly fits. Fill missing sounds locally before calling the asset complete. The current bank contains 99 cues and 131 edited Ogg clips.
+- In Windows PowerShell, run Stable Audio 3 Small SFX or Music through the local LiteRT CPU environment. Choose an unused take name, description, duration and seed. This is an example only.
+
+```powershell
+Set-Location -LiteralPath 'C:\ai\CloudbreakAudio'
+.\.venv\Scripts\python.exe generate.py sfx anchor-bow-01 "Heavy cutter bow parting a gentle swell, two soft water impacts, open sea, no music or voices" --seconds 8 --seed 7312
+```
+
+- Audition the WAV. Record key, name, kind, seconds, seed and prompt in phase7.json or alternates7.json. Check grouping after prepare7.py strips trailing 1s and 2s. Review variants, seams, peaks, tails and loop settings. The original script writes to the live game and production catalogue. Redirect both destinations in a staging copy and compare the result with the bank and planning/phase-7/Production.json before promotion.
+- Connect events and positional loops in src/scene-audio.ts or src/audio.ts with the right mixer group, distance, speed and depth. Verify near and far playback, inside and outside, music on and off, repeated actions, pause, mute, resume, reload and travel. Check for duplicate voices and stale loops. Listen to the result in motion. Update AUDIO.md. Ship edited Ogg clips and the bank only. Keep generators, weights and WAV masters outside the runtime.
+
+## Before delivery
+
+In a separate checkout, run `pnpm run build` and `pnpm test`. Use `pnpm start` then `pnpm run test:smoke` in another terminal. Run affected logic and browser checks from tests against the staged build. Set GAME to its index URL and WWQA to an isolated evidence folder where supported. Edit source files and assertions, never the qa-*.mjs copies generated by tests/fixture.mjs or tests/replay.mjs.
+
+Compare three matched Edge runs of tests/valley-perf.cjs using DEFAULT_EDGE, STRESS_VALLEY and SOAK_VALLEY on the 2,351-edit valley export. Check steady, breach and ten overlapping edits, water progression and reload. Investigate median throughput below 90% of the previous build or p95 frame time above 120%. Check the water fallback with BLOCK enabled. Report any missing evidence.
+
+Retain the known-good entry page and its referenced assets. Install hashed assets and workers before switching dist/index.html. Verify the local server and continue a test save in a fresh profile. Never reset or replace the family save to test a change.
