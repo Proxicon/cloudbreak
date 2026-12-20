@@ -1,0 +1,122 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtempSync,rmSync,writeFileSync,readFileSync,unlinkSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
+import {randomInt} from 'node:crypto'
+import {once} from 'node:events'
+import WebSocket from 'ws'
+import {run,firstWorld} from '../dist-server/index.mjs'
+import {token,pinHash,store} from '../server/storage.mjs'
+
+test('device permissions, live crew, drain, save and restart',{timeout:60000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'family-transport-'))
+  const parent=token(),version='check1',port=Number(process.env.TEST_CREW_PORT||4294)
+  const origin='http://127.0.0.1:'+port
+  const initial=firstWorld()
+  initial.tick=198
+  const db=store(dir,{admin:await pinHash(parent),world:initial})
+  const world=db.read().id
+  db.save({...initial,tick:150},null,true)
+  assert.equal(db.read().tick,198)
+  db.close()
+  let server=await run(dir,port,origin,{version})
+  const sessions=[]
+  t.after(async()=>{
+    for(const s of sessions)s.ws?.terminate()
+    await server?.close()
+    rmSync(dir,{recursive:true,force:true})
+  })
+  const status=()=>JSON.parse(readFileSync(join(dir,'status.json'),'utf8'))
+  async function post(s,path,data={},code=200){
+    const response=await fetch(origin+'/api/'+path,{method:'POST',
+      headers:{origin,'content-type':'application/json',cookie:s.cookie||''},body:JSON.stringify(data)})
+    assert.equal(response.status,code)
+    const cookie=response.headers.get('set-cookie')?.split(';')[0]
+    if(cookie)s.cookie=(path==='login'?s.device+'; ':'')+cookie
+    return response.json()
+  }
+  const admin=(s,params)=>post(s,'admin',{password:parent,...params})
+  function open(s,v=version){
+    return new WebSocket(origin.replace('http:','ws:')+'/play?v='+v,{origin,headers:{cookie:s.cookie}})
+  }
+  const blocked=async ws=>{
+    const result=await Promise.race([once(ws,'error').then(()=>true),once(ws,'open').then(()=>false,()=>true)])
+    ws.terminate()
+    assert(result)
+  }
+  for(let i=0;i<3;i++){
+    const s={},pin=String(randomInt(1000,10000)),name='Test '+i
+    sessions.push(s)
+    assert.deepEqual((await post(s,'status')).pilots,[])
+    const devices=await admin(s,{op:'approve',name})
+    s.deviceId=devices.devices.find(x=>x.name===name).id
+    s.device=s.cookie
+    const result=await admin(s,{op:'create',pin,name,color:'#4488cc',suit:i%2})
+    s.id=result.pilots.find(x=>x.name===name).id
+    await post(s,'login',{id:s.id,pin,version:'stale'},400)
+    await post(s,'login',{id:s.id,pin,version})
+    await blocked(open(s,'stale'))
+    s.ws=open(s)
+    await once(s.ws,'message')
+    await blocked(open(s))
+  }
+  assert(status().saved>=200)
+  const [a,b,c]=sessions
+  const act=async(s,seq,op,data)=>{
+    const frame=new Promise((resolve,reject)=>{
+      const receive=data=>{
+        const f=JSON.parse(data)
+        if(f.error||f.ack===seq||op==='sync'&&f.map){
+          s.ws.off('message',receive)
+          if(f.error)reject(Error(f.error))
+          else resolve(f)
+        }
+      }
+      s.ws.on('message',receive)
+    })
+    s.ws.send(JSON.stringify({op,seq,...data}))
+    return frame
+  }
+  await act(a,1,'dig')
+  await act(b,1,'build')
+  await act(c,1,'sync')
+  const view=await act(c,2,'sync')
+  assert.equal(view.pilots.length,3)
+  assert.equal(server.game.s.planets[0].changes.length,1)
+  assert.equal(server.game.s.planets[0].buildings.length,1)
+  assert.throws(()=>server.game.action(a.id,{op:'dig',seq:1}),/Old/)
+  const revoked=once(c.ws,'close')
+  await admin(a,{op:'revoke',id:c.deviceId})
+  await revoked
+  await blocked(open(c))
+  assert.deepEqual((await post(c,'status')).pilots,[])
+  writeFileSync(join(dir,'pending'),'')
+  const end=once(a.ws,'close')
+  a.ws.close()
+  await end
+  for(let i=0;i<50&&server.game.active.size!==1;i++)await delay(40)
+  assert.equal(server.game.active.size,1)
+  assert.equal((await act(b,2,'sync')).queued,true)
+  const last=once(b.ws,'close')
+  b.ws.close()
+  await last
+  const closed=join(dir,'closed')
+  writeFileSync(closed,'')
+  for(let i=0;i<100&&!status().frozen;i++)await delay(50)
+  const final=status()
+  assert(final.frozen&&final.emptySince&&final.tick===final.saved)
+  await blocked(open(b))
+  await server.close()
+  server=undefined
+  server=await run(dir,port,origin,{version:'check2'})
+  await delay(170)
+  assert.equal(server.game.s.id,world)
+  assert.equal(server.game.s.tick,final.tick)
+  assert.equal(server.game.s.planets[0].buildings.length,1)
+  assert.equal(server.game.s.planets[0].changes.length,1)
+  unlinkSync(closed)
+  for(let i=0;i<30&&server.game.s.tick===final.tick;i++)await delay(50)
+  assert(server.game.s.tick>final.tick)
+})

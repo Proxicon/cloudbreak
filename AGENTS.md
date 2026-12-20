@@ -4,10 +4,17 @@
 
 This is the playable Gelatin edition of Cloudbreak, a browser sandbox with a destructible landscape, rivers, ocean travel, ice, a mobile fortress and a fleet spanning seven planets. Work from this root. Ford is part of the game title. There is one maintained source tree. Read [README.md](README.md) for the supported commands and launch URLs.
 
-- Start with `git status -sb`. Keep unrelated work intact. For ongoing development, branch from current `main` using `feature/...`, `fix/...` or `chore/...` and make focused commits. Push your branch when requested and propose a pull request to `main`. Include scope, validation, graphics evidence for visual changes, save impact and a rollback plan. Use direct pushes to main only when explicitly requested.
+- Start with `git status -sb`. Keep unrelated work intact. Branch from current `dev` using `feature/...`, `fix/...` or `chore/...` and make focused commits. Send feature pull requests to `dev` and release pull requests from `dev` to `main`. Include scope, validation, graphics evidence for visual changes, save impact and a rollback plan. Keep main protected. Its push pipeline can release to the game guest.
 - Use Node.js 24, pnpm 11.25.0 and `pnpm install --frozen-lockfile`. Commit package and lockfile updates together. Never hand-edit `node_modules`, compiled bundles or test-generated module copies. Keep `planning/`, evidence, exports, credentials, caches, runtime state and local archives out of commits. Check `git diff --cached --stat` before pushing.
 - Keep durable task notes, local test reports and explicit next steps under `planning/<topic>/`. Paths under planning and the audio workstation below refer to optional local material. A fresh clone must build and play without any of it. Link shared decisions and reproducible steps in tracked documentation or the PR.
-- The local Node server is a loopback static host. Keep gameplay and persistence out of that launcher. Use a fresh workspace for future CI builds since Vite preserves older bundles locally. Multiplayer, authoritative simulation, identity, transport and deployment need their own design before implementation.
+- The local Node server is a loopback static host. Keep gameplay and persistence out of that launcher. Use a fresh workspace for future CI builds since Vite preserves older bundles locally. The dedicated server has a separate entry point. Read [operations](operations/README.md) before changes to server, CI or deployment.
+
+## Family server
+
+- Keep authoritative state in `server/game.mjs`, `server/land.mjs` and `server/storage.mjs`. Movement uses 20 fixed steps per second. The world advances even with nobody connected. Validate input, seat epoch, planet, range, permissions and cooldowns on the server. Never trust a client position or an uploaded solo save.
+- `server/index.mjs` serves the family web app and WebSocket endpoint. `crew.html`, `src/crew.js`, `src/crew-view.js` and `src/explorer.ts` own the interface, rendering and local effects. Reuse the solo terrain, water, audio and vehicle code. Keep authoritative time independent of frame rate. Avoid changes that silently drop active passengers or duplicate cargo.
+- Run `pnpm run build`, `pnpm run test:family` and `node tests/family-browser.mjs` on disposable data. Include failed-login, reconnect, three-pilot transfer, recovery and empty-server tests when relevant. Never record real pilot details, PINs or session cookies. Rehearsal data must never become family data.
+- The deployment controller lives outside the downloadable release. Install changes to host-side code separately after review. Never give job containers an SSH key, the Docker socket or game storage. Preserve the idle grace, latest-main verification, save isolation and rollback check.
 
 ## Engine and simulation
 

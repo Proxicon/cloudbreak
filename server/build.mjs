@@ -1,4 +1,5 @@
 import { build } from 'vite'
+import { copyFileSync } from 'node:fs'
 
 // Compile the same TypeScript terrain and water modules that the client uses.
 // Keep ws external so Node uses the server implementation of the library.
@@ -7,3 +8,4 @@ await build({
   build:{ssr:'server/index.mjs',outDir:'dist-server',emptyOutDir:true,
     rollupOptions:{output:{entryFileNames:'index.mjs'}}}
 })
+for(const name of ['checkpoint.mjs','storage.mjs'])copyFileSync('server/'+name,'dist-server/'+name)

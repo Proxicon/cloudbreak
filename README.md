@@ -66,8 +66,16 @@ The smoke test uses installed Edge on Windows. Elsewhere run `pnpm exec playwrig
 - TypeScript and JavaScript in `src/` implement simulation, vehicles, missions, persistence and procedural models. `src/main.ts` starts the game. `index.html` and `src/style.css` define the interface.
 - Three.js 0.187.0 provides scene geometry, transforms and fallback renderers. Gelatin 1.7.3 handles the WebGPU frame through `src/gelatin.js` and WGSL shaders. WateryJS 0.8.4 source is pinned in `vendor/wateryjs/`. Terrain, globes and flood simulation use browser workers.
 - Web Audio plays 99 cues from 131 edited Ogg clips under `public/audio/phase-7/`. The Vite build copies these and the runtime notices. Keep the [third-party notices](THIRD-PARTY-NOTICES.txt) with releases. The repository [license](LICENSE) is retained. Check rights to generated audio and third-party content before distributing outside the private project.
-- `runtime/server.mjs` serves only the built game on loopback and handles local launcher health and shutdown. It does not synchronize players or saves. A future build pipeline can build from a clean checkout and package `dist/` plus notices. VM deployment, network hosting and multiplayer are separate future work.
+- `runtime/server.mjs` serves only the built game on loopback and handles local launcher health and shutdown. It does not synchronize players or saves. The dedicated family server and its WebSocket endpoint run separately from this launcher.
+
+### Cloudbreak multiplayer
+
+On the game LAN, open [Home Fleet](https://game.example.invalid/). The current server uses a disposable rehearsal world. Only use fictional test pilots until family launch. A parent approves each browser in **Family settings**, then creates a pilot with a suit, colour and four-digit PIN. On an approved browser, select the pilot and enter the PIN. Use Leave before changing pilots.
+
+New pilots start at the Home fortress. Press **E** to board or exit, scroll or press **Tab** for the action wheel, point or use the arrows, and click or press **Enter** to select. **Escape** cancels. Use **F** for plasma, **R** to drop the selected bomb and **X** to deploy selected cargo. A surface bomb explodes on first contact. A seabed bomb passes through ice and sinks. Open the wheel to stabilise the vehicle without pausing other pilots. Climb above 1,500 m to travel with your passengers. Each pilot has a Kestrel carrying a Bubble, Sol and ATV. A lost pilot has 15 seconds to reconnect before a passenger can take control.
+
+For a separate local test server, follow [the dedicated server and deployment guide](operations/README.md). The family store is independent of solo browser data. Run `pnpm run test:family` and `node tests/family-browser.mjs` after a clean production build. Add `?renderer=webgl&quality=low` for the low-detail compatibility path.
 
 ### Contributing
 
-Start from current `main` and use a short-lived branch such as `feature/ship-camera` or `fix/shore-foam`. Commit focused changes, push the branch and open a pull request against `main` with test results, visual evidence when relevant and any save compatibility notes. Keep private planning, personal saves, local tools and built output out of Git.
+Start from current `dev` and use a short-lived branch such as `feature/ship-camera` or `fix/shore-foam`. Commit focused changes, push the branch and open a pull request against `dev` with test results, visual evidence when relevant and any save compatibility notes. Keep private planning, personal saves, local tools and built output out of Git. Release with a reviewed pull request from `dev` to protected `main`. A successful main push stages a private release. The game waits until everyone is out before restarting.

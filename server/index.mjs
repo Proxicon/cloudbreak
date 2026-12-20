@@ -1,3 +1,5 @@
+import {Worker} from 'node:worker_threads'
+import {once} from 'node:events'
 import {createServer} from 'node:http'
 import {readFileSync,existsSync,writeFileSync,renameSync,createReadStream,statSync,mkdirSync} from 'node:fs'
 import {join,resolve,extname} from 'node:path'
@@ -34,6 +36,26 @@ export async function run(dir,port,origin,options={}){
     const before=performance.now()
     try{db.save(game.snapshot(),profile);saved=game.s.tick;saveMs=performance.now()-before}
     catch(e){stopped=true;console.error('Save failed. Stopping simulation.',e.code);throw e}
+  }
+  // The worker only flushes occasional snapshots. Authoritative edits still
+  // commit before acknowledgement, and shutdown waits for outstanding writes.
+  let worker,writing=false
+  function periodic(){
+    if(writing)return
+    if(!worker){
+      worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:dir})
+      worker.on('message',m=>{
+        writing=false
+        if(m.tick>saved){saved=m.tick;saveMs=m.ms}
+      })
+      worker.on('error',err=>{
+        stopped=true
+        console.error('Checkpoint failed',err.code)
+        throw err
+      })
+    }
+    writing=true
+    worker.postMessage(game.snapshot())
   }
   function drop(id){
     const ws=clients.get(id)
@@ -193,7 +215,7 @@ export async function run(dir,port,origin,options={}){
   function advance(){
     if(stopped)return
     // Close admissions, let in-flight requests settle, then park at a durable step.
-    if(!clients.size&&!busy&&existsSync(flag('closed'))){
+    if(!clients.size&&!busy&&!writing&&existsSync(flag('closed'))){
       if(!frozen){save();db.checkpoint();frozen=true;report()}
       else if(performance.now()>=next){report();next=performance.now()+1000}
       return
@@ -206,7 +228,7 @@ export async function run(dir,port,origin,options={}){
       game.step()
       next+=50
       if(game.s.tick%2===0)for(const ws of clients.values())sendState(ws)
-      if(game.s.tick%200===0)save()
+      if(game.s.tick%200===0)periodic()
       maxMs=Math.max(maxMs,performance.now()-start)
       if(game.s.tick%20===0)report()
     }
@@ -218,6 +240,11 @@ export async function run(dir,port,origin,options={}){
     clearInterval(clock);clearInterval(heartbeat)
     for(const id of clients.keys())drop(id)
     await new Promise(ok=>http.close(ok))
+    if(worker){
+      const exit=once(worker,'exit')
+      worker.postMessage(null)
+      await exit
+    }
     if(!stopped){save();db.checkpoint();report()}
     else process.exitCode=1
     db.close()

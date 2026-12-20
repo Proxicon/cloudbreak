@@ -44,10 +44,15 @@ export function store(dir,initial){
   const write=db.prepare('UPDATE world SET data=?, checksum=? WHERE id=1')
   return {
     read,admin:db.prepare('SELECT admin FROM meta').get().admin,
-    save(world,profile){
+    save(world,profile,periodic=false){
       const data=JSON.stringify(world)
       db.exec('BEGIN IMMEDIATE')
       try {
+        // An edit or final flush can reach SQLite before a queued checkpoint.
+        if(periodic && db.prepare("SELECT json_extract(data,'$.tick') AS tick FROM world WHERE id=1").get().tick>=world.tick){
+          db.exec('ROLLBACK')
+          return
+        }
         if(profile) db.prepare('INSERT INTO pilots VALUES (?,?) ON CONFLICT(id) DO UPDATE SET pin=excluded.pin').run(profile.id,profile.pin)
         write.run(data,digest(data))
         db.exec('COMMIT')
