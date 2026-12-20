@@ -9,7 +9,7 @@ const range=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pose=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 export const heavy=k=>['Bubble','Sol','Nova','Anchor'].includes(k)
 export const mech=k=>k==='Sol'||k==='Nova'
-export const fort=k=>['Alpha','Bravo','Rail'].includes(k)
+export const fort=k=>['Alpha','Bravo','Delta'].includes(k)
 export function relative(v,x,y,z){
   const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
   return {...pose(v),x:v.x+x*c+z*s,y:v.y+y,z:v.z-x*s+z*c}
@@ -114,10 +114,12 @@ export function dock(g,v){
 }
 export function transport(g,a,before){
   // Include walking pilots and all the passengers and cargo of berthed craft.
-  const objects=[...values(g.s.players).filter(p=>!p.seat&&hangar(before,p)),...values(g.s.fleet).filter(o=>o.docked===a.id)]
+  const objects=[...values(g.s.players).filter(p=>!p.seat&&hangar(before,p)),...values(g.s.fleet).filter(o=>o.docked===a.id||o.kind==='ATV'&&!o.carrier&&hangar(before,o))]
   for(const o of objects){
     const {x,z}=local(before,o),yaw=o.yaw+a.yaw-before.yaw
+    const prior={...pose(o),kind:o.kind}
     Object.assign(o,relative(a,x,o.y-before.y,z),{yaw})
+    if(fort(o.kind))g.moveDeck(prior,o,objects)
     if(o.seat===undefined)g.carry(o)
     else if(!o.visits.includes(o.planet))o.visits.push(o.planet)
   }

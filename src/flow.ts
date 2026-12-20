@@ -22,6 +22,16 @@ export function wall(x: number, z: number, u: number, v: number) {
   if (x !== u && z > 1700 && z < 3100 && Math.abs(x + 160) <= 8 !== Math.abs(u + 160) <= 8) return true;
   return false;
 }
+// Preserve the original volume of water, not a prescribed level over a new hole.
+export function channelDepths(x:number,z:number,r:number,vertex:(i:number,j:number)=>number){
+  const depths:number[]=[]
+  if(Math.abs(x-channel(z))<=r*1.4+42)
+    for(let j=Math.floor((z-r)/4);j<=Math.ceil((z+r)/4);j++)
+      for(let i=Math.floor((x-r)/4);i<=Math.ceil((x+r)/4);i++)
+        if(natural(i*4,j*4)&&Math.hypot(i*4-x,j*4-z)<r)
+          depths.push(cell(i*4,j*4),Math.max(0,.6-vertex(i,j)))
+  return depths
+}
 export function basin(bed: (x: number, z: number) => number, source = natural) {
   // Sparse outside the flooded area. Within it, adjacent slots replace millions
   // of Map lookups, terrain samples and river tests on every pair of passes.
@@ -186,6 +196,11 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
   }
   return {
     push,step,breach,restore,
+    waterline(x:number,z:number) {
+      const k=cell(x,z),i=slots.get(k)
+      if(i!==undefined&&depth[i]>=0&&(depth[i]>.003||channels[i]))return floor[i]+depth[i]
+      return natural(east(k),south(k))||regional(east(k),south(k))?.6:-10000
+    },
     levelAt(x:number,z:number) {
       const i=slots.get(cell(x,z))
       return i===undefined||depth[i]<=0?-Infinity:floor[i]+depth[i]

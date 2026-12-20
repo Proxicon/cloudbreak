@@ -1,0 +1,125 @@
+export const parts=['Foundation','Wall','Ceiling','Lamp','Blast door','Bulkhead','Airlock','Stairs','Ramp','Lift','Garage']
+export type Module={x:number;y:number;z:number;k:number;r:number;open:boolean;hp:number;fill?:number;leaf?:-1|0|1;cycle?:number}
+export const side=(k:number)=>k===1||k>=4&&k<=6||k===10
+export const gate=(k:number)=>k===4||k===5||k===6||k===10
+export const step=12,H=6
+export const ds=[[0,-1],[-1,0],[0,1],[1,0]]
+export const label=(x:number,y:number,z:number)=>[x,y,z].join()
+export const face=(m:Module)=>label(m.x+6*ds[m.r][0],m.y,m.z+6*ds[m.r][1])
+export const slot=(m:Module)=>side(m.k)?face(m):label(m.x,m.y+(m.k===2?H:0),m.z)+'/'+(m.k===2?0:m.k)
+export function sealRooms(list:Module[],dry:Set<string>){
+    dry.clear()
+    const caps=new Set<string>(),walls=new Set<string>()
+    for(const m of list)if(m.hp&&!m.open){
+      if(side(m.k))walls.add(face(m))
+      if(m.k===0||m.k===2)caps.add(label(m.x,m.y+(m.k===2?6:0),m.z))
+    }
+    const seen=new Set<string>()
+    for(const m of list)if(m.k===0&&m.hp){
+      const start=label(m.x,m.y,m.z)
+      if(seen.has(start))continue
+      const queue=[[m.x,m.y,m.z]],group:string[]=[]
+      let leak=false
+      for(let i=0;i<queue.length;i++){
+        const [x,y,z]=queue[i],id=label(x,y,z)
+        if(seen.has(id))continue
+        seen.add(id);group.push(id)
+        if(!caps.has(id)||!caps.has(label(x,y+6,z))){leak=true;continue}
+        for(const [a,b] of ds)if(!walls.has(label(x+6*a,y,z+6*b))){
+          const q=[x+12*a,y,z+12*b]
+          if(!caps.has(label(q[0],y,q[2])))leak=true
+          else queue.push(q)
+        }
+      }
+      if(!leak)group.forEach(k=>dry.add(k))
+    }
+  }
+
+// Each intact 12 x 12 m foundation records the water in its own storey.
+// Pumps run on the same fixed tick as the connected cave, even off planet.
+export type Transfer=(x:number,y:number,z:number,volume:number)=>number
+export function floodRooms(list:Module[],sample:(x:number,y:number,z:number)=>number,dry?:Set<string>,transfer?:Transfer,opened?:(m:Module)=>void){
+  if(!list.length)return false
+  if(!dry){dry=new Set();sealRooms(list,dry)}
+  let changed=false
+  const panels=new Set<string>(),rooms=new Map<string,Module>()
+  for(const m of list){
+    if(!m.hp)continue
+    if(side(m.k)&&!m.open)panels.add(face(m))
+    if(m.k===0)rooms.set(label(m.x,m.y,m.z),m)
+  }
+  for(const m of list)if(m.hp&&m.k===6&&(m.cycle||m.leaf)){
+    const end=Math.sign(m.cycle||m.leaf!) as -1|1
+    const [a,b]=ds[m.r],dist=6+end*3
+    const room=rooms.get(label(m.x+a*(end>0?12:0),m.y,m.z+b*(end>0?12:0)))
+    const level=room?.fill??Math.min(6,Math.max(0,sample(m.x+dist*a,m.y+.5,m.z+dist*b)-m.y))
+    const fill=m.fill??0
+    m.fill=fill+(level-fill)/Math.abs(m.cycle||1)
+    if(fill!==m.fill)changed=true
+    if(m.cycle){
+      m.cycle-=end
+      if(!m.cycle){m.leaf=end;opened?.(m)}
+    }
+  }
+  const seen=new Set<Module>()
+  for(const start of rooms.values()){
+    if(seen.has(start))continue
+    const sealed=dry.has(label(start.x,start.y,start.z))
+    const connected=[start],outside:number[][]=[]
+    seen.add(start)
+    for(const room of connected){
+      for(const [a,b] of ds){
+        const wall=panels.has(label(room.x+6*a,room.y,room.z+6*b))
+        const next=rooms.get(label(room.x+12*a,room.y,room.z+12*b))
+        if(!next&&(!wall||sealed))outside.push([room.x+9*a,room.y+.5,room.z+9*b])
+        if(!wall&&next&&!seen.has(next)){seen.add(next);connected.push(next)}
+      }
+    }
+    if(!outside.length)outside.push([start.x,start.y+6.5,start.z])
+    const area=144*connected.length
+    let volume=connected.reduce((v,r)=>v+(r.fill??0)*144,0)
+    const ports=outside.map(([x,y,z])=>({x,y,z,h:sample(x,y,z)})).sort((a,b)=>b.h-a.h)
+    const goal=sealed?0:Math.min(6,Math.max(0,ports[0].h-start.y))*area
+    let request=Math.max(-.15*area,Math.min(.3*area,goal-volume))
+    for(const {x,y,z,h} of ports){
+      if(Math.abs(request)<1e-7)break
+      if(request>0&&h<=start.y+volume/area)continue
+      // A port touches one 4 m cell. Equalise the two heads without
+      // alternately emptying the lake into the room and back on each tick.
+      const equilibrium=(h-start.y-volume/area)/(1/16+1/area)
+      const amount=sealed||!transfer?request:request>0?Math.min(request,equilibrium):Math.min(0,Math.max(request,equilibrium))
+      const moved=transfer?transfer(x,y,z,amount):amount
+      volume+=moved;request-=moved
+    }
+    const next=Math.min(6,Math.max(0,volume/area))
+    for(const room of connected)if(room.fill!==next){room.fill=next;changed=true}
+  }
+  return changed
+}
+export function moduleBlocked(list:Module[],x:number,y:number,z:number,w:number,h:number){
+    return list.some(m=>{
+      if(!m.hp||m.k===3||m.k===7||m.k===8)return false
+      const [a,b]=ds[m.r],u=Math.abs((x-m.x)*b-(z-m.z)*a),v=(x-m.x)*a+(z-m.z)*b
+      if(!side(m.k)){
+        const f=m.y+(m.k===2||m.k===9&&m.open?6:0)
+        return u<6&&Math.abs(v)<6&&y+h>f-.45&&y<f-.66
+      }
+      if(m.k===6&&y+h>m.y&&y<m.y+6&&u<1.7+w){
+        const d=v-6
+        return Math.abs(d)<1.8+w&&(u+w>1.7||y+h>m.y+5.5||
+          m.leaf!==1&&Math.abs(d-1.65)<w+.14||m.leaf!==-1&&Math.abs(d+1.65)<w+.14)
+      }
+      return y+h>m.y&&y<m.y+6&&u<6+w&&Math.abs(v-6)<w+.3&&(!m.open||u+w>(m.k===10?5.4:m.k===6?1.7:m.k===5?1.5:3)||y+h>m.y+5.5)
+    })
+  }
+export function moduleFloor(list:Module[],x:number,z:number,y:number){
+    let top=-Infinity
+    for(const m of list){
+      if(!m.hp||side(m.k)||m.k===3||Math.abs(x-m.x)>6||Math.abs(z-m.z)>6)continue
+      const [a,b]=ds[m.r]
+      if((m.k===7||m.k===8)&&Math.abs((x-m.x)*b-(z-m.z)*a)>(m.k===7?2.5:5))continue
+      const f=m.y+(m.k===2||m.k===9&&m.open?6:m.k===7||m.k===8?3+((x-m.x)*a+(z-m.z)*b)*.5:0)
+      if(f<=y+.65)top=Math.max(top,f)
+    }
+    return top
+  }

@@ -49,7 +49,7 @@ export async function run(dir,port,origin,options={}){
       worker.on('message',m=>{
         writing=false
         if(m.tick>saved){saved=m.tick;saveMs=m.ms}
-        if(dirty&&!closing&&!stopped)periodic()
+        // The next half-second boundary coalesces rapid bursts.
       })
       worker.on('error',err=>{
         stopped=true
@@ -58,7 +58,28 @@ export async function run(dir,port,origin,options={}){
       })
     }
     writing=true
-    worker.postMessage(game.snapshot())
+    // Transfer large numeric buffers rather than cloning every JS number.
+    // The worker restores plain arrays to preserve the on-disk save format.
+    const transfer=[]
+    const planets={}
+    for(const [id,w] of game.land){
+      const copy=planets[id]={...w.p}
+      if(w.flow){
+        copy.flood=w.flow.packet()
+        transfer.push(copy.flood.cells.buffer)
+        copy.streams=w.streams.save()
+        for(const key of ['cells','momentum']){
+          const data=Float64Array.from(copy.streams[key])
+          copy.streams[key]=data;transfer.push(data.buffer)
+        }
+      }
+      if(copy.caves?.length){
+        const cells=new Float64Array(copy.caves.length*4)
+        copy.caves.forEach((c,i)=>cells.set(c,i*4))
+        copy.caves=cells;transfer.push(cells.buffer)
+      }
+    }
+    worker.postMessage({...game.s,planets},transfer)
   }
   function drop(id){
     const ws=clients.get(id)
@@ -163,13 +184,26 @@ export async function run(dir,port,origin,options={}){
     if(ws.readyState!==1||ws.bufferedAmount>512000)return
     const f=game.frame(ws.id),p=game.s.planets[f.planet]
     if(force||ws.planet!==p.id||ws.rev!==p.revision){
-      const {flood,...map}=p
+      const {flood,caves=[],streams,...map}=p
+      const offset=force||ws.planet!==p.id||ws.caves>caves.length?0:ws.caves||0
+      f.offset=offset;f.excavations=caves.slice(offset)
+      ws.caves=caves.length
+      if(!p.id)f.spills=game.world(0).spills
       f.map=map;f.flood=game.world(p.id).flow?.snapshot()
       ws.planet=p.id;ws.rev=p.revision
     }else if(f.tick%40===0){
       f.hydro=p.hydro
       if(p.ice.floes.length)f.ice=p.ice
       if(!p.id&&p.changes.length)f.flood=game.world(0).flow.snapshot()
+    }
+    const land=game.world(p.id)
+    if(p.caves?.length&&(force||f.map||f.tick%10===0&&ws.wetRevision!==land.wetRevision)){
+      f.wet=[]
+      for(const [i,c] of p.caves.entries())if(c[3]>c[1]*4)f.wet.push(i,c[3])
+      ws.wetRevision=land.wetRevision
+    }
+    if(!p.id&&(f.map||f.tick%40===0)){
+      f.spills=land.spills
     }
     f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
     ws.send(JSON.stringify(f))
@@ -193,7 +227,7 @@ export async function run(dir,port,origin,options={}){
           const msg=JSON.parse(buf)
           if(msg.op==='sync')return sendState(ws,true)
           if(game.action(s.id,msg)){
-            if(['fire','drop','arm'].includes(msg.op))periodic()
+            if(['fire','drop','arm','tool','lights','dig'].includes(msg.op))dirty=true
             else save()
             for(const other of clients.values())sendState(other)
           }
@@ -232,7 +266,7 @@ export async function run(dir,port,origin,options={}){
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
       if(game.s.tick%2===0)for(const ws of clients.values())sendState(ws)
-      if(game.s.tick%200===0)periodic()
+      if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%10===0)periodic()
       maxMs=Math.max(maxMs,performance.now()-start)
       if(game.s.tick%20===0)report()
     }

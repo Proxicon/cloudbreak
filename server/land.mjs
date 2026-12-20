@@ -1,7 +1,12 @@
+import {floodRooms} from '../src/modules.ts'
+import {bore,passage,voidKey} from '../src/excavation.ts'
+import {network,cellId} from '../src/cave-water.ts'
+import {riverX,lakeWidth} from '../src/terrain-data.ts'
+import {mountainFlow} from '../src/headwaters.ts'
 import {homeElevations} from '../src/valley.ts'
 import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
 import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
-import {basin,natural,regional} from '../src/flow.ts'
+import {basin,channelDepths} from '../src/flow.ts'
 import {newSea,route,level,breach} from '../src/tides.ts'
 import {homeRegion} from '../src/globe.ts'
 import {amplitude,crest} from '../src/swell.ts'
@@ -14,7 +19,13 @@ export class Land {
     this.p=record
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
     for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
+    this.waterTick=0
+    this.wetRevision=0
+    this.cells=new Map()
+    for(const c of record.caves||[])this.cells.set(cellId(...c),c)
+    this.spills=[]
     if(record.id===0){
+      this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
       this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4))
       if(record.flood)this.flow.restore(record.flood)
     }
@@ -27,16 +38,46 @@ export class Land {
       if(p.ice.waves.length!==count)p.revision++
     }
     if(this.flow){
-      route(p.hydro,.1)
-      this.flow.step()
+      route(p.hydro,.1,this.streams.step)
+      this.spills.length=0
+      this.flow.step(this.spills)
+      this.spills.length=Math.min(this.spills.length,1280)
+    }
+    if(p.modules?.length&&this.waterTick%2===0){
+      const airlock=p.modules.some(m=>m.cycle)
+      if(floodRooms(p.modules,(x,y,z)=>this.passage(x,y,z)?.water??this.water(x,z))||airlock)p.revision++
+    }
+    if(this.waterTick++%2===0&&this.cells.size){
+      this.graph??=network(p.caves.slice(),this.terrain,p.modules||[])
+      if(this.graph.tick((x,z)=>this.water(x,z),this.flow?.exchange))this.wetRevision++
     }
   }
-  snapshot(){if(this.flow)this.p.flood=this.flow.snapshot()}
+  snapshot(){
+    if(this.flow){
+      this.p.flood=this.flow.snapshot()
+      this.p.streams=this.streams.save()
+    }
+  }
+  passage(x,y,z){if(this.cells.size)return passage(this.cells,this.terrain,x,y,z)}
+  solid(x,y,z){return y<=this.terrain.height(x,z)&&!this.cells.has(voidKey(x,y,z))}
+  drill(b){
+    const dir={x:-Math.cos(b.pitch)*Math.sin(b.yaw),y:Math.sin(b.pitch),z:-Math.cos(b.pitch)*Math.cos(b.yaw)}
+    const add=bore(this.terrain,this.cells,b,dir,b.source==='Kestrel'||b.power>=30)
+    if(!add.length||this.cells.size+add.length>60000)return false
+    const list=this.p.caves??=[]
+    for(const c of add){
+      list.push(c)
+      this.cells.set(cellId(...c),c)
+      this.graph?.append(c)
+    }
+    this.p.revision++
+    return true
+  }
   floor(x,z){return Math.max(this.terrain.height(x,z),iceTop(this.terrain,this.p.ice,x,z))}
   water(x,z){
     if(this.p.id)return [2,6].includes(this.p.id)?.6:-10000
     if(!homeRegion(x,z))return .6
-    return level(this.p.hydro,0,x,z,Math.max(this.flow.levelAt(x,z),natural(x,z)||regional(x,z)?.6:-10000))
+    return level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),this.streams.sample(x,z)))
   }
   surface(x,z,tick){
     const water=this.water(x,z)
@@ -53,8 +94,13 @@ export class Land {
   dig(x,z,radius,depth){
     const p=this.p
     if(this.flow&&Math.abs(z-damZ)<radius+12&&Math.abs(x-damX)<radius+115)breach(p.hydro)
+    const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
+    const impact=this.terrain.height(x,z)
+    for(const m of p.modules||[])if(Math.hypot(m.x-x,m.z-z,m.y-impact)<radius)m.hp=0
     this.terrain.deform(x,z,radius,depth)
-    if(this.flow&&homeRegion(x,z))this.flow.breach(x,z,radius)
+    this.graph=undefined
+    this.streams?.edit(x,z,radius)
+    if(this.flow&&homeRegion(x,z))this.flow.breach(x,z,radius,old)
     p.changes.push({x,z,radius,depth})
     p.buildings=p.buildings.filter(b=>Math.hypot(b.x-x,b.z-z)>radius)
     p.revision++
