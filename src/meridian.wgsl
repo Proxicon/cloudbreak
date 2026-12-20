@@ -2,6 +2,7 @@
 struct Frame {
   vp: mat4x4f, light: mat4x4f, eye: vec4f, sun: vec4f, haze: vec4f, flags: vec4f,
   lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
+  beam:vec4f, axis:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -193,14 +194,24 @@ fn rotorWash(p:vec3f)->f32{
     }
     return foam;
 }
+// Use one optical path for the sea, the sky beyond its mesh, and the
+// terrain. Scale WateryJS's short demo tank to a navigable diving range.
+fn diveWater()->vec4f{
+  return vec4f(vec3f(.012,.194,.30)*(.23+.77*f.sun.w),.19);
+}
+fn immerse(ray:vec3f,leg:f32,rgb:vec3f)->vec3f{
+  return seaTransport(ray,leg,rgb,min(210.,f.lens.z)*.19,diveWater(),vec4f(f.sun.xyz,1.67));
+}
 fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   let light=vec4f(1.,.89,.70,f.lens.y);
-  let time=vec4f(f.eye.w,0.,f.eye.y-.6,.00047);
+  let diving=f.flags.z>0.;
+  let time=vec4f(f.eye.w,0.,select(f.eye.y-.6,-min(210.,f.lens.z)*.19,diving),.00047);
   let gauge=vec4f(0.,0.,.6,f32(textureDimensions(tiles).x));
   let sun=vec4f(f.sun.xyz,1.67);
-  let sea=oceanPixel(p,label,1.,gauge,vec4f(f.eye.xyz,.67*f.lens.x),span,vec4f(0.),vec4f(0.),
-      sun,light,vec4f(.50,.73,.90,5.2),vec4f(.07,.25,.58,.34),vec4f(.009,.064,.089,1.04),
+  let sea=oceanPixel(p,label,select(1.,-1.,diving),gauge,vec4f(f.eye.xyz,.67*f.lens.x),span,vec4f(0.),vec4f(0.),
+      sun,light,vec4f(.50,.73,.90,5.2),vec4f(.07,.25,.58,.34),select(vec4f(.009,.064,.089,1.04),diveWater(),diving),
       time,vec4f(.64,0.,0.,0.),tiles,swellSampler,grainMap,swellSampler);
+  if(diving){return sea.rgb*vec3f(.5,1.12,1.54);}
   let blue=sea.rgb*mix(vec3f(.54,1.07,1.35),vec3f(1.14,1.21,1.29),smoothstep(.08,.58,sea.r));
   let water=mix(blue,vec3f(1.3,1.64,1.78),smoothstep(.42,1.98,impact(label))*.71);
   return water*(.06+1.18*f.sun.w)*(.47+.53*lit);
@@ -265,6 +276,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     return vec4f(vec3f(1.5,1.8,1.9)*(.16+.84*day)*(.74+.26*lit),smoothstep(.25,.76,fuzz)*.36*pow(abs(dot(n,eye)),1.46)*smoothstep(-.49,-.08,v.uv.z));
   }
   if(kind==6.){
+    if(f.flags.z>0.){return vec4f(immerse(-eye,1500.,vec3f(0.)),1.);}
     let d=-eye;
     let projected=d.xz/(max(d.y,.0)+.145);
     let coord=projected*1.45+vec2f(t*.003,0.);
@@ -292,7 +304,14 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     let shore=3710.+180.*sin(p.x/480.)+80.*sin(p.x/127.);
     let coast=select(select(0.,smoothstep(-168.,-34.,p.z-shore),kind==15.),1.,kind==4.);
     let ocean=coast>0.;
-    let spectral=kind==4.&&textureDimensions(tiles).x>1u&&f.flags.z==0.;
+    let spectral=kind==4.&&textureDimensions(tiles).x>1u;
+    if(f.flags.z>0.&&eye.y<0.&&kind!=5.&&abs(n.y)>.55){
+      if(spectral){return vec4f(openSea(p,v.uv.xy,lit),1.);}
+      let cap=normalize(vec3f(0.,1.,0.)+.8*seaNormal(p.xz,t));
+      let mu=dot(-eye,cap);
+      let shine=smoothstep(.6,.74,mu)*vec3f(.14,.86,1.58)*(.2+day);
+      return vec4f(immerse(-eye,dist,shine),1.);
+    }
     var bed=v.uv.z;
     // Flight uses a coarse mesh. Reconstruct the vertical depth from the
     // actual opaque seabed where it is in view. Reversed Z is proportional
@@ -581,7 +600,19 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   if(f.flags.z>0.){
     let a=p.xz*1.24+fbm(p.zx*.56+t*.44)*2.5;
     let ray=pow(.5+.5*cos(a.x+sin(a.y*1.47+t)+t)*cos(a.y+sin(a.x+t*.39)),5.)*2.4;
-    rgb=mix(rgb*(.66+.42*ray)*vec3f(.51,.96,1.),vec3f(.01,.23,.29)*(.25+.75*day),1.-exp(-dist*.022));
+    let ambient=exp(-min(200.,f.lens.z)*.014);
+    rgb*=vec3f(.42,.9,1.)*(.66+.42*ray)*ambient;
+    if(f.beam.w>0.&&dist<145.){
+      let across=normalize(cross(f.axis.xyz,vec3f(0.,1.,0.)));
+      for(var i=-1;i<=1;i+=2){
+        let delta=f.beam.xyz+across*(1.68*f32(i))-p;
+        let r=max(1.,length(delta));
+        let cone=smoothstep(.837,.965,dot(-delta/r,f.axis.xyz));
+        let lamp=cone*(1.-smoothstep(60.,110.,r))*2400./(175.+r*r);
+        rgb+=base*vec3f(.85,1.36,1.58)*lamp*(.33+.67*abs(dot(n,delta/r)));
+      }
+    }
+    rgb=immerse(-eye,dist,rgb);
   }else{
     var mist=select(fog,1.-exp(-dist*.00053),f.flags.w==2.);
     if(f.flags.w==0. && f.eye.y<870. && (p.z>2800.||p.z< -2180.)){

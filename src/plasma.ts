@@ -51,6 +51,19 @@ export function falloff(smoke=false){
 
 export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera:T.PerspectiveCamera,
  burst:(at:T.Vector3,power:number)=>void,onLand:(p:T.Vector3,r:number,d:number)=>void){
+ // A family client only animates confirmed flight segments. It never
+ // raycasts against the world after the server has already opened a crater.
+ const remote=new Map<number,{pos:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact,age:number,first:boolean}>()
+ function observe(id:number,origin:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact){
+   let shot=remote.get(id)
+   if(!shot){
+     if(remote.size>=44)remote.delete(remote.keys().next().value!)
+     shot={pos:origin,end,v,age:0,first:true}
+     remote.set(id,shot)
+     sound.play(v.arc?'flare':v.family,'combat',.81,v.arc?1.2:1,origin,620,.06)
+   }
+   shot.age=0;shot.end=end;shot.hit=hit
+ }
  const dots:Orb[]=[],mist:Mist[]=[],hits:Result[]=[]
  const map=falloff(),ball=new T.SphereGeometry(1,16,12)
  const group=new T.Group();group.name='Plasma flight';scene.add(group)
@@ -67,7 +80,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
  let flash=0,flashTint=0,charge=0
  const flashPoint=new V(),charger=new V()
  function clear(){
-  dots.length=mist.length=hits.length=0;dropReady=next=clock=charge=flash=0;light.intensity=0
+  remote.clear();dots.length=mist.length=hits.length=0;dropReady=next=clock=charge=flash=0;light.intensity=0
   for(const mesh of layers)mesh.count=0
   sound.flight()
  }
@@ -149,6 +162,25 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
   low=lite;quiet=reduced;clock+=dt
   for(const mesh of layers)mesh.count=0
   let near:Orb|undefined,best=Infinity
+  for(const [id,shot] of remote){
+   const {v,pos,end,hit}=shot
+   const distance=end.distanceTo(pos),travel=Math.min(distance,dt*v.speed,shot.first&&hit?distance*.55:Infinity)
+   const stride=(v.arc?.82:Math.max(1,v.size*1.22))*(low?1.6:1)
+   for(let k=0;k<travel;k+=stride){
+     const p=pos.clone().lerp(end,k/distance)
+     puff(p,new V(Math.random()*2-1,v.arc?4:1.8,Math.random()*2-1),
+       stride*(2.5+Math.random()*.6),v.arc?0xff8833:0x9cabb1,v.arc?.32:.5)
+   }
+   if(distance)pos.lerp(end,travel/distance)
+   if(!shot.first&&hit&&distance<=travel){
+     contact(hit,v);remote.delete(id);continue
+   }
+   if((shot.age+=dt)>.32){remote.delete(id);continue}
+   shot.first=false
+   draw(pos,v.size*(1+.045*Math.sin(clock*59)),v.arc?0xff6825:palette[v.family])
+   const dist=camera.position.distanceToSquared(pos)
+   if(dist<best){near={pos,volley:v} as Orb;best=dist}
+  }
   for(let i=dots.length-1;i>=0;i--){
    const o=dots[i],v=o.volley
    const launching=o.age<=0
@@ -201,7 +233,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
   draw(new V(),1,palette.wingorb)
   veil.setColorAt(0,tint.setHex(0xffffff));veil.count=1
  }
- return {contact,splash(p:T.Vector3){
+ return {contact,observe,splash(p:T.Vector3){
    world.motion.hit(p.x,p.y,p.z,3.5)
    sound.play('vaporhit','combat',.88,1,p,1400)
    for(let i=0;i<(low?20:82);i++){
@@ -213,6 +245,6 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    puff(p,new V(5,3,1),r,p.y>3000?0xffbb73:0x93f4ff,.45+a*.36)
    if(!low&&a>.7)puff(p,new V(10,0,-2),r*1.4,0x94a2ab,1.7)
  },step,send,aim,clear,prepare,ready:()=>clock+.0001>=next,resetHold(){next=clock},charge(p:T.Vector3,n:number){charger.copy(p);charge=n},
-  report:()=>({launches,landings,flight:dots.map(o=>({family:o.volley.family,at:o.pos.toArray(),age:o.age})),hits,particles:mist.length})}
+  report:()=>({launches,landings,remote:remote.size,flight:dots.map(o=>({family:o.volley.family,at:o.pos.toArray(),age:o.age})),hits,particles:mist.length})}
 }
 export type Plasma=ReturnType<typeof plasma>

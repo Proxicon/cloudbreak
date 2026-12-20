@@ -1,9 +1,10 @@
+import {channelDepths} from './flow'
 import { whitewater } from './whitewater';
 import * as T from 'three';
 import { waterSurface } from './water-surface';
 import { basin, cell, east, south, natural, regional, channel, stride, type Flood } from './flow';
 import { TerrainData, planet, type Edits } from './terrain-data';
-export function waterways(group: T.Group, material: T.Material, modern: boolean) {
+export function waterways(group: T.Group, material: T.Material, modern: boolean, authoritative=false) {
   let state: Flood = { version: 1, ticks: 0, sources: [], cells: [] },
     worker: Worker | undefined,
     elapsed = 0,
@@ -118,13 +119,14 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean)
     spills = [];
     foam.refresh([], 0, 0);
     last = 0;
-    state = reconnect(saved ?? { version: 1, ticks: 0, sources: [], cells: [] });
+    const initial = saved ?? {version:1 as const,ticks:0,sources:[],cells:[]}
+    state = authoritative ? initial : reconnect(initial)
 
     rebuild();
     if (state.sources.length || state.cells.length) start();
   }
   function start() {
-    if (worker || local) return;
+    if (authoritative || worker || local) return;
     if (typeof Worker === 'undefined' || !Worker.prototype.terminate) {
       fallback();
       return;
@@ -156,14 +158,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean)
     }
   }
   function before(x: number, z: number, r: number) {
-    const previous: number[] = [];
-    if (Math.abs(x - channel(z)) <= r * 1.4 + 42)
-      for (let j = Math.floor((z - r) / 4); j <= Math.ceil((z + r) / 4); j++)
-        for (let i = Math.floor((x - r) / 4); i <= Math.ceil((x + r) / 4); i++) {
-          if (natural(i * 4, j * 4) && Math.hypot(i * 4 - x, j * 4 - z) < r)
-            previous.push(cell(i * 4, j * 4), Math.max(0, 0.6 - home.vertex(i, j)));
-        }
-    return previous;
+    return channelDepths(x,z,r,(i,j)=>home.vertex(i,j))
   }
   function edit(x: number, z: number, r: number, edits: Edits, previous?: number[]) {
     surface.edit(x,z,r);
@@ -237,7 +232,13 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean)
       if(amount)dirtyVolume=true
       return amount
     },
-    receive(saved:Flood){
+    refresh(x:number,z:number,r:number){
+      surface.edit(x,z,r)
+      samples.clear()
+      dirty=true
+    },
+    receive(saved:Flood,edges:number[]=[]){
+      spills=edges
       if(!home)return
       worker?.terminate()
       worker=undefined;local=undefined;busy=false;packet=undefined

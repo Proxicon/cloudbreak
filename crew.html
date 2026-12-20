@@ -58,8 +58,22 @@
   <div id="crew"></div><div id="tags"></div>
   <div class="reticle">＋</div><div id="notice" role="status"></div>
   <div id="capture">Click the game to look around</div>
-  <div id="contextHint"></div><div id="help"></div><button id="leave">Save &amp; exit</button>
+  <div id="instruments"></div><button id="preferences">Options · ,</button><div id="contextHint"></div><div id="help"></div><button id="leave">Save &amp; exit</button>
 </aside>
+<dialog id="logbook" aria-labelledby="log-title">
+  <div class="eyebrow">Home Fleet / Flight deck</div><h2 id="log-title">Options</h2>
+  <div id="prefs">
+    <div id="mix-levels"><label for="master">Master</label><input type="range" id="master" min="0" max="1" step=".01"><output id="mix-master"></output></div>
+    <button id="reset-mix" class="quiet">Reset channels</button>
+    <label>Mouse sensitivity<input type="range" id="sensitivity" min=".2" max="2.5" step=".05"></label>
+    <label>Atmosphere<input type="range" id="fog" min="0" max="100"></label>
+    <label>Graphics after reload<select id="quality"><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+    <label><input type="checkbox" id="flashes"> Reduce flashes</label>
+    <label><input type="checkbox" id="drag"> Drag to look</label>
+  </div>
+  <div id="entries"></div>
+  <button class="launch" id="done">Resume</button>
+</dialog>
 <section id="wheel" role="dialog" aria-label="Action wheel" hidden>
   <div id="ring"><div id="hub"></div><div id="options"></div></div>
   <article><div id="context" class="eyebrow"></div><div id="schematic"></div><div id="category"></div><h2 id="action"></h2><p id="detail"></p><div id="spec"></div><small>Scroll or point · Enter selects · Esc closes</small></article>

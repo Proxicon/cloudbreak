@@ -12,7 +12,7 @@ const db=store(dir,{admin:await pinHash(password),world:firstWorld()});db.close(
 const server=await run(dir,port,origin,{dist})
 let browser
 const errors=[],pages=[]
-const updates=new Map()
+const updates=new Map(),salvos=new Map()
 async function received(page,check,label){
   const end=Date.now()+(process.env.CI?90000:15000)
   while(Date.now()<end){
@@ -58,6 +58,8 @@ try{
         const f=JSON.parse(payload)
         if(f.error)console.log('Rejected action',f.error)
         if(f.map)updates.set(page,f.map)
+        const pair=f.bombs?.filter(b=>b.family==='wingorb'&&b.source==='Kestrel')
+        if(pair?.length===2)salvos.set(page,pair.map(b=>b.id))
       })
       socket.on('close',()=>console.log('Socket closed',name))
     })
@@ -179,6 +181,8 @@ try{
     await until(()=>ship.mode==='surface')
     await a.mouse.click(510,345)
     await until(()=>server.game.s.bombs.some(b=>b.mode==='plasma'))
+    await until(()=>salvos.has(a)&&salvos.has(b))
+    assert.deepEqual(salvos.get(a),salvos.get(b))
     await a.waitForTimeout(950)
     await a.mouse.click(510,345,{button:'right'})
     await until(()=>server.game.s.bombs.some(b=>b.mode==='surface'))

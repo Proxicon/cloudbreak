@@ -1,10 +1,10 @@
+import {gates} from './course'
 import {softCube} from './forge'
 import {sound} from './audio'
 import * as THREE from 'three';
 
 // Projected gates follow edited terrain. They are visible only to an ATV driver.
 export function createFordRun(scene:THREE.Scene,height:(x:number,z:number)=>number){
-  const gates=[[253,69],[335,42],[421,83],[514,54],[615,81],[705,65],[789,43],[883,84]];
   const posts=new THREE.InstancedMesh(softCube,
     new THREE.MeshBasicMaterial({toneMapped:false}),gates.length*4);
   posts.visible=false;
@@ -18,11 +18,12 @@ export function createFordRun(scene:THREE.Scene,height:(x:number,z:number)=>numb
     previousX=previousZ=NaN;
     posts.visible=false;
   }
-  function update(dt:number,p:THREE.Vector3,notify:(message:string)=>void){
+  function update(dt:number,p:THREE.Vector3,notify:(message:string)=>void,serverGate?:number){
+    if(serverGate!==undefined&&serverGate!==target){target=serverGate;refresh=0}
     posts.visible=true;
     const [x,z]=gates[target];
     if(target>0)time+=dt;
-    if(previousX<x&&p.x>=x&&Math.abs(THREE.MathUtils.lerp(previousZ,p.z,(x-previousX)/(p.x-previousX))-z)<=12){
+    if(serverGate===undefined&&previousX<x&&p.x>=x&&Math.abs(THREE.MathUtils.lerp(previousZ,p.z,(x-previousX)/(p.x-previousX))-z)<=12){
       target++;
       sound.play('menu','interface',.55,1+target*.042)
       refresh=0;

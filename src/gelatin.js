@@ -26,7 +26,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(132)
+  const frame=new Float32Array(140)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
@@ -265,6 +265,12 @@ export async function createCinema(){
     frame.set(flightProjection(eye.y),112)
     frame[124]=2/(Math.max(1,canvas.height)*cam.projectionMatrix.elements[5])
     frame[125]=gain
+    frame[126]=api.depth??Math.max(0,.6-eye.y)
+    const beam=scene.userData.subBeam
+    if(beam?.on){
+      frame.set(beam.origin.toArray(),132);frame[135]=1
+      frame.set(beam.direction.toArray(),136)
+    }
     if(scene.userData.calving)frame.set(scene.userData.calving,128)
     if(scene.userData.downwash)frame.set(scene.userData.downwash,116)
     lights.sort((a,b)=>pos.setFromMatrixPosition(a.matrixWorld).distanceToSquared(eye)-pos.setFromMatrixPosition(b.matrixWorld).distanceToSquared(eye))

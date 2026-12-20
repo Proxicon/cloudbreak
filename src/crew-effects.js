@@ -70,3 +70,26 @@ export function portal(scene,i){
   }
   return {root,disc}
 }
+
+export function flamePatches(scene){
+  const cloud=new T.InstancedMesh(puff,new T.MeshBasicMaterial({toneMapped:false}),48*12)
+  const body=new T.Object3D(),tint=new T.Color()
+  cloud.frustumCulled=false
+  cloud.count=0;scene.add(cloud)
+  return (burns,t,low,reduced,eye)=>{
+    cloud.count=0
+    for(const b of burns){
+      if(eye.distanceToSquared(b)>265**2)continue
+      const fade=Math.min(1,Math.max(0,b.until/20-t))
+      for(let j=0;j<(low?4:12);j++){
+        const f=(j*.732+t*.82)%1
+        body.position.set(b.x+Math.cos(j)*1.39+f,b.y+.3+f*4,b.z+Math.sin(j)*1.3)
+        body.scale.set(.38,.66,.42).multiplyScalar(fade)
+        body.updateMatrix()
+        cloud.setColorAt(cloud.count,tint.setHex(f>.68?0x606469:reduced?0xfd7037:j%2?0xffce38:0xf14521))
+        cloud.setMatrixAt(cloud.count++,body.matrix)
+      }
+    }
+    if(cloud.count){cloud.instanceMatrix.needsUpdate=true;cloud.instanceColor.needsUpdate=true}
+  }
+}

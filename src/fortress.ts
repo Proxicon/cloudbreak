@@ -361,6 +361,41 @@ export function createFortress(scene:THREE.Scene,world:World){
     rampOpen=!rampOpen;
     return true;
   }
+  function rotateWheels(){
+    marker.scale.setScalar(1);
+    for(let i=0;i<20;i++){
+      const j=i%5,large=j===0||j===4;
+      const x=i<10?-55:48,z=(i%10<5?-27:16)+j*8;
+      const radius=large?4:2.42;
+      marker.scale.set(1,radius/3.7,radius/3.7);
+      marker.position.set(x,large?5:3.44,z);
+      marker.rotation.set(-(i<10?left:right)/radius,0,0);
+      marker.updateMatrix();
+      wheels.setMatrixAt(i,marker.matrix);
+      hubs.setMatrixAt(i,marker.matrix);
+    }
+    wheels.instanceMatrix.needsUpdate=hubs.instanceMatrix.needsUpdate=true;
+  }
+  const previous=new THREE.Vector3()
+  let lastYaw=0,started=false
+  // Measure each track against the replicated chassis, without re-running physics.
+  function follow(dt:number,open:boolean,air:boolean,hangar:boolean){
+    const yaw=root.rotation.y,at=root.position
+    const travel=started&&!air&&at.distanceToSquared(previous)<64?
+      (previous.x-at.x)*Math.sin(yaw)+(previous.z-at.z)*Math.cos(yaw):0
+    const turn=started&&!air?Math.atan2(Math.sin(yaw-lastYaw),Math.cos(yaw-lastYaw)):0
+    if(travel||turn){
+      left+=travel-turn*52*scaleX;right+=travel+turn*52*scaleX
+      rotateWheels();tracks()
+    }
+    speed=travel/Math.max(.001,dt)
+    previous.copy(at);lastYaw=yaw;started=true
+    inHangar=hangar
+    if(open&&(!rampOpen||rampAngle<1))fitRamp()
+    rampOpen=open
+    rampAngle=THREE.MathUtils.clamp(rampAngle+(open?1:-1)*dt*1.25,0,1)
+    poseRamp()
+  }
   function step(dt:number,forward:number,steer:number,brake:boolean,night:number,occupants:THREE.Vector3[]=[],air=false,away=false){
     if(air||inHangar){speed=forward=steer=0;brake=true}
     const requesting=!!(forward||steer)&&!brake;
@@ -377,19 +412,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     const previousX=root.position.x,previousZ=root.position.z,previousYaw=root.rotation.y;
     if(!air&&!inHangar&&!homeBlocked&&high-low<25&&samples.every(([a,b])=>world.ready(a,b))){root.position.set(x,THREE.MathUtils.damp(root.position.y,(high+low)/2,7,dt),z);root.rotation.y=yaw;left+=travel-turn*52*scaleX;right+=travel+turn*52*scaleX;}
     else speed=0;
-    marker.scale.setScalar(1);
-    for(let i=0;i<20;i++){
-      const j=i%5,large=j===0||j===4;
-      const x=i<10?-55:48,z=(i%10<5?-27:16)+j*8;
-      const radius=large?4:2.42;
-      marker.scale.set(1,radius/3.7,radius/3.7);
-      marker.position.set(x,large?5:3.44,z);
-      marker.rotation.set(-(i<10?left:right)/radius,0,0);
-      marker.updateMatrix();
-      wheels.setMatrixAt(i,marker.matrix);
-      hubs.setMatrixAt(i,marker.matrix);
-    }
-    wheels.instanceMatrix.needsUpdate=hubs.instanceMatrix.needsUpdate=true;
+    rotateWheels();
     if(travel||turn)tracks();
     if(rampOpen){fitRamp();if(rampAngle<1||limited)checkSweep(occupants)}
     rampAngle=THREE.MathUtils.damp(rampAngle,rampOpen?1:0,5,dt)
@@ -419,7 +442,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     return waiting;
   }
   tracks();step(0,0,0,true,0);
-  return {root,door:ramp,complex,toWorld,floorAt,blocked,overHull,aboard,pad,rampTip,
+  return {root,follow,door:ramp,complex,toWorld,floorAt,blocked,overHull,aboard,pad,rampTip,
     effectsStats:()=>({prints:Math.min(cursor,limit),marks:splats.filter(s=>s.mesh.visible).length,drops:drops.filter(d=>d.age<1.1).length,mud}),
     step,orbit(value:boolean){inHangar=value;if(value&&rampOpen){fitRamp();poseRamp()}},park(){speed=0;},speed:()=>speed,
     console:()=>toWorld(26.4,deck+10,-6),entry:()=>toWorld(-25,3,54),

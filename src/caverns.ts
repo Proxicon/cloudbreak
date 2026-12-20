@@ -161,11 +161,14 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(y*4>=h)continue
       for(const [a,b,d] of directions){
         if(cells.has(cell(x+a,y+b,z+d))||b===1&&(y+1)*4>=h)continue
+        // A lateral mouth must stay open where the adjacent column
+        // is already air. Never stretch rock up the entire cliff.
+        if(!b&&y*4>=bed(x+a,z+d))continue
         const mx=x*4+2+a*2,my=y*4+2+b*2,mz=z*4+2+d*2
         for(const [s,t] of corners){
           const px=mx+(b?2:d*2)*s,pz=mz+(b?b*2*t:-a*2*s)
           let py=my+(b?0:2*t)
-          if(!b&&t===1&&py>=h)py=Math.max(y*4,get().height(px,pz))
+          if(!b&&t===1&&py>=h)py=Math.max(y*4,Math.min(py,get().height(px,pz)))
           points.push(px,py,pz)
         }
       }
@@ -196,7 +199,26 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   function solid(x:number,y:number,z:number){
     return y<=get().height(x,z)&&(!cells.size||!cells.has(cell(grid(x),grid(y),grid(z))))
   }
-  return {stream,transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
+  function receive(rows:VoidCell[]){
+    const touched=new Set<string>(),dirty=new Set<number>()
+    for(const c of rows){
+      put(c,dirty)
+      touched.add(key(c[0]>>5,c[2]>>5))
+    }
+    for(const id of dirty)rebuildSection(id)
+    if(rows.length)waterMesh()
+    return touched
+  }
+  function levels(rows:number[]){
+    let i=0,j=0
+    for(const c of cells.values()){
+      if(rows[j]===i){c[3]=rows[j+1];j+=2}
+      else c[3]=-10000
+      i++
+    }
+    waterMesh()
+  }
+  return {stream,receive,levels,transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
     nearestSection(x:number,z:number,limit:number){
       for(const {list} of sections.values()){
         const [u,,v]=list[0]

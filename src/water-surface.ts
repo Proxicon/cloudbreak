@@ -122,7 +122,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   function height(p:Point) {
     if(p.y!==-1000)return p.y
     const k=p.k
-    return Math.min(p.floor-.04,Math.max(level(k-1),level(k+1),level(k-stride),level(k+stride),p.floor-4))
+    return Math.min(p.floor-.04,Math.max(level(k-1),level(k+1),level(k-stride),level(k+stride),level(k-1-stride),level(k+1-stride),level(k-1+stride),level(k+1+stride)))
   }
   function add(k:number){
     const x=east(k),z=south(k),x0=Math.floor(x/128)*128,z0=Math.floor(z/128)*128

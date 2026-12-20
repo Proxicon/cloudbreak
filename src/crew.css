@@ -62,3 +62,21 @@ canvas:focus{outline:none}
 @media(max-height:570px){#radar{width:110px;top:68px}#contextHint{bottom:24%}}
 #checkpoint{color:#a2dec8;font-size:11px;margin-top:3px}
 #hud:has(#crew:not(:empty)) #radar{top:88px}
+
+#instruments,#preferences{position:absolute;background:var(--glass);border:1px solid var(--wire);border-radius:12px;padding:9px 14px}
+#instruments{top:6%;left:50%;transform:translateX(-50%);color:#a4f6eb;text-align:center;max-width:48vw;font:600 13px/1.6 monospace}
+#instruments:empty{display:none}
+#instruments.sight{border-bottom:2px solid #f4d790;color:#ffe9ad}
+#hud:has(.sight) .reticle:after{content:"";position:absolute;inset:-19px -46px;border:2px solid #ffdc82;border-radius:50%;clip-path:polygon(0 24%,100% 24%,100% 76%,0 76%)}
+#preferences{pointer-events:auto;right:24px;bottom:82px}
+#logbook{margin:auto;width:min(92vw,480px);max-height:88vh;color:#eefafa;background:#092131f7;padding:24px;border:1px solid var(--wire);border-radius:20px}
+#logbook::backdrop{background:#021525a8}
+#logbook h2{margin:10px 0 20px}
+#mix-levels{display:grid;grid-template-columns:1fr 1fr 44px;gap:10px;align-items:center}
+#logbook label,#logbook input{margin:0;color:#cfe8ec;accent-color:#92f9e8}
+#logbook input{padding:0;width:100%}
+#logbook input[type=checkbox]{width:auto}
+#prefs>label{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0}
+#prefs>label>*{max-width:46%}
+#entries{white-space:pre-line;line-height:1.6;color:#b4e6e7}
+#done{width:100%;margin-top:20px}

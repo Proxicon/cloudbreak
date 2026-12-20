@@ -247,9 +247,9 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
  }
  batch(bollards,false)
  let last=-1,render=-1,clock=0
- function step(s:Sea,place:number,dt:number,waterDt=dt){
+ function step(s:Sea,place:number,dt:number,waterDt=dt,replica=false){
   const d=s.hydro,l=d.lock
-  clock+=waterDt;route(d,waterDt,w.feed)
+  clock+=replica?dt:waterDt;if(!replica)route(d,waterDt,w.feed)
   home.visible=!place;ocean.obj.visible=!place||(place===6||place===2)
   if(place!==last){
    wideRevision=-1;ox=oz=Infinity;coastRevision=w.coastRevision();last=place;render=-1;floodRevision=-1
@@ -260,7 +260,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   apron.forEach((a,i)=>a.obj.position.y=i<2?high:low)
   const inlet=l.sign===1?high:low,outlet=l.sign===1?low:high
   const approach=(v:number,target:number,rate:number)=>v+clamp(target-v,-dt*rate,dt*rate)
-  if(l.phase){
+  if(l.phase&&!replica){
    const v=s.craft[l.pilot]
    if(d.repair>0||v.place!==0){
     v.z=Z-l.sign*70;v.x=X;v.y=l.sign===1?high:low;l.phase=0;l.pilot=-1;notice('Lock paused • moved clear')
@@ -282,7 +282,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   }
   const height=l.phase===2?inlet:l.phase===5?outlet:l.height
   chamber.obj.position.y=l.height=height
-  if(l.phase>=2)s.craft[l.pilot].y=height
+  if(l.phase>=2&&!replica)s.craft[l.pilot].y=height
   for(let i=0;i<2;i++){
    const open=(i===0)===(l.sign===1)?l.phase===2:l.phase===5
    gates[i].position.y=approach(gates[i].position.y,open?-46:0,57)

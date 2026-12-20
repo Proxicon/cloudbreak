@@ -17,7 +17,7 @@ const channel=(x:number,z:number)=>({x,z})
 
 // Use the same moving edges as whitewater, before any graphics density cap.
 // Two emitters represent the near lip and the pool, regardless of bank length.
-function strongest(edges:ArrayLike<number>,x:number,z:number){
+export function strongest(edges:ArrayLike<number>,x:number,z:number){
   let best=0,lip=0,base=0,power=0
   for(let i=0;i<edges.length;i+=4){
     const k=edges[i],d2=(east(k)-x)**2+(south(k)-z)**2

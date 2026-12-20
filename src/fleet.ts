@@ -222,7 +222,7 @@ function titan(g:T.Group,index:number,externalPlume=false){
   const dt=Math.min(.09,t-last);seal=T.MathUtils.damp(seal,rider?1:0,5,dt);thrust=T.MathUtils.damp(thrust,flying?1:0,8,dt)
   const stance=Math.floor(phase/Math.PI)
   phase+=Math.min(.09,t-last)*power*7;last=t
-  if(rider&&!flying&&power>.03&&stance!==Math.floor(phase/Math.PI)){
+  if(!externalPlume&&rider&&!flying&&power>.03&&stance!==Math.floor(phase/Math.PI)){
     sound.play('mech','vehicles',.66,index===3?.9:1.07)
     sound.play('servo','vehicles',.28,1.08)
   }
