@@ -12,6 +12,15 @@ const db=store(dir,{admin:await pinHash(password),world:firstWorld()});db.close(
 const server=await run(dir,port,origin,{dist})
 let browser
 const errors=[],pages=[]
+const updates=new Map()
+async function received(page,check,label){
+  const end=Date.now()+(process.env.CI?90000:15000)
+  while(Date.now()<end){
+    if(check(updates.get(page)))return
+    await page.waitForTimeout(100)
+  }
+  throw Error('Missing server update: '+label)
+}
 async function snapshot(page,file){
   if(out){mkdirSync(out,{recursive:true});await page.screenshot({path:join(out,file+'.png'),timeout:30000})}
 }
@@ -20,7 +29,37 @@ try{
   for(const [i,name] of ['Atlas','Vesper'].entries()){
     const page=await browser.newPage({deviceScaleFactor:process.env.CI?.5:1,viewport:{width:1100,height:680}})
     pages.push(page)
-    page.setDefaultTimeout(process.env.CI?150000:60000)
+    page.setDefaultTimeout(process.env.CI?90000:60000)
+    // The builder renders both tabs on the CPU. Pace animation frames there so
+    // SwiftShader cannot queue unbounded draws ahead of input and network events.
+    // The server clock, WebSockets, keyboard and pointer remain real-time.
+    if(process.env.CI)await page.addInitScript(()=>{
+      const next=window.requestAnimationFrame.bind(window)
+      const cancel=window.cancelAnimationFrame.bind(window)
+      const delayed=new Map()
+      let id=0
+      window.requestAnimationFrame=callback=>{
+        if(!document.querySelector('canvas'))return next(callback)
+        const key=--id
+        delayed.set(key,setTimeout(()=>{
+          delayed.delete(key)
+          next(callback)
+        },1200))
+        return key
+      }
+      window.cancelAnimationFrame=key=>{
+        if(key>=0)return cancel(key)
+        clearTimeout(delayed.get(key))
+        delayed.delete(key)
+      }
+    })
+    page.on('websocket',socket=>{
+      socket.on('framereceived',({payload})=>{
+        const f=JSON.parse(payload)
+        if(f.map)updates.set(page,f.map)
+      })
+      socket.on('close',()=>console.log('Socket closed',name))
+    })
     page.on('pageerror',e=>{errors.push(e.message);console.log('browser error',e.message.slice(0,160))})
     page.on('response',r=>{if(!r.ok())console.log('HTTP',r.status(),new URL(r.url()).pathname)})
     page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,120))})
@@ -48,18 +87,26 @@ try{
   }
   const [a,b]=pages
   await a.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Vesper'))
+  await b.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Atlas'))
   await snapshot(a,'deck')
+  await a.bringToFront()
   await a.keyboard.press('g')
+  await received(b,m=>m?.changes.length===1,'dig on passenger screen')
+  await b.bringToFront()
   await b.keyboard.press('Tab')
   await b.locator('#options button').filter({hasText:'Build'}).click()
   await b.waitForFunction(()=>document.querySelector('#wheel').hidden)
+  await received(a,m=>m?.buildings.length===1,'foundation on pilot screen')
+  await a.bringToFront()
   await a.keyboard.press('Tab')
   await a.locator('#options button').filter({hasText:'Board'}).click()
   await a.locator('#options button').filter({hasText:'My Kestrel'}).click()
   await a.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Pilot'))
+  await b.bringToFront()
   await b.keyboard.press('e')
   await b.locator('#options button').filter({hasText:'Atlas'}).click()
   await b.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Passenger'))
+  await a.bringToFront()
   await a.mouse.wheel(0,112)
   await a.locator('#options button').filter({hasText:'Seabed'}).hover()
   await snapshot(a,'kestrel')
@@ -70,6 +117,13 @@ try{
   assert.equal(server.game.s.planets[0].buildings.length,1)
   assert.deepEqual(errors,[])
   console.log('Two sessions, synchronized edits, crew, wheel OK')
+}catch(error){
+  for(const p of pages)console.log('Last crew state',await p.evaluate(()=>({
+    fps:document.querySelector('canvas')?.dataset.fps,
+    visible:!document.hidden,station:document.querySelector('#seat')?.textContent,
+    wheel:!document.querySelector('#wheel')?.hidden,options:document.querySelector('#options')?.childElementCount
+  })).catch(()=>null))
+  throw error
 }finally{
   for(const p of pages)if(!p.isClosed())await snapshot(p,'last-'+pages.indexOf(p)).catch(()=>{})
   await browser?.close()
