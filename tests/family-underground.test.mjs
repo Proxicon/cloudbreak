@@ -2,9 +2,10 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 
-function scene(caves=[]){
+function scene(caves=[],frost=false){
   const state=firstWorld()
   state.planets[0].caves=caves
+  if(frost)state.planets[2]={...structuredClone(state.planets[0]),id:2,seed:-40005532,hydro:undefined}
   const game=new Game(state),land=game.world(0)
   const pilot=game.create('Pilot','#6699ae',0)
   game.connect(pilot.id)
@@ -107,4 +108,25 @@ test('severed rock falls for both pilots, anchored rock stays, collapse persists
   assert.equal(restored.world(0).cells.size,w.cells.size)
   assert(!restored.world(0).solid(1102,-195,338))
   assert.equal(restored.events.length,0)
+})
+
+test('Frostfall impact retains the ice material after the shelf opens for both pilots',()=>{
+  const {game:g,pilot:p,ship:v}=scene([],true)
+  const q=g.create('Observer','#cc5588',1)
+  g.connect(q.id)
+  const start={planet:2,x:888,y:67,z:1100,yaw:0}
+  Object.assign(v,start,{air:true})
+  Object.assign(p,start)
+  Object.assign(q,start,{x:938})
+  g.board(p,v)
+  g.fire(p,v,{yaw:0,pitch:-.34})
+  for(let i=0;i<8;i++)g.step()
+  const hit=g.frame(p.id).events.find(e=>e.ice)
+  assert(hit)
+  assert.deepEqual(g.frame(q.id).events.find(e=>e.ice),hit)
+  const ice=g.world(2).p.ice
+  assert(ice.cuts.length>0)
+  assert(ice.floes.length>0)
+  const restored=new Game(structuredClone(g.snapshot()))
+  assert.deepEqual(restored.world(2).p.ice.cuts,ice.cuts)
 })

@@ -223,9 +223,9 @@ export async function run(dir,port,origin,options={}){
     if(blocked()||req.url!=='/play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
-      ws.id=s.id;ws.device=device;ws.alive=true
+      ws.id=s.id;ws.device=device;ws.lastPong=performance.now()
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
-      ws.on('pong',()=>{ws.alive=true})
+      ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
       ws.on('error',()=>ws.terminate())
       ws.on('message',buf=>{
@@ -248,7 +248,14 @@ export async function run(dir,port,origin,options={}){
     })
   })
   const heartbeat=setInterval(()=>{
-    for(const ws of clients.values())if(!ws.alive)drop(ws.id);else{ws.alive=false;ws.ping()}
+    // Compiling fallback shaders and loading a large world can delay
+    // pongs for several intervals. Explicit close still releases the seat
+    // immediately, and the short input expiry remains independent.
+    const now=performance.now()
+    for(const ws of clients.values()){
+      if(now-ws.lastPong>24000)drop(ws.id)
+      else if(ws.readyState===1)ws.ping()
+    }
     for(const [key,s] of sessions)if(s.until<Date.now()){sessions.delete(key);drop(s.id)}
     for(const [key,v] of limits)if(v.until<Date.now())limits.delete(key)
   },4000)

@@ -7,7 +7,7 @@ const V=T.Vector3
 type Surface=Pick<ReturnType<typeof createWorld>,'heightAt'|'water'>&Partial<Pick<ReturnType<typeof createWorld>,'caves'>>
 const palette={orbcast:0x61f4ff,wingorb:0x20ffa5,railorb:0x308bff,fortorb:0xffad25,titanorb:0xb661ff,anchororb:0xff5364}
 type Family=keyof typeof palette
-type Contact={point:T.Vector3,wet:boolean}
+type Contact={point:T.Vector3,wet:boolean,ice?:boolean}
 type Volley={family:Family,origins:T.Vector3[],target:T.Vector3,speed:number,size:number,radius:number,depth:number,
   spread?:boolean,arc?:boolean,power?:number,ignite?:(x:number,z:number)=>void,protected?:(point:T.Vector3)=>boolean}
 type Orb={pos:T.Vector3,dir:T.Vector3,remaining:number,age:number,trail:number,volley:Volley}
@@ -132,6 +132,18 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
   if(v.arc){v.ignite?.(p.x,p.z);return}
   if(altered.has(v)&&!v.spread)return
   altered.add(v);landings++
+  // The server may already have removed the shelf by the time the
+  // projectile arrives on screen. Keep its original impact material.
+  if(hit.ice??world.ice?.solid(p.x,p.y,p.z)){
+   for(let j=0;j<(low?12:36);j++){
+    const a=j*2.4,speed=scale*(3+Math.random()*5),chip=j%3!==0
+    puff(p,new V(Math.sin(a)*speed,3+Math.random()*speed,Math.cos(a)*speed),
+     (chip?.45:2.4)*scale,chip?0x9bdaff:0xeafaff,chip?1.2:.72,chip)
+   }
+   sound.play('vaporhit','combat',.62,.87,p,900,.12)
+   onLand(p,v.radius,v.depth)
+   return
+  }
   sound.play('earthhit','combat',.88,v.radius>50?.86:1.05,p,1000)
   if(v.radius>15)sound.play('blast','combat',.71,v.radius>70?.76:1,p,1300,.18)
   if(v.family==='orbcast'){

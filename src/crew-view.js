@@ -79,7 +79,7 @@ export async function createView(settings={},send,notify){
     const origin=point(b.origin||b),end=point(b)
     const v={family:b.family||'wingorb',origins:[origin],target:end,speed:b.velocity,
       size:b.size||.82,radius:b.power,depth:b.depth||0,arc:b.arc}
-    bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam'}:undefined)
+    bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:b.ice}:undefined)
   }
   const display=radar(world),panelView=instruments(scene,camera)
   let inside=true
@@ -213,7 +213,7 @@ export async function createView(settings={},send,notify){
       if(seen.size>128)seen.delete(seen.values().next().value)
       if(e.type==='collapse'){rubble.add(e);continue}
       if(e.mode==='plasma'){observe(e,true);continue}
-      const wet=e.type==='steam'||world.water(e.x,e.z)>=e.y-.5
+      const wet=e.ice||e.type==='steam'||world.water(e.x,e.z)>=e.y-.5
       if(e.type==='defeat')sound.play('reward','interface',.55)
       else if(e.type==='stun'||e.type==='hit')sound.play('shield','combat',.55,1,point(e),120)
       else sound.impact(e,wet,e.power)

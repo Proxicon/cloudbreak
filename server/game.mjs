@@ -654,7 +654,7 @@ export class Game {
             b.pitch>-.85&&(b.origin?.y<w.terrain.height(b.x,b.z)-6||
               w.terrain.height(b.x-5*Math.sin(b.yaw),b.z-5*Math.cos(b.yaw))>b.y+4))
           const y=wet?h:bore?b.y:w.floor(b.x,b.z)
-          this.events.push({...b,y,type:wet?'steam':'impact',tick:this.s.tick})
+          this.events.push({...b,y,ice:ice&&!bore,type:wet?'steam':'impact',tick:this.s.tick})
           if(!wet&&!protectedArea)this.contacts.push(()=>{
             if(b.arc){
               const burns=w.p.burns??=[]
@@ -702,7 +702,7 @@ export class Game {
     if(b.mode!=='plasma')hitGuard(this,b,b.power*.6)
     const steam=b.mode==='plasma'&&water>floor
     if(deep||(!steam&&!w.cut(b.x,b.z,b.power)&&ground>=water))w.dig(b.x,b.z,b.power,b.power*.62)
-    this.events.push({...b,y:deep?ground:Math.max(floor,water),type:steam?'steam':deep?'depth':'impact',tick:this.s.tick})
+    this.events.push({...b,y:deep?ground:Math.max(floor,water),ice:!deep&&floor>ground,type:steam?'steam':deep?'depth':'impact',tick:this.s.tick})
     return true
   }
   step(){
