@@ -87,3 +87,27 @@ console.log('open lanes and closed doors')
   cut.restore(rows);probe()
   console.log('lateral opening, lip and roof match after reload')
 }
+
+{
+  // A tunnel underneath a tile boundary must cut both 90 m skirts.
+  const tunnel=caverns(new T.Scene(),()=>({height:()=>70}),()=>-10000)
+  tunnel.restore([[-1,-2,0,-10000],[0,-2,0,-10000]])
+  for(const [cx,edge] of [[-1,32],[0,127]]){
+    const indices=new Uint32Array(6*(1024+128)).fill(1)
+    tunnel.cut(cx,0,4,indices)
+    assert(tunnel.detailed(cx,0))
+    assert.equal(indices[6*(1024+edge)],0)
+    assert.equal(indices[cx?31*6:0],1,'ceiling retained')
+  }
+  const {network}=await import('../src/cave-water.ts')
+  const rows=[[0,0,0,.5],[1,0,0,-10000],[1,-1,0,-10000],[1,-2,0,-10000]]
+  const graph=network(rows,{height:()=>20},[])
+  for(let t=0;t<40;t++){
+    const old=rows[0][3]
+    graph.tick(()=>-10000,()=>0)
+    assert(rows[0][3]<=old&&rows[0][3]>=old*.79)
+    assert.equal(rows[1][3],-10000,'no alternating cap over the shaft')
+    assert(Math.abs(rows[0][3]+8+rows[3][3]-.5)<1e-6,'volume conserved')
+  }
+  console.log('two-sided skirt cut and bounded ledge outflow passed')
+}

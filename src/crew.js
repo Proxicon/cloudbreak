@@ -176,7 +176,8 @@ function connect(id){
     const v=vehicle()
     text('location',worlds[p.planet]+'  /  '+Math.round(p.y)+' m')
     text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(arsenal(v)?' · '+arsenal(v)[v.tool||0]:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':' · On foot'))
-    text('crew',f.pilots.map(q=>q.name).join('  •  ')+(f.queued?'   /   Update queued':''))
+    text('crew',f.pilots.map(q=>q.name).join('  •  '))
+    $('upgrade').hidden=!f.queued
     const target=boarding()[0]
     const flight=target&&['Alpha','Bravo','Delta'].includes(target.kind)&&
       Math.hypot(p.x-target.x-34.44*Math.cos(target.yaw)+29*Math.sin(target.yaw),p.z-target.z+34.44*Math.sin(target.yaw)+29*Math.cos(target.yaw))<6
@@ -196,7 +197,7 @@ function connect(id){
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · L Land':
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':''
     text('contextHint',status)
-    text('checkpoint',!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago')
+    text('checkpoint',f.excavationFull?'Excavation limit reached':!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago')
     text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab/Scroll Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
@@ -223,7 +224,7 @@ addEventListener('mouseup',e=>{if(e.button===0){
     if(shooting&&charging(vehicle())&&locked()&&!suspended)shoot()
     shooting=false
   }})
-$('leave').onclick=async()=>{leaving=true;releaseMouse();ws?.close();try{await api('logout')}finally{location.reload()}}
+$('upgradeExit').onclick=$('leave').onclick=async()=>{leaving=true;releaseMouse();ws?.close();try{await api('logout')}finally{location.reload()}}
 const clampPitch=p=>Math.max(-1.5,Math.min(1.5,p))
 let suspended=false,restoreMouse=false
 const locked=()=>view&&document.pointerLockElement===view.canvas

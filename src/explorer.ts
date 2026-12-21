@@ -77,7 +77,7 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
  mirror.traverse(o=>{copies.push(o);if(o instanceof T.Mesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.79;o.material.depthWrite=false;o.material.color.multiplyScalar(.56);o.renderOrder=2}})
  const up=new V(0,1,0),axis=new V()
  let clock=0
- return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false)=>{
+ return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false)=>{
   body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot;mirror.visible=false
   if(!onFoot&&!atv)return
   clock+=dt
@@ -89,10 +89,10 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
    body.position.x+=Math.sin(yaw)*setback
    body.position.z+=Math.cos(yaw)*setback
   }
-  const stride=Math.sin(clock*8)*walk
+  const stride=flight?0:Math.sin(clock*8)*walk
   suit.position.set(0,atv?1.94:swim?1.06:.91+Math.abs(stride)*.045,atv?-.42:0)
-  suit.rotation.set(atv?.25:swim?1.12:-.083,0,atv?-turn*.13:0)
-  head.rotation.x=swim?-.98:atv?-.18:0
+  suit.rotation.set(atv?.25:flight?.25+walk*.52:swim?1.12:-.083,0,atv?-turn*.13:0)
+  head.rotation.x=flight?-.21-walk*.41:swim?-.98:atv?-.18:0
   head.rotation.y=turn*.25
   suit.updateMatrix()
   for(const {side:s,links,joints,glove,shoe} of limbs){
@@ -103,9 +103,16 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
    const hand=atv?new V(.71*s,2.25,.31):swim?new V((.42-.13*stroke)*s,1.21+Math.cos(clock*6)*.13,1.01+.31*stroke):new V(.324*s,.802,.468-swing*.229)
    const knee=atv?new V(.71*s,1.46,.18):new V(.17*s,swim?1.08:.53,swim?-.35:.23+swing*.22)
    const boot=atv?new V(.88*s,.83,-.13):new V(.18*s,swim?1+swing*.17:.13+Math.max(0,s*Math.cos(clock*8))*walk*.18,swim?-.84:.288+swing*.34)
+   if(flight){
+    const sway=.027*Math.sin(clock*2.3)
+    elbow.set(.47*s,1.02+sway,-.07+.27*walk)
+    hand.set(.52*s,.84+sway,.23+.27*walk)
+    knee.set(.21*s,.56,.13-.25*walk)
+    boot.set(.24*s,.22+.16*walk,-.12-.38*walk+sway)
+   }
    glove.position.copy(hand);shoe.position.copy(boot)
    glove.rotation.x=atv?-.88:swim?-1.26:-.12-swing*.25
-   shoe.rotation.x=swim?1.13:atv?-.16:-swing*.16
+   shoe.rotation.x=flight?.53+walk*.33:swim?1.13:atv?-.16:-swing*.16
    const starts=[arm,elbow,hip,knee]
    ;[elbow,hand,knee,boot].forEach((v,i)=>{
     const m=links[i],r=i<2?.102:.131

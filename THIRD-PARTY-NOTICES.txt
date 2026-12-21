@@ -214,7 +214,7 @@ OF ANY KIND, either express or implied. See the License for the specific
 language governing permissions and limitations under the License.
 
 WateryJS 0.8.4 (MIT) https://github.com/maxliebscher/WateryJS
-Pinned at ea193ef80de1d5c0f6c5d812eea39f810d1324d0, runtime source only.
+Pinned at 3218d932d4525248f0940272cbab082c363b7e18, runtime source only.
 MIT License
 
 Copyright (c) 2026 Max Liebscher and WateryJS contributors

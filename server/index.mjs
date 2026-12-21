@@ -198,8 +198,17 @@ export async function run(dir,port,origin,options={}){
     }
     const land=game.world(p.id)
     if(p.caves?.length&&(force||f.map||f.tick%10===0&&ws.wetRevision!==land.wetRevision)){
-      f.wet=[]
-      for(const [i,c] of p.caves.entries())if(c[3]>c[1]*4)f.wet.push(i,c[3])
+      // A full snapshot already carries every water level. Between
+      // snapshots send only changed heads, including newly dry cells.
+      const heads=ws.heads??=[]
+      if(f.map)heads.length=f.offset
+      const delta=[]
+      for(let i=0;i<p.caves.length;i++){
+        const h=p.caves[i][3]
+        if(i<heads.length&&heads[i]!==h)delta.push(i,h)
+        heads[i]=h
+      }
+      if(delta.length)f.waterChanges=delta
       ws.wetRevision=land.wetRevision
     }
     if(!p.id&&(f.map||f.tick%40===0)){

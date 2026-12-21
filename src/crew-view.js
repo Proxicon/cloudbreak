@@ -1,3 +1,4 @@
+import {rockfall} from './rockfall.js'
 import {stations,pod} from './skyrail.js'
 import {dive} from './dive.js'
 import {liftHardware} from './launch'
@@ -40,6 +41,19 @@ async function graphics(){
   // Direct WebGL2 avoids shader translation stalls on the first flight.
   return new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
 }
+const clearance=[[0,0,0],[.38,0,0],[-.38,0,0],[0,.38,0],[0,-.38,0],[0,0,.38],[0,0,-.38]]
+function constrainCamera(caves,pivot,eye){
+  const delta=eye.clone().sub(pivot),steps=Math.ceil(delta.length()/.5)
+  const p=pivot.clone()
+  for(let j=1;j<=steps;j++){
+    p.copy(pivot).addScaledVector(delta,j/steps)
+    for(const [a,b,c] of clearance)if(caves.solid(p.x+a,p.y+b,p.z+c)){
+      eye.copy(pivot).addScaledVector(delta,Math.max(0,j-2)/steps)
+      return false
+    }
+  }
+  return true
+}
 export async function createView(settings={},send,notify){
   const renderer=await graphics(),scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
   document.body.prepend(renderer.domElement)
@@ -55,6 +69,7 @@ export async function createView(settings={},send,notify){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
+  const rubble=rockfall(scene,world,sound)
   const subView=dive(scene,world,renderer)
   let cells=[]
   const explosions=createEffects(scene,()=>{},world.bedAt)
@@ -138,11 +153,11 @@ export async function createView(settings={},send,notify){
   function accept(f,player){
     if(f.map){
       const m=f.map
-      const changedWorld=!map||map.seed!==m.seed||!state||f.tick<state.tick
+      const changedWorld=!map||map.seed!==m.seed||!state||f.tick<state.tick||cells.length>f.offset
       cells.length=f.offset||0
       for(const c of f.excavations||[])cells.push(c)
       if(changedWorld){
-        life.reset();world.reset(m.seed);moving.clear();seen.clear();bolts.clear();explosions.clear();audio.reset()
+        rubble.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();bolts.clear();explosions.clear();audio.reset()
         for(const fx of effects)fx.mesh.visible=false
       }
       // The server sends a complete map on every revision. An ordinary dig or
@@ -159,22 +174,22 @@ export async function createView(settings={},send,notify){
           const e=m.changes[i]
           world.deform(new T.Vector3(e.x,0,e.z),e.radius,e.depth,true)
         }
-        if(m.id===2||m.id===6)world.ice.restore(m.ice)
+        if(m.ice)world.ice.sync(m.ice)
       }else{
         hydro=m.hydro
         if(hydro){sea.hydro=hydro;world.hydro(hydro)}
         const data=new TerrainData(m.seed,world.homeData())
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
-        world.restore({caves:cells,seed:m.seed,ice:m.ice,count:m.changes.length,edits:data.edits,flood:f.flood})
+        world.restore({caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits,flood:f.flood})
       }
       world.baseworks.restore(m.modules||[],incremental)
       if(incremental&&f.excavations?.length)world.extendCaves(f.excavations)
       map=m
     }
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
-    if(f.wet)world.caves.levels(f.wet)
+    if(f.waterChanges)world.caves.levels(cells,f.waterChanges)
     if(f.hydro&&hydro)Object.assign(hydro,f.hydro)
-    if(f.ice&&!f.ice.waves.length)world.ice.restore(f.ice)
+    if(f.ice)world.ice.sync(f.ice)
     if(f.flood)world.receiveFlood(f.flood,f.spills)
     if(state&&state.planet!==f.planet)arrival=true
     if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
@@ -189,13 +204,14 @@ export async function createView(settings={},send,notify){
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
       const dest=point(q),old=moving.get(q.id),distance=old?.pos.distanceTo(dest)??0
       const from=distance>42&&!q.task&&!f.fleet.find(v=>v.id===q.seat)?.task?dest:old?.pos||dest
-      moving.set(q.id,{from:from.clone(),pos:from.clone(),dest,walk:Math.min(distance*1.75,1)})
+      moving.set(q.id,{from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
     }
     audio.sample(f,player)
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
       if(seen.size>128)seen.delete(seen.values().next().value)
+      if(e.type==='collapse'){rubble.add(e);continue}
       if(e.mode==='plasma'){observe(e,true);continue}
       const wet=e.type==='steam'||world.water(e.x,e.z)>=e.y-.5
       if(e.type==='defeat')sound.play('reward','interface',.55)
@@ -219,7 +235,10 @@ export async function createView(settings={},send,notify){
     const measured=Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured);previous=now
     if(!state)return
     const t=state.tick*.05+Math.min(.12,(now-received)*.001),crew=state.fleet.find(v=>v.id===me.seat)
-    for(const m of moving.values())m.pos.lerpVectors(m.from,m.dest,Math.min(1,Math.max(0,(now-received)*.01)))
+    for(const m of moving.values()){
+      m.pos.lerpVectors(m.from,m.dest,Math.min(1,Math.max(0,(now-received)*.01)))
+      m.lean=T.MathUtils.damp(m.lean??0,Math.min(1,Math.hypot(m.dest.x-m.from.x,m.dest.z-m.from.z)/2),6,dt)
+    }
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
@@ -265,18 +284,6 @@ export async function createView(settings={},send,notify){
         look.lerp(centre,blend)
       }
     }
-    if(!inside){
-      const pivot=pos.clone();pivot.y+=ship?5:1.6
-      const delta=camera.position.clone().sub(pivot),n=Math.ceil(delta.length()/2)
-      if(pos.y<world.bedAt(pos.x,pos.z)+40){
-        for(let j=1;j<=n;j++){
-          const r=pivot.clone().addScaledVector(delta,j/n)
-          if(world.caves.solid(r.x,r.y,r.z)){
-            camera.position.copy(pivot).addScaledVector(delta,(j-1)/n);break
-          }
-        }
-      }
-    }
     if(me.transit){
       camera.position.copy(pos).addScaledVector(direction,-6)
       camera.position.y+=3
@@ -298,6 +305,14 @@ export async function createView(settings={},send,notify){
       camera.position.copy(pivot).addScaledVector(direction,11).addScaledVector(up,5.5)
       look.copy(target(muzzle))
     }
+    // Resolve after chase offsets and cabin placement. Keep the near
+    // plane clear through the entire orbit, even across a voxel corner.
+    if(!me.transit&&(!inside||ship)&&range<200){
+      const pivot=pos.clone()
+      pivot.y+=ship?5:suit?5:crew?3:1.55
+      const clear=constrainCamera(world.caves,pivot,camera.position)
+      if(!clear&&inside)look.copy(camera.position).add(direction)
+    }
     camera.lookAt(look);camera.updateMatrixWorld()
     panelView(inside&&!!crew&&!sight,crew?.kind==='Bubble',t,crew?.velocity||0,pos.y,ship?-1:0)
     renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
@@ -313,6 +328,7 @@ export async function createView(settings={},send,notify){
     }
     bolts.step(dt,low||quality<.72,settings.flashes)
     explosions.step(dt)
+    rubble.draw(t)
     world.tick(pos.x,pos.z);world.lightFocus(pos)
     // Submit the same ocean meshes as solo play. Only the server routes water.
     dock.step(sea,state.planet,dt,0,true)
@@ -339,7 +355,9 @@ export async function createView(settings={},send,notify){
     if(hint.textContent!==readout)hint.textContent=readout
     dock.swell(pos,state.planet,t)
     world.update(dt,8.5+(t/1200)%13,low||quality<.72?'low':'balanced',settings.fog/100,dt,quality<.85)
-    subView(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:null,pos,direction,level)
+    const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
+    const headlamp=covered&&(!crew||ship||suit)?{local:true,height:ship?5:suit?6:1.6}:null
+    subView(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
@@ -368,7 +386,7 @@ export async function createView(settings={},send,notify){
       }else a.root.scale.setScalar(1)
       if(a.hardware){
         a.follow(dt,!!v.ramp,!!v.air,!!v.docked)
-        const water=world.water(v.x,v.z),bed=world.heightAt(v.x,v.z)
+        const water=world.caves.level(v.x,v.y,v.z),bed=world.caves.floor(v.x,v.z,v.y)
         const lift=!v.docked&&(v.air||v.task)?(v.lifting?1:.78):0
         a.hardware(camera,dt,t,lift,true,water>bed,Math.max(bed,water))
         if(lift)sound.bed('fusion','vehicles',.68*lift,.97,m.pos,550,true,'fusion'+v.id)
@@ -434,11 +452,11 @@ export async function createView(settings={},send,notify){
       const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p)}})
       if(p.jet){
         const pack=get('jet'+p.id,()=>{const root=group(scene);return {root,fire:burners(root,.36,.88,.45,.31,true)}})
-        pack.root.position.copy(m.pos);pack.root.rotation.y=p.yaw
+        pack.root.position.copy(m.pos);pack.root.rotation.set(-.16-.32*m.lean,p.yaw,0,'YXZ')
         pack.fire(true,t)
       }
-      const y=world.water(m.pos.x,m.pos.z)
-      a.pose(dt,m.pos,undefined,p.yaw,true,m.walk,0,y,y>m.pos.y+.5,camera.position,d>35)
+      const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
+      a.pose(dt,m.pos,undefined,p.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet)
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
     for(const p of state.pilots)if(p.jet&&!p.seat)sound.bed('jet','vehicles',.26,1.37,point(p),90,true,p.id)

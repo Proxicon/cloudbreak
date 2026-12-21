@@ -10,16 +10,26 @@ const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 // is the implicit solid. Store water head only for excavated cells.
 export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[]){
   const cells=new Map<number,VoidCell>(), columns=new Map<string,Set<number>>()
-  const stone=new T.MeshStandardMaterial({color:0x756c60,roughness:.95,side:T.DoubleSide})
-  stone.userData.surface=1
+  const stone=new T.MeshStandardMaterial({color:0x756c60,vertexColors:true,roughness:.95,side:T.DoubleSide})
+  stone.userData.surface=20
   // Keep independent 64 m rock sections. A new cell changes only its own
   // faces and those sharing a face, even at a negative section boundary.
   const section=(x:number,y:number,z:number)=>cell(x>>4,y>>4,z>>4)
+  const tiles=new Set<string>()
+  // Mark both owners of a shared skirt. Even a buried tunnel needs the
+  // adjacent tile at matching resolution, so neither mesh seals the hole.
+  function mark(x:number,z:number,touched?:Set<string>){
+    for(const [a,b] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){
+      const tile=key((x+a)>>5,(z+b)>>5)
+      tiles.add(tile);touched?.add(tile)
+    }
+  }
   const sections=new Map<number,{list:VoidCell[],shell:T.Mesh}>()
   function put(c:VoidCell,dirty?:Set<number>){
     const [x,y,z]=c,k=key(x,z)
     if(cells.has(cell(x,y,z)))return
     cells.set(cell(x,y,z),c)
+    if(!columns.has(k))mark(x,z)
     const id=section(x,y,z)
     let chunk=sections.get(id)
     if(!chunk){
@@ -72,7 +82,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!cells.size)return h
     const i=grid(x),j=grid(z),col=columns.get(key(i,j))
     if(!col)return h
-    let a=grid(Math.min(y+.45,bed(i,j)-.001))
+    let a=grid(Math.min(y+.45,h-.001))
     if(!col.has(a))return h
     while(col.has(a-1))a--
     return Math.min(h,a*4)
@@ -82,7 +92,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     let a=grid(y+.2)
     if(!col?.has(a))return Infinity
     while(col.has(a+1))a++
-    return (a+1)*4<bed(i,j)?(a+1)*4:Infinity
+    return (a+1)*4<get().height(x,z)?(a+1)*4:Infinity
   }
   function level(x:number,y:number,z:number){
     if(cells.size){
@@ -93,20 +103,35 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   let elapsed=0,graph:ReturnType<typeof network>|undefined,last=''
   const pool=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:0x247e89,transparent:true,opacity:.72,roughness:.28,side:T.DoubleSide}))
+  pool.material.userData.surface=21
+  pool.frustumCulled=false
   scene.add(pool)
   function waterMesh(){
     const points:number[]=[]
     for(const [x,y,z,h] of cells.values()){
-      if(h<=y*4||h>(y+1)*4||h>=bed(x,z))continue
-      const i=x*4,k=z*4
+      if(h<=y*4||h>(y+1)*4)continue
+      const i=x*4,k=z*4,ground=bed(x,z)
+      // No surface at a submerged ceiling. Extend through the mouth
+      // until the actual river surface takes over, including dry banks.
+      if(h>=(y+1)*4-.001&&h<ground&&!cells.has(cell(x,y+1,z)))continue
+      if(h>=ground&&lake(i+2,k+2)>=ground)continue
       points.push(i,h,k,i,h,k+4,i+4,h,k+4,i,h,k,i+4,h,k+4,i+4,h,k)
     }
-    if(!points.length&&!pool.visible)return
-    pool.visible=!!points.length
-    pool.geometry.dispose()
-    pool.geometry=new T.BufferGeometry()
-    pool.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
-    pool.geometry.computeVertexNormals()
+    pool.visible=points.length>0
+    if(!pool.visible)return
+    let position=pool.geometry.getAttribute('position') as T.BufferAttribute
+    if(!position||position.array.length<points.length){
+      pool.geometry.dispose()
+      pool.geometry=new T.BufferGeometry()
+      const length=18*Math.ceil(points.length/18*1.25)
+      position=new T.BufferAttribute(new Float32Array(length),3).setUsage(T.DynamicDrawUsage)
+      const normals=new Float32Array(length)
+      for(let i=1;i<length;i+=3)normals[i]=1
+      pool.geometry.setAttribute('position',position)
+      pool.geometry.setAttribute('normal',new T.BufferAttribute(normals,3))
+    }
+    position.set(points);position.needsUpdate=true
+    pool.geometry.setDrawRange(0,points.length/3)
   }
   // Warm a large graph between simulation ticks. Collision and water queries
   // still use the restored cells immediately. Finish before a tick or exit.
@@ -217,6 +242,18 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     shell.geometry.dispose()
     shell.geometry=new T.BufferGeometry()
     shell.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
+    // Bake overburden into vertex colour, shared across section edges.
+    // Sun shadows may end inside a cavern. Rock cover still blocks daylight.
+    const shades=new Float32Array(points.length),heights=new Map<number,number>()
+    for(let i=0;i<points.length;i+=3){
+      const x=points[i],z=points[i+2],k=x*640001+z
+      const bed=heights.get(k)??get().height(x,z)
+      heights.set(k,bed)
+      const depth=Math.max(0,bed-points[i+1])
+      const shade=.32+.68*Math.exp(-depth/14)
+      shades[i]=shades[i+1]=shades[i+2]=shade
+    }
+    shell.geometry.setAttribute('color',new T.BufferAttribute(shades,3))
     shell.geometry.computeVertexNormals()
     shell.visible=!!points.length
   }
@@ -231,7 +268,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         const wx=x*4+2,wz=z*4+2
         if(y*4>=bed(x,z)||y*4<data.raw(wx,wz)-2112||data.protected(wx,wz))continue
         put([x,y,z,-10000],dirty)
-        changed.add(key(Math.floor(x/32),Math.floor(z/32)))
+        mark(x,z,changed)
       }
     }
     for(const id of dirty)rebuildSection(id)
@@ -244,19 +281,14 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const touched=new Set<string>(),dirty=new Set<number>()
     for(const c of rows){
       put(c,dirty)
-      touched.add(key(c[0]>>5,c[2]>>5))
+      mark(c[0],c[2],touched)
     }
     for(const id of dirty)rebuildSection(id)
     if(rows.length)waterMesh()
     return touched
   }
-  function levels(rows:number[]){
-    let i=0,j=0
-    for(const c of cells.values()){
-      if(rows[j]===i){c[3]=rows[j+1];j+=2}
-      else c[3]=-10000
-      i++
-    }
+  function levels(list:VoidCell[],rows:number[]){
+    for(let i=0;i<rows.length;i+=2)list[rows[i]][3]=rows[i+1]
     waterMesh()
   }
   return {stream,receive,levels,transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
@@ -267,12 +299,26 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       }
       return limit
     },
+    detailed:(cx:number,cz:number)=>tiles.has(key(cx,cz)),
+    opened:(x:number,z:number)=>cells.size>0&&cells.has(cell(grid(x),grid(get().height(x,z)-.001),grid(z))),
     cut(cx:number,cz:number,step:number,indices:Uint32Array|Uint16Array){
-      if(!cells.size||step!==4)return
+      if(step!==4||!tiles.has(key(cx,cz)))return
       for(let j=0;j<32;j++)for(let i=0;i<32;i++){
         const offset=(j*32+i)*6
         const x=cx*32+i,z=cz*32+j,col=columns.get(key(x,z))
         if(col&&bands(x,z,col).cuts.length)indices.fill(0,offset,offset+6)
+      }
+      // terrainMesh writes four clockwise strips after the surface.
+      for(let i=0;i<32;i++){
+        const X=cx*32,Z=cz*32
+        const skip=(edge:number,x:number,z:number,a:number,b:number)=>{
+          if(columns.has(key(x,z))||columns.has(key(x+a,z+b))){
+            const offset=(1024+edge*32+i)*6
+            indices.fill(0,offset,offset+6)
+          }
+        }
+        skip(0,X+i,Z,0,-1);skip(1,X+31,Z+i,1,0)
+        skip(2,X+31-i,Z+31,0,1);skip(3,X,Z+31-i,-1,0)
       }
     },
     save:()=>[...cells.values()],
@@ -283,7 +329,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     },
     restore(list:VoidCell[]=[]){
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}
-      elapsed=0;sections.clear();cells.clear();columns.clear()
+      elapsed=0;sections.clear();cells.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)
       pending.clear();graph=undefined;warming=undefined
       if(cells.size<8000)mesh()

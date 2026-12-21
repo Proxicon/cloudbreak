@@ -8,8 +8,11 @@ export const voidKey=(x:number,y:number,z:number)=>cellId(grid(x),grid(y),grid(z
 
 // Sweep a rounded charge along the projectile axis. Keep the original
 // height field above and below, even on a steep, freshly blasted bank.
-export function bore(land:TerrainData,cells:Map<number,VoidCell>,p:Point,dir:Point,heavy:boolean){
-  const add:VoidCell[]=[],r=heavy?18:8,length=heavy?32:14
+export function bore(land:TerrainData,cells:Map<number,VoidCell>,p:Point,dir:Point,power:number){
+  // Calibrate against the twin 43-power wing guns. Even the hand weapon
+  // reaches past the furthest corner of the 4 m cell it hit.
+  const r=Math.max(4.5,Math.min(28,18*(power/43)**.58)),length=r*16/9
+  const add:VoidCell[]=[]
   const span=(c:number,d:number)=>[grid(c+Math.min(0,d*length)-r),grid(c+Math.max(0,d*length)+r)]
   const [x0,x1]=span(p.x,dir.x),[y0,y1]=span(p.y,dir.y),[z0,z1]=span(p.z,dir.z)
   for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
@@ -27,11 +30,13 @@ export function bore(land:TerrainData,cells:Map<number,VoidCell>,p:Point,dir:Poi
 }
 
 export function passage(cells:Map<number,VoidCell>,land:TerrainData,x:number,y:number,z:number){
-  const i=grid(x),k=grid(z),bed=land.height(i*4+2,k*4+2)
-  let a=grid(Math.min(y+.2,bed-.001)),b=a
+  const i=grid(x),k=grid(z),bed=land.height(x,z)
+  let a=grid(Math.min(y+.001,bed-.001)),b=a
   const c=cells.get(cellId(i,a,k))
   if(!c)return
   while(cells.has(cellId(i,a-1,k)))a--
   while(cells.has(cellId(i,b+1,k)))b++
-  return {bottom:a*4,top:(b+1)*4>=bed?Infinity:(b+1)*4,water:c[3]}
+  const open=(b+1)*4>=bed
+  const water=c[3]
+  return {bottom:Math.min(a*4,bed),top:open?Infinity:(b+1)*4,water}
 }

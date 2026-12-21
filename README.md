@@ -48,6 +48,13 @@ pnpm run build
 pnpm start
 ```
 
+### Family caverns and Frostfall
+
+- Use **J** for the jetpack, **Space** and **Q** for height and **Shift** for boost. Personal shots cut a small passage. Wing guns and heavy artillery open larger galleries. Protected pads and tracks remain intact.
+- Check wing clearance before pressing **L** underground. **E** dismounts, **Space** lifts straight up and **K** switches the camera. The ship and explorer lights come on under rock cover.
+- On Frostfall, fire at the tall ice front. The shelf fractures first, then towers tip, split and send out a wave. Returning crews see the surviving floes.
+- When an update is queued, use **Save & exit**. The server waits for everyone to leave before it switches versions.
+
 ## Development
 
 | Command | Purpose |

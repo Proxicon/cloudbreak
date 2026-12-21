@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {box as iceBlock,clip,split,unit} from '../vendor/wateryjs/src/ice/convex.js'
 import {edgeResponse} from '../vendor/wateryjs/src/ice/fracture.js'
 import {radii} from './globe'
 import {noise,hash as mixHash,smooth,planet,type TerrainData} from './terrain-data'
@@ -187,11 +188,34 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
  hull.dispose();chunk.computeVertexNormals()
  const frost=new T.MeshStandardMaterial({color:0xc7ecff,roughness:.31})
  frost.userData.surface=18
+ // Split a chamfered tower into matching irregular pieces. Reuse the cut
+ // geometry across the entire shelf, then separate the caps as they tip.
+ let tower=iceBlock(-1,-1,-1,1,1,1)
+ for(let i=0;i<6;i++){
+  const a=i*Math.PI/3+.44
+  tower=clip(tower,unit(Math.cos(a),.22*hash(i,2),Math.sin(a)),1.04)
+ }
+ tower=clip(tower,unit(.43,1,.27),.82)
+ tower=clip(tower,unit(-.63,.76,-.42),.91)
+ tower=clip(tower,unit(.32,-.26,-.79),.93)
+ const [base,cap]=split(tower,unit(.19,1,-.14),.38)
+ const columns=[base,...split(cap,unit(1,.24,.39),-.14)].map(faces=>{
+  const xyz:number[]=[]
+  for(const {pts} of faces)for(let i=3;i+5<pts.length;i+=3)
+   xyz.push(...pts.slice(0,3),...pts.slice(i,i+6))
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.computeVertexNormals()
+  const mesh=new T.InstancedMesh(g,frost,72)
+  mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true
+  return mesh
+ })
+ const wake=new T.Mesh(new T.RingGeometry(.94,1,80),new T.MeshBasicMaterial({color:0xc7f6ff,transparent:true,depthWrite:false,side:T.DoubleSide}))
+ wake.rotation.x=-Math.PI/2;wake.visible=false
  const shards=new T.InstancedMesh(chunk,frost,352)
  shards.count=0;shards.frustumCulled=false;shards.castShadow=true
  const spray=new T.InstancedMesh(new T.IcosahedronGeometry(1),new T.MeshBasicMaterial({color:0xe9fcff,transparent:true,opacity:.57,depthWrite:false}),384)
  spray.material.userData.surface=19; spray.count=0;spray.frustumCulled=false;spray.renderOrder=4
- scene.add(ice,shards,spray)
+ scene.add(ice,shards,spray,...columns,wake)
  const pose=new T.Object3D()
  const surge=new Float32Array(4)
  scene.userData.calving=surge
@@ -202,7 +226,9 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
  }
  function clear(){
   for(const k of cache.keys())forget(k)
-  surge.fill(0);slabs.length=0;shards.count=spray.count=0;cx=cz=Infinity
+  surge.fill(0);slabs.length=0;wake.visible=false
+  for(const mesh of columns)mesh.count=0
+  shards.count=spray.count=0;cx=cz=Infinity
  }
  function stream(x:number,z:number){
   const data=get(),id=planet(data.seed)
@@ -256,7 +282,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
    if(y<4||get().height(u,v)>.6)continue
    const a=Math.atan2(v-z,u-x)+.48*(hash(u,v)-.5)
    const size=Math.min(y*.67,width*(.56+.56*hash(v,u)))
-   slabs.push({x:u,z:v,y,r:size,t:-.46*hash(v,z),a,impact:Math.sqrt(y/9.81)*.79})
+   slabs.push({x:u,z:v,y:y*(.81+.23*hash(u,v)),r:size,t:-.46*hash(v,z),a,impact:Math.sqrt(y/9.81)*.79})
    if(slabs.length>72)slabs.shift()
   }
  }
@@ -264,22 +290,40 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
    if(surge[3]>0&&(surge[2]+=dt)>7)surge[3]=0
    for(const [x,z,delay] of state.waves)if(delay<=dt)calve(x,z,86)
    advanceIce(state,dt,(x,z,r)=>{if(r===86)invalidate(x,z,r);splash(x,z,r)})
-   let count=0,mist=0
+   let count=0,mist=0,pillars=0
    for(let i=slabs.length-1;i>=0;i--){
     const s=slabs[i],t=Math.max(0,s.t+=dt),f=t/s.impact,age=t-s.impact
     if(age>1.75){slabs.splice(i,1);continue}
     const dx=Math.cos(s.a),dz=Math.sin(s.a)
     const d=s.r*1.25*Math.min(1,f*f),x=s.x+d*dx,z=s.z+d*dz
-    if(age<1.55){
-     pose.position.set(x,s.y*.45-4.905*t*t,z)
-     pose.rotation.set(0,-s.a,-Math.min(1.63,f*f*.94),'YXZ')
-     pose.scale.set(s.r,s.y*.54,s.r*.92);pose.updateMatrix();shards.setMatrixAt(count++,pose.matrix)
+    if(age<1.55&&count<352){
+     const tear=Math.min(1,Math.max(0,f-.35))
+     for(let j=0;j<columns.length;j++){
+       const offset=(j===1?-1:j===2?1:0)*tear
+       pose.position.set(x+dx*s.r*offset,s.y*.45-4.905*t*t+j*tear,z+dz*s.r*offset)
+       pose.rotation.set(.39*offset,-s.a,-Math.min(1.63,f*f*.94)+.48*offset,'YXZ')
+       pose.scale.set(s.r,s.y*.54,s.r*.92);pose.updateMatrix();columns[j].setMatrixAt(pillars,pose.matrix)
+     }
+     // Small shoulder splinters shear away before the heavier tower.
+     const chip=s.r*.24
+     pose.position.set(x+dx*(s.r+t*3),s.y*.74-4.905*t*t,z+dz*(s.r+t*3))
+     pose.rotation.set(s.a,t*2.2,t*.9)
+     pose.scale.set(chip,chip*1.65,chip);pose.updateMatrix();shards.setMatrixAt(count++,pose.matrix)
+     pillars++
     }
     if(age>=0&&age<dt){
      if(surge[3]===0||surge[2]>1.8||s.r>surge[3]*3.5)surge.set([x,z,0,Math.min(3.7,s.r/3.5)])
      if(i%4===0)splash(x,z,Math.min(9,s.r))
     }
     if(age<0)continue
+    // A short fan of broken brash follows the larger caps into the sea.
+    for(let j=0;j<4&&count<224;j++){
+      const a=s.a+j*2.4,d=s.r*(.55+hash(j,s.z))+age*6
+      const size=(.6+s.r*.23)*(.48+hash(s.x,j))*(1-age/1.75)
+      pose.position.set(x+Math.cos(a)*d,.7+age*(3+5*hash(j,s.x)-4.905*age),z+Math.sin(a)*d)
+      pose.rotation.set(age*3+a,a,age*1.7)
+      pose.scale.set(size,.71*size,size*.85);pose.updateMatrix();shards.setMatrixAt(count++,pose.matrix)
+    }
     for(let j=0;j<19&&mist<384;j++){
      const a=j*2.4+s.a,h=hash(j,s.x),v=4+h*Math.min(12,s.y*.31)
      const y=.65+age*(v-8*age)
@@ -290,6 +334,16 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
      const w=(.25+.25*s.r)*(1-age/1.75)*(.5+h)
      pose.scale.set(w,w*(1.8-age*.65),w);pose.updateMatrix();spray.setMatrixAt(mist++,pose.matrix)
     }
+   }
+   for(const mesh of columns){
+     mesh.count=pillars
+     if(pillars)mesh.instanceMatrix.needsUpdate=true
+   }
+   wake.visible=surge[3]>0
+   if(wake.visible){
+     wake.position.set(surge[0],.78,surge[1])
+     wake.scale.setScalar(1+15*surge[2])
+     wake.material.opacity=.55*(1-surge[2]/7)
    }
    spray.count=mist;if(mist)spray.instanceMatrix.needsUpdate=true
    for(const [x,z,r,t,a] of state.floes){
@@ -307,9 +361,25 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
    if(!fracture(state,x,z,r))return false
    invalidate(x,z,Math.max(13,r));splash(x,z,r);return true
  }
- return {stream,tick,cut,top,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
+ // Authoritative snapshots already contain the hole. Sample the intact
+ // surface first. A periodic floe correction must not reset an active fall.
+ function sync(next:IceState){
+   const added=next.cuts.filter(([x,z,r])=>!state.cuts.some(([u,v,w])=>x===u&&z===v&&r===w))
+   for(const [x,z,r] of added){
+     calve(x,z,r)
+     fracture(state,x,z,r)
+     splash(x,z,r)
+   }
+   state=structuredClone(next)
+   state.waves=[] // Only the server commits delayed pressure fractures.
+   for(const [x,z,r] of added)invalidate(x,z,r)
+ }
+ return {stream,tick,cut,top,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
    pressure(x:number,z:number,depth:number){if(packZone(planet(get().seed),z))state.waves.push([x,z,Math.max(.18,depth/112)])},
    save:()=>state.cuts.length||state.waves.length?structuredClone(state):undefined,
    restore(v?:IceState){clear();state=v?structuredClone(v):freshIce()},
-   dispose(){clear();delete scene.userData.calving;scene.remove(ice,shards,spray);mat.dispose();shards.dispose();frost.dispose();chunk.dispose();spray.dispose();spray.material.dispose();spray.geometry.dispose()}}
+   dispose(){clear()
+     for(const mesh of [...columns,wake]){scene.remove(mesh);mesh.geometry.dispose()}
+     for(const mesh of columns)mesh.dispose()
+     wake.material.dispose();delete scene.userData.calving;scene.remove(ice,shards,spray);mat.dispose();shards.dispose();frost.dispose();chunk.dispose();spray.dispose();spray.material.dispose();spray.geometry.dispose()}}
 }

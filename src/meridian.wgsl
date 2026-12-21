@@ -475,7 +475,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       n=normalize(n+vec3f(detail.g-.5,detail.r-.5,detail.b-.5)*(.08+.78*cliff));
       rough=mix(.52,.24,cliff);
     }
-    if(kind==1.||kind==7.){
+    if(kind==1.||kind==7.||kind==20.){
       let weight=pow(abs(n),vec3f(4.));
       let w=weight/max(.001,weight.x+weight.y+weight.z);
       let q=p.xz+vec2f(.58,1.2)*p.y;
@@ -583,11 +583,21 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       if(n.y<0. && leaf>.3){n=-n;}
       rough=.73;
     }
+    if(kind==21.){
+      n=normalize(n+.38*seaNormal(p.xz,t));
+      let rim=pow(1.-abs(dot(eye,n)),3.);
+      base=mix(vec3f(.012,.21,.23),vec3f(.032,.45,.47),rim);
+      alpha=.67+.23*rim;
+    }
     let diffuse=max(.0,dot(n,l));
     let amb=mix(vec3f(.107,.093,.088),vec3f(.32,.429,.57),.5+.5*n.y);
     let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));
     let refl=mix(vec3f(.036),base,metallic);
     rgb=base*(.042+amb*day+sun*diffuse*lit)*(1.-metallic*.56)+refl*(shine*sun*lit*(2.8-rough*2.)+metallic*air(reflect(-eye,n))*.52)+base*v.mat.w;
+    if(kind==20.){
+      let sky=smoothstep(.061,.175,v.tint.r);
+      rgb=mix(base*vec3f(.123,.146,.185),rgb,sky);
+    }
     if(kind==11.||kind==12.){rgb+=base*sun*.35*pow(max(0.,dot(-eye,l)),2.)*lit;}
     for(var i=0;i<8;i++){
       let lamp=f.lamps[i*2];if(lamp.w<=0.){break;}
@@ -602,7 +612,8 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     let ray=pow(.5+.5*cos(a.x+sin(a.y*1.47+t)+t)*cos(a.y+sin(a.x+t*.39)),5.)*2.4;
     let ambient=exp(-min(200.,f.lens.z)*.014);
     rgb*=vec3f(.42,.9,1.)*(.66+.42*ray)*ambient;
-    if(f.beam.w>0.&&dist<145.){
+  }
+  if(f.beam.w>0.&&dist<145.){
       let across=normalize(cross(f.axis.xyz,vec3f(0.,1.,0.)));
       for(var i=-1;i<=1;i+=2){
         let delta=f.beam.xyz+across*(1.68*f32(i))-p;
@@ -612,6 +623,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
         rgb+=base*vec3f(.85,1.36,1.58)*lamp*(.33+.67*abs(dot(n,delta/r)));
       }
     }
+  if(f.flags.z>0.){
     rgb=immerse(-eye,dist,rgb);
   }else{
     var mist=select(fog,1.-exp(-dist*.00053),f.flags.w==2.);

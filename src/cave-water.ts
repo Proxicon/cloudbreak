@@ -86,8 +86,23 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
       if(empty&&source[i]<=beds[i])continue
       if(parent[i]<0){parent[i]=i;active[count++]=i}
       if(empty)continue
+      const front=h
       for(const j of neighbors[i]){
-        if(h<=list[j][1]*4+eps)continue
+        if(front<=list[j][1]*4+eps)continue
+        if(parent[j]<0){parent[j]=j;active[count++]=j}
+        // Only equalize through a face submerged on both sides.
+        // A dry sill feeds a waterfall, not a pressurized connection.
+        if(exchange&&list[j][1]===list[i][1]&&list[j][3]<=list[j][1]*4+eps)continue
+        const a=root(i),b=root(j)
+        if(a!==b)parent[a]=b
+      }
+    }
+    // Gravity connects the whole fall to its landing cell. A stream
+    // crosses an empty shaft without leaving one floating pool per step.
+    if(exchange)for(let n=0;n<count;n++){
+      const i=active[n]
+      for(const j of neighbors[i]){
+        if(list[j][1]>=list[i][1])continue
         if(parent[j]<0){parent[j]=j;active[count++]=j}
         const a=root(i),b=root(j)
         if(a!==b)parent[a]=b
@@ -99,8 +114,25 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
       if(!groups.has(r))groups.set(r,[])
       groups.get(r)!.push(i)
     }
+    const spill=new Map<number,number>()
+    if(exchange){
+      // At most four horizontal faces can feed a cell. Bound the debit
+      // by the depth *above that face*, and the credit by its free space.
+      for(let n=0;n<count;n++){
+        const i=active[n],a=root(i),floor=list[i][1]*4,h=list[i][3]
+        if(h<=floor)continue
+        for(const j of neighbors[i]){
+          if(list[j][1]!==list[i][1]||parent[j]<0)continue
+          const b=root(j)
+          if(a===b||list[j][3]>floor+eps)continue
+          const q=Math.min(.65,(h-floor)*.2)
+          spill.set(a,(spill.get(a)??0)-q)
+          spill.set(b,(spill.get(b)??0)+q)
+        }
+      }
+    }
     settled=true
-    for(const ids of groups.values()){
+    for(const [id,ids] of groups){
       let volume=0,head=dry,inlets=0,drain=Infinity,vents=0
       const levels=new Map<number,number>()
       for(const i of ids){
@@ -110,6 +142,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
         if(source[i]>Math.max(beds[i],floor)){head=Math.max(head,source[i]);inlets++}
         if(outlets.has(i)&&h>Math.max(beds[i],source[i])+eps){drain=Math.min(drain,Math.max(beds[i],source[i]));vents++}
       }
+      volume+=spill.get(id)??0
       const capacity=(top:number)=>{
         let sum=0
         for(const [floor,count] of levels)sum+=count*Math.max(0,Math.min(4,top-floor))
@@ -118,12 +151,18 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
       // A submerged opening admits up to 28.8 m³ per tick. Exposed
       // openings drain down to their sill. A sealed pocket retains its water.
       if(exchange&&(inlets||vents)){
+        // Use each sill's own head. Alternating a full 1.8 m debit and
+        // credit through a shallow mouth made whole pools flash dry.
+        // A surface cell and a cave column each have 16 m² of storage.
         const ceiling=inlets?capacity(head):0,minimum=vents?capacity(drain):Infinity
         for(const i of ids){
           if(!outlets.has(i))continue
           const [x,y,z]=list[i],sill=Math.max(beds[i],y*4)
-          const q=source[i]>sill&&volume<ceiling?Math.min(1.8,ceiling-volume):
-            volume>minimum&&Math.max(source[i],sill)<=drain?Math.max(-1.8,minimum-volume):0
+          const inside=Math.max(list[i][3],y*4)
+          const diff=Math.max(sill,source[i])-Math.max(sill,inside)
+          const q=source[i]>sill&&diff>eps&&volume<ceiling?
+            Math.min(1.8,.36*(source[i]-inside),.48*(source[i]-sill),ceiling-volume):
+            diff< -eps&&volume>minimum?Math.max(-1.8,.36*diff,minimum-volume):0
           if(q)volume+=exchange(x*4+2,z*4+2,q*16)/16
         }
       }else{
@@ -137,7 +176,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
         surface=floor+Math.min(4,volume/count)
         volume-=4*count
       }
-      if(surface!==dry&&head>surface&&pressurized)surface=Math.min(head,drain)
+      if(surface!==dry&&head>surface&&pressurized)surface=Math.max(surface,Math.min(head,drain))
       for(const i of ids){
         const c=list[i],next=surface>c[1]*4+eps?surface:dry
         if(Math.abs(next-c[3])>eps){c[3]=next;settled=false}

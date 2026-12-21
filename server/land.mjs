@@ -1,3 +1,4 @@
+import {Support} from './support.mjs'
 import {floodRooms} from '../src/modules.ts'
 import {bore,passage,voidKey} from '../src/excavation.ts'
 import {network,cellId} from '../src/cave-water.ts'
@@ -11,6 +12,7 @@ import {newSea,route,level,breach} from '../src/tides.ts'
 import {homeRegion} from '../src/globe.ts'
 import {amplitude,crest} from '../src/swell.ts'
 
+const unlimited=(_x,_z,volume)=>volume
 export function planet(id,seed){
   return {id,seed,changes:[],buildings:[],ice:freshIce(),revision:0,hydro:id===0?newSea().hydro:undefined}
 }
@@ -22,7 +24,13 @@ export class Land {
     this.waterTick=0
     this.wetRevision=0
     this.cells=new Map()
-    for(const c of record.caves||[])this.cells.set(cellId(...c),c)
+    this.support=new Support(this.terrain)
+    this.falls=[]
+    for(const c of record.caves||[]){
+      this.cells.set(cellId(...c),c)
+      this.support.record(c)
+    }
+    if(this.cells.size)this.collapse()
     this.spills=[]
     if(record.id===0){
       this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
@@ -49,7 +57,7 @@ export class Land {
     }
     if(this.waterTick++%2===0&&this.cells.size){
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[])
-      if(this.graph.tick((x,z)=>this.water(x,z),this.flow?.exchange))this.wetRevision++
+      if(this.graph.tick((x,z)=>this.water(x,z),this.flow?.exchange??unlimited))this.wetRevision++
     }
   }
   snapshot(){
@@ -62,16 +70,33 @@ export class Land {
   solid(x,y,z){return y<=this.terrain.height(x,z)&&!this.cells.has(voidKey(x,y,z))}
   drill(b){
     const dir={x:-Math.cos(b.pitch)*Math.sin(b.yaw),y:Math.sin(b.pitch),z:-Math.cos(b.pitch)*Math.cos(b.yaw)}
-    const add=bore(this.terrain,this.cells,b,dir,b.source==='Kestrel'||b.power>=30)
-    if(!add.length||this.cells.size+add.length>60000)return false
+    const add=bore(this.terrain,this.cells,b,dir,b.power)
+    if(!add.length)return false
+    if(this.cells.size+add.length>240000){this.full=true;return false}
+    this.append(add)
+    this.collapse(add)
+    return true
+  }
+  collapse(add,impact){
+    const {cells,falls}=this.support.loose(add,impact)
+    if(!cells.length)return
+    this.append(cells)
+    if(add||impact){
+      for(const f of falls){
+        f.bottom=this.passage(f.x,f.y,f.z)?.bottom??f.y
+        if(f.bottom<f.y)this.falls.push(f)
+      }
+    }
+  }
+  append(add){
     const list=this.p.caves??=[]
     for(const c of add){
       list.push(c)
       this.cells.set(cellId(...c),c)
+      this.support.record(c)
       this.graph?.append(c)
     }
     this.p.revision++
-    return true
   }
   floor(x,z){return Math.max(this.terrain.height(x,z),iceTop(this.terrain,this.p.ice,x,z))}
   water(x,z){
@@ -99,6 +124,7 @@ export class Land {
     for(const m of p.modules||[])if(Math.hypot(m.x-x,m.z-z,m.y-impact)<radius)m.hp=0
     this.terrain.deform(x,z,radius,depth)
     this.graph=undefined
+    if(this.cells.size)this.collapse(null,{x,z,radius})
     this.streams?.edit(x,z,radius)
     if(this.flow&&homeRegion(x,z))this.flow.breach(x,z,radius,old)
     p.changes.push({x,z,radius,depth})

@@ -15,7 +15,7 @@ export function dive(scene,world,renderer){
   return (camera,sub,pos,direction,level)=>{
     const depth=Math.max(0,level-camera.position.y)
     beam.on=!!sub&&sub.lamps!==false
-    beam.origin.copy(pos);beam.origin.y+=1.1
+    beam.origin.copy(pos);beam.origin.y+=sub?.height??1.1
     if(sub){
       const a=sub.lightPitch??0,c=Math.cos(a)
       beam.direction.set(-Math.sin(sub.yaw)*c,Math.sin(a),-Math.cos(sub.yaw)*c)
