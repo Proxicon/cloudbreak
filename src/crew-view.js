@@ -1,3 +1,4 @@
+import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
 import {hourAt} from './sky-clock.js'
 import {unpackCaves} from '../server/cave-runs.mjs'
@@ -85,7 +86,7 @@ export async function createView(settings={},send,notify){
       size:b.size||.82,radius:b.power,depth:b.depth||0,arc:b.arc}
     bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:b.ice}:undefined)
   }
-  const display=radar(world),panelView=instruments(scene,camera)
+  const display=radar(world),panelView=instruments(scene,camera),kestrelView=kestrelPanel(renderer.domElement)
   let inside=true
   const sea=newSea(),dock=harbour(scene,world,()=>{})
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
@@ -206,13 +207,15 @@ export async function createView(settings={},send,notify){
       o.visible=!!item
       if(item)o.position.copy(item)
     }
+    const seconds=state?(f.tick-state.tick)/20:0
     state=f;me=player;display(f,me,map);received=performance.now()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
       const dest=point(q),old=moving.get(q.id),distance=old?.pos.distanceTo(dest)??0
       const seat=q.seat&&f.fleet.find(v=>v.id===q.seat)
       const fast=(seat||q).kind==='Kestrel'
       const from=distance>(fast?365:42)&&!q.task&&!seat?.task?dest:old?.pos||dest
-      moving.set(q.id,{from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
+      const speed=q.kind==='Kestrel'&&old&&seconds>0&&from!==dest?dest.distanceTo(old.dest)/seconds:old?.speed||0
+      moving.set(q.id,{speed,from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
     }
     audio.sample(f,player)
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
@@ -322,7 +325,8 @@ export async function createView(settings={},send,notify){
       if(!clear&&inside)look.copy(camera.position).add(direction)
     }
     camera.lookAt(look);camera.updateMatrixWorld()
-    panelView(inside&&!!crew&&!sight,crew?.kind==='Bubble',t,crew?.velocity||0,pos.y,ship?-1:0)
+    panelView(inside&&!!crew&&!sight&&!ship,crew?.kind==='Bubble',t,crew?.velocity||0,pos.y,0)
+    kestrelView(inside&&ship,ship?moving.get(crew.id).speed:0,pos.y)
     renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
     const level=world.caves.level(camera.position.x,camera.position.y,camera.position.z),wet=level>camera.position.y
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)

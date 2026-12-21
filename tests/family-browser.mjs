@@ -236,8 +236,13 @@ try{
     await a.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Pilot'))
     await a.keyboard.press('k')
     await a.waitForFunction(()=>document.querySelector('canvas').dataset.view==='cabin')
+    await a.waitForSelector('#kestrel-panel:not([hidden])')
+    const gauges=a.locator('#kestrel-panel .digits')
+    assert.equal(await gauges.count(),2)
+    assert.ok((await gauges.allTextContents()).every(v=>/^-?\d+$/.test(v)))
     await snapshot(a,'cabin')
     await a.keyboard.press('k')
+    await a.waitForSelector('#kestrel-panel',{state:'hidden'})
     // Stage the hover above a dry patch outside the blast area.
     Object.assign(ship,{x:5,z:134,y:31,yaw:0})
     server.game.carry(ship)

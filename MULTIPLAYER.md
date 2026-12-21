@@ -13,6 +13,7 @@
 
 - Press **~** or the backtick key, or click **Sky** with the cursor released. Anyone can pick Dawn, Day, Dusk or Night, pause or restart the clock, choose a one, two or four hour cycle, and change wind. Everyone on that planet sees the change. **Resume** closes the panel. It leaves a paused sun in place.
 - The default two-hour cycle has about 90 minutes of daylight. Wind changes foliage and ambience. It does not push vehicles. Hangar lighting has independent power.
+- **K** switches between chase view and the Kestrel cockpit. The left gauge reads speed in metres per second and the right shows signed altitude in metres. Both stay at screen resolution even when the world renderer reduces detail.
 - In a Kestrel, hold **Space** to climb and **Q** to descend. Open-air travel accelerates automatically and slows near the ground and Meridian. **F** toggles mouse-steered cruise. Brief control gaps level the craft. Longer stalls pause travel until fresh input. Menus and disconnects switch to hover.
 - **E** from an airborne Kestrel or walking off the Meridian starts a skydive. **WASD** steers, **C** changes views and **J** can engage the jetpack. Landing and water entry are automatic. Reduce flashes hides wind trails.
 

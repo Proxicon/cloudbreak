@@ -106,3 +106,11 @@ canvas:focus{outline:none}
 #sky-shared{font-size:14px;color:#b1ccd8;margin-bottom:6px}
 #logbook:has(#sky-controls:not([hidden]))::backdrop{background:#03111d42}
 @media(max-width:480px){#logbook{padding:15px}#sky-controls button{font-size:13px}}
+
+#kestrel-panel{pointer-events:none;position:fixed;inset:0;overflow:hidden;z-index:1}
+#kestrel-panel svg{position:absolute;display:block;left:0;bottom:0}
+#kestrel-panel .right{right:0;left:auto}
+#kestrel-panel .spar{overflow:visible;height:100%;width:min(13vw,22vh)}
+#kestrel-panel .spar.right{transform:scaleX(-1)}
+#kestrel-panel .console{width:min(32vw,48vh);text-anchor:middle;font-family:Consolas,monospace}
+@media(max-width:850px),(max-height:600px){#kestrel-panel .console{width:min(42vw,56vh)}#kestrel-panel:not([hidden])~#hud #sky-button{right:24px;bottom:130px}}
