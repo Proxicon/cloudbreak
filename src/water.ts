@@ -218,7 +218,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
     else worker?.postMessage({ type: 'wake', x, z, yaw, amount });
   }
   return {
-    exchange(x:number,z:number,request:number){
+    exchange(x:number,z:number,request:number,head?:number){
       if(!request||!home||Math.abs(x)>9216||Math.abs(z)>8448)return request
       // A coupled basin must have one writer. Take over its last committed
       // worker packet before the first finite exchange, then step it locally.
@@ -228,7 +228,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
         if(i===cells.length&&request>=0)return request
         fallback()
       }
-      const amount=local!.exchange(x,z,request)
+      const amount=local!.exchange(x,z,request,head)
       if(amount)dirtyVolume=true
       return amount
     },

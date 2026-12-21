@@ -2,7 +2,7 @@ import type {Module} from './habitat'
 import type {TerrainData} from './terrain-data'
 import type {VoidCell} from './caverns'
 
-export type Exchange=(x:number,z:number,request:number)=>number
+export type Exchange=(x:number,z:number,request:number,head?:number)=>number
 const dry=-10000, eps=1e-7
 const dirs=[[0,-1],[-1,0],[0,1],[1,0]]
 // Save coordinates are integer cell indices in (-80000,80000). This
@@ -206,7 +206,10 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
           const q=source[i]>sill&&diff>eps&&volume<ceiling?
             Math.min(1.8,.36*(source[i]-inside),.48*diff,ceiling-volume):
             diff< -eps&&volume>minimum?Math.max(-1.8,.36*diff,minimum-volume):0
-          if(q)volume+=exchange(x*4+2,z*4+2,q*16)/16
+          // Stacked openings sample the same surface before any debit.
+          // Bound repeated exchanges against the live column, including
+          // its actual vertex height on a steep cut.
+          if(q)volume+=exchange(x*4+2,z*4+2,q*16,q>0?source[i]-q:inside)/16
         }
       }else{
         if(inlets)volume=Math.max(volume,Math.min(volume+1.8*inlets,capacity(head)))

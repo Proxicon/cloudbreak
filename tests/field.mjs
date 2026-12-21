@@ -306,3 +306,32 @@ console.log('river inlet, shaft, drain, cross-patch weld and curved plunge')
   surface.dispose()
 }
 console.log('first discharge, connected sills, open shaft and moving flood front')
+
+// Several vertical openings can share the same surface slot. Their
+// simultaneous debits and credits must respect one live water column.
+{
+  const {network}=await import('../src/cave-water.ts')
+  const {basin,cell}=await import('../src/flow.ts')
+  const bed=-20,slot=cell(4,4)
+  for(const head of [.6,-3]){
+    const rows=Array.from({length:6},(_,n)=>[0,n-5,0,head])
+    const outside=head===.6?0:.6
+    const pool=basin(()=>bed,()=>false)
+    pool.restore({version:1,ticks:0,cells:[slot,outside-bed],sources:[]})
+    const graph=network(rows,{height:()=>bed},[])
+    const total=()=>rows.reduce((v,[,y,,h])=>v+Math.max(0,Math.min(4,h-y*4)),pool.levelAt(4,4)-bed)
+    const volume=total()
+    for(let t=0;t<40;t++){
+      graph.tick(pool.waterline,pool.exchange)
+      assert(Math.abs(total()-volume)<1e-6)
+      assert(pool.levelAt(4,4)<=.6+1e-6&&pool.levelAt(4,4)>=Math.min(outside,head)-1e-6)
+    }
+    assert(Math.abs(pool.levelAt(4,4)-(head+outside)/2)<.001)
+  }
+  // The sampled vertex can be uphill from the centre of a steep cut.
+  const high=basin(()=>8,()=>false),rows=[[0,0,0,2]]
+  network(rows,{height:()=>1},[]).tick(high.waterline,high.exchange)
+  assert.equal(high.wet.size,0)
+  assert.equal(rows[0][3],2)
+}
+console.log('Stacked vents share one surface and cannot discharge uphill')

@@ -299,7 +299,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
       return i===undefined||depth[i]<=0?-Infinity:floor[i]+depth[i]
     },
     // Signed cubic metres, positive from the surface into a passage.
-    exchange(x:number,z:number,request:number){
+    exchange(x:number,z:number,request:number,head?:number){
       const k=cell(x,z)
       let i=slots.get(k)
       if(i===undefined||depth[i]<0){
@@ -309,7 +309,14 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
         if(request>=0||Math.abs(x)>9216||Math.abs(z)>8448)return request
         i=slot(k)
         if(channels[i])return request
+        if(head!==undefined&&floor[i]>=head)return 0
         fill(i,0)
+      }
+      // A cave cannot raise a receiving surface above its own pressure
+      // head. Pumps have no such limit and omit the optional bound.
+      if(head!==undefined){
+        const available=16*(floor[i]+depth[i]-head)
+        request=request<0?Math.max(request,Math.min(0,available)):Math.min(request,Math.max(0,available))
       }
       const actual=Math.min(request,16*depth[i])
       depth[i]=Math.max(0,depth[i]-actual/16)
