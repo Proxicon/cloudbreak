@@ -200,8 +200,10 @@ try{
     await a.keyboard.press('e')
     const pilot=Object.values(server.game.s.players)[0]
     await until(()=>!pilot.seat)
-    // The pilot cannot recall an occupied ship away from a passenger.
+    // The pilot leaving advances the seat epoch. Wait for the passenger's
+    // own display to acknowledge the handover before sending another action.
     await b.bringToFront()
+    await b.waitForFunction(()=>/Take controls|Held /.test(document.querySelector('#seat').textContent))
     await b.keyboard.press('e')
     await until(()=>!Object.values(server.game.s.players)[1].seat)
     await a.bringToFront()
