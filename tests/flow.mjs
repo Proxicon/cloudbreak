@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
-const {basin,cell}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(fs.readFileSync('src/flow.ts','utf8'))).toString('base64'))
+const {basin,cell,east,south}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(fs.readFileSync('src/flow.ts','utf8'))).toString('base64'))
 let open=false
 const bed=(x,z)=>z||x<0||x>180||x===132&&!open?8:-2
 const make=()=>basin(bed,(x,z)=>x===0&&!z)
@@ -104,3 +104,45 @@ for(let n=0;n<120;n++){
 assert.deepEqual(left.snapshot(),right.snapshot())
 assert(left.wet.has(cell(136,0)))
 console.log('Transferred depth buffer, reload, terrain edit and subsequent spill parity PASS')
+
+// A 2 km U-shaped cut leaves the fast coastal strip, rounds two bends
+// and returns inland of the beach. A deeper pocket beyond the last turn
+// must keep receiving seawater. A nearby disconnected bowl must not.
+{
+ let closed=false
+ const bed=(x,z)=>{
+   if(z===3072&&closed&&x<100)return 8
+   if(x===180&&z===3320)return -80
+   if(Math.abs(x-200)<=12&&Math.abs(z-3320)<=12)return -80
+   const trench=Math.abs(x)<=4&&z>=2596&&z<=3684||
+     Math.abs(z-2600)<=4&&x>=0&&x<=200||
+     Math.abs(x-200)<=4&&z>=2596&&z<=3320
+   return trench?-36:8
+ }
+ const sea=basin(bed)
+ sea.breach(0,3684,16)
+ for(let i=0;i<480;i++)sea.step()
+ const halfway=sea.snapshot()
+ assert(sea.levelAt(0,3100)>0&&sea.levelAt(200,3320)<0)
+ const copy=basin(bed)
+ copy.restore(halfway)
+ for(let i=0;i<720;i++){sea.step();copy.step()}
+ assert.deepEqual(sea.snapshot(),copy.snapshot())
+ for(const [x,z] of [[0,3100],[0,2600],[200,2600],[200,3320]])
+   assert(Math.abs(sea.levelAt(x,z)-.6)<.01,'open cut must equalise to sea level at '+[x,z])
+ assert(!sea.wet.has(cell(180,3320)))
+ const state=sea.snapshot()
+ const volume=[...sea.wet.values()].reduce((v,d)=>v+d*16,0)
+ assert(Math.abs(volume-state.inflow+state.outflow)<1e-5)
+ // Close a flooded section during refill. Account for residual water
+ // already in the raised row, which may drain to either side.
+ copy.restore(halfway)
+ closed=true
+ copy.breach(0,3072,12)
+ const inland=()=>[...copy.wet].reduce((sum,[k,d])=>sum+(south(k)<3072||east(k)>100?d:0),0)
+ const limit=inland()+[-4,0,4].reduce((v,x)=>v+(copy.wet.get(cell(x,3072))??0),0)
+ for(let i=0;i<300;i++)copy.step()
+ assert(inland()<=limit+1e-6)
+ assert(copy.levelAt(200,3320)<0)
+ console.log('Ocean pressure through two bends, sealed pocket, closure, volume and exact restart PASS')
+}

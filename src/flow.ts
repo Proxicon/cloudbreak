@@ -145,6 +145,91 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     for(const i of incoming){fill(i,change[i]);change[i]=0}
     incoming.length=0
   }
+  // Adjacent weirs advance the wet front and drain isolated basins. Used
+  // alone, their equilibration time grows roughly as length squared. Route
+  // additional ocean discharge through the already wetted channel. A cell
+  // forwards exactly what it receives on behalf of cells farther inland.
+  const route:number[]=[], hop:number[]=[], parent:number[]=[], upstream:number[]=[]
+  const capacity:number[]=[], demand:number[]=[], fraction:number[]=[]
+  function root(i:number){
+    while(parent[i]!==i){parent[i]=parent[parent[i]];i=parent[i]}
+    return i
+  }
+  function share(i:number){
+    return demand[i]>capacity[i]?capacity[i]/demand[i]:1
+  }
+  function replenish(){
+    for(const k of sources){
+      const i=slots.get(k)! // allocated by transfer
+      if(coastalCell[i]&&depth[i]<0&&floor[i]<.6&&regional(east(k),south(k))){
+        route.push(i);hop[i]=1
+      }
+    }
+    const mouths=route.length
+    // Follow only wet shared edges. The usual weirs still have to wet a
+    // new trench before it can transmit pressure, even far below sea level.
+    // Rebuild from the current depths so a closed cut stops on the same tick.
+    for(let n=0;n<route.length;n++){
+      const i=route[n],h=n<mouths ? .6 : Math.min(.6,floor[i]+depth[i])
+      if(neighbors[4*i]===-1)link(i)
+      for(let a=4*i;a<4*i+4;a++){
+        const j=neighbors[a]
+        if(j<0||depth[j]<=0||(hop[j]&&hop[j]!==hop[i]+1))continue
+        const opening=h-Math.max(floor[i],floor[j])
+        if(opening<=0)continue
+        if(!hop[j]){
+          route.push(j);hop[j]=hop[i]+1;parent[j]=j;upstream[j]=-1
+          capacity[j]=0
+          // The diffusive delay grows quadratically. Blend in over 640 m
+          // to preserve short breach timing. Cap each rise at 1.8 m per tick.
+          const blend=Math.min(1,(hop[i]/160)**2)
+          // transfer has cleared change. Reuse it for the local demand.
+          demand[j]=change[j]=blend*Math.min(1.8,.12*Math.max(0,.6-floor[j]-depth[j]))
+        }
+        // Same free-flow limit as the ten coastal substeps, measured in
+        // metres of depth over a 4 m square.
+        const q=.41*opening*Math.sqrt(19.62*opening)*.5/4
+        capacity[j]+=q
+      }
+    }
+    // Sweep back toward the sea. Where the wet channel branches or
+    // curves, collect all parallel feeder faces before limiting discharge.
+    // parent is compressed for lookup, upstream keeps the distribution tree.
+    for(let n=route.length-1;n>=mouths;n--){
+      const i=route[n],h=Math.min(.6,floor[i]+depth[i])
+      upstream[i]=i
+      for(let a=4*i;a<4*i+4;a++){
+        const j=neighbors[a]
+        if(j<0||floor[j]>=h)continue
+        if(hop[j]===hop[i]){
+          // Adjacent lanes round a bend together only if water can
+          // cross in both directions. Visit each lateral link once.
+          if(upstream[j]===-1||floor[j]+depth[j]<=floor[i])continue
+        }else if(hop[j]!==hop[i]+1)continue
+        const r=root(j)
+        if(r===i)continue
+        parent[r]=upstream[r]=i
+        if(hop[r]===hop[i]){
+          capacity[i]+=capacity[r];demand[i]+=demand[r]
+          fraction[r]=1
+        }else{
+          demand[i]+=Math.min(capacity[r],demand[r])
+          fraction[r]=share(r)
+        }
+      }
+    }
+    let delivered=0
+    for(let n=mouths;n<route.length;n++){
+      const i=route[n]
+      if(upstream[i]===i)fraction[i]=share(i)
+      else fraction[i]*=fraction[upstream[i]]
+      const add=change[i]*fraction[i]
+      depth[i]+=add;delivered+=add;change[i]=0
+    }
+    for(let n=0;n<route.length;n++)hop[route[n]]=0
+    route.length=0
+    supplied+=delivered;inflow+=16*delivered
+  }
   function step(spills?:number[]) {
     ticks++
     // Five times real-time routing at the ocean rim, integrated in bounded
@@ -152,6 +237,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     if(coastal)for(let i=0;i<8;i++)transfer(undefined,true)
     transfer()
     transfer(spills)
+    if(coastal)replenish()
   }
   function push(x:number,z:number,yaw:number,amount:number) {
     function include(k:number) {
