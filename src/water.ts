@@ -202,7 +202,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
       }
     }
     const redraw = dirty && time >= last;
-    if(group.visible && (redraw || !dirty)) surface.draw();
+    if(group.visible && (redraw || !dirty)) surface.draw(cx,cz);
     if (group.visible && redraw) {
       dirty = false;
       last = time + (low ? .16 : .085);

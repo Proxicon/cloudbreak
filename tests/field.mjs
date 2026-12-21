@@ -148,7 +148,7 @@ console.log('open lanes and closed doors')
   const copy=structuredClone(rows)
   const water=caverns(scene,()=>({height:()=>20,seed:1}),()=>-10000,()=>[],true,skin,surface.inlets)
   water.restore(rows)
-  surface.draw()
+  surface.draw(640,0)
   const pool=scene.children.find(o=>o.name==='Flooded passages'&&o.visible)
   assert.equal(pool.material,skin)
   assert(pool.userData.flowing)
@@ -177,12 +177,12 @@ console.log('open lanes and closed doors')
   }
   assert.equal(owners(),0,'river patch yields its quad to the water in the opening')
   water.levels(rows,[0,-10000,1,-10000,2,-10000])
-  water.stream(660,0);surface.draw()
+  water.stream(660,0);surface.draw(640,0)
   assert(!pool.visible)
   assert.equal(owners(),2,'draining restores river ownership')
   assert.equal(surface.level(cell(660,0)),.6)
   surface.receive([cell(660,0),6,cell(664,0),1])
-  surface.draw()
+  surface.draw(640,0)
   let lip=false
   for(const {geometry:g} of group.children){
     const p=g.attributes.position
@@ -194,6 +194,9 @@ console.log('open lanes and closed doors')
   }
   assert(lip,'the plunge bows above its chord')
   assert.equal(surface.level(cell(660,0)),3)
+  for(let i=0;i<3;i++)surface.draw(-2048,-2048)
+  for(const {geometry:g} of group.children)for(let i=0;i<g.drawRange.count;i++)
+    assert.equal(Math.abs(g.attributes.position.getX(g.index.getX(i))%4),0,'distant drops return to the base grid')
   surface.dispose()
 }
 {

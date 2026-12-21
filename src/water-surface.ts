@@ -28,7 +28,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
   const tiles=new Uint8Array(side*side), ids=new Uint16Array(capacity)
   const vertices:Point[]=[],salt:number[]=[]
   const quads:number[]=[]
-  let expanded=false, dirty=true
+  let expanded=false, dirty=true, urgent=false
   function vertex(n:number) {
     if(ids[n])return ids[n]-1
     const x=x0+n%width*4,z=z0+Math.floor(n/width)*4
@@ -70,9 +70,15 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       .setAttribute('seabed',floor=expand(floor))
       .setIndex(index=new T.BufferAttribute(new Uint16Array(side*side*24),1))
   }
-  function update(height:(p:Point)=>number) {
-    if(!dirty)return
-    dirty=false
+  const hidden=new Uint8Array(capacity)
+  let near=false,lastX=0,lastZ=0
+  function update(height:(p:Point)=>number,cx:number,cz:number) {
+    const detail=Math.abs(x0-cx)<=128&&Math.abs(z0-cz)<=128
+    if(!dirty&&near===detail&&(!detail||!mids.size||cx===lastX&&cz===lastZ))return
+    lastX=cx;lastZ=cz
+    near=detail;dirty=false;urgent=false
+    let rebuild=expanded||mids.size>0
+    let minWet=Infinity,maxWet=-Infinity
     if(expanded){
       uv.needsUpdate=true
       expanded=false
@@ -83,7 +89,10 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       const p=vertices[i],y=height(p)
       low=Math.min(low,y);high=Math.max(high,y)
       pos.setY(i,y)
+      const mask=y<=-999?2:p.inlet?1:0
+      if(hidden[i]!==mask){hidden[i]=mask;rebuild=true}
       const bed=p.bottom??p.floor
+      if(detail&&y>=bed){minWet=Math.min(y,minWet);maxWet=Math.max(y,maxWet)}
       if(floor.getX(i)!==Math.fround(bed)){floor.setX(i,bed);floorChanged=true}
       const a=T.MathUtils.clamp((y-bed)/4,0,1)
       tint.setXYZ(i,shallow.r+(deep.r-shallow.r)*a,shallow.g+(deep.g-shallow.g)*a,shallow.b+(deep.b-shallow.b)*a)
@@ -93,7 +102,8 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
           T.MathUtils.lerp(tint.getY(i),.12+t*.38,salt[i]),T.MathUtils.lerp(tint.getZ(i),.23+t*.24,salt[i]))
       }
     }
-    let count=0,used=vertices.length,topology=false
+    const plunges=maxWet-minWet>2
+    let count=geo.drawRange.count,used=vertices.length,topology=false
     mids.clear()
     function midpoint(a:number,b:number){
       const key=Math.min(a,b)*capacity+Math.max(a,b)
@@ -101,8 +111,9 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       if(cached!==undefined)return cached
       const i=used++,ya=pos.getY(a),yb=pos.getY(b)
       mids.set(key,i)
+      const distance=Math.max(Math.abs((pos.getX(a)+pos.getX(b))/2-cx-64),Math.abs((pos.getZ(a)+pos.getZ(b))/2-cz-64))
       const bend=vertices[a].pool===undefined&&vertices[b].pool===undefined&&
-        ya>=floor.getX(a)&&yb>=floor.getX(b)?Math.min(1.6,Math.max(0,Math.abs(ya-yb)-2)*.24):0
+        ya>=floor.getX(a)&&yb>=floor.getX(b)?Math.min(1.6,Math.max(0,Math.abs(ya-yb)-2)*.24)*(1-smooth(118,188,distance)):0
       pos.setXYZ(i,(pos.getX(a)+pos.getX(b))/2,(ya+yb)/2+bend,(pos.getZ(a)+pos.getZ(b))/2)
       floor.setX(i,(floor.getX(a)+floor.getX(b))/2)
       uv.setXY(i,(uv.getX(a)+uv.getX(b))/2,(uv.getY(a)+uv.getY(b))/2)
@@ -115,10 +126,12 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       }
       count+=3
     }
+    function drop(a:number,b:number){
+      const ya=pos.getY(a),yb=pos.getY(b)
+      return Math.abs(ya-yb)>2&&ya>=floor.getX(a)&&yb>=floor.getX(b)
+    }
     function face(a:number,b:number,c:number){
-      const ya=pos.getY(a),yb=pos.getY(b),yc=pos.getY(c)
-      if(Math.max(ya,yb,yc)-Math.min(ya,yb,yc)<=2||
-         Number(ya>=floor.getX(a))+Number(yb>=floor.getX(b))+Number(yc>=floor.getX(c))<2){
+      if(!drop(a,b)&&!drop(b,c)&&!drop(c,a)){
         triangle(a,b,c)
         return
       }
@@ -127,28 +140,40 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     }
     // Draw a single owner at inlets. Retired cells must not stretch a
     // neighbouring wet triangle down to the missing-water sentinel.
-    for(let j=0;j<quads.length;j+=4){
-      const a=quads[j],b=quads[j+1],c=quads[j+2],d=quads[j+3]
-      const lo=Math.min(pos.getY(a),pos.getY(b),pos.getY(c),pos.getY(d))
-      if(vertices[a].inlet||lo<=-999)continue
-      if(Math.max(pos.getY(a),pos.getY(b),pos.getY(c),pos.getY(d))-lo>2&&
-        Number(pos.getY(a)>=floor.getX(a))+Number(pos.getY(b)>=floor.getX(b))+Number(pos.getY(c)>=floor.getX(c))+Number(pos.getY(d)>=floor.getX(d))>=2){
-        if(pos.count===capacity){
-          // Restart indexing after upgrading this patch once.
-          refine();count=0;j=-4;topology=true
-          continue
-        }
-        face(a,c,b);face(b,c,d)
-      }else{triangle(a,c,b);triangle(b,c,d)}
+    if(rebuild||plunges){
+      count=0
+      for(let j=0;j<quads.length;j+=4){
+        const a=quads[j],b=quads[j+1],c=quads[j+2],d=quads[j+3]
+        if(hidden[a]||((hidden[b]|hidden[c]|hidden[d])&2))continue
+        if(plunges&&(drop(a,b)||drop(a,c)||drop(b,c)||drop(b,d)||drop(c,d))){
+          if(pos.count===capacity){
+            // Preserve the earlier faces when the first plunge appears.
+            const prior=index.array
+            refine();index.array.set(prior);topology=true
+          }
+          face(a,c,b);face(b,c,d)
+        }else{triangle(a,c,b);triangle(b,c,d)}
+      }
+      geo.setDrawRange(0,count)
     }
-    geo.setDrawRange(0,count)
     if(topology)index.needsUpdate=true
     if(floorChanged||mids.size)floor.needsUpdate=true
     if(mids.size)uv.needsUpdate=true
     // Average the normals of adjacent faces, weighted by triangle area.
     const nn=normal.array,p=pos.array,ix=index.array
     nn.fill(0,0,used*3)
-    for(let j=0;j<count;j+=3){
+    // Keep the original paired-triangle path on the flat and distant
+    // patches. Their 4 m horizontal offsets are already known.
+    if(!mids.size)for(let j=0;j<count;j+=6){
+      const a=3*ix[j],c=3*ix[j+1],b=3*ix[j+2],d=3*ix[j+5]
+      const x1=p[a+1]-p[b+1],z1=p[a+1]-p[c+1]
+      const x2=p[c+1]-p[d+1],z2=p[b+1]-p[d+1]
+      nn[a]+=x1;nn[a+1]+=4;nn[a+2]+=z1
+      nn[b]+=x1+x2;nn[b+1]+=8;nn[b+2]+=z1+z2
+      nn[c]+=x1+x2;nn[c+1]+=8;nn[c+2]+=z1+z2
+      nn[d]+=x2;nn[d+1]+=4;nn[d+2]+=z2
+    }
+    else for(let j=0;j<count;j+=3){
       const a=3*ix[j],b=3*ix[j+1],c=3*ix[j+2]
       const u=p[b]-p[a],v=p[b+1]-p[a+1],w=p[b+2]-p[a+2]
       const i=p[c]-p[a],k=p[c+1]-p[a+1],l=p[c+2]-p[a+2]
@@ -170,7 +195,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       attr.needsUpdate=true
     }
   }
-  return {add,update,x0,z0,mark(){dirty=true},dispose(){group.remove(mesh);geo.dispose()}}
+  return {add,update,x0,z0,urgent:()=>expanded||urgent,mark(now=false){dirty=true;urgent||=now},dispose(){group.remove(mesh);geo.dispose()}}
 }
 
 export function waterSurface(group:T.Group,material:T.Material) {
@@ -226,7 +251,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   function changed(k:number){
     const x=east(k),z=south(k)
     for(let b=(z-4)>>7;b<=z>>7;b++)
-      for(let a=(x-4)>>7;a<=x>>7;a++)patches.get(cell(a*128,b*128))?.mark()
+      for(let a=(x-4)>>7;a<=x>>7;a++)patches.get(cell(a*128,b*128))?.mark(true)
   }
   const inlets:Inlets={
     start(tile){
@@ -306,12 +331,18 @@ export function waterSurface(group:T.Group,material:T.Material) {
         const p=points.get(cell(i*4,j*4))
         if(p)p.floor=land.vertex(i,j)
       }
-    for(const item of patches.values())if(Math.abs(item.x0+64-x)<r+72&&Math.abs(item.z0+64-z)<r+72)item.mark()
+    for(const item of patches.values())if(Math.abs(item.x0+64-x)<r+72&&Math.abs(item.z0+64-z)<r+72)item.mark(true)
   }
-  function draw(){
+  // Show new geometry immediately. Spread changes in already visible,
+  // distant patches over three frames instead of rebuilding a whole valley
+  // on every worker packet. The solver and near camera keep their cadence.
+  let batch=0
+  function draw(cx=0,cz=0){
+    batch=(batch+1)%3
+    let i=0
     for(const item of patches.values()){
-      // Keep dirty patches current for long sightlines in orbit.
-      item.update(height)
+      if(i++%3===batch||item.urgent()||Math.abs(item.x0-cx)<=256&&Math.abs(item.z0-cz)<=256)
+        item.update(height,cx,cz)
     }
   }
   return {init,edit,dispose,receive,draw,inlets,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
