@@ -1,18 +1,48 @@
+import {poolSurface,type Inlets} from './pool-surface'
 import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
 import * as T from 'three'
-import {key,type TerrainData} from './terrain-data'
+import {key,planet,type TerrainData} from './terrain-data'
 
 export type VoidCell=[number,number,number,number]
 const grid=(x:number)=>Math.floor(x/4)
 const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 // Empty 4 m cells, in ground-grid coordinates. The undisturbed height field
 // is the implicit solid. Store water head only for excavated cells.
-export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[],authoritative=false){
+export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[],authoritative=false,skin?:T.Material,inlets?:Inlets){
   const cells=new Map<number,VoidCell>(), columns=new Map<string,Set<number>>()
-  // A family client only receives water deltas. Avoid traversing every
-  // dry gallery each time a single basin moves.
-  const wet=new Set<VoidCell>()
+  // Rebuild only affected 64 m water patches on a family delta.
+  // A one-cell apron contributes to the shared corners of the next patch,
+  // but only the owner emits triangles and writes river inlet heights.
+  type Patch={id:number,tx:number,tz:number,rows:Set<VoidCell>,pool?:ReturnType<typeof poolSurface>}
+  const pools=new Map<number,Patch>(),dirtyPools=new Set<Patch>()
+  const solo=authoritative?undefined:poolSurface(scene,skin)
+  function touch(x:number,z:number,c?:VoidCell,visible=false){
+    for(let tz=(z-1)>>4;tz<=(z+1)>>4;tz++)for(let tx=(x-1)>>4;tx<=(x+1)>>4;tx++){
+      const id=cell(tx,0,tz)
+      let patch=pools.get(id)
+      if(!patch){
+        if(!visible)continue
+        patch={id,tx,tz,rows:new Set()}
+        pools.set(id,patch)
+      }
+      if(c){
+        if(visible)patch.rows.add(c)
+        else if(!patch.rows.delete(c))continue
+      }
+      dirtyPools.add(patch)
+    }
+  }
+  function expose(c:VoidCell,id:number){
+    const top=(c[1]+1)*4
+    touch(c[0],c[2],c,c[3]>top-4&&(c[3]<top||(cells.get(id+1)?.[3]??-Infinity)<=top))
+  }
+  function updateWet(c:VoidCell){
+    const id=cell(c[0],c[1],c[2])
+    expose(c,id)
+    const below=cells.get(id-1)
+    if(below)expose(below,id-1)
+  }
   const stone=new T.MeshStandardMaterial({color:0x756c60,vertexColors:true,roughness:.95,side:T.DoubleSide})
   stone.userData.surface=20
   // Keep independent 64 m rock sections. A new cell changes only its own
@@ -32,7 +62,10 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const [x,y,z]=c,k=key(x,z)
     if(cells.has(cell(x,y,z)))return
     cells.set(cell(x,y,z),c)
-    if(authoritative&&c[3]>y*4)wet.add(c)
+    if(authoritative){
+      if(c[3]>y*4)updateWet(c)
+      else if(dirty)touch(x,z)
+    }
     if(!columns.has(k))mark(x,z)
     const id=section(x,y,z)
     let chunk=sections.get(id)
@@ -106,40 +139,29 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     return lake(x,z)
   }
   let elapsed=0,graph:ReturnType<typeof network>|undefined,last=''
-  const pool=new T.Mesh(new T.BufferGeometry(),new T.MeshStandardMaterial({color:0x247e89,transparent:true,opacity:.72,roughness:.28,side:T.DoubleSide}))
-  pool.material.userData.surface=21
-  pool.frustumCulled=false
-  scene.add(pool)
-  function waterMesh(){
-    const points:number[]=[]
-    for(const [x,y,z,head] of authoritative?wet:cells.values()){
+  const faces:VoidCell[]=[]
+  function drawPool(pool:ReturnType<typeof poolSurface>,rows:Iterable<VoidCell>){
+    faces.length=0
+    for(const c of rows){
+      const [x,y,z,head]=c
       if(head<=y*4)continue
-      // Pressure can cross the next floor one tick before the frontier
-      // fills it. Keep the surface at the lip until that cell takes over.
       const top=(y+1)*4
-      if(head>=top&&(cells.get(cell(x,y+1,z))?.[3]??-Infinity)>top)continue
-      const i=x*4,k=z*4,ground=bed(x,z),h=Math.min(head,top)
-      // No surface at a submerged ceiling. Extend through the mouth
-      // until the actual river surface takes over, including dry banks.
-      if(h>=(y+1)*4-.001&&h<ground&&!cells.has(cell(x,y+1,z)))continue
-      if(h>=ground&&lake(i+2,k+2)>=ground)continue
-      points.push(i,h,k,i,h,k+4,i+4,h,k+4,i,h,k,i+4,h,k+4,i+4,h,k)
+      const over=cells.get(cell(x,y+1,z))
+      if(head>=top&&(over?.[3]??-Infinity)>top)continue
+      const ground=bed(x,z),h=Math.min(head,top)
+      if(h>=top-.001&&h<ground&&!over)continue
+      if(h>=ground&&lake(x*4+2,z*4+2)>=ground)continue
+      faces.push(c)
     }
-    pool.visible=points.length>0
-    if(!pool.visible)return
-    let position=pool.geometry.getAttribute('position') as T.BufferAttribute
-    if(!position||position.array.length<points.length){
-      pool.geometry.dispose()
-      pool.geometry=new T.BufferGeometry()
-      const length=18*Math.ceil(points.length/18*1.25)
-      position=new T.BufferAttribute(new Float32Array(length),3).setUsage(T.DynamicDrawUsage)
-      const normals=new Float32Array(length)
-      for(let i=1;i<length;i+=3)normals[i]=1
-      pool.geometry.setAttribute('position',position)
-      pool.geometry.setAttribute('normal',new T.BufferAttribute(normals,3))
+    pool.draw(faces,cells,inlets&&!planet(get().seed)?inlets:undefined)
+  }
+  function waterMesh(){
+    if(solo)return drawPool(solo,cells.values())
+    for(const p of dirtyPools){
+      p.pool??=poolSurface(scene,skin,p.id,p.tx,p.tz)
+      drawPool(p.pool,p.rows)
     }
-    position.set(points);position.needsUpdate=true
-    pool.geometry.setDrawRange(0,points.length/3)
+    dirtyPools.clear()
   }
   // Warm a large graph between simulation ticks. Collision and water queries
   // still use the restored cells immediately. Finish before a tick or exit.
@@ -191,6 +213,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   const pending=new Set<number>()
   let waterDirty=false
   function invalidate(x:number,z:number,r:number){
+    for(const p of pools.values())if(Math.abs(p.tx*64+32-x)<=r+40&&Math.abs(p.tz*64+32-z)<=r+40)dirtyPools.add(p)
     for(const [id,{list}] of sections){
       const [i,,j]=list[0]
       if(Math.abs(i*4-x)<=r+68&&Math.abs(j*4-z)<=r+68)pending.add(id)
@@ -341,10 +364,15 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const end=rows[i]+(heads?rows[i+1]:1),h=heads?heads[rows[i+2]]:rows[i+1]
       for(let k=rows[i];k<end;k++){
         const c=list[k],floor=c[1]*4
-        if(c[3]!==h&&(c[3]<floor+4||h<floor+4))waterDirty=true
+        const prev=c[3]
         c[3]=h
-        if(h>floor)wet.add(c)
-        else wet.delete(c)
+        if(prev===h||prev>=floor+4&&h>=floor+4)continue
+        // Only quantise visual refresh, never the pressure or a change
+        // between exposed, submerged and dry states.
+        if(authoritative&&prev>floor&&h>floor&&prev<floor+4&&h<floor+4&&
+          Math.round(prev*100)===Math.round(h*100))continue
+        waterDirty=true
+        if(authoritative)updateWet(c)
       }
     }
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
@@ -387,7 +415,9 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     },
     restore(list:VoidCell[]=[]){
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}
-      waterDirty=false;elapsed=0;sections.clear();cells.clear();wet.clear();columns.clear();tiles.clear()
+      for(const p of pools.values())p.pool?.dispose()
+      pools.clear();dirtyPools.clear()
+      waterDirty=false;elapsed=0;sections.clear();cells.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)
       pending.clear();graph=undefined;warming=undefined
       if(cells.size<8000)mesh()

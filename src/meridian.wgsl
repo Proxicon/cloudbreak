@@ -170,6 +170,20 @@ fn seaNormal(p:vec2f,t:f32)->vec3f{
   let slope=m*(.025+.054*wind.x)+s*(.019+.044*wind.y)+z*.022;
   return vec3f(slope.x,0.,slope.y);
 }
+// Adapted from the WateryJS 0.8.4 falling sheet (surface-wgsl.js).
+// Each cross-stream projection has its own material coordinate. Blend the
+// samples instead of projecting onto x+z, which collapses diagonal falls.
+fn fallGrain(chute:vec2f,lod:f32,smear:f32)->vec4f{
+  let coarse=textureSampleLevel(grainMap,swellSampler,chute*vec2f(.61,.44),lod);
+  let tongue=coarse.a-.5;
+  let slip=chute+vec2f(.13*tongue,.082*tongue+.024*(coarse.r-.5));
+  let fibre=textureSampleLevel(grainMap,swellSampler,slip*vec2f(2.74,.94),lod+.3+.35*smear).a;
+  let tear=textureSampleLevel(grainMap,swellSampler,vec2f(.84*slip.x+.29*slip.y,slip.y-.21*slip.x)*2.12,lod+.24).a;
+  let strand=textureSampleLevel(grainMap,swellSampler,slip*vec2f(6.6,2.1),lod+.78+.6*smear).a;
+  let veil=clamp(.24*tongue+.66*fibre+.34*tear,0.,1.);
+  let air=.38*veil+.22*tear+.21*tongue+.19*(strand-.44);
+  return vec4f(.42*(fibre-.5)+.22*tongue,.19*(tear-.5),air,veil);
+}
 fn rotorWash(p:vec3f)->f32{
     var foam=0.;
     // Four lift columns entrain foam on the water itself. Advect the
@@ -329,7 +343,10 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       let wake=rotorWash(p);
       return vec4f(mix(colour,vec3f(1.44,1.64,1.79)*(.08+day),wake),1.);
     }
-    let falls=kind==5. || ((kind==2.||kind==13.||kind==15.) && abs(n.y)<.58);
+    let surfaceN=n;
+    let slope=length(n.xz);
+    let rush=select((1.-coast)*smoothstep(.11,.52,slope),1.,kind==5.);
+    let falls=kind==5.;
     let q=p.xz+vec2f(.71,.95)*p.y;
     var swell=seaNormal(q,t);
     let windPatch=noise(p.xz*.009+vec2f(.012,-.015)*t);
@@ -385,13 +402,13 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     // wash edge stays in contact with the rocks and shallow sand.
     let surgeUV=p.xz+vec2f(-.26,.84)*t+currents*.59;
     let cells=textureSampleLevel(grainMap,swellSampler,surgeUV*.182+eddy.gb*.088,max(0.,lod));
-    let air=clamp(.5+1.15*(film-.46)+.6*(eddy.r-.45)+.67*(cells.a-.42),0.,1.);
-    let raft=smoothstep(.36,.78,air+.4*(spray.r-.47));
+    let entrainment=clamp(.5+1.15*(film-.46)+.6*(eddy.r-.45)+.67*(cells.a-.42),0.,1.);
+    let raft=smoothstep(.36,.78,entrainment+.4*(spray.r-.47));
     let spent=smoothstep(.1,.93,sin(phase-.88+.93*(film-.5)))*shoaling;
     let rim=(1.-smoothstep(.06,1.3,waterDepth+.46*(coastalNoise-.5)))*k;
     let white=clamp(.17*crest*k+breaker*(.37*lace+.62*raft)+
       runup*k*(lace*.37+.15*streaks)+lip*(.44+.53*raft)+spent*raft*.34+rim*raft*.48,0.,.98);
-    var foam=mix(k*(crest*.18+select(0.,.48*lace*(1.-smoothstep(.02,.46,waterDepth)),mountain||kind==15.)),white,coast);
+    var foam=mix(k*(crest*.18+select(0.,.14*lace*(1.-smoothstep(.02,.46,waterDepth)),mountain||kind==15.)),white,coast);
     foam=max(foam,offshore*smoothstep(.66,.85,coastalNoise+.31*(film-.5))*lace*streaks*.72);
     foam=max(foam,rotorWash(p));
     // Broad sky response and small sun flashes through the capillary waves.
@@ -403,6 +420,10 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     let lightScale=(.1+.9*fineScale)*(.48+.64*windPatch);
     let through=1.-coast*shoaling*.27*smoothstep(.36,.93,ride)*grazing;
     rgb=mix(water*(.09+day*.81)*(.44+.56*lit)*through,diffuseSky,fres*.86)+sun*((spark+glint+glitter)*lightScale+glints*k)*lit;
+    if(!ocean){
+      // Keep reflected flashes local and retain detail on shallow rock.
+      rgb=rgb/(1.+.64*rgb);
+    }
     rgb=mix(rgb,vec3f(1.52,1.67,1.76)*(.065+day)*(.57+.43*lit),foam);
     if(deepMix>0.){
       let foamLight=vec3f(1.44,1.64,1.79)*(.08+day);
@@ -423,11 +444,12 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       let bedLight=textureLoad(background,sampleUV,0).rgb;
       let penetration=exp(-vec3f(.39,.155,.105)*column);
       let caustic=pow(max(0.,1.-abs(eddy.g-spray.b)*5.),3.)*.37;
-      let transmission=bedLight*(.97+caustic*day);
+      let transmission=mix(bedLight*(.97+caustic*day),rgb,(1.-coast)*(.58+.24*film));
       // Opaque geometry gives an instantaneous contact contour for stones,
       // freshly excavated shores and hulls as the swash rises or drains.
       let edgeband=(1.-smoothstep(.0,1.28,column))*(1.-smoothstep(90.,330.,dist));
-      let laceContact=edgeband*smoothstep(.27,.76,spray.r+.33*eddy.g+.18*sin(column*22.-4.*t));
+      let contact=smoothstep(.42,.86,.58*spray.r+.32*eddy.g+.33*cells.a+.11*sin(column*11.-2.*t));
+      let laceContact=edgeband*contact*mix(.05,1.,coast);
       let optics=mix(mix(rgb,transmission,penetration*(1.-fres)*(1.-foam)*.94),vec3f(1.32,1.49,1.56)*(.06+day),laceContact*.86);
       let mir=clamp(pix+vec2i(warpUV.x*2,-max(1,i32(column*9.))+warpUV.y),vec2i(0),limit);
       let reflected=textureLoad(background,mir,0).rgb;
@@ -437,12 +459,40 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       rgb=mix(rgb,mix(optics,reflected,reflectivity),useCoast);
       alpha=mix(1.,alpha,smoothstep(540.,680.,dist));
     }
-    if(falls){
-      let streak=vec2f((p.x+p.z)*.72,p.y*.121+t*1.61);
-      let stream=.47*fbm(streak)+.36*fbm(streak*vec2f(4.36,1.63)+film*.84)+.17*spray.r;
-      let frosty=smoothstep(.367,.704,stream);
-      rgb=mix(vec3f(.036,.37,.415),vec3f(1.51,1.82,1.91),frosty)*(.1+day)*(.49+.51*lit);
-      alpha=.58+frosty*.37;
+    if(rush>.002 && dist<1100.){
+      let across=normalize(surfaceN.xz+vec2f(.0001));
+      let tangent=vec3f(across.y,0.,-across.x);
+      let speed=select(.65,1.,falls);
+      let age=select(-p.y*.089,v.uv.y,falls);
+      let travel=age-speed*t;
+      let level=max(0.,log2(max(2.2,dist*.116)));
+      let wind=fbm(q*.36+vec2f(.14*travel,travel))-.5;
+      let trail=vec2f(.084*wind,.08*wind);
+      let shear=smoothstep(.13,.78,slope);
+      let alongX=fallGrain(vec2f(.09*p.x,travel)+trail,level,shear);
+      let alongZ=fallGrain(vec2f(.09*p.z,travel)+trail,level,shear);
+      let detail=mix(alongX,alongZ,across.x*across.x);
+      let ripple=(spray.gb-.5)*.14;
+      let wave=detail.xy+ripple;
+      let face=normalize(surfaceN+tangent*wave.x*1.46+cross(surfaceN,tangent)*wave.y*1.4);
+      let scatter=pow(1.-min(1.,abs(dot(eye,face))),3.);
+      let light=pow(max(0.,dot(face,halfV)),78.);
+      // Keep clear tongues between the bubble trails. At the toe, advect
+      // the broken foam across the pool rather than stretching it at y=0.
+      let tongues=fbm(q*.17+vec2f(.31*travel,.64*travel));
+      let damping=smoothstep(.19,.60,slope);
+      let entrained=.035+.19*shear+.74*wind+.2*detail.w+.85*(tongues-.43);
+      let aeration=smoothstep(.24,.82,.54*entrained+mix(.8*spray.r,detail.z,damping));
+      let bubbles=smoothstep(.32,.76,spray.a*.34+cells.a*.41+detail.w*.47);
+      let glaze=air(reflect(-eye,face))*(.17+.31*scatter);
+      let glass=mix(rgb,vec3f(.016,.20,.24)*(.08+day),.55)+glaze+sun*light*.31;
+      let veil=mix(vec3f(.16,.46,.49),vec3f(1.04,1.30,1.37),.22+.78*bubbles);
+      let frothLight=veil*(.09+.91*day)*(.59+.41*lit);
+      let rolling=smoothstep(.09,.36,slope)*(1.-smoothstep(.41,.78,slope));
+      let breakers=smoothstep(.36,.83,.46*film+.38*spray.r+.31*detail.w+.21*wind);
+      let sheet=mix(mix(rgb,glass,damping),frothLight,max(aeration,rolling*breakers*.68));
+      rgb=mix(rgb,sheet,rush*(1.-smoothstep(750.,1100.,dist)));
+      if(falls){alpha=.48+.49*aeration;}
     }
   }else if(kind!=3.){
     if(kind==18.){
@@ -583,12 +633,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       if(n.y<0. && leaf>.3){n=-n;}
       rough=.73;
     }
-    if(kind==21.){
-      n=normalize(n+.38*seaNormal(p.xz,t));
-      let rim=pow(1.-abs(dot(eye,n)),3.);
-      base=mix(vec3f(.012,.21,.23),vec3f(.032,.45,.47),rim);
-      alpha=.67+.23*rim;
-    }
+
     let diffuse=max(.0,dot(n,l));
     let amb=mix(vec3f(.107,.093,.088),vec3f(.32,.429,.57),.5+.5*n.y);
     let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));

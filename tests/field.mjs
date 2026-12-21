@@ -135,3 +135,98 @@ console.log('open lanes and closed doors')
   }
   console.log('shallow connections and continuous water surface across layer changes')
 }
+
+// A river entering an opened bank has one moving surface, even across
+// pressure layers. The visual weld must leave authoritative heads alone.
+{
+  const {waterSurface}=await import('../src/water-surface.ts')
+  const {cell}=await import('../src/flow.ts')
+  const group=new T.Group(),scene=new T.Scene(),skin=new T.MeshStandardMaterial()
+  const surface=waterSurface(group,skin)
+  surface.init({vertex:()=>-3})
+  const rows=[[165,0,0,.2],[166,0,0,.4],[166,-2,0,-5]]
+  const copy=structuredClone(rows)
+  const water=caverns(scene,()=>({height:()=>20,seed:1}),()=>-10000,()=>[],true,skin,surface.inlets)
+  water.restore(rows)
+  surface.draw()
+  const pool=scene.children.find(o=>o.name==='Flooded passages'&&o.visible)
+  assert.equal(pool.material,skin)
+  assert(pool.userData.flowing)
+  const {index,attributes,drawRange}=pool.geometry
+  assert.equal(drawRange.count,18)
+  assert.equal(new Set(index.array.slice(0,18)).size,10,'two shared corners, isolated lower passage')
+  assert.equal(index.getX(2),index.getX(6))
+  assert.equal(index.getX(5),index.getX(7))
+  assert(Math.abs(attributes.position.getY(0)-.6)<1e-5)
+  assert(attributes.normal.getY(0)>.99)
+  assert.deepEqual(rows,copy)
+  function owners(){
+    let n=0
+    for(const {geometry:g} of group.children){
+      const p=g.attributes.position
+      for(let i=0;i<g.drawRange.count;i+=3){
+        let x=0,z=0
+        for(let j=i;j<i+3;j++){
+          const v=g.index.getX(j)
+          x+=p.getX(v);z+=p.getZ(v)
+        }
+        if(x>660*3&&x<664*3&&z>0&&z<12)n++
+      }
+    }
+    return n
+  }
+  assert.equal(owners(),0,'river patch yields its quad to the water in the opening')
+  water.levels(rows,[0,-10000,1,-10000,2,-10000])
+  water.stream(660,0);surface.draw()
+  assert(!pool.visible)
+  assert.equal(owners(),2,'draining restores river ownership')
+  assert.equal(surface.level(cell(660,0)),.6)
+  surface.receive([cell(660,0),6,cell(664,0),1])
+  surface.draw()
+  let lip=false
+  for(const {geometry:g} of group.children){
+    const p=g.attributes.position
+    for(let j=0;j<g.drawRange.count;j++){
+      const i=g.index.getX(j)
+      assert(p.getY(i)>-999&&Number.isFinite(g.attributes.normal.getY(i)))
+      if(p.getX(i)===662&&p.getZ(i)===0&&p.getY(i)>.5)lip=true
+    }
+  }
+  assert(lip,'the plunge bows above its chord')
+  assert.equal(surface.level(cell(660,0)),3)
+  surface.dispose()
+}
+{
+  for(const reversed of [true,false]){
+    const rows=[[0,-1,0,-1],[0,0,0,-10000],[1,0,0,.17]]
+    if(reversed)rows.reverse()
+    const scene=new T.Scene(),water=caverns(scene,()=>({height:()=>20}),()=>-10000,()=>[],true)
+    water.restore(rows)
+    const g=scene.children.find(o=>o.name==='Flooded passages'&&o.visible).geometry
+    assert.equal(new Set(g.index.array.slice(0,g.drawRange.count)).size,6,'open lip stays joined in either insertion order')
+    water.levels(rows,[1,.1])
+    water.stream(0,0)
+    assert.equal(g.drawRange.count,18,'an air gap still exposes the lower surface')
+    water.levels(rows,[reversed?2:0,.1])
+    water.stream(0,0)
+    assert.equal(g.drawRange.count,12,'submerged bottom faces retire')
+  }
+}
+{
+  const rows=[[-1,0,0,1],[0,0,0,2],[48,0,0,3]]
+  const scene=new T.Scene(),water=caverns(scene,()=>({height:()=>20}),()=>-10000,()=>[],true)
+  water.restore(rows)
+  const pools=scene.children.filter(o=>o.name==='Flooded passages'&&o.visible).map(o=>o.geometry)
+  assert.equal(pools.length,3)
+  const shared=()=>pools.slice(0,2).map(g=>{
+    const a=g.attributes.position
+    const i=g.index.array.slice(0,g.drawRange.count).find(i=>a.getX(i)===0&&a.getZ(i)===0)
+    return a.getY(i)
+  })
+  assert.deepEqual(shared(),[1.5,1.5])
+  const version=pools[2].attributes.position.version
+  water.levels(rows,[0,2]);water.stream(0,0)
+  assert.deepEqual(shared(),[2,2])
+  assert.equal(pools[2].attributes.position.version,version,'distant pool remains on GPU')
+}
+console.log('river inlet, shaft, drain, cross-patch weld and curved plunge')

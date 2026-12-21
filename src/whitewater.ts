@@ -70,6 +70,8 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
   const lips=Array.from({length:7},(_,i)=>model.lipAt((i-3)*.54))
   const curtain=new T.BufferGeometry(),tri:number[]=[]
   const cp=new T.BufferAttribute(new Float32Array(cap*63*3),3),cc=new T.BufferAttribute(new Float32Array(cap*63*3),3)
+  const flight=new T.BufferAttribute(new Float32Array(cap*63*2),2)
+  curtain.setAttribute('uv',flight)
   for(let i=0;i<cap;i++)for(let j=0;j<8;j++)for(let k=0;k<6;k++){
     const a=i*63+j*7+k;tri.push(a,a+1,a+7,a+1,a+8,a+7)
   }
@@ -138,6 +140,7 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
               const f=a/8,p:any=model.flight(src,src.duration*f,{})
               const l=.55+3.61*f+.29*p.z,s=p.x*(.28+power*1.1)*(1-.13*f)
               const v=sheets*63+a*7+b
+              flight.setXY(v,src.x,src.duration*f)
               cp.setXYZ(v,x+dx*l-dz*s,tail+(high-tail)*p.y/src.start+.055,z+dz*l+dx*s)
               const foam=.28+.58*f+.14*Math.sin(3*b+f*8-t*6)
               cc.setXYZ(v,foam*.72,.37+foam*.58,.56+foam*.43)
@@ -162,7 +165,7 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
             z + dz * l + dx * s,
             s * 0.41 + phase * 13,
             phase * 9 + l * 0.14 + Math.max(0, l - 3.7) * 0.25 - speed * t,
-            Math.min(1, power * fade * 1.45),
+            Math.min(1, power * fade * .64),
             0.046,
           );
           if (a && b) quad(5);
@@ -185,7 +188,7 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
               iz + dz * along + dx * side,
               b * 0.16,
               age + c * 0.08,
-              Math.min(1, 2.8 * power * (1 - age) * Math.sin((b * Math.PI) / 15)),
+              Math.min(1, 1.16 * power * (1 - age) * Math.sin((b * Math.PI) / 15)),
               0.064,
             );
           }
@@ -218,7 +221,7 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
         attr.needsUpdate = true;
       }
     waterfall.visible=sheets>0
-    if(sheets){curtain.setDrawRange(0,sheets*288);cp.needsUpdate=cc.needsUpdate=true;curtain.computeVertexNormals()}
+    if(sheets){curtain.setDrawRange(0,sheets*288);flight.needsUpdate=cp.needsUpdate=cc.needsUpdate=true;curtain.computeVertexNormals()}
     drops.count = dropsUsed;
     if (dropsUsed) {
       drops.material.opacity = light * 0.83;

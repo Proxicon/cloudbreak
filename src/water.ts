@@ -245,6 +245,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
       state=saved
       rebuild()
     },
+    inlets:surface.inlets,
     spills:()=>spills,
     push,
     step,

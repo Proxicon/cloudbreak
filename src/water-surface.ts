@@ -1,24 +1,25 @@
+import {riverUV,type Inlets} from './pool-surface'
 import * as T from 'three'
 import { cell, channel, east, natural, regional, south, stride } from './flow'
 import { shore, smooth, type TerrainData } from './terrain-data'
 
-type Point = { k:number, floor:number, base:number, y:number, linked:boolean, drawn:number }
+type Point = { k:number, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, pool?:number, bottom?:number, inlet?:boolean }
 const side=32, width=side+1, capacity=width*width
 const deep=new T.Color('#125369'), shallow=new T.Color('#55afaa')
 
 // Fixed 128 m patches. Append quads only at a new wet front. A receding
 // shoreline sinks below its own terrain and can rise again in the same buffer.
 function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:number,z0:number) {
-  const geo=new T.BufferGeometry()
+  let geo=new T.BufferGeometry()
   geo.setDrawRange(0,0)
   // WebGPU uploads DynamicDrawUsage every frame. Use explicit needsUpdate on changes.
-  const pos=new T.BufferAttribute(new Float32Array(3*capacity),3)
-  const tint=new T.BufferAttribute(new Float32Array(3*capacity),3)
-  const normal=new T.BufferAttribute(new Float32Array(3*capacity),3)
-  const uv=new T.BufferAttribute(new Float32Array(2*capacity),2)
-  const floor=new T.BufferAttribute(new Float32Array(capacity),1)
+  let pos=new T.BufferAttribute(new Float32Array(3*capacity),3)
+  let tint=new T.BufferAttribute(new Float32Array(3*capacity),3)
+  let normal=new T.BufferAttribute(new Float32Array(3*capacity),3)
+  let uv=new T.BufferAttribute(new Float32Array(2*capacity),2)
+  let floor=new T.BufferAttribute(new Float32Array(capacity),1)
   geo.setAttribute('seabed',floor)
-  const index=new T.BufferAttribute(new Uint16Array(side*side*6),1)
+  let index=new T.BufferAttribute(new Uint16Array(side*side*6),1)
   geo.setAttribute('position',pos).setAttribute('normal',normal).setAttribute('uv',uv).setAttribute('color',tint).setIndex(index)
   const mesh=new T.Mesh(geo,material)
   mesh.userData.flowing=true
@@ -26,7 +27,8 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
   group.add(mesh)
   const tiles=new Uint8Array(side*side), ids=new Uint16Array(capacity)
   const vertices:Point[]=[],salt:number[]=[]
-  let count=0, expanded=false, dirty=true
+  const quads:number[]=[]
+  let expanded=false, dirty=true
   function vertex(n:number) {
     if(ids[n])return ids[n]-1
     const x=x0+n%width*4,z=z0+Math.floor(n/width)*4
@@ -35,8 +37,8 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     pos.setXYZ(i,x,0,z)
     const coast=z<3200?0:smooth(-168,-34,z-shore(x))
     salt[i]=coast
-    uv.setXY(i,T.MathUtils.lerp((x+.8*Math.sin(z*.09))/40,x/48,coast),
-      T.MathUtils.lerp((z+.46*Math.sin(x*.072+z*.15))/46,z/50,coast))
+    const [u,v]=riverUV(x,z)
+    uv.setXY(i,T.MathUtils.lerp(u,x/48,coast),T.MathUtils.lerp(v,z/50,coast))
     return i
   }
   function add(x:number,z:number) {
@@ -47,17 +49,32 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     if(tiles[k])return
     tiles[k]=1
     const n=u+width*v,a=vertex(n),b=vertex(n+1),c=vertex(n+width),d=vertex(n+width+1)
-    index.setXYZ(count,a,c,b)
-    index.setXYZ(count+3,b,c,d)
-    count+=6
+    quads.push(a,b,c,d)
     expanded=dirty=true
+  }
+  // Add a half-flight sample to fast drops. The ballistic midpoint is
+  // above a straight chord. Identical edge rules keep patch borders closed.
+  // Only patches containing a plunge ever need the finer buffers.
+  const mids=new Map<number,number>()
+  function refine(){
+    if(pos.count>capacity)return
+    const expand=(a:T.BufferAttribute)=>{
+      const out=new T.BufferAttribute(new Float32Array(4*capacity*a.itemSize),a.itemSize)
+      out.array.set(a.array)
+      return out
+    }
+    geo.dispose()
+    geo=mesh.geometry=new T.BufferGeometry()
+      .setAttribute('position',pos=expand(pos)).setAttribute('normal',normal=expand(normal))
+      .setAttribute('color',tint=expand(tint)).setAttribute('uv',uv=expand(uv))
+      .setAttribute('seabed',floor=expand(floor))
+      .setIndex(index=new T.BufferAttribute(new Uint16Array(side*side*24),1))
   }
   function update(height:(p:Point)=>number) {
     if(!dirty)return
     dirty=false
     if(expanded){
-      geo.setDrawRange(0,count)
-      uv.needsUpdate=index.needsUpdate=true
+      uv.needsUpdate=true
       expanded=false
     }
     let floorChanged=false
@@ -66,8 +83,9 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       const p=vertices[i],y=height(p)
       low=Math.min(low,y);high=Math.max(high,y)
       pos.setY(i,y)
-      if(floor.getX(i)!==Math.fround(p.floor)){floor.setX(i,p.floor);floorChanged=true}
-      const a=T.MathUtils.clamp((y-p.floor)/4,0,1)
+      const bed=p.bottom??p.floor
+      if(floor.getX(i)!==Math.fround(bed)){floor.setX(i,bed);floorChanged=true}
+      const a=T.MathUtils.clamp((y-bed)/4,0,1)
       tint.setXYZ(i,shallow.r+(deep.r-shallow.r)*a,shallow.g+(deep.g-shallow.g)*a,shallow.b+(deep.b-shallow.b)*a)
       if(salt[i]){
         const t=T.MathUtils.clamp(1+p.floor/31,.05,.97)
@@ -75,21 +93,72 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
           T.MathUtils.lerp(tint.getY(i),.12+t*.38,salt[i]),T.MathUtils.lerp(tint.getZ(i),.23+t*.24,salt[i]))
       }
     }
-    if(floorChanged)floor.needsUpdate=true
-    // Area-weighted normals for the two right triangles of each 4 m square.
-    const nn=normal.array,yy=pos.array,ix=index.array
-    nn.fill(0,0,vertices.length*3)
-    for(let j=0;j<count;j+=6){
-      const a=3*ix[j],c=3*ix[j+1],b=3*ix[j+2],d=3*ix[j+5]
-      const x1=yy[a+1]-yy[b+1],z1=yy[a+1]-yy[c+1]
-      const x2=yy[c+1]-yy[d+1],z2=yy[b+1]-yy[d+1]
-      nn[a]+=x1;nn[a+1]+=4;nn[a+2]+=z1
-      nn[b]+=x1+x2;nn[b+1]+=8;nn[b+2]+=z1+z2
-      nn[c]+=x1+x2;nn[c+1]+=8;nn[c+2]+=z1+z2
-      nn[d]+=x2;nn[d+1]+=4;nn[d+2]+=z2
+    let count=0,used=vertices.length,topology=false
+    mids.clear()
+    function midpoint(a:number,b:number){
+      const key=Math.min(a,b)*capacity+Math.max(a,b)
+      const cached=mids.get(key)
+      if(cached!==undefined)return cached
+      const i=used++,ya=pos.getY(a),yb=pos.getY(b)
+      mids.set(key,i)
+      const bend=vertices[a].pool===undefined&&vertices[b].pool===undefined&&
+        ya>=floor.getX(a)&&yb>=floor.getX(b)?Math.min(1.6,Math.max(0,Math.abs(ya-yb)-2)*.24):0
+      pos.setXYZ(i,(pos.getX(a)+pos.getX(b))/2,(ya+yb)/2+bend,(pos.getZ(a)+pos.getZ(b))/2)
+      floor.setX(i,(floor.getX(a)+floor.getX(b))/2)
+      uv.setXY(i,(uv.getX(a)+uv.getX(b))/2,(uv.getY(a)+uv.getY(b))/2)
+      tint.setXYZ(i,(tint.getX(a)+tint.getX(b))/2,(tint.getY(a)+tint.getY(b))/2,(tint.getZ(a)+tint.getZ(b))/2)
+      return i
     }
-    for(let i=0;i<vertices.length*3;i+=3){
-      const inv=1/Math.sqrt(nn[i]**2+nn[i+1]**2+nn[i+2]**2)
+    function triangle(a:number,b:number,c:number){
+      if(index.getX(count)!==a||index.getX(count+1)!==b||index.getX(count+2)!==c){
+        index.setXYZ(count,a,b,c);topology=true
+      }
+      count+=3
+    }
+    function face(a:number,b:number,c:number){
+      const ya=pos.getY(a),yb=pos.getY(b),yc=pos.getY(c)
+      if(Math.max(ya,yb,yc)-Math.min(ya,yb,yc)<=2||
+         Number(ya>=floor.getX(a))+Number(yb>=floor.getX(b))+Number(yc>=floor.getX(c))<2){
+        triangle(a,b,c)
+        return
+      }
+      const ab=midpoint(a,b),bc=midpoint(b,c),ca=midpoint(c,a)
+      triangle(a,ab,ca);triangle(ab,b,bc);triangle(ca,bc,c);triangle(ab,bc,ca)
+    }
+    // Draw a single owner at inlets. Retired cells must not stretch a
+    // neighbouring wet triangle down to the missing-water sentinel.
+    for(let j=0;j<quads.length;j+=4){
+      const a=quads[j],b=quads[j+1],c=quads[j+2],d=quads[j+3]
+      const lo=Math.min(pos.getY(a),pos.getY(b),pos.getY(c),pos.getY(d))
+      if(vertices[a].inlet||lo<=-999)continue
+      if(Math.max(pos.getY(a),pos.getY(b),pos.getY(c),pos.getY(d))-lo>2&&
+        Number(pos.getY(a)>=floor.getX(a))+Number(pos.getY(b)>=floor.getX(b))+Number(pos.getY(c)>=floor.getX(c))+Number(pos.getY(d)>=floor.getX(d))>=2){
+        if(pos.count===capacity){
+          // Restart indexing after upgrading this patch once.
+          refine();count=0;j=-4;topology=true
+          continue
+        }
+        face(a,c,b);face(b,c,d)
+      }else{triangle(a,c,b);triangle(b,c,d)}
+    }
+    geo.setDrawRange(0,count)
+    if(topology)index.needsUpdate=true
+    if(floorChanged||mids.size)floor.needsUpdate=true
+    if(mids.size)uv.needsUpdate=true
+    // Average the normals of adjacent faces, weighted by triangle area.
+    const nn=normal.array,p=pos.array,ix=index.array
+    nn.fill(0,0,used*3)
+    for(let j=0;j<count;j+=3){
+      const a=3*ix[j],b=3*ix[j+1],c=3*ix[j+2]
+      const u=p[b]-p[a],v=p[b+1]-p[a+1],w=p[b+2]-p[a+2]
+      const i=p[c]-p[a],k=p[c+1]-p[a+1],l=p[c+2]-p[a+2]
+      const x=v*l-w*k,y=w*i-u*l,z=u*k-v*i
+      nn[a]+=x;nn[a+1]+=y;nn[a+2]+=z
+      nn[b]+=x;nn[b+1]+=y;nn[b+2]+=z
+      nn[c]+=x;nn[c+1]+=y;nn[c+2]+=z
+    }
+    for(let i=0;i<used*3;i+=3){
+      const inv=1/(Math.sqrt(nn[i]**2+nn[i+1]**2+nn[i+2]**2)||1)
       nn[i]*=inv;nn[i+1]*=inv;nn[i+2]*=inv
     }
     const bounds=geo.boundingSphere??=new T.Sphere()
@@ -97,7 +166,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     bounds.radius=Math.sqrt(8192+((high-low)/2)**2)+1
     for(const attr of [pos,tint,normal]){
       attr.clearUpdateRanges()
-      attr.addUpdateRange(0,vertices.length*3)
+      attr.addUpdateRange(0,used*3)
       attr.needsUpdate=true
     }
   }
@@ -120,9 +189,25 @@ export function waterSurface(group:T.Group,material:T.Material) {
   }
   function level(k:number){return points.get(k)?.y??base(east(k),south(k))}
   function height(p:Point) {
-    if(p.y!==-1000)return p.y
+    if(p.pool!==undefined)return p.pool
+    if(p.y!==-1000){
+      // A draining natural channel can have zero stored depth for a
+      // complete solver step. Its thin moving skin must clear the rock
+      // instead of fighting it for depth at every triangle. Fade into the
+      // bank by distance to the channel, independent of the grid diagonal.
+      if(p.linked&&p.y-p.floor<.16&&p.y>=p.floor&&natural(east(p.k),south(p.k))){
+        p.film??=T.MathUtils.clamp((26-Math.abs(east(p.k)-channel(south(p.k))))*.048,-.14,.14)
+        const k=p.k
+        const left=level(k-1),right=level(k+1),up=level(k-stride),down=level(k+stride)
+        // Include the descending side at the crest where no neighbour is higher.
+        const slope=Math.max(left,right,up,down)-Math.min(left,right,up,down)
+        const lift=T.MathUtils.lerp(-.06,p.film,smooth(.003,.045,slope))
+        return p.y+lift*(1-smooth(.003,.16,p.y-p.floor))
+      }
+      return p.y
+    }
     const k=p.k
-    return Math.min(p.floor-.04,Math.max(level(k-1),level(k+1),level(k-stride),level(k+stride),level(k-1-stride),level(k+1-stride),level(k-1+stride),level(k+1+stride)))
+    return Math.min(p.floor-.21,Math.max(level(k-1),level(k+1),level(k-stride),level(k+stride),level(k-1-stride),level(k+1-stride),level(k-1+stride),level(k+1+stride)))
   }
   function add(k:number){
     const x=east(k),z=south(k),x0=Math.floor(x/128)*128,z0=Math.floor(z/128)*128
@@ -134,7 +219,52 @@ export function waterSurface(group:T.Group,material:T.Material) {
     }
     item.add(x,z)
   }
+  // Match the vertices on both sides of a newly cut riverbank. Never
+  // sample a surface through a solid roof, or modify the solver's levels.
+  const links=new Map<number,Set<Point>>()
+  let linked:Set<Point>
+  function changed(k:number){
+    const x=east(k),z=south(k)
+    for(let b=(z-4)>>7;b<=z>>7;b++)
+      for(let a=(x-4)>>7;a<=x>>7;a++)patches.get(cell(a*128,b*128))?.mark()
+  }
+  const inlets:Inlets={
+    start(tile){
+      linked=links.get(tile)??new Set()
+      links.set(tile,linked)
+      for(const p of linked){
+        p.inlet=false;p.bottom=p.pool=undefined
+        changed(p.k)
+      }
+      linked.clear()
+    },
+    join(x,z,h,owner){
+      if(Math.abs(x)>9216||Math.abs(z)>8448)return false
+      const k=cell(x,z)
+      const p=points.get(k)
+      if(!p||owner&&p.inlet)return false
+      for(const delta of [0,1,stride,stride+1]){
+        const q=points.get(k+delta)
+        if(q&&q.y> -999&&q.y>=q.floor-.04&&Math.abs(h-q.y)<6&&h>=q.floor-4){
+          if(owner){p.inlet=true;linked.add(p)}
+          return true
+        }
+      }
+      return false
+    },
+    edge(x,z,h,bed,owner){
+      const p=points.get(cell(x,z))
+      if(!p)return h
+      // At a common wetted edge the river controls the upper lip. Away
+      // from the aperture keep the actual underground pressure surface.
+      if(p.y> -999&&p.y>p.floor+.003&&Math.abs(p.y-h)<6)h=p.y
+      if(owner){p.pool=h;p.bottom=Math.min(p.floor,bed);linked.add(p)}
+      return h
+    },
+    finish(){for(const p of linked)changed(p.k)}
+  }
   function dispose(){
+    links.clear()
     for(const item of patches.values())item.dispose()
     patches.clear();points.clear();ordered.length=0
   }
@@ -184,5 +314,5 @@ export function waterSurface(group:T.Group,material:T.Material) {
       item.update(height)
     }
   }
-  return {init,edit,dispose,receive,draw,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
+  return {init,edit,dispose,receive,draw,inlets,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
 }

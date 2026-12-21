@@ -1,7 +1,7 @@
 import {bendSurface} from './projection'
 import * as T from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { normalView, positionViewDirection, normalMap, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { normalGeometry, positionLocal, normalView, positionViewDirection, normalMap, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 import { hash } from './terrain-data';
 
 // Differentiate a seamless random height field. Broad swells and little
@@ -38,7 +38,8 @@ export function riverSkin(modern: boolean) {
       const k = (y * n + x) * 4;
       pixels[k] = 128 + 112 * T.MathUtils.clamp(at(x - 1, y) - at(x + 1, y), -1, 1);
       pixels[k + 1] = 128 + 112 * T.MathUtils.clamp(at(x, y - 1) - at(x, y + 1), -1, 1);
-      pixels[k + 2] = pixels[k + 3] = 255;
+      pixels[k + 2] = T.MathUtils.clamp(128+42*(at(x,y)-4.365),0,255);
+      pixels[k + 3] = 255;
     }
   const waterNormal = new T.DataTexture(pixels, n, n);
   waterNormal.wrapS = waterNormal.wrapT = T.RepeatWrapping;
@@ -75,20 +76,33 @@ export function riverSkin(modern: boolean) {
     // its grazing response and use the same advected capillary normals.
     const fres=normalView.dot(positionViewDirection).abs().oneMinus().pow(4)
     const glimmer=a.x.add(b.y).add(c.x).smoothstep(.26,.67)
-    waterMat.emissiveNode=vec3(.29,.44,.57).mul(fres.mul(.54).add(glimmer.mul(.17)))
-    waterMat.opacityNode=fres.mul(.45).add(.55)
+    // Store the unperturbed wave field in blue. Both fallback renderers
+    // use it to carry lighter aerated water down the face of a drop.
+    const slope=normalGeometry.xz.length().smoothstep(.12,.58)
+    const chute=vec2(positionLocal.x.add(positionLocal.z.mul(.81)).mul(.21),positionLocal.y.mul(-.073).sub(clock.mul(.53)))
+    const ribbon=texture(waterNormal,chute.add(a.mul(.16))).b.add(b.x.mul(.71)).smoothstep(.35,.76).mul(slope)
+    waterMat.emissiveNode=vec3(.29,.44,.57).mul(fres.mul(.54).add(glimmer.mul(.17))).add(vec3(.42,.56,.58).mul(ribbon))
+    waterMat.opacityNode=fres.mul(.25).add(.75).max(ribbon)
     waterMat.normalNode = normalMap(vec3(a.mul(0.49).add(b.mul(0.34)).add(c.mul(0.22)).add(0.5), 1));
   } else {
     waterMat.normalMap = waterNormal;
     waterMat.onBeforeCompile = (shader) => {
       shader.uniforms.riverTime = clock;
-      shader.fragmentShader =
+      const varying='varying vec3 riverFace;\n'
+      shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        riverFace=vec3(.21*(position.x+.81*position.z),-.073*position.y,length(normal.xz));
+      `)
+      shader.fragmentShader = varying+
         'uniform float riverTime;\n' +
         shader.fragmentShader
           .replace('#include <opaque_fragment>',`
              float grazing=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),4.);
              outgoingLight+=vec3(.29,.44,.57)*(.54*grazing+.17*smoothstep(.26,.67,a.x+b.y+c.x));
-             diffuseColor.a=.55+.45*grazing;
+             vec2 chute=riverFace.xy-vec2(0.,.53*riverTime);
+             float ribbon=smoothstep(.35,.76,texture2D(normalMap,chute+a*.16).b+.71*b.x)*smoothstep(.12,.58,riverFace.z);
+             outgoingLight+=vec3(.42,.56,.58)*ribbon;
+             diffuseColor.a=max(.75+.25*grazing,ribbon);
              #include <opaque_fragment>
              `)
           .replace(
