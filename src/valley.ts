@@ -133,7 +133,7 @@ export function homeElevations(currentSeed: number, heights = new Float32Array(S
     return {heights, elevationCode}
 }
 
-export function createValley(scene: THREE.Scene, initialSeed: number) {
+export function createValley(scene: THREE.Scene, initialSeed: number, sharedClock = false) {
   let currentSeed = initialSeed >>> 0
   let edits = 0
   let elevationCode = 0
@@ -455,7 +455,7 @@ export function createValley(scene: THREE.Scene, initialSeed: number) {
 
   function update(dt: number, hour: number, quality: Quality,fog=1) {
     time += dt
-    if (Math.abs(hour - previousHour) > 0.0002) {
+    if (Math.abs(hour - previousHour) > (sharedClock ? 0.0002 : 0.025)) {
       previousHour = hour
       const arc = (hour - 6) * Math.PI / 12
       const altitude = Math.sin(arc)

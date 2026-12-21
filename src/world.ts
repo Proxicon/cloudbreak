@@ -49,7 +49,7 @@ function pine(){
   return g;
 }
 export function createWorld(scene:THREE.Scene,seed:number,modern=false,authoritative=false) {
-  const original=createValley(scene,seed),ground=new THREE.Group(); ground.name='Streamed 256-region world';scene.add(ground);
+  const original=createValley(scene,seed,authoritative),ground=new THREE.Group(); ground.name='Streamed 256-region world';scene.add(ground);
   original.ground.visible=false;const scatter=scene.getObjectByName('Ground scatter and saltbush');if(scatter)scatter.visible=false;
   const sky=scene.getObjectByName('Clouds, canyon haze and sky')!;
   const sun=sky.children.find(o=>o instanceof THREE.DirectionalLight&&o.castShadow) as THREE.DirectionalLight;
