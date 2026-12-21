@@ -1,5 +1,6 @@
 import {waterLink} from './water-link.mjs'
-import {packCaves} from './cave-runs.mjs'
+import {waterJobs} from './water-jobs.mjs'
+import {packCaves,caveDelta} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
@@ -10,7 +11,7 @@ import {pathToFileURL} from 'node:url'
 import {WebSocketServer} from 'ws'
 import {store,token,digest,pinHash,check} from './storage.mjs'
 import {Game,firstWorld} from './game.mjs'
-export {Game,firstWorld}
+export {Game,firstWorld,waterJobs}
 
 const insist=(ok,msg='Request rejected')=>{if(!ok)throw Error(msg)}
 const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.png':'image/png','.ogg':'audio/ogg','.json':'application/json','.webp':'image/webp','.svg':'image/svg+xml','.jpg':'image/jpeg','.wasm':'application/wasm','.woff2':'font/woff2'}
@@ -44,6 +45,7 @@ export async function run(dir,port,origin,options={}){
   // the queue to one active write plus the newest requested world. Inventory,
   // identity and seat changes still commit synchronously before publication.
   let worker,writing=false,dirty=false,closing=false
+  const sent=new Map()
   function periodic(){
     if(writing){dirty=true;return}
     dirty=false
@@ -77,8 +79,10 @@ export async function run(dir,port,origin,options={}){
         }
       }
       if(copy.caves?.length){
-        const runs=packCaves(copy.caves,0,true)
-        copy.caves={runs};transfer.push(runs.buffer)
+        const delta=caveDelta(copy.caves,sent.get(id)??0,w.wetRows)
+        sent.set(id,copy.caves.length)
+        copy.caves=delta
+        transfer.push(delta.runs.buffer,delta.heads.buffer)
       }
     }
     worker.postMessage({...game.s,planets},transfer)
@@ -295,6 +299,7 @@ export async function run(dir,port,origin,options={}){
     if(stopped)return
     // Close admissions, let in-flight requests settle, then park at a durable step.
     if(!clients.size&&!busy&&!writing&&existsSync(flag('closed'))){
+      for(const w of game.land.values())if(w.solver?.busy)return
       if(!frozen){save();db.checkpoint();frozen=true;report()}
       else if(performance.now()>=next){report();next=performance.now()+1000}
       return
@@ -304,6 +309,9 @@ export async function run(dir,port,origin,options={}){
     while(performance.now()>=next&&n++<5){
       const start=performance.now()
       if(start-next>50)late++
+      for(const w of game.land.values()){
+        if(!w.solver&&w.cells.size>=16384)w.solver=waterJobs(w)
+      }
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
       // Skip obsolete poses when catching up, retaining the newest edits.
@@ -320,6 +328,7 @@ export async function run(dir,port,origin,options={}){
     closing=true;clearInterval(clock);clearInterval(heartbeat)
     for(const id of clients.keys())drop(id)
     await new Promise(ok=>http.close(ok))
+    await Promise.all([...game.land.values()].map(w=>w.solver?.close()))
     if(worker){
       const exit=once(worker,'exit')
       worker.postMessage(null)

@@ -1,3 +1,4 @@
+import {motionClock,recordPose,samplePose} from './crew-motion.js'
 import {volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
@@ -121,7 +122,8 @@ export async function createView(settings={},send,notify){
   let inside=true
   const sea=newSea(),dock=harbour(scene,world,()=>{})
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
-  let state,me,map,hydro,blendMs=50,previous=performance.now(),yaw=0,pitch=.24,received=0,elapsed=0,frames=0
+  const clock=motionClock()
+  let state,me,map,hydro,previous=performance.now(),yaw=0,pitch=.24,elapsed=0,frames=0
   const trackRoot=group(scene),tracks=railway(trackRoot,world.heightAt)
   const race=createFordRun(scene,world.heightAt)
   const diver=new T.Vector3(),trip={state:{sea},finds:Array.from({length:18},()=>new T.Object3D())}
@@ -241,23 +243,15 @@ export async function createView(settings={},send,notify){
       o.visible=!!item
       if(item)o.position.copy(item)
     }
-    const seconds=state?(f.tick-state.tick)/20:0
-    blendMs=Math.min(100,Math.max(50,seconds*1000))
-    state=f;me=player;received=performance.now()
+    clock.observe(f.tick,performance.now(),!moving.size)
+    state=f;me=player
+    const present=new Set()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
-      const dest=point(q),old=moving.get(q.id),distance=old?.pos.distanceTo(dest)??0
+      present.add(q.id)
       const seat=q.seat&&f.fleet.find(v=>v.id===q.seat)
-      const rail=(seat||q).kind==='Rail'
-      const fast=(seat||q).kind==='Kestrel'
-      const transfer=q.task?.jump&&f.tick>=q.task.crossAt&&f.tick-seconds*20<q.task.crossAt
-      const from=transfer||distance>(fast?365:rail?96:42)&&!q.task&&!seat?.task?dest:old?.pos||dest
-      const speed=q.kind==='Kestrel'&&old&&seconds>0&&from!==dest?dest.distanceTo(old.dest)/seconds:old?.speed||0
-      // Once interpolation finishes, bridge at most one missing rail
-      // step. A braking or stationary train cannot drift along the track.
-      const coast=rail&&old&&seconds>0&&from!==dest&&(seat||q).route.speed>0?
-        dest.clone().sub(old.dest).multiplyScalar(.001/seconds).clampLength(0,.24):undefined
-      moving.set(q.id,{speed,coast,from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
+      moving.set(q.id,recordPose(moving.get(q.id),q,seat,f.tick))
     }
+    for(const id of moving.keys())if(!present.has(id))moving.delete(id)
     audio.sample(f,player)
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
     for(const e of f.events)if(!seen.has(e.id)){
@@ -291,12 +285,8 @@ export async function createView(settings={},send,notify){
     const measured=Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured);previous=now
     if(!state)return
     display(state,me,map)
-    const t=state.tick*.05+Math.min(.12,(now-received)*.001),crew=state.fleet.find(v=>v.id===me.seat)
-    for(const m of moving.values()){
-      m.pos.lerpVectors(m.from,m.dest,Math.min(1,Math.max(0,(now-received)/blendMs)))
-      if(m.coast)m.pos.addScaledVector(m.coast,T.MathUtils.clamp(now-received-blendMs,0,50))
-      m.lean=T.MathUtils.damp(m.lean??0,Math.min(1,Math.hypot(m.dest.x-m.from.x,m.dest.z-m.from.z)/2),6,dt)
-    }
+    const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
+    for(const [id,m] of moving)samplePose(m,time,dt,id===me.id||id===me.seat?world.caves:null)
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
@@ -438,7 +428,7 @@ export async function createView(settings={},send,notify){
       const m=moving.get(v.id),d=m.pos.distanceTo(pos)
       if(v.kind==='Meridian'?pos.y<970:d>(v.task?.jump?1300:v.kind==='Kestrel'?1000:500))continue
       const a=get(v.id,()=>model(v))
-      a.root.position.copy(m.pos);a.root.rotation.y=v.yaw
+      a.root.position.copy(m.pos);a.root.rotation.y=m.yaw
       const occludes=!inside&&height&&camera.position.distanceTo(pos)<range*.55
       a.root.visible=!((inside&&!sight||occludes)&&crew?.id===v.id)
       if(tow){
@@ -474,7 +464,7 @@ export async function createView(settings={},send,notify){
       }
       if(v.kind==='Kestrel'){
         const local=v.driver===me.id
-        a.root.rotation.set(v.cruise?(local?pitch:v.pitch):0,local?yaw:v.yaw,0,'YXZ')
+        a.root.rotation.set(v.cruise?(local?pitch:m.pitch):0,local?yaw:m.yaw,0,'YXZ')
         a.bank=T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
         const spin=v.rollStart==null?0:T.MathUtils.smoothstep(t-v.rollStart*.05,0,1.05)
         a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
@@ -527,7 +517,7 @@ export async function createView(settings={},send,notify){
         pack.fire(true,t)
       }
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
-      a.pose(dt,m.pos,undefined,p.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7)
+      a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7)
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
     for(const p of state.pilots)if(p.jet&&!p.seat)sound.bed('jet','vehicles',.26,1.37,point(p),90,true,p.id)
@@ -611,7 +601,8 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
-    window.crewReport=()=>({feedback,hour,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report()})
+    window.crewReport=()=>({feedback,hour,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+      frame:previous,tick:state?.tick,eye:camera.position.toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
   return {accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
 }

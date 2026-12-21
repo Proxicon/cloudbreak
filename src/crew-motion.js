@@ -1,0 +1,90 @@
+import {Vector3,MathUtils} from 'three'
+
+// One timeline for the pilot, camera and every moving object. Packets can
+// arrive in pairs or repeat a tick when an action is acknowledged. Neither
+// event restarts the motion. Times below are milliseconds of server time.
+const step=50,delay=65
+export function motionClock(){
+  let offset=Infinity,anchor=0,drawn,last
+  return {
+    observe(tick,now,reset=false){
+      const sample=now-tick*step
+      if(reset||tick<anchor||tick-anchor>20){
+        offset=sample
+        drawn=undefined
+      }else if(tick>anchor||!Number.isFinite(offset)){
+        // The earliest arrival best approximates the server clock. Allow
+        // slow drift, but never shift the picture on one delayed packet.
+        offset=Math.min(sample,offset+(tick-anchor)*.05)
+      }
+      anchor=tick
+    },
+    time(now){
+      const target=now-offset-delay
+      const dt=Math.max(0,now-last)
+      if(drawn===undefined||dt>300||Math.abs(target-drawn-dt)>300)drawn=target
+      else drawn+=MathUtils.clamp(target-drawn,.96*dt,1.04*dt)
+      last=now
+      return drawn
+    }
+  }
+}
+
+export function recordPose(old,q,seat,tick){
+  const at=tick*step,pos=new Vector3(q.x,q.y,q.z)
+  const vehicle=seat||q,ship=vehicle.kind==='Kestrel',rail=vehicle.kind==='Rail'
+  const sample={at,pos,yaw:q.yaw||0,pitch:q.pitch||0}
+  const last=old?.path.at(-1)
+  const jump=vehicle.task?.jump&&vehicle.task.crossAt*step
+  const span=last?at-last.at:0
+  const limit=ship?Math.max(365,span*3):rail?Math.max(96,span*.27):Math.max(42,span*.22)
+  if(!last||span<0||span>500||old.seat!==q.seat||old.epoch!==vehicle.epoch||
+    (jump&&last.at<jump&&at>=jump)||pos.distanceToSquared(last.pos)>limit*limit){
+    return {path:[sample],pos:pos.clone(),yaw:sample.yaw,pitch:sample.pitch,seat:q.seat,
+      epoch:vehicle.epoch,speed:0,walk:0,lean:0}
+  }
+  const path=old.path
+  if(span===0)path.pop()
+  path.push(sample)
+  if(path.length>10)path.shift()
+  const before=path.at(-2)
+  if(before){
+    old.speed=pos.distanceTo(before.pos)*1000/(at-before.at)
+    old.walk=Math.min(1,old.speed*.0875)
+  }
+  // Bridge a late packet only along the measured trajectory. Reserve
+  // longer gaps for established straight cruise and cap its distance.
+  const speed=old.speed
+  old.bridge=ship?0:rail&&vehicle.route?.speed>0?100:50
+  if(ship&&vehicle.air&&!vehicle.task&&!vehicle.docked&&speed>0&&speed<=650){
+    const prev=path.at(-3)
+    const steady=vehicle.cruise&&prev&&['x','y','z'].every(k=>
+      Math.abs((pos[k]-before.pos[k])/(at-before.at)-
+        (before.pos[k]-prev.pos[k])/(before.at-prev.at))<.002)
+    old.bridge=steady?Math.min(380,80000/speed):Math.min(100,12000/speed)
+  }
+  return old
+}
+
+export function samplePose(m,time,dt,caves){
+  const path=m.path
+  let i=path.length-1
+  while(i>1&&path[i-1].at>=time)i--
+  const b=path[i],a=path[i-1]||b
+  const u=a===b?1:Math.max(0,(Math.min(time,b.at+m.bridge)-a.at)/(b.at-a.at))
+  m.pos.lerpVectors(a.pos,b.pos,u)
+  if(caves&&u>1){
+    const steps=Math.ceil(b.pos.distanceTo(m.pos)/2)
+    for(let j=1;j<=steps;j++){
+      m.pos.lerpVectors(b.pos,a.pos,(1-u)*j/steps)
+      if(caves.solid(m.pos.x,m.pos.y,m.pos.z)){
+        m.pos.lerpVectors(b.pos,a.pos,(1-u)*(j-1)/steps)
+        break
+      }
+    }
+  }
+  const angle=b.yaw-a.yaw
+  m.yaw=a.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*Math.min(1,u)
+  m.pitch=MathUtils.lerp(a.pitch,b.pitch,Math.min(1,u))
+  m.lean=MathUtils.damp(m.lean,Math.min(1,Math.hypot(b.pos.x-a.pos.x,b.pos.z-a.pos.z)/Math.max(1,b.at-a.at)*25),6,dt)
+}

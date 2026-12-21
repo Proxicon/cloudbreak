@@ -20,12 +20,33 @@ export function packCaves(rows,start=0,transfer=false){
 }
 
 export function unpackCaves(runs){
-  if(!Array.isArray(runs)||runs.length%5)throw Error('Incomplete cave run')
+  if(!(Array.isArray(runs)||runs instanceof Float64Array)||runs.length%5)throw Error('Incomplete cave run')
   const rows=[]
   for(let i=0;i<runs.length;i+=5){
     const count=runs[i+4]
     if(!Number.isSafeInteger(count)||count<1||count>160001)throw Error('Invalid cave run')
     for(let n=0;n<count;n++)rows.push([runs[i],runs[i+1]+n,runs[i+2],runs[i+3]])
   }
+  return rows
+}
+
+// A single checkpoint worker sees every batch in order. The initial
+// snapshot seeds its copy, then only new coordinates and water changes
+// cross the thread boundary. SQLite still gets a complete world each time.
+export function caveDelta(rows,offset,wet){
+  const runs=packCaves(rows,offset,true)
+  const heads=new Float64Array(offset?wet.size*2:0)
+  let n=0
+  if(offset)for(const i of wet)if(i<offset){
+    heads[n++]=i
+    heads[n++]=rows[i][3]
+  }
+  return {offset,runs,heads:heads.subarray(0,n)}
+}
+
+export function applyCaveDelta(rows,{offset,runs,heads}){
+  if(offset!==rows.length)throw Error('Checkpoint cave sequence mismatch')
+  for(const row of unpackCaves(runs))rows.push(row)
+  for(let i=0;i<heads.length;i+=2)rows[heads[i]][3]=heads[i+1]
   return rows
 }

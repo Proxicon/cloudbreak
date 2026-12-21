@@ -9,3 +9,8 @@ await build({
     rollupOptions:{output:{entryFileNames:'index.mjs'}}}
 })
 for(const name of ['checkpoint.mjs','storage.mjs','cave-runs.mjs'])copyFileSync('server/'+name,'dist-server/'+name)
+await build({
+  configFile:false,publicDir:false,ssr:{noExternal:['three']},
+  build:{ssr:'server/hydrology.mjs',outDir:'dist-server',emptyOutDir:false,
+    rollupOptions:{output:{entryFileNames:'hydrology.mjs'}}}
+})

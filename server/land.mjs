@@ -51,20 +51,24 @@ export class Land {
     }
     if(this.flow){
       route(p.hydro,.1,this.streams.step)
-      this.spills.length=0
-      this.flow.step(this.spills)
-      this.spills.length=Math.min(this.spills.length,1280)
+      if(!this.solver)this.surfaceStep()
     }
     if(p.modules?.length&&this.waterTick%2===0){
       const airlock=p.modules.some(m=>m.cycle)
       if(floodRooms(p.modules,(x,y,z)=>this.passage(x,y,z)?.water??this.water(x,z))||airlock)p.revision++
     }
     this.waterTick++
+    this.solver?.step()
+  }
+  surfaceStep(){
+    this.spills.length=0
+    this.flow.step(this.spills)
+    this.spills.length=Math.min(this.spills.length,1280)
   }
   // Keep both solvers at their original frequencies, on separate ticks.
   cavesStep(){
     const p=this.p
-    if(this.waterTick%2===1&&this.cells.size){
+    if(!this.solver&&this.waterTick%2===1&&this.cells.size){
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.wetRows.add(i))
       if(this.graph.tick((x,z)=>this.water(x,z),this.flow?.exchange??unlimited))this.wetRevision++
     }
@@ -132,18 +136,21 @@ export class Land {
   dig(x,z,radius,depth){
     const p=this.p
     if(this.flow&&Math.abs(z-damZ)<radius+12&&Math.abs(x-damX)<radius+115)breach(p.hydro)
-    const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
     const impact=this.terrain.height(x,z)
     for(const m of p.modules||[])if(m.hp&&Math.hypot(m.x-x,m.z-z,m.y-impact)<radius){
       m.hp=0;this.graph=undefined
     }
-    const tiles=this.terrain.deform(x,z,radius,depth)
-    this.graph?.refresh(tiles)
+    this.deform(x,z,radius,depth)
     if(this.cells.size)this.collapse(null,{x,z,radius})
-    this.streams?.edit(x,z,radius)
-    if(this.flow&&homeRegion(x,z))this.flow.breach(x,z,radius,old)
     p.changes.push({x,z,radius,depth})
     p.buildings=p.buildings.filter(b=>Math.hypot(b.x-x,b.z-z)>radius)
     p.revision++
+  }
+  deform(x,z,radius,depth){
+    const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
+    const tiles=this.terrain.deform(x,z,radius,depth)
+    this.graph?.refresh(tiles)
+    this.streams?.edit(x,z,radius)
+    if(this.flow&&homeRegion(x,z))this.flow.breach(x,z,radius,old)
   }
 }

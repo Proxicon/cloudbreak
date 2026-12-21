@@ -196,6 +196,13 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
   }
   return {
     push,step,breach,restore,
+    // Family simulation mirror. Wet slots are append-only. Breaches run
+    // on both sides, so a completed step must not roll back newer sources.
+    receive(packet:{ticks:number,inflow:number,outflow:number,cells:Float64Array}){
+      ticks=packet.ticks;inflow=packet.inflow;outflow=packet.outflow
+      const a=packet.cells
+      for(let j=0;j<a.length;j+=2)fill(slot(a[j]),a[j+1])
+    },
     waterline(x:number,z:number) {
       const k=cell(x,z),i=slots.get(k)
       if(i!==undefined&&depth[i]>=0&&(depth[i]>.003||channels[i]))return floor[i]+depth[i]
