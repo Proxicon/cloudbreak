@@ -27,12 +27,20 @@ function walls(parts:Module[]){
   return blocked
 }
 
-export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
+export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?:(i:number)=>void){
   const blocked=walls(parts),neighbors:number[][]=[]
   const index=new Map<number,number>(),outlets=new Set<number>()
   const beds:number[]=[],source:number[]=[]
   const heights=new Map<number,number>()
   let parent=new Int32Array(list.length),active=new Int32Array(list.length)
+  // One bit per wet cell or submerged inlet. Walk set bits in the same
+  // order as the save, including when a previously dry room opens.
+  let candidates=new Uint32Array(Math.ceil(list.length/32))
+  function mark(i:number){
+    const c=list[i],mask=1<<(i&31)
+    if(c[3]>c[1]*4||source[i]>beds[i])candidates[i>>>5]|=mask
+    else candidates[i>>>5]&=~mask
+  }
   let settled=false, surfaceExchange:Exchange|undefined
   const tiles=new Map<string,number[]>()
   function connect(i:number){
@@ -46,6 +54,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
     const col=x*160001+z
     const h=beds[i]=heights.get(col)??land.height(x*4+2,z*4+2)
     heights.set(col,h)
+    mark(i)
     if((y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))outlets.add(i)
     for(let a=0;a<3;a++)for(let d=-1;d<=1;d+=2){
       const u=x+(a===0?d:0),v=y+(a===1?d:0),w=z+(a===2?d:0)
@@ -74,6 +83,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
       }
       const h=beds[i]=heights.get(col)!
       source[i]=dry
+      mark(i)
       if((y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))outlets.add(i)
       else outlets.delete(i)
       settled=false
@@ -84,6 +94,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
     if(i>=parent.length){
       const size=Math.max(64,list.length*2)
       parent=new Int32Array(size);active=new Int32Array(size)
+      const bits=new Uint32Array(Math.ceil(size/32));bits.set(candidates);candidates=bits
     }
     connect(i)
     settled=false
@@ -98,14 +109,15 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
     surfaceExchange=exchange
     for(const i of outlets){
       const [x,,z]=list[i],h=lake(x*4+2,z*4+2)
-      if(source[i]!==h){source[i]=h;settled=false}
+      if(source[i]!==h){source[i]=h;mark(i);settled=false}
     }
     if(settled)return false
     // Only flooded cells, submerged mouths and their immediate frontier
     // participate. Dry rock galleries must not allocate one basin per cell.
     parent.fill(-1)
     let count=0
-    for(let i=0;i<list.length;i++){
+    for(let word=0;word<candidates.length;word++)for(let bits=candidates[word];bits;bits&=bits-1){
+      const i=word*32+31-Math.clz32(bits&-bits)
       const h=list[i][3]
       const empty=h<=list[i][1]*4
       if(empty&&source[i]<=beds[i])continue
@@ -210,7 +222,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
       if(surface!==dry&&head>surface&&pressurized)surface=Math.max(surface,Math.min(head,drain))
       for(const i of ids){
         const c=list[i],next=surface>c[1]*4+eps?surface:dry
-        if(Math.abs(next-c[3])>eps){c[3]=next;settled=false}
+        if(Math.abs(next-c[3])>eps){c[3]=next;mark(i);changed?.(i);settled=false}
       }
     }
     return !settled
@@ -223,7 +235,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
     const c=list[i],base=c[1]*4
     const volume=Math.min(4,Math.max(0,c[3]-base))*16
     const moved=Math.min(volume,Math.max(volume-64,request))
-    if(moved){c[3]=volume===moved?dry:base+(volume-moved)/16;settled=false}
+    if(moved){c[3]=volume===moved?dry:base+(volume-moved)/16;mark(i);changed?.(i);settled=false}
     if(request>=moved)return moved
     // Displace water through a saturated passage, respecting blocked faces.
     // A closed, completely full cavity has nowhere to discharge.
@@ -241,7 +253,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
         const t=list[k],floor=t[1]*4,level=Math.max(t[3],floor)
         if(level<floor+4){
           const add=Math.min((floor+4-level)*16,total-request)
-          t[3]=level+add/16;total-=add;settled=false
+          t[3]=level+add/16;total-=add;mark(k);changed?.(k);settled=false
           if(total<=request+eps)return total
         }
         queue.push(k)

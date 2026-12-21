@@ -54,13 +54,23 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
  // A family client only animates confirmed flight segments. It never
  // raycasts against the world after the server has already opened a crater.
  const remote=new Map<number,{pos:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact,age:number,first:boolean}>()
- function observe(id:number,origin:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact){
+ function observe(id:number,origin:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact,preview?:number){
    let shot=remote.get(id)
+   if(!shot&&preview!==undefined){
+     shot=remote.get(preview)
+     if(shot){
+       remote.delete(preview)
+       remote.set(id,shot)
+       shot.v=v
+       // The spawn echo can precede the server's first movement step.
+       if(!hit&&end.equals(origin))end=shot.end
+     }
+   }
    if(!shot){
      if(remote.size>=44)remote.delete(remote.keys().next().value!)
      shot={pos:origin,end,v,age:0,first:true}
      remote.set(id,shot)
-     sound.play(v.arc?'flare':v.family,'combat',.81,v.arc?1.2:1,origin,620,.06)
+     if(preview===undefined)sound.play(v.arc?'flare':v.family,'combat',.81,v.arc?1.2:1,origin,620,.06)
    }
    shot.age=0;shot.end=end;shot.hit=hit
  }

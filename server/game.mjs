@@ -338,7 +338,12 @@ export class Game {
     const a=this.active.get(p.id)
     const held=a.charge?.epoch===v?.epoch&&a.charge?clamp((this.s.tick-a.charge.tick)/40,0,1):0
     a.charge=null
+    const start=this.s.bombs.length
     volley(this.s,p,v,yaw,pitch,held)
+    for(let i=start;i<this.s.bombs.length;i++){
+      const b=this.s.bombs[i]
+      b.shooter=p.id;b.input=m.seq
+    }
   }
   action(id,m){
     const a=this.active.get(id),p=this.s.players[id],s=this.s
@@ -511,7 +516,7 @@ export class Game {
         const q=pos(v),power=70
         check(p.planet||distance(q,point(15,33))>power+15,'Home landing area')
         p.cooldown=s.tick+16
-        s.bombs.push({...q,id:s.nextId++,y:v.y+3,mode:v.mode,power,sub:false,velocity:28})
+        s.bombs.push({...q,id:s.nextId++,y:v.y+3,mode:v.mode,power,sub:false,velocity:28,shooter:p.id,input:m.seq})
       }else throw Error('Action unavailable')
     }
     return true
@@ -764,7 +769,10 @@ export class Game {
   step(){
     this.s.tick++
     let collected=false
-    if(this.s.tick%2===0)for(const w of this.land.values())w.step()
+    for(const w of this.land.values()){
+      if(this.s.tick%2===0)w.step()
+      else w.cavesStep()
+    }
     lockStep(this)
     for(const v of values(this.s.fleet)){
       if(v.carrier||v.lock||v.inLock||v.docked&&!v.task)continue

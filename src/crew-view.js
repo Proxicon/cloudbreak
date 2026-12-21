@@ -1,3 +1,4 @@
+import {volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
 import {hourAt} from './sky-clock.js'
@@ -76,21 +77,49 @@ export async function createView(settings={},send,notify){
   const rubble=rockfall(scene,world,sound)
   const subView=dive(scene,world,renderer)
   const wind=slipstream(scene),lights=bayLighting(scene)
-  let cells=[],hour
+  let cells=[],waterRuns=[],hour
   const explosions=createEffects(scene,()=>{},world.bedAt)
   const bolts=projectiles(scene,world,camera,explosions.burst,()=>{})
   const audio=crewSound(),flames=flamePatches(scene)
+  // Play the release at input time. Negative ids are local only, and
+  // cannot create contacts. The server owns travel, cooldowns and damage.
+  const previews=new Set(),drops=new Set(),reticle=document.querySelector('.reticle')
+  let nextPreview=0,feedback
+  function predict(op,seq,v,yaw,pitch){
+    if(!me||me.transit||v&&v.driver!==me.id||state.tick+Math.min(2,Math.floor((performance.now()-received)/50))<me.cooldown||performance.now()<nextPreview)return
+    const s={tick:state.tick,bombs:[],nextId:0},p={...me}
+    if(op==='fire'){
+      volley(s,p,v&&{...v},yaw,pitch,0)
+      for(const b of s.bombs)if(b.launch===s.tick){
+        const dx=-Math.sin(b.yaw)*Math.cos(pitch),dy=Math.sin(pitch),dz=-Math.cos(b.yaw)*Math.cos(pitch)
+        let d=0
+        while(d+1<=Math.min(36,b.velocity*.045)&&!world.caves.solid(b.x+dx*(d+1),b.y+dy*(d+1),b.z+dz*(d+1)))d++
+        observe({...b,id:-seq*8-b.id,x:b.x+d*dx,y:b.y+d*dy,z:b.z+d*dz})
+      }
+    }else{
+      if(v?.kind!=='Kestrel')return
+      sound.play('orbcast','combat',.75,1,point(v),490)
+      p.cooldown=s.tick+16
+    }
+    nextPreview=performance.now()+(p.cooldown-s.tick)*50-50
+    previews.add(seq)
+    if(previews.size>32)previews.delete(previews.values().next().value)
+    reticle.animate([{scale:op==='drop'?1.65:1.35,color:'#ffdf94'},{scale:1}],{duration:175})
+    feedback={seq,op,at:performance.now()}
+  }
+  const predicted=b=>b.shooter===me?.id&&previews.has(b.input)
   function observe(b,hit=false){
     const origin=point(b.origin||b),end=point(b)
     const v={family:b.family||'wingorb',origins:[origin],target:end,speed:b.velocity,
       size:b.size||.82,radius:b.power,depth:b.depth||0,arc:b.arc}
-    bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:b.ice}:undefined)
+    bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:b.ice}:undefined,
+      predicted(b)?-8*b.input-(b.id-b.salvo):undefined)
   }
   const display=radar(world),panelView=instruments(scene,camera),kestrelView=kestrelPanel(renderer.domElement)
   let inside=true
   const sea=newSea(),dock=harbour(scene,world,()=>{})
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
-  let state,me,map,hydro,previous=performance.now(),yaw=0,pitch=.24,received=0,elapsed=0,frames=0
+  let state,me,map,hydro,blendMs=50,previous=performance.now(),yaw=0,pitch=.24,received=0,elapsed=0,frames=0
   const trackRoot=group(scene),tracks=railway(trackRoot,world.heightAt)
   const race=createFordRun(scene,world.heightAt)
   const diver=new T.Vector3(),trip={state:{sea},finds:Array.from({length:18},()=>new T.Object3D())}
@@ -158,24 +187,26 @@ export async function createView(settings={},send,notify){
   function accept(f,player){
     if(f.map){
       const m=f.map
+      const append=f.editOffset!==undefined
+      if(!append){waterRuns=[];previews.clear();nextPreview=0}
       const changedWorld=!map||map.seed!==m.seed||!state||f.tick<state.tick||cells.length>f.offset
+      if(append){
+        if(changedWorld||map.changes.length!==f.editOffset||cells.length!==f.offset){
+          send('sync')
+          return
+        }
+        m.changes=map.changes.concat(m.changes)
+      }
       cells.length=f.offset||0
       const batch=f.caveRuns?unpackCaves(f.caveRuns):f.excavations||[]
       for(const c of batch)cells.push(c)
       if(changedWorld){
         hour=hourAt(f.sky,f.tick)
-        rubble.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();bolts.clear();explosions.clear();audio.reset()
+        rubble.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
         for(const fx of effects)fx.mesh.visible=false
       }
-      // The server sends a complete map on every revision. An ordinary dig or
-      // build only appends edits. Retain streamed tiles and the flood surface.
-      // A reconnect can rewind a checkpoint or replace its tail.
-      const incremental=!changedWorld&&map.changes.length<=m.changes.length&&
-        map.changes.every((e,i)=>{
-          const n=m.changes[i]
-          return e.x===n.x&&e.z===n.z&&e.radius===n.radius&&e.depth===n.depth
-        })&&m.changes.length-map.changes.length<=8
-      if(incremental){
+      // A full checkpoint can replace the tail of a prior save.
+      if(append){
         if(m.hydro)Object.assign(hydro,m.hydro)
         for(let i=map.changes.length;i<m.changes.length;i++){
           const e=m.changes[i]
@@ -189,12 +220,13 @@ export async function createView(settings={},send,notify){
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
         world.restore({caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits,flood:f.flood})
       }
-      world.baseworks.restore(m.modules||[],incremental)
-      if(incremental&&batch.length)world.extendCaves(batch)
+      world.baseworks.restore(m.modules||[],append)
+      if(append&&batch.length)world.extendCaves(batch)
       map=m
     }
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
-    if(f.waterChanges)world.caves.levels(cells,f.waterChanges)
+    if(f.waterRuns)waterRuns=f.waterRuns
+    if(f.waterHeads)world.caves.levels(cells,waterRuns,f.waterHeads)
     if(f.hydro&&hydro)Object.assign(hydro,f.hydro)
     if(f.ice)world.ice.sync(f.ice)
     if(f.flood)world.receiveFlood(f.flood,f.spills)
@@ -208,15 +240,21 @@ export async function createView(settings={},send,notify){
       if(item)o.position.copy(item)
     }
     const seconds=state?(f.tick-state.tick)/20:0
-    state=f;me=player;display(f,me,map);received=performance.now()
+    blendMs=Math.min(100,Math.max(50,seconds*1000))
+    state=f;me=player;received=performance.now()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
       const dest=point(q),old=moving.get(q.id),distance=old?.pos.distanceTo(dest)??0
       const seat=q.seat&&f.fleet.find(v=>v.id===q.seat)
+      const rail=(seat||q).kind==='Rail'
       const fast=(seat||q).kind==='Kestrel'
       const transfer=q.task?.jump&&f.tick>=q.task.crossAt&&f.tick-seconds*20<q.task.crossAt
-      const from=transfer||distance>(fast?365:42)&&!q.task&&!seat?.task?dest:old?.pos||dest
+      const from=transfer||distance>(fast?365:rail?96:42)&&!q.task&&!seat?.task?dest:old?.pos||dest
       const speed=q.kind==='Kestrel'&&old&&seconds>0&&from!==dest?dest.distanceTo(old.dest)/seconds:old?.speed||0
-      moving.set(q.id,{speed,from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
+      // Once interpolation finishes, bridge at most one missing rail
+      // step. A braking or stationary train cannot drift along the track.
+      const coast=rail&&old&&seconds>0&&from!==dest&&(seat||q).route.speed>0?
+        dest.clone().sub(old.dest).multiplyScalar(.001/seconds).clampLength(0,.24):undefined
+      moving.set(q.id,{speed,coast,from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
     }
     audio.sample(f,player)
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
@@ -250,9 +288,11 @@ export async function createView(settings={},send,notify){
   function draw(now){
     const measured=Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured);previous=now
     if(!state)return
+    display(state,me,map)
     const t=state.tick*.05+Math.min(.12,(now-received)*.001),crew=state.fleet.find(v=>v.id===me.seat)
     for(const m of moving.values()){
-      m.pos.lerpVectors(m.from,m.dest,Math.min(1,Math.max(0,(now-received)*.01)))
+      m.pos.lerpVectors(m.from,m.dest,Math.min(1,Math.max(0,(now-received)/blendMs)))
+      if(m.coast)m.pos.addScaledVector(m.coast,T.MathUtils.clamp(now-received-blendMs,0,50))
       m.lean=T.MathUtils.damp(m.lean??0,Math.min(1,Math.hypot(m.dest.x-m.from.x,m.dest.z-m.from.z)/2),6,dt)
     }
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
@@ -528,9 +568,10 @@ export async function createView(settings={},send,notify){
         panel(root,Au,0,0,0,.6,1.4,.6)
         return {root}
       })
-      if(a.shot!==q.id){
-        a.shot=q.id
-        sound.play('orbcast','combat',.75,1,point(q),490)
+      if(!drops.has(q.id)){
+        drops.add(q.id)
+        if(drops.size>64)drops.delete(drops.values().next().value)
+        if(!predicted(q))sound.play('orbcast','combat',.75,1,point(q),490)
         sound.play('orbfall','combat',.6,1,point(q),480)
       }
       a.root.position.copy(q)
@@ -557,6 +598,7 @@ export async function createView(settings={},send,notify){
     }
     for(const a of pool.values())if(!a.used){a.root.visible=false;a.wash?.hide();a.hardware?.(camera,dt,t,0,false,false,0)}
     sound.end();renderer.render(scene,camera)
+    if(feedback&&!feedback.drawn)feedback.drawn=performance.now()
     elapsed+=measured;frames++
     if(elapsed>2){
       const fps=frames/elapsed
@@ -567,7 +609,7 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
-    window.crewReport=()=>({hour,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report()})
+    window.crewReport=()=>({feedback,hour,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report()})
   renderer.setAnimationLoop(draw)
-  return {accept,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
+  return {accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
 }

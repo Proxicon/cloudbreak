@@ -27,3 +27,9 @@ Use an isolated checkout for release testing. Keep game data and deployment cred
 Planet records accept legacy cave rows and a compact `caves.runs` array in groups of five (x, first y, z, exact water head, vertical count). The reader restores the original row order before gameplay or validation. The clock stores its planet's anchor tick and hour, cycle, pause and wind settings. Existing planets without an anchor begin at morning on upgrade.
 
 Keep the pre-switch backup paired with its old application. Earlier servers cannot read compact cave records. After new progress use the matching reader and roll forward. To verify a copy use `node dist-server/index.mjs --check` with that build and compare decoded coordinates, cargo, roster and inventory with the pre-switch snapshot.
+
+### Multiplayer update traffic
+
+Use the client and server from the same release. Each connection receives a complete planet on join, change of planet or explicit sync. Routine revisions append surface edits from `editOffset` and excavations from `offset`. Clients request a full sync on a gap. Nearby water uses absolute cave indices. Each triple in `waterRuns` gives the starting row, count and index into `waterHeads`. A new layout replaces the previous one. A pressure update alone keeps the last layout. Planet resets discard it. Surface water patches follow the pilot. A checkpoint always contains all basins with full precision.
+
+The simulation still runs at 20 Hz. Surface water runs at 10 Hz and cave pressure at 5 Hz on separate ticks. During catch-up the server sends the newest pose with all outstanding edits. Combat checkpoints coalesce on two-second boundaries. Seat, inventory and identity commits still wait for durable storage. Large worlds can pause on first load and on a synchronous save. Compare tick lateness and save duration with WebSocket and browser timings before attributing stalls to the LAN.

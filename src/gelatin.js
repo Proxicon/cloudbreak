@@ -72,6 +72,7 @@ export async function createCinema(){
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
   lightCam.coordinateSystem=T.WebGPUCoordinateSystem; lightCam.updateProjectionMatrix()
   const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
+  const trackBounds=new T.Sphere()
   const tmp=new T.Matrix4(),mat=new T.Matrix4(),target=new T.Vector3(),dir=new T.Vector3(),up=new T.Vector3()
   const solid=[],glass=[],casters=[],lights=[],lines=[],points=[]
   let records=new Float32Array(24*8192),instances,used=0,ratio=1,width=1,height=1,raf,loop,serial=0
@@ -198,24 +199,39 @@ export async function createCinema(){
     const start=g.drawRange.start
     const size=Math.min(g.drawRange.count,(g.index?.count??g.attributes.position.count)-start)
     if(size<(o.isPoints?1:o.isLineSegments?2:3))return
-    const n=o.isInstancedMesh?o.count:1, first=used
-    if((used+n)*24>records.length){const a=new Float32Array(Math.max(records.length*2,(used+n)*24));a.set(records);records=a}
+    const count=o.isInstancedMesh?o.count:1, first=used,fade=o.userData.fadeDistance??0
+    if((used+count)*24>records.length){const a=new Float32Array(Math.max(records.length*2,(used+count)*24));a.set(records);records=a}
     const c=o.userData.sea?unit:m.color??unit
+    const glow=(m.emissive?.getHSL(hsl).l??0)*(m.emissiveIntensity??0)
     const kind=g.attributes.foamFade?10:o.isLineSegments||o.isPoints||m.fog===false&&m.isMeshBasicMaterial&&o.renderOrder!==-30?9:o.renderOrder===-30?6:o.userData.sea?4:o.userData.flowing?15:m.userData.surface??(m.isMeshBasicMaterial||o.isSprite?3:0)
-    for(let j=0;j<n;j++){
+    for(let j=0;j<count;j++){
       let matrix=o.matrixWorld
       if(o.isInstancedMesh){o.getMatrixAt(j,tmp);matrix=mat.multiplyMatrices(o.matrixWorld,tmp)}
       else if(o.isSprite){matrix=mat.makeRotationFromQuaternion(rotation).scale(o.scale).copyPosition(o.matrixWorld)}
+      // The vertex shader collapses fully faded foliage to a point.
+      // Skip it before packing transforms. Track batches span kilometres,
+      // so cull distant boxes individually, retaining nearby shadow casters.
+      if(fade||o.userData.trackSpan){
+        const e=matrix.elements,dist=(e[12]-eye.x)**2+(e[14]-eye.z)**2
+        if(fade&&dist>=fade*fade)continue
+        if(o.userData.trackSpan&&dist>64000&&eye.y<250){
+          trackBounds.center.set(e[12],e[13],e[14])
+          trackBounds.radius=matrix.getMaxScaleOnAxis()
+          if(!frustum.intersectsSphere(trackBounds))continue
+        }
+      }
       const offset=used++*24,a=o.instanceColor?.array
       records.set(matrix.elements,offset)
-      records[offset+3]=o.userData.fadeDistance??0
+      records[offset+3]=fade
       records[offset+16]=c.r*(a?.[3*j]??1)
       records[offset+17]=c.g*(a?.[3*j+1]??1)
       records[offset+18]=c.b*(a?.[3*j+2]??1)
       records[offset+19]=m.opacity
       records[offset+20]=kind;records[offset+21]=(m.roughness??.8)*(m.roughnessMap&&!m.map?-1:1);records[offset+22]=m.metalness??0
-      records[offset+23]=(m.emissive?.getHSL(hsl).l??0)*(m.emissiveIntensity??0)
+      records[offset+23]=glow
     }
+    const n=used-first
+    if(!n)return
     const item={map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
     if(o.isPoints){points.push(item);return}
     if(o.isLineSegments){lines.push(item);return}

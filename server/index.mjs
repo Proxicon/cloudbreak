@@ -1,3 +1,4 @@
+import {waterLink} from './water-link.mjs'
 import {packCaves} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
@@ -50,7 +51,7 @@ export async function run(dir,port,origin,options={}){
       worker.on('message',m=>{
         writing=false
         if(m.tick>saved){saved=m.tick;saveMs=m.ms}
-        // The next half-second boundary coalesces rapid bursts.
+        // The next two-second boundary coalesces rapid bursts.
       })
       worker.on('error',err=>{
         stopped=true
@@ -75,7 +76,7 @@ export async function run(dir,port,origin,options={}){
         }
       }
       if(copy.caves?.length){
-        const runs=new Float64Array(packCaves(copy.caves))
+        const runs=packCaves(copy.caves,0,true)
         copy.caves={runs};transfer.push(runs.buffer)
       }
     }
@@ -183,39 +184,44 @@ export async function run(dir,port,origin,options={}){
   function sendState(ws,force=false){
     if(ws.readyState!==1||ws.bufferedAmount>512000)return
     const f=game.frame(ws.id),p=game.s.planets[f.planet]
-    if(force||ws.planet!==p.id||ws.rev!==p.revision){
+    const land=game.world(p.id),pilot=game.s.players[ws.id]
+    const reset=force||ws.planet!==p.id||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    const surface=ws.edits!==p.changes.length
+    if(reset||ws.rev!==p.revision){
       const {flood,caves=[],streams,...map}=p
-      const offset=force||ws.planet!==p.id||ws.caves>caves.length?0:ws.caves||0
+      const offset=reset?0:ws.caves||0
+      if(!reset){
+        f.editOffset=ws.edits
+        map.changes=p.changes.slice(ws.edits)
+      }
+      ws.edits=p.changes.length
       f.offset=offset
       if(caves.length-offset>1024)f.caveRuns=packCaves(caves,offset)
       else f.excavations=caves.slice(offset)
       ws.caves=caves.length
-      if(!p.id)f.spills=game.world(0).spills
-      f.map=map;f.flood=game.world(p.id).flow?.snapshot()
+      f.map=map
       ws.planet=p.id;ws.rev=p.revision
-    }else if(f.tick%40===0){
+    }else if(f.tick-ws.hydroTick>=40){
+      ws.hydroTick=f.tick
       f.hydro=p.hydro
       if(p.ice.floes.length)f.ice=p.ice
-      if(!p.id&&p.changes.length)f.flood=game.world(0).flow.snapshot()
     }
-    const land=game.world(p.id)
-    if(p.caves?.length&&(force||f.map||f.tick%10===0&&ws.wetRevision!==land.wetRevision)){
-      // A full snapshot already carries every water level. Between
-      // snapshots send only changed heads, including newly dry cells.
-      const heads=ws.heads??=[]
-      if(f.map)heads.length=f.offset
-      const delta=[]
-      for(let i=0;i<p.caves.length;i++){
-        const h=p.caves[i][3]
-        if(i<heads.length&&heads[i]!==h)delta.push(i,h)
-        heads[i]=h
+    if(reset){
+      ws.water=waterLink()
+      ws.hydroTick=f.tick
+      ws.patch=null
+    }
+    // A camera may be many kilometres from an active reservoir. Only
+    // transfer the nearby surface. Take a fresh patch on fast travel.
+    if(land.flow&&(reset||surface||f.tick-ws.patch.tick>=40||Math.abs(pilot.x-ws.patch.x)>640||Math.abs(pilot.z-ws.patch.z)>640)){
+      ws.patch={x:pilot.x,z:pilot.z,tick:f.tick}
+      const packet=reset?land.flow.snapshot():land.flow.nearby(pilot.x,pilot.z)
+      if(reset||packet.cells.length){
+        f.flood=packet
+        f.spills=land.spills
       }
-      if(delta.length)f.waterChanges=delta
-      ws.wetRevision=land.wetRevision
     }
-    if(!p.id&&(f.map||f.tick%40===0)){
-      f.spills=land.spills
-    }
+    if(!reset)ws.water(f,land,pilot)
     f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
     ws.send(JSON.stringify(f))
   }
@@ -283,8 +289,9 @@ export async function run(dir,port,origin,options={}){
       if(start-next>50)late++
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
-      if(game.s.tick%2===0)for(const ws of clients.values())sendState(ws)
-      if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%10===0)periodic()
+      // Skip obsolete poses when catching up, retaining the newest edits.
+      if(n===5||performance.now()<next)for(const ws of clients.values())sendState(ws)
+      if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%40===0)periodic()
       maxMs=Math.max(maxMs,performance.now()-start)
       if(game.s.tick%20===0)report()
     }

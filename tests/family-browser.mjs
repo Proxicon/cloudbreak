@@ -66,7 +66,7 @@ try{
     page.on('pageerror',e=>{errors.push(e.message);console.log('browser error',e.message.slice(0,160))})
     page.on('response',r=>{if(!r.ok())console.log('HTTP',r.status(),new URL(r.url()).pathname)})
     page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,120))})
-    await page.goto(origin+'/?renderer='+(process.env.FAMILY_RENDERER||'webgl')+(process.env.CI?'&quality=low':''))
+    await page.goto(origin+'/?qa&renderer='+(process.env.FAMILY_RENDERER||'webgl')+(process.env.CI?'&quality=low':''))
     await page.click('#manage')
     await page.fill('#pass',password)
     await page.fill('#callsign','Station '+i)
@@ -183,9 +183,12 @@ try{
     await until(()=>server.game.s.bombs.some(b=>b.mode==='plasma'))
     await until(()=>salvos.has(a)&&salvos.has(b))
     assert.deepEqual(salvos.get(a),salvos.get(b))
+    await a.waitForFunction(()=>window.crewReport().feedback?.op==='fire'&&window.crewReport().feedback.drawn)
+    assert.equal(await b.evaluate(()=>window.crewReport().feedback?.op),undefined,'remote pilot cannot predict another pilot’s input')
     await a.waitForTimeout(950)
     await a.mouse.click(510,345,{button:'right'})
     await until(()=>server.game.s.bombs.some(b=>b.mode==='surface'))
+    await a.waitForFunction(()=>window.crewReport().feedback?.op==='drop'&&window.crewReport().feedback.drawn)
     console.log('Pointer lock, flight, roll, wheel recapture and both weapons OK')
     // Clear the blast radius and the fortress before landing.
     const drop={x:ship.x,z:ship.z}

@@ -7,20 +7,40 @@ export function radar(world){
   document.getElementById('hud').append(screen)
   const c=screen.getContext('2d'),ink=tile.getContext('2d')
   tile.width=tile.height=80
-  let cx,cz,scale,revision,seed
+  const pixels=ink.createImageData(80,80)
+  let cx,cz,scale,revision,seed,painted=0,job,last
   return (f,p,map)=>{
     const unit=p.y>1500?52:p.seat?12:6
-    if(scale!==unit||seed!==map.seed||revision!==map.revision||Math.max(Math.abs(cx-p.x),Math.abs(cz-p.z))>unit*14){
-      cx=p.x;cz=p.z;scale=unit;seed=map.seed;revision=map.revision
-      if(p.y<=1500){
-        for(let j=0;j<80;j++)for(let i=0;i<80;i++){
-          const x=cx+(i-40)*unit,z=cz+(j-40)*unit
-          const h=world.heightAt(x,z),water=world.water(x,z)
-          ink.fillStyle=h<water?'#185273':f.planet===2?'#76a9ba':h>48?'#627575':h>20?'#406560':'#234e4b'
-          ink.fillRect(i,j,1,1)
-        }
-      }else{ink.fillStyle='#102a42';ink.fillRect(0,0,80,80)}
+    if(scale!==unit||seed!==map.seed){
+      job=undefined;last=undefined;revision=undefined;painted=-20
+      cx=p.x;cz=p.z;scale=unit;seed=map.seed
+      ink.fillStyle='#102a42';ink.fillRect(0,0,80,80)
     }
+    // Render into a back buffer. Markers continue moving while the next
+    // survey is sampled, even at full train speed.
+    if(unit!==52&&!job&&((revision!==map.revision&&f.tick-painted>=20)||
+      Math.max(Math.abs(cx-p.x),Math.abs(cz-p.z))>unit*9)){
+      job={x:p.x,z:p.z,row:0,revision:map.revision}
+    }
+    if(job){
+      const until=performance.now()+2
+      do{
+        const j=job.row++
+        for(let i=0;i<80;i++){
+          const x=job.x+(i-40)*unit,z=job.z+(j-40)*unit
+          const h=world.heightAt(x,z),water=world.water(x,z)
+          const rgb=h<water?0x185273:f.planet===2?0x76a9ba:h>48?0x627575:h>20?0x406560:0x234e4b
+          const k=4*(80*j+i)
+          pixels.data[k]=rgb>>16;pixels.data[k+1]=rgb>>8&255;pixels.data[k+2]=rgb&255;pixels.data[k+3]=255
+        }
+      }while(job.row<80&&performance.now()<until)
+      if(job.row===80){
+        ink.putImageData(pixels,0,0)
+        cx=job.x;cz=job.z;revision=job.revision;painted=f.tick;job=undefined;last=undefined
+      }
+    }
+    if(last===f)return
+    last=f
     c.fillStyle='#041729';c.fillRect(0,0,360,360)
     const k=7/unit
     c.globalAlpha=.72

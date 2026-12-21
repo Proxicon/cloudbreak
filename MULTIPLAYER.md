@@ -46,3 +46,9 @@ Use two pilots on a disposable world. Let one fly and the other watch or ride. D
 - **T** on foot at Home calls the train. Board locally with **E**. Use **T** to choose a station, **A/D** at switches, **Space** to brake and **H** for the horn. In the ATV, drive east through the eight Ford Run gates in order and compare the recorded best after reload.
 - On foot press **5** for the habitat editor. Brackets select a piece, **R** rotates, **Page Up/Down** changes height and left click places or repairs. **X** removes, **Z** undoes and **B** operates nearby hardware. Check that another pilot can open a door and cannot remove your work.
 - **Comma** opens options including sound channels, sensitivity, drag to look, graphics and reduced flashes. Browser preferences remain local. The family server owns all positions, seats, discoveries and construction. It never imports solo saves.
+
+### Response under load
+
+The reticle pulses when you fire or release a bomb. The local pilot sees the start of a shot immediately. The server confirms both wing bolts and controls cooldowns, impacts, excavation and cargo. Other players see the confirmed shot. Movement keys send the new direction when pressed and released. A moving train can coast visually for one server step between updates.
+
+To reproduce the stress check, use a verified, isolated copy of Home with two test pilots. Park two Kestrels side by side under a solid ceiling. Alternate simultaneous left clicks and simultaneous bomb releases every 1.25 seconds for four rounds each. Compare both cell counts against the server, then walk and ride one train together at full speed. Measure click to first local frame separately from WebSocket acknowledgement, frame intervals and message sizes. Measure boarding and the initial world download separately from travel. Loopback builds with `?qa` expose the last local release through `crewReport().feedback`.

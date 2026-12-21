@@ -7,7 +7,7 @@ import {worlds} from './orbital'
 import {drawDial,drawSelection} from './crew-dial'
 
 const $=id=>document.getElementById(id)
-const text=(id,value)=>{$(id).textContent=value}
+const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value}
 const logbook=$('logbook')
 const settings={quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:matchMedia('(prefers-reduced-motion: reduce)').matches,master:sound.previous}
 try{Object.assign(settings,JSON.parse(localStorage.getItem('crew-settings')))}catch{}
@@ -244,6 +244,7 @@ const vehicle=()=>me?.seat?frame?.fleet.find(x=>x.id===me.seat):null
 function send(op,data={}){
   if(!frame||ws?.readyState!==1)return
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
+  if(op==='fire'||op==='drop')view.predict(op,seq,vehicle(),yaw,pitch)
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
 function shoot(){
@@ -300,16 +301,17 @@ function bindMouse(canvas){
     camera()
   })
 }
-function controls(){
+const movement=/^(Key[WASDQ]|Space|ShiftLeft|ShiftRight)$/
+function controls(edge=false){
   const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
   if(!frame||!$('wheel').hidden||document.hidden||logbook.open||suspended)return
-  if(shooting&&!charging(vehicle())&&locked()&&performance.now()>=nextShot)shoot()
-  if(keys.has('ArrowLeft'))yaw+=.095
-  if(keys.has('ArrowRight'))yaw-=.095
+  if(!edge&&shooting&&!charging(vehicle())&&locked()&&performance.now()>=nextShot)shoot()
+  if(!edge&&keys.has('ArrowLeft'))yaw+=.095
+  if(!edge&&keys.has('ArrowRight'))yaw-=.095
   const v=vehicle()
-  pitch=clampPitch(pitch+.07*axis('ArrowUp','ArrowDown'))
+  if(!edge)pitch=clampPitch(pitch+.07*axis('ArrowUp','ArrowDown'))
   const strafe=axis('KeyD','KeyA')
-  if(v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
+  if(!edge&&v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
   if(!v||v.driver===me.id&&!v.inLock)send('input',{move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost:keys.has('ShiftLeft')||keys.has('ShiftRight')})
   camera()
 }
@@ -479,6 +481,7 @@ addEventListener('keydown',e=>{
   if(e.code==='Escape'){releaseMouse();return}
   if(suspended)resume()
   keys.add(e.code)
+  if(movement.test(e.code))controls(true)
   const v=vehicle()
   if(e.code==='Comma')return panel()
   if(e.code==='KeyN')return browse()
@@ -546,7 +549,7 @@ addEventListener('keyup',e=>{
   if(e.code==='KeyC'&&keys.has('KeyC')&&!vehicle()&&callTimer){
     clearTimeout(callTimer);callTimer=null;changeView()
   }
-  keys.delete(e.code)
+  if(keys.delete(e.code)&&movement.test(e.code))controls(true)
 })
 addEventListener('blur',()=>{if(frame){suspend();releaseMouse()}})
 addEventListener('focus',()=>{if(frame&&!logbook.open&&$('wheel').hidden)resume()})

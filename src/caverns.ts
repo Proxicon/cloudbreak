@@ -189,7 +189,31 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     return null
   }
   const pending=new Set<number>()
+  let waterDirty=false
+  function invalidate(x:number,z:number,r:number){
+    for(const [id,{list}] of sections){
+      const [i,,j]=list[0]
+      if(Math.abs(i*4-x)<=r+68&&Math.abs(j*4-z)<=r+68)pending.add(id)
+    }
+    waterDirty=true
+  }
   function stream(x:number,z:number){
+    if(waterDirty){waterDirty=false;waterMesh()}
+    if(authoritative&&pending.size){
+      // Keep the previous shells in place until their replacements are
+      // ready. Always start at the pilot, even after a fast transfer.
+      const near:number[][]=[]
+      for(const id of pending){
+        const [i,,j]=sections.get(id)!.list[0],d=(i*4-x)**2+(j*4-z)**2
+        if(d<1800**2)near.push([d,id])
+      }
+      const until=performance.now()+4
+      for(const [,id] of near.sort((a,b)=>a[0]-b[0])){
+        rebuildSection(id)
+        if(performance.now()>=until)break
+      }
+      return
+    }
     if(warming)prepareGraph(performance.now()+4)
     if(!pending.size)return
     const until=performance.now()+3
@@ -288,24 +312,44 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   function receive(rows:VoidCell[]){
     const touched=new Set<string>(),dirty=new Set<number>()
+    const minima=new Map<number,number>()
     for(const c of rows){
       put(c,dirty)
-      mark(c[0],c[2],touched)
+      // Buried hits cannot change the surface mask. The first column
+      // still needs full resolution on both sides of a tile boundary.
+      const [x,y,z]=c,k=x*160001+z
+      let min=minima.get(k)
+      if(min===undefined){
+        min=columns.get(key(x,z))!.size===1?-Infinity:Math.min(...corners(x,z).map(p=>p.y))
+        minima.set(k,min)
+      }
+      if(min<=(y+1)*4){
+        mark(x,z,touched)
+        minima.set(k,Infinity)
+      }
     }
-    for(const id of dirty)rebuildSection(id)
-    if(rows.length)waterMesh()
+    for(const id of dirty)if(sections.has(id)){
+      if(authoritative)pending.add(id)
+      else rebuildSection(id)
+    }
+    if(rows.length)waterDirty=true
+    if(!authoritative){waterMesh();waterDirty=false}
     return touched
   }
-  function levels(list:VoidCell[],rows:number[]){
-    for(let i=0;i<rows.length;i+=2){
-      const c=list[rows[i]]
-      c[3]=rows[i+1]
-      if(c[3]>c[1]*4)wet.add(c)
-      else wet.delete(c)
+  function levels(list:VoidCell[],rows:number[],heads?:number[]){
+    for(let i=0;i<rows.length;i+=heads?3:2){
+      const end=rows[i]+(heads?rows[i+1]:1),h=heads?heads[rows[i+2]]:rows[i+1]
+      for(let k=rows[i];k<end;k++){
+        const c=list[k],floor=c[1]*4
+        if(c[3]!==h&&(c[3]<floor+4||h<floor+4))waterDirty=true
+        c[3]=h
+        if(h>floor)wet.add(c)
+        else wet.delete(c)
+      }
     }
-    waterMesh()
+    if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
-  return {stream,receive,levels,transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
+  return {stream,invalidate,receive,levels,transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
     nearestSection(x:number,z:number,limit:number){
       for(const {list} of sections.values()){
         const [u,,v]=list[0]
@@ -343,7 +387,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     },
     restore(list:VoidCell[]=[]){
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}
-      elapsed=0;sections.clear();cells.clear();wet.clear();columns.clear();tiles.clear()
+      waterDirty=false;elapsed=0;sections.clear();cells.clear();wet.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)
       pending.clear();graph=undefined;warming=undefined
       if(cells.size<8000)mesh()

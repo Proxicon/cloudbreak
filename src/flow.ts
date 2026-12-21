@@ -213,6 +213,16 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
       depth[i]=Math.max(0,depth[i]-actual/16)
       return actual
     },
+    // Visible flood patch for network play. Checkpoints still include
+    // every source and exact volume. Keep a margin for high-speed rail.
+    nearby(x:number,z:number){
+      const cells:number[]=[]
+      for(const i of water){
+        const k=keys[i]
+        if(Math.abs(east(k)-x)<1600&&Math.abs(south(k)-z)<1600)cells.push(k,depth[i])
+      }
+      return {version:1 as const,ticks,cells,sources:[]}
+    },
     snapshot:()=>pack(new Array<number>(water.length*2)),
     packet:()=>pack(new Float64Array(water.length*2)),
     get wet(){return new Map(water.map(i=>[keys[i],depth[i]] as const))},

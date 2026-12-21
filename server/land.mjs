@@ -23,7 +23,10 @@ export class Land {
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
     for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
     this.waterTick=0
+    // Append-only cell indices let each socket consume water revisions at
+    // its own pace. Track cells that have actually changed since startup.
     this.wetRevision=0
+    this.wetRows=new Set()
     this.cells=new Map()
     this.support=new Support(this.terrain)
     this.falls=[]
@@ -56,8 +59,13 @@ export class Land {
       const airlock=p.modules.some(m=>m.cycle)
       if(floodRooms(p.modules,(x,y,z)=>this.passage(x,y,z)?.water??this.water(x,z))||airlock)p.revision++
     }
-    if(this.waterTick++%2===0&&this.cells.size){
-      this.graph??=network(p.caves.slice(),this.terrain,p.modules||[])
+    this.waterTick++
+  }
+  // Keep both solvers at their original frequencies, on separate ticks.
+  cavesStep(){
+    const p=this.p
+    if(this.waterTick%2===1&&this.cells.size){
+      this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.wetRows.add(i))
       if(this.graph.tick((x,z)=>this.water(x,z),this.flow?.exchange??unlimited))this.wetRevision++
     }
   }
