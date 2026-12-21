@@ -3,7 +3,8 @@ import {packCaves} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
-import {readFileSync,existsSync,writeFileSync,renameSync,createReadStream,statSync,mkdirSync} from 'node:fs'
+import {writeFile,rename} from 'node:fs/promises'
+import {readFileSync,existsSync,createReadStream,statSync,mkdirSync} from 'node:fs'
 import {join,resolve,extname} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {WebSocketServer} from 'ws'
@@ -267,11 +268,27 @@ export async function run(dir,port,origin,options={}){
     for(const [key,s] of sessions)if(s.until<Date.now()){sessions.delete(key);drop(s.id)}
     for(const [key,v] of limits)if(v.until<Date.now())limits.delete(key)
   },4000)
-  const report=()=>{
+  // A checkpoint can put the disk under writeback pressure for seconds.
+  // Never block the simulation on the one-second status heartbeat. Keep
+  // one atomic publisher and sample fresh state after a slow write.
+  let publishing,requested=false
+  async function publish(){
     const file=flag('status.json')
-    writeFileSync(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,
+    while(requested){
+      requested=false
+      await writeFile(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,
       at:Date.now(),tick:game.s.tick,saved,maxMs,late,saveMs,frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
-    renameSync(file+'.tmp',file)
+      await rename(file+'.tmp',file)
+    }
+    publishing=undefined
+  }
+  function report(){
+    requested=true
+    return publishing??=publish().catch(err=>{
+      stopped=true
+      console.error('Status write failed',err.code)
+      throw err
+    })
   }
   let next=performance.now()+50
   function advance(){
@@ -297,8 +314,8 @@ export async function run(dir,port,origin,options={}){
     }
   }
   await new Promise((ok,fail)=>http.once('error',fail).listen(port,options.bind||'127.0.0.1',ok))
+  await report()
   const clock=setInterval(advance,10)
-  report()
   return {game,async close(){
     closing=true;clearInterval(clock);clearInterval(heartbeat)
     for(const id of clients.keys())drop(id)
@@ -308,7 +325,7 @@ export async function run(dir,port,origin,options={}){
       worker.postMessage(null)
       await exit
     }
-    if(!stopped){save();db.checkpoint();report()}
+    if(!stopped){save();db.checkpoint();await report()}
     else process.exitCode=1
     db.close()
   }}

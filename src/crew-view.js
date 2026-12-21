@@ -86,7 +86,9 @@ export async function createView(settings={},send,notify){
   const previews=new Set(),drops=new Set(),reticle=document.querySelector('.reticle')
   let nextPreview=0,feedback
   function predict(op,seq,v,yaw,pitch){
-    if(!me||me.transit||v&&v.driver!==me.id||state.tick+Math.min(2,Math.floor((performance.now()-received)/50))<me.cooldown||performance.now()<nextPreview)return
+    // A delayed pose can still report the last cooldown after the next
+    // input is due. Gate local feedback on elapsed time since our click.
+    if(!me||me.transit||v&&v.driver!==me.id||performance.now()<nextPreview)return
     const s={tick:state.tick,bombs:[],nextId:0},p={...me}
     if(op==='fire'){
       volley(s,p,v&&{...v},yaw,pitch,0)
