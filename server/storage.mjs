@@ -1,3 +1,4 @@
+import {packCaves,unpackCaves} from './cave-runs.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +17,14 @@ export async function check(value,record){
   return actual.length===record.length && timingSafeEqual(Buffer.from(actual),Buffer.from(record))
 }
 
+function encode(world){
+  const planets={...world.planets}
+  for(const [id,p] of Object.entries(planets)){
+    if(p.caves?.length>1024)planets[id]={...p,caves:{runs:packCaves(p.caves)}}
+  }
+  return JSON.stringify({...world,planets})
+}
+
 export function store(dir,initial){
   const file=join(dir,'family.sqlite')
   if(Boolean(initial)===existsSync(file)) throw Error(initial?'World already exists':'Missing world. Restore the backup or initialise a new directory explicitly.')
@@ -29,7 +38,7 @@ export function store(dir,initial){
       CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL);
       CREATE TABLE meta (admin TEXT NOT NULL);`)
     db.prepare('INSERT INTO meta VALUES (?)').run(initial.admin)
-    const data=JSON.stringify(initial.world)
+    const data=encode(initial.world)
     db.prepare('INSERT INTO world VALUES (1,?,?)').run(data,digest(data))
     db.exec('COMMIT')
   }
@@ -39,13 +48,18 @@ export function store(dir,initial){
     if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
     const state=JSON.parse(saved.data)
     if(state.schema!==1||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+    for(const p of Object.values(state.planets)){
+      // Old saves store row arrays. A tagged, non-iterable value also
+      // prevents a pre-upgrade server from silently loading empty caves.
+      if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)
+    }
     return state
   }
   const write=db.prepare('UPDATE world SET data=?, checksum=? WHERE id=1')
   return {
     read,admin:db.prepare('SELECT admin FROM meta').get().admin,
     save(world,profile,periodic=false){
-      const data=JSON.stringify(world)
+      const data=encode(world)
       db.exec('BEGIN IMMEDIATE')
       try {
         // An edit or final flush can reach SQLite before a queued checkpoint.

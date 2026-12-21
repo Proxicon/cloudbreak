@@ -8,8 +8,11 @@ const grid=(x:number)=>Math.floor(x/4)
 const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 // Empty 4 m cells, in ground-grid coordinates. The undisturbed height field
 // is the implicit solid. Store water head only for excavated cells.
-export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[]){
+export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[],authoritative=false){
   const cells=new Map<number,VoidCell>(), columns=new Map<string,Set<number>>()
+  // A family client only receives water deltas. Avoid traversing every
+  // dry gallery each time a single basin moves.
+  const wet=new Set<VoidCell>()
   const stone=new T.MeshStandardMaterial({color:0x756c60,vertexColors:true,roughness:.95,side:T.DoubleSide})
   stone.userData.surface=20
   // Keep independent 64 m rock sections. A new cell changes only its own
@@ -29,6 +32,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const [x,y,z]=c,k=key(x,z)
     if(cells.has(cell(x,y,z)))return
     cells.set(cell(x,y,z),c)
+    if(authoritative&&c[3]>y*4)wet.add(c)
     if(!columns.has(k))mark(x,z)
     const id=section(x,y,z)
     let chunk=sections.get(id)
@@ -108,7 +112,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   scene.add(pool)
   function waterMesh(){
     const points:number[]=[]
-    for(const [x,y,z,head] of cells.values()){
+    for(const [x,y,z,head] of authoritative?wet:cells.values()){
       if(head<=y*4)continue
       // Pressure can cross the next floor one tick before the frontier
       // fills it. Keep the surface at the lip until that cell takes over.
@@ -198,7 +202,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   function mesh(){
     graph=undefined;warming=undefined;waterMesh()
     if(cells.size>=8000){
-      warming=cells.values()
+      if(!authoritative)warming=cells.values()
       for(const id of sections.keys())pending.add(id)
     }else for(const id of sections.keys())rebuildSection(id)
   }
@@ -211,6 +215,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const profiles=new Map<string,ReturnType<typeof bands>>()
     for(const [x,y,z] of list){
       const k=key(x,z),col=columns.get(k)!
+      if(y!==col.values().next().value&&directions.every(([a,b,d])=>cells.has(cell(x+a,y+b,z+d))))continue
       let surface=profiles.get(k)
       if(!surface){surface=bands(x,z,col);profiles.set(k,surface)}
       const {cuts,min,max,triangles}=surface
@@ -292,7 +297,12 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     return touched
   }
   function levels(list:VoidCell[],rows:number[]){
-    for(let i=0;i<rows.length;i+=2)list[rows[i]][3]=rows[i+1]
+    for(let i=0;i<rows.length;i+=2){
+      const c=list[rows[i]]
+      c[3]=rows[i+1]
+      if(c[3]>c[1]*4)wet.add(c)
+      else wet.delete(c)
+    }
     waterMesh()
   }
   return {stream,receive,levels,transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
@@ -333,7 +343,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     },
     restore(list:VoidCell[]=[]){
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}
-      elapsed=0;sections.clear();cells.clear();columns.clear();tiles.clear()
+      elapsed=0;sections.clear();cells.clear();wet.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)
       pending.clear();graph=undefined;warming=undefined
       if(cells.size<8000)mesh()
@@ -342,7 +352,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         stored.delete(list)
         if(remote&&remote.count===cells.size&&remote.key===signature(parts())){
           graph=remote.graph;last=remote.key;elapsed=remote.elapsed
-        }else warming=cells.values()
+        }else if(!authoritative)warming=cells.values()
         waterMesh()
         for(const [id,chunk] of sections){chunk.shell.visible=false;pending.add(id)}
       }

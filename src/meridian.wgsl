@@ -41,7 +41,7 @@ fn world(v:Vertex)->vec3f{
   }
   if(v.material.x==11.||v.material.x==12.){
     let h=max(0.,v.pos.y);
-    let gust=sin(p.z*.15+p.x*.12+f.eye.w*1.23)+.5*sin(p.x*.35+f.eye.w*2.53);
+    let gust=sin(p.z*.15+p.x*.12+f.axis.w*1.23)+.5*sin(p.x*.35+f.axis.w*2.53);
     let swing=gust*(.002*h*h+.021*min(h,1.));
     p+=vec3f(swing,.14*swing,swing*.4);
   }
@@ -594,6 +594,8 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));
     let refl=mix(vec3f(.036),base,metallic);
     rgb=base*(.042+amb*day+sun*diffuse*lit)*(1.-metallic*.56)+refl*(shine*sun*lit*(2.8-rough*2.)+metallic*air(reflect(-eye,n))*.52)+base*v.mat.w;
+    // Diffuse wash from the carrier's luminous overhead panels.
+    rgb+=base*vec3f(.91,1.12,1.29)*f.lens.w*(.72+.28*n.y);
     if(kind==20.){
       let sky=smoothstep(.061,.175,v.tint.r);
       rgb=mix(base*vec3f(.123,.146,.185),rgb,sky);
@@ -650,7 +652,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       planet=mix(planet,continental*sunlight,smoothstep(2000.,6400.,dist));
     }
       if(f.flags.w==0. || f.flags.w==6.){
-        let uv=p.xz*.00019+vec2f(t*.002,0.);
+        let uv=p.xz*.00019+vec2f(f.axis.w*.002,0.);
         let weather=fbm(uv+vec2f(.87,-.62)*fbm(uv*1.8));
         let vapour=fbm(uv*6.1+.92*weather);
         let cirrus=fbm(uv*27.+vapour*1.4);

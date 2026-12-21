@@ -183,7 +183,7 @@ export async function createCinema(){
   }
   let sun,eye,rotation
   const collect=o=>{
-    if(o.isDirectionalLight&&o.castShadow)sun=o
+    if(o.isDirectionalLight&&o.userData.sun)sun=o
     if(o.isPointLight&&o.intensity>0){lights.push(o);return}
     if(!(o.isMesh||o.isSprite||o.isLineSegments||o.isPoints)||o.count===0||!o.material)return
     if(o.renderOrder===-25||o.name==='High graphics canyon haze volume'||o.name.startsWith('Cloudbank'))return
@@ -266,6 +266,8 @@ export async function createCinema(){
     frame[124]=2/(Math.max(1,canvas.height)*cam.projectionMatrix.elements[5])
     frame[125]=gain
     frame[126]=api.depth??Math.max(0,.6-eye.y)
+    frame[127]=scene.userData.hangar??0
+    frame[139]=scene.userData.windTime??api.time
     const beam=scene.userData.subBeam
     if(beam?.on){
       frame.set(beam.origin.toArray(),132);frame[135]=1

@@ -34,11 +34,15 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
   const heights=new Map<number,number>()
   let parent=new Int32Array(list.length),active=new Int32Array(list.length)
   let settled=false, surfaceExchange:Exchange|undefined
+  const tiles=new Map<string,number[]>()
   function connect(i:number){
     const [x,y,z]=list[i]
     index.set(cellId(x,y,z),i)
     source[i]=dry
     neighbors.push([])
+    const key=Math.floor(x/32)+','+Math.floor(z/32)
+    if(!tiles.has(key))tiles.set(key,[])
+    tiles.get(key)!.push(i)
     const col=x*160001+z
     const h=beds[i]=heights.get(col)??land.height(x*4+2,z*4+2)
     heights.set(col,h)
@@ -53,7 +57,28 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
   }
   for(let i=0;i<list.length;i++)connect(i)
   // A drill adds voids without changing any existing terrain heights.
-  // Rebuild from scratch only for surface deformation or a changed panel.
+  // Refresh only columns whose corner heights could change. Edits can
+  // wrap across a pole, and a tile's first vertex borders its predecessor.
+  function refresh(changed:Set<string>){
+    const dirty=new Set<string>()
+    for(const key of changed){
+      const [x,z]=key.split(',').map(Number)
+      for(const a of [x-1,x])for(const b of [z-1,z])dirty.add(a+','+b)
+    }
+    const updated=new Set<number>()
+    for(const key of dirty)for(const i of tiles.get(key)??[]){
+      const [x,y,z]=list[i],col=x*160001+z
+      if(!updated.has(col)){
+        updated.add(col)
+        heights.set(col,land.height(x*4+2,z*4+2))
+      }
+      const h=beds[i]=heights.get(col)!
+      source[i]=dry
+      if((y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))outlets.add(i)
+      else outlets.delete(i)
+      settled=false
+    }
+  }
   function append(c:VoidCell){
     const i=list.push(c)-1
     if(i>=parent.length){
@@ -224,7 +249,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
     }
     return total
   }
-  return {transfer,tick,neighbors,outlets,append,at:(x:number,y:number,z:number)=>{
+  return {transfer,refresh,tick,neighbors,outlets,append,at:(x:number,y:number,z:number)=>{
     const i=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
     return i===undefined?undefined:list[i][3]
   }}

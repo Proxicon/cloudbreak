@@ -8,4 +8,4 @@ await build({
   build:{ssr:'server/index.mjs',outDir:'dist-server',emptyOutDir:true,
     rollupOptions:{output:{entryFileNames:'index.mjs'}}}
 })
-for(const name of ['checkpoint.mjs','storage.mjs'])copyFileSync('server/'+name,'dist-server/'+name)
+for(const name of ['checkpoint.mjs','storage.mjs','cave-runs.mjs'])copyFileSync('server/'+name,'dist-server/'+name)

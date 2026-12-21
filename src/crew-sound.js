@@ -58,7 +58,12 @@ export function crewSound(){
     const old=before.pilots.find(p=>p.id===me.id)
     if(!old||me.seat||me.jet||old.seat)return
     if(!!old.transit!==!!me.transit)play(me.transit?'aperture':'arrive','vehicles',.42)
-    if(me.transit)return
+    if(me.transit||me.vy< -7)return
+    if(old.vy< -7){
+      play(me.swim?'paddle':me.y>900?'steel':'grass','environment',.65)
+      walk=0
+      return
+    }
     if(Math.abs(old.y-me.y)>21&&me.y>14000)play('lift','vehicles',.64)
     const delta=Math.hypot(old.x-me.x,old.z-me.z)
     if(delta<4)walk+=delta
@@ -72,7 +77,9 @@ export function crewSound(){
     sound.score(p.y>5000?'orbit':themes[n],v?.kind==='Kestrel'&&v.air,wet,dt)
     const charge=f.charges?.find(c=>c.id===v?.id)
     sound.charge(charge?Math.min(1,(f.tick-charge.start)/40):0)
-    bed('wind','environment',wet?.03:.16)
+    const pilot=f.pilots.find(q=>q.id===f.you)
+    const rush=!v&&pilot?.vy< -7?Math.min(1,-pilot.vy/165):0
+    bed('wind','environment',wet?.03:Math.min(.94,.16*(f.sky?.wind??1)+rush*.74),.94+rush*.54)
     if(v&&inside)bed('cabin','vehicles',.23,v.kind==='Bubble'?.8:1)
     if(wet)bed('dive','environment',.35,.9)
     if(n===6||!n&&p.z>shore(p.x)-150)bed('surf','environment',.34)

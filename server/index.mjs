@@ -1,3 +1,4 @@
+import {packCaves} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
@@ -74,9 +75,8 @@ export async function run(dir,port,origin,options={}){
         }
       }
       if(copy.caves?.length){
-        const cells=new Float64Array(copy.caves.length*4)
-        copy.caves.forEach((c,i)=>cells.set(c,i*4))
-        copy.caves=cells;transfer.push(cells.buffer)
+        const runs=new Float64Array(packCaves(copy.caves))
+        copy.caves={runs};transfer.push(runs.buffer)
       }
     }
     worker.postMessage({...game.s,planets},transfer)
@@ -186,7 +186,9 @@ export async function run(dir,port,origin,options={}){
     if(force||ws.planet!==p.id||ws.rev!==p.revision){
       const {flood,caves=[],streams,...map}=p
       const offset=force||ws.planet!==p.id||ws.caves>caves.length?0:ws.caves||0
-      f.offset=offset;f.excavations=caves.slice(offset)
+      f.offset=offset
+      if(caves.length-offset>1024)f.caveRuns=packCaves(caves,offset)
+      else f.excavations=caves.slice(offset)
       ws.caves=caves.length
       if(!p.id)f.spills=game.world(0).spills
       f.map=map;f.flood=game.world(p.id).flow?.snapshot()
@@ -236,7 +238,7 @@ export async function run(dir,port,origin,options={}){
           const msg=JSON.parse(buf)
           if(msg.op==='sync')return sendState(ws,true)
           if(game.action(s.id,msg)){
-            if(['fire','drop','arm','tool','lights','dig'].includes(msg.op))dirty=true
+            if(['fire','drop','arm','tool','lights','dig','sky'].includes(msg.op))dirty=true
             else save()
             for(const other of clients.values())sendState(other)
           }

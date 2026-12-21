@@ -41,10 +41,10 @@ test('no E shuttle, no altitude rescue, pack, A/B pair and reconnect stay local'
   move(-1,0,14);assert.equal(p.jet,false)
   board()
   ship.y=1800;act('warp',{planet:2});ship.y=600
-  act('exit');assert.equal(p.planet,2);assert.ok(p.jet&&p.y===600)
+  act('exit');assert.equal(p.planet,2);assert.ok(!p.jet&&p.y===600)
   g.disconnect(p.id);g.connect(p.id)
   assert.equal(p.planet,2);assert.equal(p.y,600)
-  step(5);assert.equal(p.y,600)
+  step(5);assert.ok(p.y<600&&p.vy<0)
 })
 test('fortress takes off, fires, carries a walker, descends and releases pilot on deck',()=>{
   const {g,p,b,act,move,step}=scenario(),v=g.s.fleet.alpha

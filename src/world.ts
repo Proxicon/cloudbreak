@@ -58,7 +58,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   let data=new TerrainData(seed,home()),generation=0,edits=0,busy=false,paused=false,horizonDirty=true;
   const distant=orbitalSurface(scene)
     const baseworks=habitat(scene)
-    const bare=caverns(scene,()=>data,water,baseworks.save)
+    const bare=caverns(scene,()=>data,water,baseworks.save,authoritative)
     const ice=icePack(scene,()=>data,(x,z,r)=>{
       motion.hit(x,.6,z,Math.min(7,.45+r*.091))
       if(r>=10)sound.play('debris','environment',.71,r>30?.76:1.17,{x,z},660,.14)
@@ -255,11 +255,14 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   }
   const flow=waterways(river,waterMat,modern,authoritative);flow.init(data);
   const motion=surfaceMotion(scene,()=>planet(data.seed),(x,z)=>data.height(x,z),water,()=>[flow.spills(),streams.edges],caves.roof)
-  const birdGeo=swallow(),birdMat=new THREE.MeshBasicMaterial({color:'#293f4d',side:THREE.DoubleSide});const birds=Array.from({length:12},()=>{const b=new THREE.Mesh(birdGeo,birdMat);scene.add(b);return b;});let time=0;
+  const birdGeo=swallow(),birdMat=new THREE.MeshBasicMaterial({color:'#293f4d',side:THREE.DoubleSide});const birds=Array.from({length:12},()=>{const b=new THREE.Mesh(birdGeo,birdMat);scene.add(b);return b;});let time=0,windTime=0;
   let baseFog=.0012
-  function update(dt:number,hour:number,quality:'low'|'balanced'|'high',fog=1,simulation=dt,light=false){original.update(dt,hour,quality,fog);baseFog=fog*THREE.MathUtils.lerp(.0018,.00121,THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44));river.visible=!planet(data.seed);time+=dt;const sunLevel=THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44);
+  function update(dt:number,hour:number,quality:'low'|'balanced'|'high',fog=1,simulation=dt,light=false,wind=1){original.update(dt,hour,quality,fog);baseFog=fog*THREE.MathUtils.lerp(.0018,.00121,THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44));river.visible=!planet(data.seed);time+=dt;const sunLevel=THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44);
     waterMat.color.copy(midnight).lerp(noon,sunLevel);
-    clock.value=leafWind.now.value=meadow.now.value=time
+    clock.value=time
+    windTime+=dt*wind
+    leafWind.now.value=meadow.now.value=windTime
+    scene.userData.windTime=windTime
     for(const c of chunks.values()){
       if(c.step!==4)continue
       const distance=Math.max(Math.abs(centerX-c.cx),Math.abs(centerZ-c.cz))

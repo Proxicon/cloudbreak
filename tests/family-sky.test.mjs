@@ -1,0 +1,106 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {Game,firstWorld} from '../dist-server/index.mjs'
+import {store} from '../server/storage.mjs'
+import {packCaves,unpackCaves} from '../server/cave-runs.mjs'
+import {hourAt,adjustSky,morning} from '../src/sky-clock.js'
+
+test('clock crosses midnight continuously, spends 90 minutes in daylight and pauses without drift',()=>{
+  const noon=adjustSky(morning,0,'hour',12)
+  const day=120*1200
+  assert.ok(Math.abs(hourAt(noon,day)-12)<.00001)
+  assert.ok(Math.abs(hourAt(noon,day*3/8)-18)<.00001)
+  assert.ok(hourAt(noon,day/2-1)>23.99&&hourAt(noon,day/2+1)<.01)
+  const frozen=adjustSky(noon,5000,'paused',true)
+  assert.equal(hourAt(frozen,day),hourAt(noon,5000))
+  const slow=adjustSky(frozen,day,'cycle',240)
+  const live=adjustSky(slow,day*2,'paused',false)
+  assert.equal(hourAt(live,day*2),frozen.hour)
+  assert.ok(hourAt(live,day*2+100)>frozen.hour)
+})
+
+test('shared planet controls work from any seat, validate input and survive reload',()=>{
+  const s=firstWorld()
+  s.planets[2]={...structuredClone(s.planets[0]),id:2,seed:-40005532,hydro:undefined}
+  const g=new Game(s),p=g.create('Test','#cccccc',0),q=g.create('Guest','#33ffee',1)
+  g.connect(p.id);g.connect(q.id)
+  const ship=s.fleet[p.id+'-Kestrel']
+  Object.assign(p,{x:ship.x,y:ship.y,z:ship.z})
+  g.board(p,ship)
+  let seq=0
+  function sky(who,key,value,planet=0){
+    return g.action(who.id,{op:'sky',seq:++seq,seat:who.seat,epoch:s.fleet[who.seat]?.epoch,planet,key,value})
+  }
+  assert.throws(()=>sky(q,'hour',0,2),/Planet/)
+  assert.throws(()=>sky(q,'cycle',0),/Unknown/)
+  assert.throws(()=>sky(q,'__proto__',true),/Unknown/)
+  assert.throws(()=>sky(q,'wind',Infinity),/Unknown/)
+  sky(p,'hour',0);sky(q,'paused',true)
+  assert.equal(g.frame(q.id).sky.hour,0)
+  assert.equal(g.frame(p.id).sky.paused,true)
+  assert.equal(g.world(2).p.sky.paused,false)
+  assert.deepEqual(new Game(structuredClone(g.snapshot())).world(0).p.sky,g.frame(p.id).sky)
+})
+
+test('Kestrel climbs and brakes both ways, pilot and passenger skydive, steer and land',t=>{
+  const g=new Game(firstWorld()),s=g.s,p=g.create('Pilot','#fffaaa',0),q=g.create('Guest','#33ffee',1)
+  const ship=s.fleet[p.id+'-Kestrel']
+  Object.assign(ship,{x:1800,z:900})
+  const floor=ship.y=g.ground(ship)
+  for(const rider of [p,q]){
+    g.connect(rider.id)
+    Object.assign(rider,{x:ship.x,y:ship.y,z:ship.z})
+    g.board(rider,ship)
+  }
+  let seq=0
+  const input=(pilot,op,args={})=>g.action(pilot.id,{seq:++seq,op,seat:pilot.seat,epoch:s.fleet[pilot.seat]?.epoch,...args})
+  input(p,'resume')
+  const travel=lift=>{
+    let ticks=0
+    while((lift>0?ship.y<18000:ship.y>floor+.1)&&ticks++<400){
+      input(p,'input',{lift,move:0,strafe:0,pitch:0,yaw:0})
+      const y=ship.y
+      s.tick++;g.motion(null,ship,g.active.get(p.id))
+      if(Math.min(y-floor,Math.abs(y-18000))<95)assert.ok(Math.abs(ship.y-y)<6)
+    }
+    t.diagnostic('Transit '+lift+' '+ticks/20+' seconds')
+    assert.ok(ticks>=200&&ticks<=300)
+  }
+  travel(1);travel(-1);travel(1)
+  input(q,'exit')
+  assert.ok(ship.driver===p.id&&!q.jet)
+  input(p,'exit')
+  assert.ok(!p.jet&&p.y>=18000)
+  for(let i=0;i<22;i++)g.step()
+  assert.ok(g.frame(p.id).pilots.find(r=>r.id===q.id).vy< -7)
+  input(q,'jet');assert.ok(q.jet&&q.vy===0)
+  input(p,'input',{lift:0,move:1,strafe:0,pitch:0,yaw:0})
+  const z=p.z
+  let ticks=22
+  while(p.y>g.ground(p)+.01&&!p.swim&&ticks++<3400){
+    s.tick++;g.motion(p,null,g.active.get(p.id))
+  }
+  t.diagnostic('Skydive '+ticks/20+' seconds')
+  assert.ok(ticks>=2400&&ticks<=3000&&p.z<z)
+  assert.equal(p.vy,0)
+})
+
+test('over 240k voids keep growing and reload with exact head and delta indices',()=>{
+  const s=firstWorld(),rows=s.planets[0].caves=[]
+  for(let x=260;x<320;x++)for(let z=80;z<130;z++)for(let y=-150;y< -70;y++)
+    rows.push([x,y,z,y===-150?-598.125:-10000])
+  const g=new Game(s),w=g.world(0),start=w.cells.size
+  assert.ok(start>=240000)
+  assert.ok(w.drill({x:1100,y:-401,z:320,yaw:0,pitch:0,power:43}))
+  assert.ok(w.cells.size>start)
+  assert.deepEqual(unpackCaves(packCaves(rows,start)),rows.slice(start))
+  const dir=mkdtempSync(join(tmpdir(),'family-runs-'))
+  const db=store(dir,{admin:'test',world:firstWorld()})
+  try{
+    db.save(g.snapshot())
+    assert.deepEqual(db.read().planets[0].caves,rows)
+  }finally{db.close();rmSync(dir,{recursive:true})}
+})

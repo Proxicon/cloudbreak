@@ -94,9 +94,17 @@ test('Kestrel helm controls, no passenger override, roll clearance and safe hove
   act(a,'hold');step(5)
   assert.equal(ship.cruise,false);assert.equal(ship.rollStart,null)
   act(a,'resume');act(a,'flight');act(a,'input',input);step(15)
-  assert.equal(ship.cruise,false)
+  assert.ok(ship.cruise&&ship.velocity>0)
+  assert.equal(ship.pitch,0)
+  const level=ship.y
+  step(5);assert.equal(ship.y,level)
+  step(20)
+  const parked=ship.z
+  step(4);assert.equal(ship.z,parked)
   assert.throws(()=>act(a,'input',{...input,pitch:Infinity}),/Invalid/)
-  act(a,'flight');game.disconnect(a.id);step(10)
+  act(a,'input',input);step(1)
+  assert.ok(ship.cruise&&ship.z<parked)
+  game.disconnect(a.id);step(10)
   assert.equal(ship.cruise,false)
 })
 test('14-second reconnect, 15-second takeover, later reconnect cannot seize helm',()=>{

@@ -1,3 +1,4 @@
+import {getHeapStatistics} from 'node:v8'
 import {Support} from './support.mjs'
 import {floodRooms} from '../src/modules.ts'
 import {bore,passage,voidKey} from '../src/excavation.ts'
@@ -72,7 +73,11 @@ export class Land {
     const dir={x:-Math.cos(b.pitch)*Math.sin(b.yaw),y:Math.sin(b.pitch),z:-Math.cos(b.pitch)*Math.cos(b.yaw)}
     const add=bore(this.terrain,this.cells,b,dir,b.power)
     if(!add.length)return false
-    if(this.cells.size+add.length>240000){this.full=true;return false}
+    // Reserve heap for the water graph, support check and save. The old
+    // per-planet quota permanently stopped even tiny shots in healthy worlds.
+    const heap=getHeapStatistics()
+    this.full=heap.used_heap_size>heap.heap_size_limit*.65
+    if(this.full)return false
     this.append(add)
     this.collapse(add)
     return true
@@ -121,9 +126,11 @@ export class Land {
     if(this.flow&&Math.abs(z-damZ)<radius+12&&Math.abs(x-damX)<radius+115)breach(p.hydro)
     const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
     const impact=this.terrain.height(x,z)
-    for(const m of p.modules||[])if(Math.hypot(m.x-x,m.z-z,m.y-impact)<radius)m.hp=0
-    this.terrain.deform(x,z,radius,depth)
-    this.graph=undefined
+    for(const m of p.modules||[])if(m.hp&&Math.hypot(m.x-x,m.z-z,m.y-impact)<radius){
+      m.hp=0;this.graph=undefined
+    }
+    const tiles=this.terrain.deform(x,z,radius,depth)
+    this.graph?.refresh(tiles)
     if(this.cells.size)this.collapse(null,{x,z,radius})
     this.streams?.edit(x,z,radius)
     if(this.flow&&homeRegion(x,z))this.flow.breach(x,z,radius,old)

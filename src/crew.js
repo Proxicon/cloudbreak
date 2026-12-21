@@ -1,3 +1,4 @@
+import {hourAt} from './sky-clock.js'
 import {stops} from './transit'
 import {mountMixer} from './mixer'
 import {names} from './tracks'
@@ -24,10 +25,33 @@ for(const key of Object.keys(settings)){
 }
 sound.setVolume(settings.master);mix()
 let refocus=false
-function panel(journal=false){
+const sky=$('sky-controls')
+function paintSky(){
+  if(sky.hidden)return
+  const h=hourAt(frame.sky,frame.tick),minutes=Math.floor(h*60)
+  text('sky-time',String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'))
+  text('sky-shared','Everyone on '+worlds[frame.planet]+' shares these settings.')
+  text('pause-sky',frame.sky.paused?'▶ Run clock':'Ⅱ Pause clock')
+  const period=h<5.5||h>=19?0:h<8?6.5:h<17?12:17.75
+  for(const b of sky.querySelectorAll('button[data-hour],button[data-cycle],button[data-wind]')){
+    const key=Object.keys(b.dataset)[0]
+    b.setAttribute('aria-pressed',String(+b.dataset[key]===(key==='hour'?period:frame.sky[key])))
+  }
+}
+sky.onclick=e=>{
+  const b=e.target.closest('button')
+  if(!b)return
+  const key=b.id==='pause-sky'?'paused':Object.keys(b.dataset)[0]
+  sound.play('click')
+  send('sky',{planet:frame.planet,key,value:key==='paused'?!frame.sky.paused:+b.dataset[key]})
+}
+function panel(journal=false,weather=false){
   refocus=locked();suspend();releaseMouse()
-  $('prefs').hidden=journal
-  text('log-title',journal?'Expedition journal':'Options')
+  $('prefs').hidden=journal||weather
+  sky.hidden=!weather
+  text('panel-label',weather?'Planet controls':'Home Fleet / Flight deck')
+  paintSky()
+  text('log-title',weather?'Sky & wind':journal?'Expedition journal':'Options')
   text('entries',journal?[
     me.discoveries.length+' relics collected   /   '+frame.gallery.length+' displayed',
     'Visited   ·   '+me.visits.map(i=>worlds[i]).join('  /  '),
@@ -35,6 +59,7 @@ function panel(journal=false){
   ].join('\n\n'):'')
   logbook.showModal()
 }
+$('sky-button').onclick=()=>panel(false,true)
 $('preferences').onclick=()=>panel()
 $('done').onclick=()=>logbook.close()
 logbook.onclose=()=>{resume();if(refocus&&!settings.drag)captureMouse()}
@@ -127,12 +152,13 @@ $('entry').onsubmit=async e=>{
   }catch(err){showError(err);$('join').disabled=false}
 }
 let retry=0,yaw=0,pitch=-.24,callTimer
-let firstPerson=true,cabin=false,lastJump=-1000,shooting=false,nextShot=0
+let firstPerson=true,diveEyes=false,cabin=false,lastJump=-1000,shooting=false,nextShot=0
 function camera(){
-  view.camera(yaw,pitch,vehicle()?cabin:firstPerson)
+  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson)
 }
 function changeView(){
   if(vehicle())cabin=!cabin
+  else if(me.vy< -7)diveEyes=!diveEyes
   else firstPerson=!firstPerson
   camera();sound.play('click')
 }
@@ -159,7 +185,12 @@ function connect(id){
       notify('Relics delivered · Gallery '+f.gallery.length)
       sound.play('reward','interface',.65)
     }else if(f.pickup&&f.pickup!==frame?.pickup)notify(f.pickup)
-    frame=f;me=p;retry=0
+    const diving=(p.vy< -7)!==(me?.vy< -7)
+    frame=f;me=p;retry=0;paintSky()
+    if(diving){
+      if(p.vy< -7&&!diveEyes)pitch=Math.min(pitch,-.78)
+      camera()
+    }
     if(change){
       $('port').hidden=true;$('hud').hidden=false
       shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
@@ -175,13 +206,13 @@ function connect(id){
     view.accept(f,p)
     const v=vehicle()
     text('location',worlds[p.planet]+'  /  '+Math.round(p.y)+' m')
-    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(arsenal(v)?' · '+arsenal(v)[v.tool||0]:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':' · On foot'))
+    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(arsenal(v)?' · '+arsenal(v)[v.tool||0]:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))
     text('crew',f.pilots.map(q=>q.name).join('  •  '))
     $('upgrade').hidden=!f.queued
     const target=boarding()[0]
     const flight=target&&['Alpha','Bravo','Delta'].includes(target.kind)&&
       Math.hypot(p.x-target.x-34.44*Math.cos(target.yaw)+29*Math.sin(target.yaw),p.z-target.z+34.44*Math.sin(target.yaw)+29*Math.cos(target.yaw))<6
-    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · Shift Boost':'Space Jump · J Jetpack')+' · C View / hold to call · G Dig · E '+(f.quad?'Drive ATV':f.ramp?'Rear ramp':flight?'Flight controls':target?'Board '+named(target):'Find craft'):
+    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · Shift Boost':p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack')+' · C View / hold to call · G Dig · E '+(f.quad?'Drive ATV':f.ramp?'Rear ramp':flight?'Flight controls':target?'Board '+named(target):'Find craft'):
       v.driver!==id?'Passenger · E Exit':v.kind==='Kestrel'?
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · Shift Boost · Z/C Roll · Left Fire · Right Drop · B Mode · L Land · E Exit':
       (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
@@ -197,7 +228,7 @@ function connect(id){
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · L Land':
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':''
     text('contextHint',status)
-    text('checkpoint',f.excavationFull?'Excavation limit reached':!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago')
+    text('checkpoint',f.excavationFull?'Low server memory · Drilling paused':!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago')
     text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab/Scroll Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
@@ -242,7 +273,7 @@ function bindMouse(canvas){
   canvas.tabIndex=-1
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
-    if(!frame||!$('wheel').hidden)return
+    if(!frame||logbook.open||!$('wheel').hidden)return
     if(!locked()){
       if(settings.drag){resume();if(e.button===2)shoot()}
       else if(e.button===0)captureMouse()
@@ -419,6 +450,13 @@ function roll(n){
 }
 addEventListener('wheel',e=>{if(frame&&!logbook.open){e.preventDefault();roll(Math.sign(e.deltaY))}},{passive:false})
 addEventListener('keydown',e=>{
+  if(frame&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.code==='Backquote'||e.key==='~'||e.key==='`')){
+    e.preventDefault()
+    if(e.repeat)return
+    if(logbook.open){if(!sky.hidden)logbook.close();return}
+    if(!$('wheel').hidden)closeWheel(false)
+    return panel(false,true)
+  }
   if(!frame||logbook.open||e.ctrlKey||e.altKey||e.metaKey)return
   if(e.code==='Tab'||e.code==='Space')e.preventDefault()
   if(e.repeat)return

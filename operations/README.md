@@ -22,3 +22,8 @@ The parent controls browser approval, revocation, PIN resets and recovery of una
 
 Use an isolated checkout for release testing. Keep game data and deployment credentials outside the checkout.
 
+### Family sky and excavation checkpoints
+
+Planet records accept legacy cave rows and a compact `caves.runs` array in groups of five (x, first y, z, exact water head, vertical count). The reader restores the original row order before gameplay or validation. The clock stores its planet's anchor tick and hour, cycle, pause and wind settings. Existing planets without an anchor begin at morning on upgrade.
+
+Keep the pre-switch backup paired with its old application. Earlier servers cannot read compact cave records. After new progress use the matching reader and roll forward. To verify a copy use `node dist-server/index.mjs --check` with that build and compare decoded coordinates, cargo, roster and inventory with the pre-switch snapshot.

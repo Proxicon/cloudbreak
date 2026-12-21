@@ -392,6 +392,7 @@ export function createValley(scene: THREE.Scene, initialSeed: number) {
   const haze = new THREE.FogExp2('#b49983', 0.0013)
   scene.fog = haze
   const sun = new THREE.DirectionalLight(0xffe2bc, 3.2)
+  sun.userData.sun = true
   sun.castShadow = true
   sun.shadow.autoUpdate = false
   sun.shadow.needsUpdate = true
@@ -454,9 +455,9 @@ export function createValley(scene: THREE.Scene, initialSeed: number) {
 
   function update(dt: number, hour: number, quality: Quality,fog=1) {
     time += dt
-    if (Math.abs(hour - previousHour) > 0.025) {
+    if (Math.abs(hour - previousHour) > 0.0002) {
       previousHour = hour
-      const arc = (hour - 5.8) * Math.PI / 12.2
+      const arc = (hour - 6) * Math.PI / 12
       const altitude = Math.sin(arc)
       const daylight = smooth(-0.27, 0.48, altitude)
       const onHorizon = smooth(-0.18, 0.20, altitude) * (1 - smooth(0.20, 0.82, altitude))
@@ -487,15 +488,18 @@ export function createValley(scene: THREE.Scene, initialSeed: number) {
       moonDisc.visible = altitude < .04
       moonDisc.material.opacity = 1-smooth(-.21,.04,altitude)
       starMaterial.opacity = (1 - daylight) * 0.88
-      sun.position.copy(sunVector).multiplyScalar(214)
       const moonlight=1-smooth(-.24,.04,altitude)
-      sun.position.lerp(moonDisc.position,moonlight).normalize().multiplyScalar(214)
+      // Interpolate unit directions. The distant moon used to overwhelm
+      // the sun as soon as its blend weight rose above zero.
+      sun.position.copy(sunVector).lerp(normal.copy(moonDisc.position).normalize(),moonlight)
+      sun.position.y=Math.max(.055,sun.position.y)
+      sun.position.normalize().multiplyScalar(214)
       sun.color.copy(nightSun).lerp(sunlight, daylight)
-      sun.intensity = mix(0.49, 3.2, daylight)
+      sun.intensity = mix(0.76, 3.04, daylight)
       sun.shadow.needsUpdate = true
 
       bounce.groundColor.copy(bottom).lerp(horizonNight, 1 - daylight)
-      bounce.intensity = mix(0.73, 1.73, daylight)
+      bounce.intensity = mix(1.08, 1.73, daylight)
       fill.intensity = mix(0.55, 0.15, daylight)
     }
     if (quality !== previousQuality) {

@@ -63,10 +63,10 @@
     <span>Save and exit so the server can update. Rejoin after everyone has left and the update finishes.</span>
     <button id="upgradeExit">Save &amp; exit</button>
   </aside>
-  <div id="instruments"></div><button id="preferences">Options · ,</button><div id="contextHint"></div><div id="help"></div><button id="leave">Save &amp; exit</button>
+  <div id="instruments"></div><button id="sky-button" aria-keyshortcuts="` ~">☼ Sky · ~</button><button id="preferences">Options · ,</button><div id="contextHint"></div><div id="help"></div><button id="leave">Save &amp; exit</button>
 </aside>
 <dialog id="logbook" aria-labelledby="log-title">
-  <div class="eyebrow">Home Fleet / Flight deck</div><h2 id="log-title">Options</h2>
+  <div class="eyebrow" id="panel-label">Home Fleet / Flight deck</div><h2 id="log-title">Options</h2>
   <div id="prefs">
     <div id="mix-levels"><label for="master">Master</label><input type="range" id="master" min="0" max="1" step=".01"><output id="mix-master"></output></div>
     <button id="reset-mix" class="quiet">Reset channels</button>
@@ -75,6 +75,22 @@
     <label>Graphics after reload<select id="quality"><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
     <label><input type="checkbox" id="flashes"> Reduce flashes</label>
     <label><input type="checkbox" id="drag"> Drag to look</label>
+  </div>
+  <div id="sky-controls" hidden>
+    <div class="times" aria-label="Time of day" role="group">
+      <button data-hour="6.5"><svg viewBox="0 0 36 36"><path d="M3 25h30M9 30h18M9 25a9 9 0 0 1 18 0M18 11V3m-4 4 4-4 4 4M4 13l3 3m25-3-3 3"/></svg>Dawn</button>
+      <button data-hour="12"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="8"/><path d="M18 2v4m0 24v4M2 18h4m24 0h4M7 7l3 3m16 16 3 3M7 29l3-3m16-16 3-3"/></svg>Day</button>
+      <button data-hour="17.75"><svg viewBox="0 0 36 36"><path d="M3 25h30M9 30h18M9 25a9 9 0 0 1 18 0M18 3v8m-4-4 4 4 4-4M4 13l3 3m25-3-3 3"/></svg>Dusk</button>
+      <button data-hour="0"><svg viewBox="0 0 36 36"><path d="M13 4a14 14 0 1 0 18 18A14 14 0 0 1 13 4ZM25 3v8m-4-4h8m1 5v4m-2-2h4"/></svg>Night</button>
+    </div>
+    <div class="orbit"><output id="sky-time"></output><button id="pause-sky">Pause sun</button></div>
+    <fieldset><legend>Full day and night</legend><div>
+      <button data-cycle="60">1 hour</button><button data-cycle="120">2 hours</button><button data-cycle="240">4 hours</button>
+    </div></fieldset>
+    <fieldset><legend>Wind</legend><div>
+      <button data-wind="0">Calm</button><button data-wind="1">Breeze</button><button data-wind="2">Strong</button>
+    </div></fieldset>
+    <p id="sky-shared"></p>
   </div>
   <div id="entries"></div>
   <button class="launch" id="done">Resume</button>

@@ -1,3 +1,4 @@
+import {adjustSky,morning} from '../src/sky-clock.js'
 import {clearPath,landingFloor} from './clearance.mjs'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
 import {buildAction} from './building.mjs'
@@ -48,7 +49,10 @@ export class Game {
     this.land=new Map()
     this.events=[]
     this.guards=[]
-    for(const p of values(state.planets))this.land.set(p.id,new Land(p))
+    for(const p of values(state.planets)){
+      p.sky??={...morning,tick:state.tick}
+      this.land.set(p.id,new Land(p))
+    }
     // Build 25 rendered and flew "rail" as a fortress. Preserve it in place.
     if(state.fleet.rail?.kind==='Rail')state.fleet.rail.kind='Delta'
     state.fleet.train??={...craft('train','Rail',point(-108,148,0,track(-108,148).y)),route:freshRail()}
@@ -69,6 +73,7 @@ export class Game {
       check(Number.isInteger(id)&&id>0&&id<worlds.length,'Unknown planet')
       const p=planet(id,-randomInt(1,10000001)*10-id)
       this.s.planets[id]=p
+      p.sky={...morning,tick:this.s.tick}
       this.land.set(id,new Land(p))
     }
     return this.land.get(id)
@@ -242,10 +247,10 @@ export class Game {
     const floor=diving?w.terrain.height(q.x,q.z):this.ground(q,true)
     const swimming=water>floor+1&&q.y<=water+4
     const base=swimming?water-1.2:floor
-    // Step onto a nearby surface or open the pack at current altitude.
+    // Step onto a nearby surface. A high exit starts a fall until J is pressed.
     // Never use the rescue action as an exit.
     q.y=diving?Math.max(floor,v.y):Math.abs(base-q.y)<6?base:Math.max(floor,q.y)
-    Object.assign(p,q,{vy:0,jet:!swimming&&q.y>base+5,swim:swimming})
+    Object.assign(p,q,{vy:0,jet:false,swim:swimming})
     delete p.entry
     if(!rest.length)v.claimAt=0
   }
@@ -325,6 +330,7 @@ export class Game {
       check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
       if(a.held||v&&v.driver!==id)return false
       a.until=s.tick+7
+      a.cruiseUntil=s.tick+25
       a.input={move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
       return false
     }
@@ -334,6 +340,13 @@ export class Game {
       a.held=m.op==='hold'
       if(a.held&&v?.driver===id)hover(v)
       return false
+    }
+    if(m.op==='sky'){
+      check(m.planet===p.planet,'Planet changed')
+      check(!a.skyUntil||s.tick>=a.skyUntil,'Wait a moment')
+      w.p.sky=adjustSky(w.p.sky,s.tick,m.key,m.value)
+      a.skyUntil=s.tick+3
+      return true
     }
     if(m.op==='cancel'&&v?.driver===id){
       const ship=v.lock?s.fleet[v.lock]:v
@@ -422,7 +435,7 @@ export class Game {
         a.charge=null;v.tool=m.tool
       }else if(m.op==='flight'&&v.kind==='Kestrel'){
         if(v.cruise)hover(v)
-        else v.cruise=true
+        else{v.cruise=true;a.cruiseUntil=s.tick+25}
         return false
       }else if(m.op==='roll'&&v.kind==='Kestrel'){
         check(m.direction===1||m.direction===-1,'Invalid roll')
@@ -512,16 +525,18 @@ export class Game {
     const yaw=v?.kind==='Meridian'?v.yaw:steering?v.yaw-drive.strafe*.04:drive.yaw??t.yaw,c=Math.cos(yaw),sn=Math.sin(yaw)
     // Every mobile fortress, including a converted Rail, uses the same drivetrain.
     const drag=v?.kind==='ATV'?1+1.7*Math.max(0,w.water(t.x,t.z)-t.y):1
-    const dt=.05,rate=dt*(steering?9:v?speed[v.kind]:p.jet?(drive.boost?26:20):5)/drag*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
+    const dt=.05,rate=dt*(steering?9:v?speed[v.kind]:p.jet?(drive.boost?26:20):p.vy< -7?15:5)/drag*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
     let dx=rate*(c*drive.strafe-sn*drive.move),dz=-rate*(sn*drive.strafe+c*drive.move),climb=drive.lift*rate
     if(steering){dx=-rate*sn*drive.move;dz=-rate*c*drive.move}
     if(v?.kind==='Kestrel'){
-      // The helm sends intent at 20 Hz. Never coast on a stale control stream.
-      if(!a||a.held||a.until&&a.until<this.s.tick)hover(v)
-      const cruise=v.cruise&&drive!==neutral
+      // F is a mode switch, independent of the 350 ms steering lease.
+      // Brief gaps fly level without boost. Park on a longer stall, then
+      // resume automatically on fresh input. Explicit holds still cancel F.
+      if(!a||a.held)hover(v)
+      const cruise=v.cruise&&this.s.tick<=a.cruiseUntil
       const turn=Math.atan2(Math.sin(yaw-v.yaw),Math.cos(yaw-v.yaw))/dt
       v.bank=clamp(turn*.3-(cruise?0:drive.strafe*.16),-.41,.41)
-      v.pitch=cruise?drive.pitch:0
+      v.pitch=cruise?(drive.pitch??0):0
       const speed=cruise?(drive.boost?390:185)*(1+.8*drive.move):(drive.boost?147:64)*drive.move
       v.velocity=cruise?(v.velocity||0)+(speed-(v.velocity||0))*dt*2:speed
       const side=cruise?0:drive.strafe*60,forward=v.velocity*Math.cos(v.pitch)
@@ -552,6 +567,16 @@ export class Game {
           base=landingFloor(w,{...q,y:t.y},base)
           if(base>t.y+.1||roof<base+clearance+9)return
         }
+      }
+      // Compress open-air travel only. Brake at the surface and at the
+      // carrier's actual deck altitude. A released stick still stops instantly.
+      if(v.kind==='Kestrel'&&!underground&&climb){
+        const ark=this.s.fleet.meridian
+        const deck=ark.planet===v.planet?ark.y+20:18000
+        const gap=Math.min(t.y-base,Math.abs(t.y-deck))
+        const intent=Math.max(Math.abs(drive.lift),clamp((Math.abs(Math.sin(v.pitch))-.55)/.35,0,1))
+        const extra=clamp((gap-100)*1.65,0,2150)
+        climb+=Math.sign(climb)*intent*extra*dt*Math.min(1,Math.abs(climb)/(dt*100))
       }
       q.y=clamp(t.y+climb,base+clearance,Math.min(22000,roof-9))
       if(underground&&(dx||dz||q.y!==t.y||yaw!==t.yaw)&&!clearPath(w,v,q,dx,dz)){
@@ -601,9 +626,16 @@ export class Game {
       }else{
         if(floor>t.y+1.6)return
         const jump=t.y<=floor+.01&&drive.lift>0
-        p.vy=jump?6:Math.max(-38,(p.vy||0)-dt*18)
+        // Game-scale drag. Thin air permits a fast dive, then denser
+        // air near terrain eases the descent. Keep ordinary jumps unchanged.
+        const h=t.y-Math.max(floor,water)
+        const terminal=clamp(72+h*.01,72,191)
+        const vy=p.vy||0
+        p.vy=jump?6:vy-dt*(vy< -7?21*(1-(vy/terminal)**2):18)
         q.y=Math.max(floor,t.y+dt*p.vy)
-        if(water>floor+1.1&&q.y<water-1.15)q.y=water-1.15
+        if(water>floor+1.1&&q.y<=water+.15){
+          q.y=Math.max(q.y,water-1.15);p.swim=true;p.vy=0
+        }else if(q.y<=floor+.01)p.vy=0
       }
     }
     if(v?.kind==='ATV'&&hangar(this.s.fleet.meridian,t)&&!hangar(this.s.fleet.meridian,q))return
@@ -750,8 +782,8 @@ export class Game {
   }
   frame(id){
     const p=this.s.players[id],here=q=>q.planet===p.planet
-    return {tick:this.s.tick,planet:p.planet,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
-      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,jet:q.jet,swim:q.swim}),
+    return {tick:this.s.tick,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
+      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,jet:q.jet,swim:q.swim,vy:q.vy}),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,

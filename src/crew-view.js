@@ -1,3 +1,6 @@
+import {slipstream,bayLighting} from './crew-air.js'
+import {hourAt} from './sky-clock.js'
+import {unpackCaves} from '../server/cave-runs.mjs'
 import {rockfall} from './rockfall.js'
 import {stations,pod} from './skyrail.js'
 import {dive} from './dive.js'
@@ -71,7 +74,8 @@ export async function createView(settings={},send,notify){
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
   const rubble=rockfall(scene,world,sound)
   const subView=dive(scene,world,renderer)
-  let cells=[]
+  const wind=slipstream(scene),lights=bayLighting(scene)
+  let cells=[],hour
   const explosions=createEffects(scene,()=>{},world.bedAt)
   const bolts=projectiles(scene,world,camera,explosions.burst,()=>{})
   const audio=crewSound(),flames=flamePatches(scene)
@@ -155,8 +159,10 @@ export async function createView(settings={},send,notify){
       const m=f.map
       const changedWorld=!map||map.seed!==m.seed||!state||f.tick<state.tick||cells.length>f.offset
       cells.length=f.offset||0
-      for(const c of f.excavations||[])cells.push(c)
+      const batch=f.caveRuns?unpackCaves(f.caveRuns):f.excavations||[]
+      for(const c of batch)cells.push(c)
       if(changedWorld){
+        hour=hourAt(f.sky,f.tick)
         rubble.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();bolts.clear();explosions.clear();audio.reset()
         for(const fx of effects)fx.mesh.visible=false
       }
@@ -183,7 +189,7 @@ export async function createView(settings={},send,notify){
         world.restore({caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits,flood:f.flood})
       }
       world.baseworks.restore(m.modules||[],incremental)
-      if(incremental&&f.excavations?.length)world.extendCaves(f.excavations)
+      if(incremental&&batch.length)world.extendCaves(batch)
       map=m
     }
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
@@ -192,7 +198,7 @@ export async function createView(settings={},send,notify){
     if(f.ice)world.ice.sync(f.ice)
     if(f.flood)world.receiveFlood(f.flood,f.spills)
     if(state&&state.planet!==f.planet)arrival=true
-    if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
+    if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&!(player.vy< -7)&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
     sea.journal=[...(player.journal||[])]
     trip.planet=f.planet;trip.away=!!f.planet
     if(f.planet===6)for(let j=0;j<3;j++){
@@ -203,7 +209,9 @@ export async function createView(settings={},send,notify){
     state=f;me=player;display(f,me,map);received=performance.now()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
       const dest=point(q),old=moving.get(q.id),distance=old?.pos.distanceTo(dest)??0
-      const from=distance>42&&!q.task&&!f.fleet.find(v=>v.id===q.seat)?.task?dest:old?.pos||dest
+      const seat=q.seat&&f.fleet.find(v=>v.id===q.seat)
+      const fast=(seat||q).kind==='Kestrel'
+      const from=distance>(fast?365:42)&&!q.task&&!seat?.task?dest:old?.pos||dest
       moving.set(q.id,{from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
     }
     audio.sample(f,player)
@@ -354,14 +362,20 @@ export async function createView(settings={},send,notify){
     hint.classList.toggle('sight',!!sight)
     if(hint.textContent!==readout)hint.textContent=readout
     dock.swell(pos,state.planet,t)
-    world.update(dt,8.5+(t/1200)%13,low||quality<.72?'low':'balanced',settings.fog/100,dt,quality<.85)
+    const targetHour=hourAt(state.sky,t*20)
+    const difference=(targetHour-hour+36)%24-12
+    hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
+    world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind)
+    if(!low)world.refreshShadows()
+    wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
+    lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
     const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
     const headlamp=covered&&(!crew||ship||suit)?{local:true,height:ship?5:suit?6:1.6}:null
     subView(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
-    if(pos.y>1200&&scene.fog)scene.fog.density*=Math.max(.025,1-(pos.y-1200)/2400)
+    if(scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)
     const hauling=state.fleet.filter(v=>v.task?.cargo)
     let strongest=Infinity,wash
     for(const v of state.fleet){
@@ -456,7 +470,7 @@ export async function createView(settings={},send,notify){
         pack.fire(true,t)
       }
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
-      a.pose(dt,m.pos,undefined,p.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet)
+      a.pose(dt,m.pos,undefined,p.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7)
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
     for(const p of state.pilots)if(p.jet&&!p.seat)sound.bed('jet','vehicles',.26,1.37,point(p),90,true,p.id)
@@ -538,7 +552,7 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
-    window.crewReport=()=>({audio:sound.report(),plasma:bolts.report()})
+    window.crewReport=()=>({hour,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report()})
   renderer.setAnimationLoop(draw)
   return {accept,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
 }

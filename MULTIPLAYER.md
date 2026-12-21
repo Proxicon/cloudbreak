@@ -9,11 +9,18 @@
 3. **T** while docked takes the carrier, other berthed craft, people in the hangar and nested cargo together. An active Meridian pilot has priority. Press **M** to launch. **E** steps into the hangar. **G** at the lift cycles through observation, command and hangar levels.
 4. Use **Save & exit** when finished. The HUD shows the age of the last server checkpoint. An update waits until everyone has left for a full minute. A passenger may take the helm after a disconnected pilot's 15-second reservation expires.
 
+## Sky and flight
+
+- Press **~** or the backtick key, or click **Sky** with the cursor released. Anyone can pick Dawn, Day, Dusk or Night, pause or restart the clock, choose a one, two or four hour cycle, and change wind. Everyone on that planet sees the change. **Resume** closes the panel. It leaves a paused sun in place.
+- The default two-hour cycle has about 90 minutes of daylight. Wind changes foliage and ambience. It does not push vehicles. Hangar lighting has independent power.
+- In a Kestrel, hold **Space** to climb and **Q** to descend. Open-air travel accelerates automatically and slows near the ground and Meridian. **F** toggles mouse-steered cruise. Brief control gaps level the craft. Longer stalls pause travel until fresh input. Menus and disconnects switch to hover.
+- **E** from an airborne Kestrel or walking off the Meridian starts a skydive. **WASD** steers, **C** changes views and **J** can engage the jetpack. Landing and water entry are automatic. Reduce flashes hides wind trails.
+
 ## Regression checklist
 
 | Solo reference and issue | Multiplayer check |
 | --- | --- |
-| Local boarding and exits #8 | **E** exits a high seat into the pack and a submerged Bubble into the water. Reconnect on that planet. Only **Y** or Return requests rescue. |
+| Local boarding and exits #8 | **E** exits an airborne Kestrel into free fall and a submerged Bubble into the water. Reconnect on that planet. Only **Y** or Return requests rescue. |
 | Movement and portals | Tap **C** for first or third person. **J** or double jump enables the pack. **Space/Q** climb or descend, including underwater. Place **1** and **2** on safe ground. Stand beside a linked ring and press **V** to cross. **X** removes that end. |
 | Flight and visibility #9 | Check the approach and slowdown, cabin, exhaust, wing lift jets, grass, dust and spray. **L** on water extends floats. Descend below sea level in a wide dry excavation. Water, decks and ice still provide support. |
 | Bays and tractor #10 | Look for the ATV behind the ramp. **H** in the Kestrel opens Bays. Choose Deploy or Deploy & enter. Hover below 145 m over open water for Bubble or Anchor. For Sol and ATV use level ground or ice below 180 m. Break the ice first if needed. Hover within 25 m horizontally of an empty vehicle. **X** starts pickup or cancels an active beam. Driving alone, **C** calls your free Kestrel to retrieve you with the vehicle. |

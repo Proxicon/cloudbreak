@@ -236,6 +236,14 @@ export function mothership(scene:T.Scene){
  panel(outer,joint,0,82,-134,893,148,402,16)
  for(const n of [-1,0,1]){
    const x=n*300
+   // Continuous wayfinding through all three bays. Recessed white cores,
+   // cyan edge glow and shorter amber threshold bars face the deck.
+   for(const k of sides)for(let row=0;row<8;row++){
+     const z=102+row*45
+     strip(outer,0x367b9c,x+k*55,141,z,6,1,36)
+     strip(outer,0xcffaff,x+k*55,140.4,z,3.5,.5,34)
+     strip(outer,row===7?amber:mint,x+k*96,20.13,z,.56,.08,31)
+   }
    if(n){
     panel(outer,nickel,x,85,69,297,130,6)
     for(let i=0;i<13;i++){
