@@ -214,8 +214,17 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     },
     // Signed cubic metres, positive from the surface into a passage.
     exchange(x:number,z:number,request:number){
-      const i=slots.get(cell(x,z))
-      if(i===undefined||depth[i]<0)return request
+      const k=cell(x,z)
+      let i=slots.get(k)
+      if(i===undefined||depth[i]<0){
+        // A cave can break out into a crater the river has never reached.
+        // Store that first discharge in the finite basin. Only untouched
+        // source reaches can absorb it without creating a new wet cell.
+        if(request>=0||Math.abs(x)>9216||Math.abs(z)>8448)return request
+        i=slot(k)
+        if(channels[i])return request
+        fill(i,0)
+      }
       const actual=Math.min(request,16*depth[i])
       depth[i]=Math.max(0,depth[i]-actual/16)
       return actual

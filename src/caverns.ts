@@ -37,6 +37,17 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const top=(c[1]+1)*4
     touch(c[0],c[2],c,c[3]>top-4&&(c[3]<top||(cells.get(id+1)?.[3]??-Infinity)<=top))
   }
+  // Arrival of the outside flood can cover (or reveal) a mouth without
+  // changing the pressure in its already full cell. Revisit all four
+  // adjoining columns and their aprons on the next mesh update.
+  if(inlets)inlets.surfaceChanged=(x,z)=>{
+    if(!cells.size)return
+    if(authoritative){
+      touch(x,z);touch(x-1,z-1)
+      if(!dirtyPools.size)return
+    }else if(!tiles.has(key(x>>5,z>>5)))return
+    waterDirty=true
+  }
   function updateWet(c:VoidCell){
     const id=cell(c[0],c[1],c[2])
     expose(c,id)
@@ -366,7 +377,12 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         const c=list[k],floor=c[1]*4
         const prev=c[3]
         c[3]=h
-        if(prev===h||prev>=floor+4&&h>=floor+4)continue
+        if(prev===h)continue
+        if(prev>=floor+4&&h>=floor+4){
+          // A buried full cell has no surface. At a cut sill the head
+          // band also determines which adjacent lip shares its corners.
+          if(Math.ceil(prev/4)===Math.ceil(h/4)||cells.has(cell(c[0],c[1]+1,c[2])))continue
+        }
         // Only quantise visual refresh, never the pressure or a change
         // between exposed, submerged and dry states.
         if(authoritative&&prev>floor&&h>floor&&prev<floor+4&&h<floor+4&&

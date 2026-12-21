@@ -233,3 +233,76 @@ console.log('open lanes and closed doors')
   assert.equal(pools[2].attributes.position.version,version,'distant pool remains on GPU')
 }
 console.log('river inlet, shaft, drain, cross-patch weld and curved plunge')
+
+// Two formerly separate excavations meet a dry depression with no river
+// slot yet. The very first discharge must become surface volume, flow to
+// its neighbour and survive a save. No water may be supplied from outside.
+{
+  const {network}=await import('../src/cave-water.ts')
+  const {basin,cell}=await import('../src/flow.ts')
+  const bed=(x,z)=>z===4&&x===4?1:z===4&&x===8?-4:10
+  const surface=basin(bed,()=>false)
+  const rows=[[0,0,0,3]]
+  const graph=network(rows,{height:()=>1},[])
+  graph.tick(surface.waterline,surface.exchange)
+  assert(Math.abs(surface.wet.get(cell(4,4))+rows[0][3]-3)<1e-9)
+  const edges=[]
+  surface.step(edges)
+  assert(edges.length&&surface.wet.get(cell(8,4))>0,'first spill reaches lower pool')
+  const restored=basin(bed,()=>false)
+  restored.restore(surface.snapshot())
+  for(let i=0;i<60;i++){
+    graph.tick(restored.waterline,restored.exchange)
+    restored.step()
+    const volume=[...restored.wet.values()].reduce((a,b)=>a+b,rows[0][3])
+    assert(Math.abs(volume-3)<1e-6,'conserved cave plus surface volume')
+  }
+  assert.equal(restored.wet.size,2)
+  assert.equal(restored.supplied,0)
+}
+{
+  function geometry(rows,height=()=>20){
+    const scene=new T.Scene()
+    const caves=caverns(scene,()=>({height}),()=>-10000,()=>[],true)
+    caves.restore(rows)
+    return scene.children.filter(o=>o.name==='Flooded passages'&&o.visible).map(o=>o.geometry)
+  }
+  // A single water head can exit two or more layers apart after blasting.
+  const outlets=[[0,0,0,3.7],[1,-2,0,3.7]]
+  const [g]=geometry(outlets,x=>x<4?2:-5)
+  assert.equal(new Set(g.index.array.slice(0,g.drawRange.count)).size,6,'no gap over the two sills')
+  assert.equal(g.drawRange.count,12)
+  const upper=[15,0,0,2.5],lower=[16,-2,0,-6],mouth=[16,0,0,-10000],shaft=[16,-1,0,-10000]
+  const count=g=>g.drawRange.count
+  const closed=geometry([upper,mouth,lower])
+  assert.deepEqual(closed.map(count),[6,6],'no spill through solid rock')
+  for(const rows of [[upper,mouth,shaft,lower],[lower,shaft,mouth,upper]]){
+    const patches=geometry(rows)
+    const falls=patches.filter(g=>count(g)>6)
+    assert.equal(falls.length,1,'one patch owns the falling sheet')
+    const f=falls[0],p=f.attributes.position
+    const sheet=[...f.index.array.slice(6,count(f))]
+    assert(sheet.some(i=>p.getX(i)>64&&p.getY(i)<-6),'lands in the receiving pool')
+    assert(sheet.some(i=>p.getX(i)===64&&p.getY(i)===2.5),'starts on upper rim')
+    assert(sheet.every(i=>Number.isFinite(f.attributes.normal.getY(i))))
+  }
+}
+{
+  const {waterSurface}=await import('../src/water-surface.ts')
+  const {cell}=await import('../src/flow.ts')
+  const scene=new T.Scene(),skin=new T.MeshStandardMaterial()
+  const surface=waterSurface(new T.Group(),skin)
+  surface.init({vertex:()=>1})
+  const caves=caverns(scene,()=>({height:()=>1,seed:1}),(x,z)=>surface.level(cell(x,z)),()=>[],true,skin,surface.inlets)
+  caves.restore([[0,0,0,5]])
+  const pool=scene.children.find(o=>o.name==='Flooded passages'&&o.visible)
+  assert(pool.visible)
+  surface.receive([cell(4,4),2])
+  caves.stream(0,0)
+  assert(!pool.visible,'outside arrival replaces the sill even when pressure stays constant')
+  surface.receive([cell(4,4),0])
+  caves.stream(0,0)
+  assert(pool.visible,'retreat restores the sill')
+  surface.dispose()
+}
+console.log('first discharge, connected sills, open shaft and moving flood front')

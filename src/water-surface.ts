@@ -320,6 +320,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       if(Math.abs(y-p.drawn)>.002){
         p.drawn=y
         const x=east(k),z=south(k)
+        inlets.surfaceChanged?.(x/4,z/4)
         for(let b=(z-8)>>7;b<=(z+4)>>7;b++)
           for(let a=(x-8)>>7;a<=(x+4)>>7;a++)patches.get(cell(a*128,b*128))?.mark()
       }

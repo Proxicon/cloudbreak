@@ -225,7 +225,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
       if(!local){
         const cells=(packet??state).cells,k=cell(x,z)
         let i=0;while(i<cells.length&&cells[i]!==k)i+=2
-        if(i===cells.length)return request
+        if(i===cells.length&&request>=0)return request
         fallback()
       }
       const amount=local!.exchange(x,z,request)
