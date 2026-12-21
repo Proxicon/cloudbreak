@@ -25,7 +25,7 @@ import {createVehicle} from './complex'
 import {mothership} from './mothership'
 import {fleet,floats} from './fleet'
 import {radar} from './crew-radar'
-import {flamePatches,burners,portal,transfer} from './crew-effects'
+import {flamePatches,burners,portal,transfer,recallRift} from './crew-effects'
 import {thrust} from './thrust'
 import {instruments} from './bridge'
 import {creature,field} from './guardians'
@@ -213,7 +213,8 @@ export async function createView(settings={},send,notify){
       const dest=point(q),old=moving.get(q.id),distance=old?.pos.distanceTo(dest)??0
       const seat=q.seat&&f.fleet.find(v=>v.id===q.seat)
       const fast=(seat||q).kind==='Kestrel'
-      const from=distance>(fast?365:42)&&!q.task&&!seat?.task?dest:old?.pos||dest
+      const transfer=q.task?.jump&&f.tick>=q.task.crossAt&&f.tick-seconds*20<q.task.crossAt
+      const from=transfer||distance>(fast?365:42)&&!q.task&&!seat?.task?dest:old?.pos||dest
       const speed=q.kind==='Kestrel'&&old&&seconds>0&&from!==dest?dest.distanceTo(old.dest)/seconds:old?.speed||0
       moving.set(q.id,{speed,from:from.clone(),pos:from.clone(),dest,lean:old?.lean,walk:Math.min(distance*1.75,1)})
     }
@@ -222,6 +223,10 @@ export async function createView(settings={},send,notify){
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
       if(seen.size>128)seen.delete(seen.values().next().value)
+      if(e.type==='recallRift'){
+        sound.play(e.entering?'arrive':'rift','vehicles',.65,1,point(e),1500)
+        continue
+      }
       if(e.type==='collapse'){rubble.add(e);continue}
       if(e.mode==='plasma'){observe(e,true);continue}
       const wet=e.ice||e.type==='steam'||world.water(e.x,e.z)>=e.y-.5
@@ -380,13 +385,16 @@ export async function createView(settings={},send,notify){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
     if(scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)
+    for(const e of state.events)if(e.type==='recallRift'){
+      get('rift'+e.ship+e.entering,()=>recallRift(scene)).show(e,t-e.tick*.05,settings.flashes)
+    }
     const hauling=state.fleet.filter(v=>v.task?.cargo)
     let strongest=Infinity,wash
     for(const v of state.fleet){
       const tow=hauling.find(o=>o.task.cargo===v.id)
       if(v.carrier&&!tow)continue
       const m=moving.get(v.id),d=m.pos.distanceTo(pos)
-      if(v.kind==='Meridian'?pos.y<970:d>(v.kind==='Kestrel'?1000:500))continue
+      if(v.kind==='Meridian'?pos.y<970:d>(v.task?.jump?1300:v.kind==='Kestrel'?1000:500))continue
       const a=get(v.id,()=>model(v))
       a.root.position.copy(m.pos);a.root.rotation.y=v.yaw
       const occludes=!inside&&height&&camera.position.distanceTo(pos)<range*.55
@@ -401,6 +409,9 @@ export async function createView(settings={},send,notify){
         beam.show(top,point(t0.site),t,deploy)
         beam.root.visible=u>0
         sound.bed('liftbeam','vehicles',.45,.94,top,180,true,tow.id)
+      }else if(v.task?.jump){
+        const offset=t-v.task.crossAt*.05
+        a.root.scale.setScalar(T.MathUtils.smoothstep(Math.abs(offset),0,.51))
       }else a.root.scale.setScalar(1)
       if(a.hardware){
         a.follow(dt,!!v.ramp,!!v.air,!!v.docked)
@@ -426,7 +437,7 @@ export async function createView(settings={},send,notify){
         const spin=v.rollStart==null?0:T.MathUtils.smoothstep(t-v.rollStart*.05,0,1.05)
         a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
         const landed=(!v.task&&!v.air)||!!v.docked
-        if(v.task?.kind==='recall'&&v.owner===me.id)tag(a,m.pos.clone().add(new T.Vector3(0,10,0)),'Kestrel inbound','#a5f6d8')
+        if(v.task?.kind==='recall'&&v.owner===me.id&&(!v.task.jump||t*20>v.task.crossAt+18))tag(a,m.pos.clone().add(new T.Vector3(0,10,0)),'Kestrel inbound','#a5f6d8')
         a.quad.root.visible=landed&&state.fleet.some(o=>o.carrier===v.id&&o.kind==='ATV')
         for(const hinge of a.gear)hinge.visible=landed&&!!v.afloat
         a.shield.root.visible=landed&&!!v.shield&&!v.docked

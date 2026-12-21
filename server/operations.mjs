@@ -133,6 +133,9 @@ export function transport(g,a,before){
 export function advance(g,v){
   const t=v.task,u=clamp((g.s.tick-t.start)/t.duration)
   const {kind,from,to}=t
+  // Keep one authoritative ship and cargo tree on the departure world
+  // until the transfer tick. A saved approach resumes on either side.
+  if(t.jump&&g.s.tick<t.crossAt)return false
   if(t.cargo){
     const o=g.s.fleet[t.cargo]
     const returning=kind==='retrieve',gate=returning?.62:.27
@@ -168,21 +171,30 @@ export function advance(g,v){
       }
     }
   }else{
-    const dock=kind==='dock',recall=kind==='recall'
-    const end=dock&&u<.64?t.entry:to,start=dock&&u>=.64?t.entry:from
-    const k=dock?ease(u<.64?u/.64:(u-.64)/.36):recall?ease((u-.14)/.58):ease(u)
-    for(const key of ['x','z'])v[key]=lerp(start[key],end[key],k)
-    v.yaw=lerp(from.yaw,to.yaw,ease(u))
-    const peak=Math.max(from.y,to.y)+33
-    v.y=recall?lerp(lerp(from.y,peak,ease(u/.24)),to.y,ease((u-.57)/.43)):
-      dock?lerp(start.y,end.y,k):lerp(from.y,to.y,1-(1-u)**2)
-    if(recall&&u<.73){
-      const w=g.world(v.planet)
-      v.y=Math.max(v.y,Math.max(w.floor(v.x,v.z),w.water(v.x,v.z))+12*Math.sin(Math.PI*u))
+    if(t.jump){
+      if(g.s.tick===t.crossAt){
+        Object.assign(v,t.jump,{air:true,shield:false,afloat:false})
+        g.events.push({...t.jump,type:'recallRift',entering:true,ship:v.id,id:g.s.nextId++,tick:g.s.tick})
+      }
+      const elapsed=g.s.tick-t.crossAt-10
+      v.y=lerp(t.jump.y,to.y,ease(elapsed/(t.start+t.duration-t.crossAt-10)))
+    }else{
+      const dock=kind==='dock',recall=kind==='recall'
+      const end=dock&&u<.64?t.entry:to,start=dock&&u>=.64?t.entry:from
+      const k=dock?ease(u<.64?u/.64:(u-.64)/.36):recall?ease((u-.14)/.58):ease(u)
+      for(const key of ['x','z'])v[key]=lerp(start[key],end[key],k)
+      v.yaw=lerp(from.yaw,to.yaw,ease(u))
+      const peak=Math.max(from.y,to.y)+33
+      v.y=recall?lerp(lerp(from.y,peak,ease(u/.24)),to.y,ease((u-.57)/.43)):
+        dock?lerp(start.y,end.y,k):lerp(from.y,to.y,1-(1-u)**2)
+      if(recall&&u<.73){
+        const w=g.world(v.planet)
+        v.y=Math.max(v.y,Math.max(w.floor(v.x,v.z),w.water(v.x,v.z))+12*Math.sin(Math.PI*u))
+      }
     }
     if(u===1){
       Object.assign(v,to,{air:kind==='depart',lifting:false,shield:false,afloat:false})
-      if(recall)v.recalled=g.s.nextId++
+      if(kind==='recall')v.recalled=g.s.nextId++
       if(t.dock)v.docked=t.dock
       if(!v.planet&&!t.dock&&v.y<100&&Math.hypot(v.x-42,v.z-62)<140)g.s.gallery.push(...v.items.splice(0))
     }

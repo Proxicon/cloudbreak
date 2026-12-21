@@ -4,7 +4,7 @@
 
 ## Fly together
 
-1. Hold **C** on foot or press **H**. Wait for touchdown. If both deck pads are busy, call from clear ground. Press **E** when the right craft is named. Nearby passengers can use **Tab → Board** and select the pilot.
+1. On foot, press **H** or hold **C** to call your empty Kestrel from any planet. A distant ship folds into a blue ring, reappears about 1 km above a nearby landing spot and descends with its cargo. The approach is shorter under a roof. Wait for touchdown. If both deck pads are busy, call from clear ground. Press **E** when the right craft is named. Nearby passengers can use **Tab → Board** and select the pilot.
 2. Press **K** for the cabin and **F** for Kestrel cruise. Climb with **Space + Shift**. Above 1,500 m, press **M** to dock. If Meridian is elsewhere, summon the free carrier with **M** and press it again to dock.
 3. **T** while docked takes the carrier, other berthed craft, people in the hangar and nested cargo together. An active Meridian pilot has priority. Press **M** to launch. **E** steps into the hangar. **G** at the lift cycles through observation, command and hangar levels.
 4. Use **Save & exit** when finished. The HUD shows the age of the last server checkpoint. An update waits until everyone has left for a full minute. A passenger may take the helm after a disconnected pilot's 15-second reservation expires.

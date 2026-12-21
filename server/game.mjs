@@ -9,7 +9,7 @@ import {track} from '../src/terrain-data.ts'
 import {dives} from '../src/tides.ts'
 import {voidKey} from '../src/excavation.ts'
 import {volley} from './weapons.mjs'
-import {advance,approach,cancel,dock,hangar,local,mech,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
+import {advance,approach,cancel,dock,hangar,local,mech,openPad,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
 import {patrol,hitGuard,guarded} from './patrol.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
 import {Land,planet} from './land.mjs'
@@ -264,6 +264,7 @@ export class Game {
   recall(p,ship,w){
     check(this.parked(ship)&&(!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick),'Ship occupied or reserved')
     // Try the marked aft pad first, then open ground around the caller.
+    const ark=this.s.fleet.meridian,aboard=hangar(ark,p)
     const candidates=[]
     for(const fort of values(this.s.fleet)){
       if(!fortress(fort)||distance(p,fort)>55||Math.abs(p.y-fort.y-16)>11)continue
@@ -273,24 +274,47 @@ export class Game {
       const second=relative(fort,-15,16,38)
       if(distance(p,second)>13&&distance(p,second)<27)candidates.push({q:second,fort})
     }
-    for(const r of [21,32,40])for(let i=0;i<16;i++){
+    for(const r of [21,25,32,40,55,72,96,120])for(let i=0;i<16;i++){
       candidates.push({q:offset(p,r,(i%2?-1:1)*Math.ceil(i/2)*Math.PI/8)})
     }
     for(const {q,fort} of candidates){
-      if(values(this.s.fleet).some(v=>v!==ship&&v!==fort&&!v.carrier&&distance(v.task?.to||v,q)<(fortress(v)?68:aircraft(v)?32:18)))continue
+      let rise=1000
+      if(aboard){
+        const {x,z}=local(ark,q)
+        if(ark.task||Math.abs(x)>415||z<95||z>430||!openPad(this,ship,q))continue
+        if(!fort)q.y=ark.y+20
+        rise=38
+      }else if(!fort){
+        const space=w.passage(q.x,p.y,q.z)
+        const level=r=>{
+          const room=w.passage(r.x,p.y,r.z)
+          return room?Math.max(room.bottom,room.water):Math.max(w.floor(r.x,r.z),w.water(r.x,r.z))
+        }
+        q.y=level(q)
+        if(Math.abs(q.y-p.y)>=120||[0,1,2,3].some(i=>Math.abs(level(offset(q,10,i*Math.PI/2))-q.y)>3))continue
+        if(space){
+          q.y=landingFloor(w,q,q.y)
+          if(Math.abs(q.y-p.y)>=120)continue
+          rise=Math.min(rise,space.top-q.y-10)
+          if(rise<2||!clearPath(w,{...q,y:q.y+Math.min(40,rise)},q,0,0))continue
+        }
+      }
+      if(values(this.s.fleet).some(v=>{
+        if(v===ship||v===fort||v===ark||v.carrier)return false
+        const at=v.task?.to||v
+        return Math.abs(at.y-q.y)<40&&distance(at,q)<(fortress(v)?68:aircraft(v)?32:18)
+      }))continue
       if([...this.active.keys()].some(id=>distance(this.s.players[id],q)<14))continue
-      if(!fort){
-        q.y=Math.max(w.floor(q.x,q.z),w.water(q.x,q.z))
-        if(Math.abs(q.y-p.y)>=120||[0,1,2,3].some(i=>{
-          const r=offset(q,10,i*Math.PI/2)
-          return Math.abs(Math.max(w.floor(r.x,r.z),w.water(r.x,r.z))-q.y)>3
-        }))continue
-      }
-      if(ship.planet!==p.planet||distance(ship,q)>1600||ship.y-q.y>500){
-        Object.assign(ship,relative(q,0,140,-430))
-      }
+      const extra=aboard?{dock:ark.id}:{}
+      const jump=aboard||ship.docked||ship.planet!==p.planet||distance(ship,q)>1600||Math.abs(ship.y-q.y)>500||
+        rise<1000||w.passage(ship.x,ship.y,ship.z)?.top<Infinity
       ship.last=null;ship.claimAt=0
-      approach(this,ship,q,'recall',4+Math.min(6,distance(ship,q)/190))
+      if(jump){
+        extra.jump={...q,y:q.y+rise}
+        extra.crossAt=this.s.tick+14
+        this.events.push({...pos(ship),type:'recallRift',entering:false,ship:ship.id,id:this.s.nextId++,tick:this.s.tick})
+      }
+      approach(this,ship,q,'recall',jump?(rise<100?4:8):4+Math.min(6,distance(ship,q)/190),extra)
       this.carry(ship)
       return
     }

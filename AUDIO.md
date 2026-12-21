@@ -84,3 +84,5 @@ The family client uses the same 99-cue bank and mixer as solo. Open **Options** 
 ## Family sky and descent
 
 Planet wind scales the existing environment wind loop. Free fall adds a speed-driven rush and pitch rise on that same voice, even in calm weather. The jet, a seat, splashdown or touchdown ends the rush. Air steering has no footfalls. Water entry uses paddle, landing uses the ground or deck contact cue. The Sky panel uses the interface click. Solar motion and steady light strips are silent. Vertical Kestrel travel retains its hover and engine beds.
+
+Cross-planet Kestrel recall uses a positional **rift** on the departure world and **arrive** on the destination. One event per end plays in the vehicles group. Hover follows the descent, landing marks contact and the owner's scan confirms boarding range or the remaining walk.

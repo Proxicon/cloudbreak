@@ -212,7 +212,7 @@ function connect(id){
     const target=boarding()[0]
     const flight=target&&['Alpha','Bravo','Delta'].includes(target.kind)&&
       Math.hypot(p.x-target.x-34.44*Math.cos(target.yaw)+29*Math.sin(target.yaw),p.z-target.z+34.44*Math.sin(target.yaw)+29*Math.cos(target.yaw))<6
-    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · Shift Boost':p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack')+' · C View / hold to call · G Dig · E '+(f.quad?'Drive ATV':f.ramp?'Rear ramp':flight?'Flight controls':target?'Board '+named(target):'Find craft'):
+    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · Shift Boost':p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack')+' · C View · H Call Kestrel · G Dig · E '+(f.quad?'Drive ATV':f.ramp?'Rear ramp':flight?'Flight controls':target?'Board '+named(target):'Find craft'):
       v.driver!==id?'Passenger · E Exit':v.kind==='Kestrel'?
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · Shift Boost · Z/C Roll · Left Fire · Right Drop · B Mode · L Land · E Exit':
       (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
@@ -224,7 +224,7 @@ function connect(id){
       v?.docked?'M Launch · T Jump with Meridian · E Hangar':
       ['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
       cargo.length?'X Pick up '+cargo[0]:!v&&atPortal?'V Use linked portal':
-      !v&&personal?.task?.kind==='recall'?'Approaching · '+Math.round(dist(personal))+' m':
+      !v&&personal?.task?.kind==='recall'?'Approaching · '+Math.round(Math.hypot(dist(personal),personal.y-p.y))+' m':
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · L Land':
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':''
     text('contextHint',status)
@@ -367,7 +367,7 @@ function menu(){
   const plasma=choose('Plasma','plasma','Aim with the mouse. Left click to fire.','armPlasma',{},v?'1,500 m range':'300 m range')
   if(!v)return [
     sub('Board','board','Choose a craft or join another pilot.',boardList),
-    choose('Recall','radio','Call your empty Kestrel to the deck or nearby ground.','recall',{},'Hold C or press H'),
+    choose('Recall','radio','Bring your empty Kestrel from any planet. Leave room for landing.','recall',{},'Hold C or press H'),
     plasma,
     choose(me.jet?'Pack off':'Jetpack','deploy','Space climbs, Q descends and Shift boosts.','jet',{},'J · Toggle'),
     choose('Dig','dig','Excavate ahead or break through sea ice.','dig',{},'G · 9 m radius'),

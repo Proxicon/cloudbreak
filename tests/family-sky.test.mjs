@@ -104,3 +104,50 @@ test('over 240k voids keep growing and reload with exact head and delta indices'
     assert.deepEqual(db.read().planets[0].caves,rows)
   }finally{db.close();rmSync(dir,{recursive:true})}
 })
+
+test('Home to Frostfall recall stages both rings, resumes mid-jump and lands with cargo',()=>{
+  const s=firstWorld()
+  s.planets[2]={...structuredClone(s.planets[0]),id:2,seed:-40005532,hydro:undefined}
+  const g=new Game(s),p=g.create('Pilot','#ffffaa',0),guest=g.create('Guest','#ddddff',1)
+  g.connect(p.id);g.connect(guest.id)
+  const ship=s.fleet[p.id+'-Kestrel'],w=g.world(2)
+  Object.assign(p,{planet:2,x:10,z:650,y:Math.max(w.floor(10,650),w.water(10,650))})
+  g.action(p.id,{op:'recall',planet:2,seat:null,seq:1})
+  assert.equal(ship.planet,0)
+  assert.equal(g.frame(guest.id).events.find(e=>e.type==='recallRift').entering,false)
+  assert.throws(()=>g.recall(p,ship,w),/occupied/)
+  const next=new Game(structuredClone(g.snapshot()))
+  next.connect(p.id);next.connect(guest.id)
+  const pilot=next.s.players[p.id],v=next.s.fleet[ship.id]
+  for(let i=0;i<14;i++)next.step()
+  assert.equal(v.planet,2)
+  assert.equal(v.y-v.task.to.y,1000)
+  assert.ok(!next.frame(guest.id).fleet.some(o=>o.id===v.id))
+  assert.equal(next.frame(p.id).events.filter(e=>e.type==='recallRift'&&e.entering).length,1)
+  assert.equal(next.frame(guest.id).events.length,0)
+  for(let i=0;i<65;i++)next.step()
+  assert.ok(v.y>v.task.to.y&&v.y<v.task.jump.y)
+  const landing=new Game(structuredClone(next.snapshot()))
+  landing.connect(pilot.id)
+  for(let i=0;i<85;i++)landing.step()
+  const landed=landing.s.fleet[ship.id]
+  assert.ok(!landed.task&&!landed.air&&landed.recalled)
+  assert.equal(landing.frame(p.id).boardable[0],landed.id)
+  assert.equal(Object.values(landing.s.fleet).filter(c=>c.carrier===ship.id&&c.planet===2&&c.y===landed.y).length,4)
+  landing.board(landing.s.players[p.id],landed)
+  assert.equal(landed.driver,p.id)
+})
+
+test('rescue into Meridian reserves the bay and keeps the arrival below the roof',()=>{
+  const g=new Game(firstWorld()),s=g.s,p=g.create('Pilot','#ffffaa',0)
+  const a=s.fleet.meridian,v=s.fleet[p.id+'-Kestrel']
+  Object.assign(p,{x:a.x+230,z:a.z+310,y:a.y+20})
+  g.connect(p.id)
+  g.recall(p,v,g.world(0))
+  assert.equal(v.task.dock,a.id)
+  assert.ok(v.task.jump.y<a.y+100)
+  for(let i=0;i<90;i++)g.step()
+  assert.equal(v.docked,a.id)
+  assert.equal(v.y,a.y+20)
+  assert.equal(g.frame(p.id).boardable[0],v.id)
+})

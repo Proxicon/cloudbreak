@@ -57,6 +57,28 @@ export function transfer(scene){
   }}
 }
 
+// The contracting and expanding ends share a timeline with the server.
+export function recallRift(scene){
+  const root=group(scene)
+  const hoops=Array.from({length:5},(_,i)=>{
+    const hoop=new T.Mesh(ring,glow(i%2?0xc4fff9:0x48cafa))
+    root.add(hoop)
+    return hoop
+  })
+  return {root,show(e,age,reduced){
+    root.position.copy(e);root.position.y+=4
+    const u=T.MathUtils.clamp(age,0,1)
+    const open=e.entering?T.MathUtils.smoothstep(u,0,.55):1-T.MathUtils.smoothstep(u,.14,.75)
+    hoops.forEach((o,i)=>{
+      const a=(i-2)*.34
+      o.rotation.set(Math.PI/2+a,u+a,.18*Math.sin(a*4))
+      o.position.y=a*open*5
+      o.scale.setScalar((1+open*(e.entering?36:21))*(1-a*a*.4))
+      o.material.opacity=(reduced?.22:.88)*Math.sin(Math.PI*Math.sqrt(u))
+    })
+  }}
+}
+
 export function portal(scene,i){
   const root=group(scene),color=i?0xff9158:0x46dcff
   for(const r of [1.65,1.85]){
