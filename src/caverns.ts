@@ -108,9 +108,13 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   scene.add(pool)
   function waterMesh(){
     const points:number[]=[]
-    for(const [x,y,z,h] of cells.values()){
-      if(h<=y*4||h>(y+1)*4)continue
-      const i=x*4,k=z*4,ground=bed(x,z)
+    for(const [x,y,z,head] of cells.values()){
+      if(head<=y*4)continue
+      // Pressure can cross the next floor one tick before the frontier
+      // fills it. Keep the surface at the lip until that cell takes over.
+      const top=(y+1)*4
+      if(head>=top&&(cells.get(cell(x,y+1,z))?.[3]??-Infinity)>top)continue
+      const i=x*4,k=z*4,ground=bed(x,z),h=Math.min(head,top)
       // No surface at a submerged ceiling. Extend through the mouth
       // until the actual river surface takes over, including dry banks.
       if(h>=(y+1)*4-.001&&h<ground&&!cells.has(cell(x,y+1,z)))continue

@@ -90,9 +90,14 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
       for(const j of neighbors[i]){
         if(front<=list[j][1]*4+eps)continue
         if(parent[j]<0){parent[j]=j;active[count++]=j}
-        // Only equalize through a face submerged on both sides.
-        // A dry sill feeds a waterfall, not a pressurized connection.
-        if(exchange&&list[j][1]===list[i][1]&&list[j][3]<=list[j][1]*4+eps)continue
+        // A thin lip of water over a ledge cannot instantly equalize
+        // the reservoirs on either side. Join fully submerged faces or
+        // nearly level free surfaces. Route the remaining flow below.
+        if(exchange&&list[j][1]===list[i][1]){
+          const floor=list[j][1]*4,other=list[j][3]
+          const depth=Math.min(front,other)-floor
+          if(depth<=eps||(depth<4&&Math.abs(front-other)>.08))continue
+        }
         const a=root(i),b=root(j)
         if(a!==b)parent[a]=b
       }
@@ -124,8 +129,9 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
         for(const j of neighbors[i]){
           if(list[j][1]!==list[i][1]||parent[j]<0)continue
           const b=root(j)
-          if(a===b||list[j][3]>floor+eps)continue
-          const q=Math.min(.65,(h-floor)*.2)
+          const other=Math.max(floor,list[j][3])
+          if(a===b||other>=h||other>=floor+4)continue
+          const q=Math.min(.65,(h-other)*.2,(floor+4-other)*.2)
           spill.set(a,(spill.get(a)??0)-q)
           spill.set(b,(spill.get(b)??0)+q)
         }
@@ -161,7 +167,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[]){
           const inside=Math.max(list[i][3],y*4)
           const diff=Math.max(sill,source[i])-Math.max(sill,inside)
           const q=source[i]>sill&&diff>eps&&volume<ceiling?
-            Math.min(1.8,.36*(source[i]-inside),.48*(source[i]-sill),ceiling-volume):
+            Math.min(1.8,.36*(source[i]-inside),.48*diff,ceiling-volume):
             diff< -eps&&volume>minimum?Math.max(-1.8,.36*diff,minimum-volume):0
           if(q)volume+=exchange(x*4+2,z*4+2,q*16)/16
         }

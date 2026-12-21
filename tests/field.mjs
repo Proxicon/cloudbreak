@@ -111,3 +111,27 @@ console.log('open lanes and closed doors')
   }
   console.log('two-sided skirt cut and bounded ledge outflow passed')
 }
+
+{
+  const {network}=await import('../src/cave-water.ts')
+  const ledge=[[0,0,0,3.8],[1,0,0,.01]]
+  const flood=network(ledge,{height:()=>20},[])
+  for(let i=0;i<24;i++){
+    const previous=ledge[0][3]
+    flood.tick(()=>-10000,()=>0)
+    assert(previous-ledge[0][3]<=.651,'a wet lip still limits the spill')
+    assert(Math.abs(ledge[0][3]+ledge[1][3]-3.81)<1e-6)
+  }
+  assert.equal(ledge[0][3],ledge[1][3])
+  const scene=new T.Scene(),water=caverns(scene,()=>({height:()=>20}),()=>-10000)
+  const shaft=[[0,-1,0,.1],[0,0,0,-10000]]
+  water.receive(shaft)
+  const mesh=scene.children.find(c=>c.material.userData.surface===21)
+  for(const top of [0,.1]){
+    assert(mesh.visible)
+    assert.equal(mesh.geometry.drawRange.count,6)
+    assert(Math.abs(mesh.geometry.attributes.position.getY(0)-top)<1e-5)
+    water.levels(shaft,[1,.1])
+  }
+  console.log('shallow connections and continuous water surface across layer changes')
+}
