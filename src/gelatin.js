@@ -26,7 +26,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(172)
+  const frame=new Float32Array(184)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
@@ -282,6 +282,12 @@ export async function createCinema(){
     frame.set((scene.fog?.color??unit).toArray(),40);frame[43]=(scene.fog?.density??0)*.86
     frame[44]=+api.shadowMap.enabled;frame[45]=api.detail;frame[46]=+api.submerged;frame[47]=api.world
     frame.fill(0,48)
+    const subject=scene.userData.swimmer
+    if(subject){
+      subject.helmet.toArray(frame,172);frame[175]=.325
+      subject.chest.toArray(frame,176);frame[179]=.41
+      subject.paint.toArray(frame,180)
+    }
     // Visual projection only. The camera, weapons and flight all use metres.
     frame.set(flightProjection(eye.y),112)
     frame[124]=2/(Math.max(1,canvas.height)*cam.projectionMatrix.elements[5])
@@ -307,7 +313,7 @@ export async function createCinema(){
     frame.set([air?.rain??0,air?.snow??0,air?.flash??0,air?.wetness??0],168)
     const beam=scene.userData.subBeam
     if(beam?.on){
-      frame.set(beam.origin.toArray(),132);frame[135]=1
+      frame.set(beam.origin.toArray(),132);frame[135]=beam.narrow?2:1
       frame.set(beam.direction.toArray(),136)
     }
     if(scene.userData.calving)frame.set(scene.userData.calving,128)

@@ -239,8 +239,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         wood++
       } else if(r<15) {dummy.position.set(x,y+.45,z);dummy.rotation.set(.2,hash(i,42,data.seed)*6,.3);dummy.scale.set(1.1+hash(i,31,data.seed)*1.6,.58+hash(i,32,data.seed)*.87,1+hash(i,33,data.seed)*.64);dummy.updateMatrix();rocks.setMatrixAt(r++,dummy.matrix);}
     }
-    for(const mesh of [trunks,leaves,crowns,rocks])mesh.userData.fadeDistance=246
-    trunks.count=t;leaves.count=l;rocks.count=r;crowns.count=c;vines.count=v;vines.userData.fadeDistance=71
+    for(const mesh of [trunks,leaves,crowns,rocks])mesh.userData.fadeDistance=510
+    trunks.count=t;leaves.count=l;rocks.count=r;crowns.count=c;vines.count=v;vines.userData.fadeDistance=159
     for(const mesh of [trunks,leaves,rocks,crowns,vines]){const positions:{x:number;z:number;visible:boolean}[]=[];for(let i=0;i<mesh.count;i++){const a=mesh.instanceMatrix.array;const x=a[i*16+12],z=a[i*16+14],visible=!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)));positions.push({x,z,visible});if(!visible){dummy.position.set(x,-50,z);dummy.scale.setScalar(0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);}}mesh.userData.positions=positions;mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.castShadow=true;chunk.group.add(mesh);}
   }
   function drop(k:string){const c=chunks.get(k);if(!c)return;wilds.unload(k);ground.remove(c.group);c.mesh.dispose();c.mesh.geometry.dispose();c.group.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose();});chunks.delete(k);horizonDirty=true;}
@@ -411,7 +411,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
   }
   const fieldView=new THREE.Frustum(),projection=new THREE.Matrix4()
-  function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false){
+  function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false,flying=false){
    const eye=camera.position
    camera.updateMatrixWorld()
    fieldView.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
@@ -433,7 +433,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
    }
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
-   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView)
+   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying)
   }
   function bend(p:THREE.Vector3,strength:number){
    for(const c of chunks.values()){

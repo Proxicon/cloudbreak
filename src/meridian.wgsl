@@ -4,6 +4,7 @@ struct Frame {
   lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
   beam:vec4f, axis:vec4f, atmosphere:vec4f, cloudTint:vec4f,
   cells:array<vec4f,4>, scales:vec4f, weather:vec4f,
+  helmet:vec4f, suit:vec4f, paint:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -33,7 +34,7 @@ fn world(v:Vertex)->vec3f{
   if(v.material.x==16.){
     let root=vec3f(v.uv.x,abs(v.uv.z),v.uv.y);
     let d=distance(f.eye.xz,root.xz);
-    let start=select(150.,363.,v.uv.z>0.);
+    let start=select(338.,495.,v.uv.z>0.);
     let end=1450.+min(f.flags.y,3.)*205.;
     let fade=smoothstep(start,start*1.45,d)*(1.-smoothstep(end*.68,end,d));
     p=mix(root,p,fade);
@@ -220,7 +221,21 @@ fn diveWater()->vec4f{
   return vec4f(vec3f(.012,.194,.30)*(.23+.77*f.sun.w),.19);
 }
 fn immerse(ray:vec3f,leg:f32,rgb:vec3f)->vec3f{
-  return seaTransport(ray,leg,rgb,min(210.,f.lens.z)*.19,diveWater(),vec4f(f.sun.xyz,1.67));
+  let colour=seaTransport(ray,leg,rgb,min(210.,f.lens.z)*.19,diveWater(),vec4f(f.sun.xyz,1.67));
+  if(f.beam.w<=0.){return colour;}
+  // Single scattering along the view ray keeps the lamp visible even
+  // over deep, open water where the beam cannot reach the bottom.
+  var scatter=0.;
+  let stride=min(leg,60.)*.125;
+  for(var i=0.;i<8.;i+=1.){
+    let t=(i+.5)*stride;
+    let p=f.eye.xyz+t*ray-f.beam.xyz;
+    let z=dot(p,f.axis.xyz);
+    let r=length(p-f.axis.xyz*z);
+    let cone=1.-smoothstep(.105,.44,r/max(1.,z));
+    scatter+=cone*smoothstep(0.,3.,z)*exp(-.063*t)*stride;
+  }
+  return colour+vec3f(.005,.013,.017)*scatter;
 }
 fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   let light=vec4f(1.,.89,.70,f.lens.y);
@@ -247,6 +262,24 @@ fn stormAt(xz:vec2f)->f32{
   }
   return storm;
 }
+// Reflect only exposed parts of the closest swimmer in the water itself.
+// The surface normal perturbs the reflection ray. It cannot draw in air or below water.
+fn suitReflection(p:vec3f,n:vec3f,eye:vec3f,water:vec3f)->vec3f{
+  if(f.helmet.w<=0.||eye.y<=0.||distance(p,f.helmet.xyz)>9.){return water;}
+  let normal=normalize(mix(vec3f(0.,1.,0.),n,.42));
+  let ray=reflect(-eye,normal);
+  var cover=0.;
+  for(var i=0;i<2;i++){
+    let piece=select(f.helmet,f.suit,i==1);
+    let v=piece.xyz-p;
+    let t=dot(v,ray);
+    if(t<=0.||v.y< -piece.w||ray.y<=0.){continue;}
+    let r=length(v-t*ray)/piece.w;
+    cover=max(cover,(1.-smoothstep(.56,1.23,r))*smoothstep(-piece.w,piece.w,v.y));
+  }
+  let blend=.12+.65*pow(1.-clamp(dot(eye,normal),0.,1.),3.);
+  return mix(water,f.paint.rgb*(.08+.58*f.sun.w),blend*cover);
+}
 fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   if(f.flags.z>0.){discard;}
   let origin=f.eye.xyz;
@@ -260,26 +293,34 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   let start=max(0.,min(a,b));
   let end=min(min(reach,opaqueT),max(a,b));
   if(end<=start){discard;}
-  let samples=clamp(f.cloudTint.w,6.,24.);
-  let stepSize=(end-start)/samples;
-  let jitter=.3+.4*hash(vec2f(pixel));
+  // A fixed number of strata aliases at grazing angles. Integrate at
+  // voxel scale, blending to a low-pass density for long horizontal steps.
+  let span=end-start;
+  let quality=smoothstep(6.,16.,f.cloudTint.w);
+  let stride=mix(16.,11.,quality);
+  let samples=clamp(span/stride,18.,mix(68.,98.,quality));
+  let stepSize=span/samples;
+  let soft=smoothstep(20.,78.,stepSize);
+  let jitter=.5+.064*(hash(vec2f(pixel))-.5);
   var alpha=0.;var lit=0.;var rainShade=0.;
   let storm=stormAt(origin.xz+dir.xz*(start+end)*.5);
   let coverage=clamp(f.atmosphere.z*1.9+storm,0.,1.);
   let wind=f.atmosphere.xy;
   for(var i=0.;i<samples;i+=1.){
     if(alpha>.993){break;}
-    let t=start+(i+jitter)*stepSize;
+    let weight=min(1.,samples-i);
+    let t=start+(i+jitter*weight)*stepSize;
     let pos=origin+dir*t;
     let h=(pos.y-165.)/189.;
     let xz=(pos.xz+wind)/2550.;
-    let v=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x,h,xz.y),0.).rgb;
+    let field=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x,h,xz.y),0.);
+    let v=vec3f(mix(field.x,field.w,.16+.84*soft),field.yz);
     let billow=xz*2.73+wind*.00024;
-    let detail=textureSampleLevel(clouds3d,swellSampler,vec3f(billow.x,.19+h*.64,billow.y),0.).b;
+    let detail=mix(textureSampleLevel(clouds3d,swellSampler,vec3f(billow.x,.19+h*.64,billow.y),0.).b,.5,.28+.7*soft);
     let mass=max(0.,v.x*(.76+.8*detail)+storm*(h*(1.-h)*(.18+v.b+detail*.87)-.065));
-    rainShade+=storm*mass/samples;
-    let opacity=(1.-exp(-mass*stepSize*.029))*(1.-alpha)*(1.-smoothstep(reach*.57,reach,t));
-    let glint=(1.-v.x)*smoothstep(.43,.81,detail);
+    rainShade+=storm*mass*weight/samples;
+    let opacity=(1.-exp(-mass*stepSize*weight*.029))*(1.-alpha)*(1.-smoothstep(reach*.57,reach,t));
+    let glint=(1.-v.x)*smoothstep(.38,.84,detail)*(1.-soft);
     lit+=opacity*(v.y*(.62+.64*detail)+glint*.28)*(1.-storm*(1.-h)*.92);
     alpha+=opacity;
   }
@@ -431,7 +472,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     if(deepMix>=1.&&(f.flags.w!=2.||dist>540.)&&altitude==0.){
       let colour=openSea(p,v.uv.xy,lit);
       let wake=rotorWash(p);
-      return vec4f(mix(colour,vec3f(1.44,1.64,1.79)*(.08+day),wake),1.);
+      return vec4f(suitReflection(p,normalize(n+seaNormal(p.xz,t)),eye,mix(colour,vec3f(1.44,1.64,1.79)*(.08+day),wake)),1.);
     }
     let surfaceN=n;
     let slope=length(n.xz);
@@ -519,6 +560,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let foamLight=vec3f(1.44,1.64,1.79)*(.08+day);
       rgb=mix(rgb,mix(openSea(p,v.uv.xy,lit),foamLight,rotorWash(p)),deepMix);
     }
+    if(!falls){rgb=suitReflection(p,n,eye,rgb);}
     alpha=clamp(.34+.62*smoothstep(.06,mix(1.65,3.8,coast),waterDepth)+fres*.74+foam,.24,1.);
     alpha=mix(alpha,1.,smoothstep(2.,7.,waterDepth));
     // Same-frame refraction. Reject foreground samples on the raised side of a rock.
@@ -772,10 +814,10 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   if(f.beam.w>0.&&dist<145.){
       let across=normalize(cross(f.axis.xyz,vec3f(0.,1.,0.)));
       for(var i=-1;i<=1;i+=2){
-        let delta=f.beam.xyz+across*(1.68*f32(i))-p;
+        let delta=f.beam.xyz+across*(select(1.68,.1,f.beam.w>1.5)*f32(i))-p;
         let r=max(1.,length(delta));
         let cone=smoothstep(.837,.965,dot(-delta/r,f.axis.xyz));
-        let lamp=cone*(1.-smoothstep(60.,110.,r))*2400./(175.+r*r);
+        let lamp=cone*(1.-smoothstep(70.,125.,r))*3100./(125.+r*r);
         rgb+=base*vec3f(.85,1.36,1.58)*lamp*(.33+.67*abs(dot(n,delta/r)));
       }
     }

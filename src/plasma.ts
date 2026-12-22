@@ -150,11 +150,11 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
     puff(p,new V(Math.sin(a)*speed,3+Math.random()*speed,Math.cos(a)*speed),
      (chip?.45:2.4)*scale,chip?0x9bdaff:0xeafaff,chip?1.2:.72,chip)
    }
-   sound.play('vaporhit','combat',.62,.87,p,900,.12)
+   sound.play('iceburst','combat',.94,.89,p,1000,.12)
    onLand(p,v.radius,v.depth)
    return
   }
-  sound.play('earthhit','combat',.88,v.radius>50?.86:1.05,p,1000)
+  sound.play('rockburst','combat',.86,v.radius>50?.86:1.05,p,1000)
   if(v.radius>15)sound.play('blast','combat',.71,v.radius>70?.76:1,p,1300,.18)
   if(v.family==='orbcast'){
    const submerged=world.water(p.x,p.z)>p.y+.2
@@ -166,7 +166,14 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    }
    if(submerged){world.motion.hit(p.x,world.water(p.x,p.z),p.z,6.8);onLand(p,v.radius,v.depth);return}
   }
-  burst(p,Math.min(1.7,.5+v.radius/96))
+  // Impact light and a ballistic ejecta cone replace the flat expanding decal.
+  if(v.family==='wingorb'){
+   for(let i=0;i<(low?12:40);i++){
+    const a=i*2.4,r=scale*(3+Math.random()*12)
+    puff(p,new V(r*Math.cos(a),scale*(5+Math.random()*13),r*Math.sin(a)),
+     scale*(.12+Math.random()*.38),i%4?0x977962:0xffd6a0,.48+Math.random()*.68,true)
+   }
+  }else burst(p,Math.min(1.7,.5+v.radius/96))
   onLand(p,v.radius,v.depth)
  }
  function draw(p:T.Vector3,r:number,c:number,fade=1){

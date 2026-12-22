@@ -5,7 +5,7 @@ import type {TerrainData} from './terrain-data'
 
 // Inferno's existing ember plains are the reservoir. This visual solver
 // uses the same 4 m intervals as the cave cut, never the swimming layer.
-const datum=16,reach=40,width=reach*2+1
+const datum=16,reach=112,width=reach*2+1
 type Span={x:number,z:number,floor:number,roof:number,source:boolean,head:number,links:Span[]}
 type Columns=(x:number,z:number)=>ReadonlySet<number>|undefined
 
@@ -49,11 +49,15 @@ export function advanceLava(spans:Span[],dt:number){
 
 function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,prior:Map<number,Span[]>){
  const cells=new Map<number,Span[]>(), spans:Span[]=[]
+ // Reuse one row of terrain samples. Each cell centre lies on the
+ // shared diagonal of two terrain triangles.
+ let row=Array.from({length:width+1},(_,i)=>data.vertex(cx+i-reach,cz-reach))
  for(let j=0;j<width;j++){
+  const next=Array.from({length:width+1},(_,i)=>data.vertex(cx+i-reach,cz+j+1-reach))
   for(let i=0;i<width;i++){
    const gx=cx+i-reach,gz=cz+j-reach,k=gx*160001+gz
    const x=gx*4+2,z=gz*4+2
-   const bed=data.height(x,z),col=cuts(gx,gz)
+   const bed=(row[i+1]+next[i])*.5,col=cuts(gx,gz)
    if(bed>=datum&&!col)continue
    const here=openings(x,z,bed,data.raw(x,z),col)
    if(!here.length)continue
@@ -66,14 +70,48 @@ function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,prior:Map<numbe
    linkLava(here,cells.get(k-160001)??[])
    cells.set(k,here)
   }
+  row=next
   yield
  }
  return {cells,spans}
 }
 
+// A separate sheet follows natural reservoirs right through the visible
+// terrain chunks. Draw it just below the moving solver so it cannot cover
+// a draining channel or put a lid over an excavated tunnel.
+function* reservoirs(data:TerrainData,cx:number,cz:number){
+ const p:number[]=[],uv:number[]=[],colors:number[]=[],ink=[0,0,0]
+ const step=12,edge=90
+ for(let j=-edge;j<edge;j++){
+  const z=cz+j*step
+  for(let i=-edge;i<edge;i++){
+   const x=cx+i*step
+   if(data.raw(x+6,z+6)>=datum)continue
+   const h=datum-.18
+   for(const [dx,dz] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]]){
+    const u=x+step*dx,v=z+step*dz
+    sampleThermalColor('basalt',.825+.032*(Math.sin(.15*u+.083*v)+.56*Math.sin(.21*v-.071*u)),0,ink)
+    p.push(u,h,v);colors.push(ink[0],ink[1]*.22,ink[2]*.064)
+    uv.push((u+.33*h)/23,(v+.78*h)/23)
+   }
+  }
+  yield
+ }
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+ g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ return g
+}
+
 export function magma(scene:T.Scene){
  const stone=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true})
  stone.userData.surface=23
+ const lakes=new T.Mesh(new T.BufferGeometry(),stone)
+ lakes.name='Inferno • outlying reservoirs'
+ lakes.visible=false;lakes.frustumCulled=false;scene.add(lakes)
+ let distant:ReturnType<typeof reservoirs>|undefined
+ let lx=Infinity,lz=Infinity
  const sheet=new T.Mesh(new T.BufferGeometry(),stone)
  sheet.name='Inferno • magma channels'
  const smoke=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),
@@ -149,6 +187,7 @@ export function magma(scene:T.Scene){
   sheet.geometry.setDrawRange(0,count);sheet.frustumCulled=false;sheet.visible=count>0
  }
  function reset(){
+  lakes.visible=false;distant=undefined;lx=lz=Infinity
   prior.clear();spans=[];active=[];survey=undefined;rev=-1;cx=Infinity
   sheet.visible=smoke.visible=false;settled=true;elapsed=0
  }
@@ -156,7 +195,21 @@ export function magma(scene:T.Scene){
   if(seed!==data.seed){reset();seed=data.seed}
   clock+=dt
   if(stone.map)stone.map.offset.set(.003*clock,.001*clock)
-  if(!survey&&(rev!==revision||Math.abs(x-4*cx)>56||Math.abs(z-4*cz)>56)){
+  if(!distant&&(Math.abs(x-lx)>216||Math.abs(z-lz)>216)){
+   lx=Math.round(x/12)*12;lz=Math.round(z/12)*12
+   distant=reservoirs(data,lx,lz)
+  }
+  if(distant){
+   const start=performance.now()
+   do{
+    const result=distant.next()
+    if(result.done){
+     lakes.geometry.dispose();lakes.geometry=result.value;lakes.visible=!!result.value.attributes.position.count
+     distant=undefined;break
+    }
+   }while(performance.now()-start<1.4)
+  }
+  if(!survey&&(rev!==revision||Math.abs(x-4*cx)>112||Math.abs(z-4*cz)>112)){
    cx=Math.floor(x/4);cz=Math.floor(z/4);rev=revision
    survey=scan(data,cuts,cx,cz,prior)
   }
@@ -168,7 +221,7 @@ export function magma(scene:T.Scene){
      prior=result.value.cells;spans=result.value.spans;survey=undefined
      settled=false;elapsed=.12;break
     }
-   }while(performance.now()-start<1.3)
+   }while(performance.now()-start<3.3)
   }
   if(!settled&&(elapsed+=dt)>=.12){
    active=advanceLava(spans,Math.min(.32,elapsed))
@@ -186,6 +239,7 @@ export function magma(scene:T.Scene){
   smoke.instanceMatrix.needsUpdate=true
  }
  return {step,reset,dispose(){
+  scene.remove(lakes);lakes.geometry.dispose()
   scene.remove(sheet,smoke);sheet.geometry.dispose();stone.map?.dispose();stone.dispose()
   smoke.geometry.dispose();smoke.material.dispose();smoke.dispose()
  }}

@@ -53,6 +53,18 @@ function cloudField(){
    shadow+=d
   }
  }
+ // Separable five-tap filter, wrapping horizontally only. Alpha stores
+ // the footprint of a long grazing step. Keep the fine core for overhead rays.
+ const tmp=new Float32Array(n*h*n)
+ for(let z=0;z<n;z++)for(let y=0;y<h;y++)for(let x=0;x<n;x++){
+  const k=n*(y+h*z)
+  const at=(u:number)=>a[4*(k+(u&127))]
+  tmp[k+x]=(at(x-2)+4*at(x-1)+6*at(x)+4*at(x+1)+at(x+2))/16
+ }
+ for(let z=0;z<n;z++)for(let y=0;y<h;y++)for(let x=0;x<n;x++){
+  const at=(v:number)=>tmp[x+n*(y+h*(v&127))]
+  a[4*(x+n*(y+h*z))+3]=(at(z-2)+4*at(z-1)+6*at(z)+4*at(z+1)+at(z+2))/16
+ }
  const m=new T.Data3DTexture(a,n,h,n)
  m.format=T.RGBAFormat;m.minFilter=m.magFilter=T.LinearFilter;m.wrapS=m.wrapR=T.RepeatWrapping;m.needsUpdate=true
  return m
@@ -71,14 +83,17 @@ export function weather(scene:T.Scene,modern:boolean){
  float reach=max(5400.,cameraPosition.y*3.),start=max(0.,min(a,b)),end=min(reach,max(a,b));if(end<=start)discard;
  float d=length((cameraPosition.xz+dir.xz*(start+end)*.5-cell.xy)*vec2(longitude,1.));
  float storm=cell.w*(1.-smoothstep(.55*cell.z,cell.z,d));
- float stepSize=(end-start)/samples,alpha=0.,lit=0.;
- float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
- for(int i=0;i<36;i++){
-  if(float(i)>=samples||alpha>.995)break;
-  float t=start+(float(i)+jitter)*stepSize;vec3 p=cameraPosition+dir*t;
+ float count=clamp((end-start)/14.,18.,min(92.,60.+samples));
+ float stepSize=(end-start)/count,alpha=0.,lit=0.;
+ float jitter=.468+.064*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ for(int i=0;i<92;i++){
+  if(float(i)>=count||alpha>.995)break;
+  float weight=min(1.,count-float(i));
+  float t=start+(float(i)+jitter*weight)*stepSize;vec3 p=cameraPosition+dir*t;
   float h=(p.y-165.)/189.;
-  vec3 v=texture(field,vec3((p.x+clock+sin(clock*.02)*h*20.)/2550.,h,(p.z+drift)/2550.)).rgb;
-  float q=(1.-exp(-(v.x+storm*h*(1.-h)*(.28+1.43*v.b))*stepSize*.028))*(1.-alpha)*(1.-smoothstep(.57*reach,reach,t));
+  vec4 v=texture(field,vec3((p.x+clock+sin(clock*.02)*h*20.)/2550.,h,(p.z+drift)/2550.));
+  v.x=mix(v.x,v.a,.16+.84*smoothstep(20.,78.,stepSize));
+  float q=(1.-exp(-(v.x+storm*h*(1.-h)*(.28+1.43*v.b))*weight*stepSize*.028))*(1.-alpha)*(1.-smoothstep(.57*reach,reach,t));
   alpha+=q;lit+=q*v.y*(1.-storm*(1.-h)*.81);
  }
  vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*dir*max(start,4.),1.);
@@ -94,14 +109,16 @@ export function weather(scene:T.Scene,modern:boolean){
   const end=a.max(b).min(reach).min(depth.div(cameraViewMatrix.mul(vec4(dir,0)).z.min(-.00001)))
   const d=cameraPosition.xz.add(dir.xz.mul(start.add(end).mul(.5))).sub(cell.xy).mul(vec2(longitude,1)).length()
   const storm=d.div(cell.z).smoothstep(.55,1).oneMinus().mul(cell.w)
-  const step=end.sub(start).max(0).div(samples)
+  const span=end.sub(start).max(0),count=span.div(14).max(18).min(samples.add(60).min(92))
+  const step=span.div(count)
   const alpha=float(0).toVar(),lit=float(0).toVar()
-  const jitter=screenCoordinate.xy.dot(vec2(.06711056,.00583715)).fract().mul(52.9829189).fract()
-  Loop({start:0,end:samples.toInt(),type:'int',condition:'<'},({i})=>{
-   const t=start.add(i.toFloat().add(jitter).mul(step)),p=cameraPosition.add(dir.mul(t))
+  const jitter=screenCoordinate.xy.dot(vec2(.06711056,.00583715)).fract().mul(52.9829189).fract().mul(.064).add(.468)
+  Loop({start:0,end:count.ceil().toInt(),type:'int',condition:'<'},({i})=>{
+   const weight=count.sub(i.toFloat()).min(1)
+   const t=start.add(i.toFloat().add(jitter.mul(weight)).mul(step)),p=cameraPosition.add(dir.mul(t))
    const h=p.y.sub(165).div(189)
    const v=texture3D(map,vec3(p.x.add(clock.add(clock.mul(.02).sin().mul(h).mul(20))).div(2550),h,p.z.add(drift).div(2550))).level(float(0))
-   const q=v.x.add(storm.mul(h).mul(h.oneMinus()).mul(v.b.mul(1.43).add(.28))).mul(step).mul(-.028).exp().oneMinus().mul(alpha.oneMinus()).mul(t.div(reach).smoothstep(.57,1).oneMinus()).toVar()
+   const q=mix(v.x,v.a,step.smoothstep(20,78).mul(.84).add(.16)).add(storm.mul(h).mul(h.oneMinus()).mul(v.b.mul(1.43).add(.28))).mul(step).mul(weight).mul(-.028).exp().oneMinus().mul(alpha.oneMinus()).mul(t.div(reach).smoothstep(.57,1).oneMinus()).toVar()
    lit.addAssign(q.mul(v.y).mul(storm.mul(h.oneMinus()).mul(.81).oneMinus()));alpha.addAssign(q)
   })
   return vec4(mix(shade,light,lit.div(alpha.max(.001))),alpha.mul(cover.mul(storm.add(1)).min(1)))

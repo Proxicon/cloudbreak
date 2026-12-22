@@ -10,6 +10,8 @@ export function rockfall(scene,world,sound){
   pieces.count=0;pieces.castShadow=pieces.receiveShadow=true;pieces.frustumCulled=false
   scene.add(pieces)
   function add(e){
+    const frozen=e.planet===2
+    rock.color.setHex(frozen?0xb1e4fa:0x756c60)
     for(const b of e.blocks){
       const n=Math.min(4,Math.ceil(b.height/4))
       for(let i=0;i<n;i++){
@@ -17,7 +19,7 @@ export function rockfall(scene,world,sound){
         const water=world.caves.level(b.x,b.bottom+.1,b.z)
         const wet=water>b.bottom&&water<y
         const floor=wet?water:b.bottom
-        falling.push({...b,y,h,wet,start:e.tick*.05,duration:Math.sqrt(2*(y-floor)/9.81),floor,phase:i+3*b.x+b.z})
+        falling.push({...b,y,h,wet,frozen,start:e.tick*.05,duration:Math.sqrt(2*(y-floor)/9.81),floor,phase:i+3*b.x+b.z})
         if(falling.length>limit)falling.shift()
       }
     }
@@ -29,7 +31,7 @@ export function rockfall(scene,world,sound){
       if(elapsed>=0&&!b.hit){
         const p=new T.Vector3(b.x,b.floor,b.z)
         if(!played){
-          sound.play(b.wet?'paddle':'debris','environment',.72,.82,p,310)
+          sound.play(b.wet?'paddle':b.frozen?'iceburst':'debris','environment',.72,.82,p,310)
           played=true
         }
         if(b.wet)world.motion.hit(b.x,b.floor,b.z,2.8)

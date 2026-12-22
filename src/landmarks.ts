@@ -52,7 +52,7 @@ export function landmarks(parent: T.Group, h: (x: number, z: number) => number, 
         ? new T.MeshBasicMaterial({ color })
         : new T.MeshStandardMaterial({ color, flatShading: false, roughness: 0.76 }));
       if(shape>=6){mat.vertexColors=true;mat.side=T.DoubleSide}
-      batch = new T.InstancedMesh(shapes[shape], mat, shape>=6?256:3200);
+      batch = new T.InstancedMesh(shapes[shape], mat, shape>=6?750:5300);
       batch.count = 0;
       batch.castShadow=shape>=4
       batch.receiveShadow = true;
@@ -70,8 +70,8 @@ export function landmarks(parent: T.Group, h: (x: number, z: number) => number, 
   const draw=(planet: number, a: number, b: number, seed: number, sites: number[][]) => {
     footprints.length = 0;
     batches.forEach((o) => (o.count = 0));
-    for (let i = a - 7; i <= a + 7; i++)
-      for (let j = b - 7; j <= b + 7; j++) {
+    for (let i = a - 10; i <= a + 10; i++)
+      for (let j = b - 10; j <= b + 10; j++) {
         const f = hash(i, j, seed + 14),
           g = hash(j, i, seed + 5);
         const x = (i + f) * 96,
@@ -81,7 +81,7 @@ export function landmarks(parent: T.Group, h: (x: number, z: number) => number, 
         const clear = (x: number, z: number) =>
           Math.hypot(x - 42, z - 62) < 46 || sites.some((q) => Math.hypot(q[0] - x, q[2] - z) < 65);
         if (clear(x, z)) continue;
-        const close=Math.abs(i-a)<=1&&Math.abs(j-b)<=1
+        const close=Math.abs(i-a)<=4&&Math.abs(j-b)<=4
         if (planet === 1) {
           if (f > 0.8) {
             for (let k = 0; k <= 12; k++) {
@@ -118,7 +118,7 @@ export function landmarks(parent: T.Group, h: (x: number, z: number) => number, 
             if (clear(xx, zz)) continue;
             const t = r * (6 + hash(k, j, seed - i) * 20),
               yy = h(xx, zz);
-            const near=Math.abs(i-a)<=2&&Math.abs(j-b)<=2
+            const near=Math.abs(i-a)<=5&&Math.abs(j-b)<=5
             add(near?4:2, planet === 3 ? 0x33254b : 0x443831, xx, yy + t * 0.44, zz, t * 0.066, t, t * 0.066);
             add(
               near?5:0,

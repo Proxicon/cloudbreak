@@ -273,12 +273,6 @@ export function createEffects(scene: THREE.Scene, onImpact: (point: THREE.Vector
       spark.view.visible = true;
     }
 
-    // Pressure front along the crater lip. Keep the luminous rings for energy weapons.
-    if(strength>=1.45)return;
-    spawnOffset.copy(at).addScaledVector(up, 1.6);
-    addRing(spawnOffset, up, 2, 71*strength, 1.15);
-    spawnOffset.addScaledVector(up, 1.85);
-    addRing(spawnOffset, up, 4, 94*strength, 1.35, .14);
   }
 
   function launch(from: THREE.Vector3, to: THREE.Vector3, hit: boolean, velocity = 145,strength=1) {

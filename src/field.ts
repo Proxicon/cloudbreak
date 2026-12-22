@@ -7,7 +7,7 @@ import {homeRegion} from './globe'
 
 type Species=keyof typeof specimens
 type Blade='meadow'|'painterly'|'lawn'
-type Kind=Species|Blade|'stubble'
+type Kind=Species|Blade|'stubble'|'fringe'
 type Actor={id:string,x:number,y:number,z:number,jet?:boolean}
 type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color}
 type Tile={x:number,z:number,bounds:T.Sphere,stems:Stem[],a:number,b:number}
@@ -39,16 +39,16 @@ export function specimen(name:Species){
 
 // Many tapered ribbons per draw instance. The reduced patch retains the same
 // roots as the near patch. Its wider blades carry the field colour into the soil.
-function swath(kind:Blade|'stubble'){
- const far=kind==='stubble',spec=grassProfiles[far?'meadow':kind]
+function swath(kind:Blade|'stubble'|'fringe'){
+ const fringe=kind==='fringe',far=fringe||kind==='stubble',spec=grassProfiles[far?'meadow':kind]
  const p:number[]=[],c:number[]=[],ix:number[]=[]
  const root=new T.Color(spec.root),tip=new T.Color(spec.fresh),ear=new T.Color(spec.dry),col=new T.Color()
- for(let i=0;i<(far?26:133);i++){
+ for(let i=0;i<(fringe?10:far?26:133);i++){
   const a=hash(i,7,82)*Math.PI*2,u=Math.cos(a),v=Math.sin(a)
   const x=(hash(i,1,97)-.5)*2.35,z=(hash(i,25,82)-.5)*2.35
   const spike=kind==='meadow'&&hash(i,1,31)<spec.seedHeads
   const h=(spike?1.66:.84+(hash(i,2,965)-.44)*spec.heightVariation*1.6)
-  const w=spec.width*(far?5:kind==='lawn'?2.9:2.17)*(1+spec.widthVariation*hash(i,3,78))
+  const w=spec.width*(fringe?8.5:far?5:kind==='lawn'?2.9:2.17)*(1+spec.widthVariation*hash(i,3,78))
   const reach=(kind==='lawn'?.04:.11)+.26*hash(i,663,47),rings=far?1:spike?4:2
   const offset=p.length/3
   for(let j=0;j<=rings;j++){
@@ -134,9 +134,9 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
  function pool(kind:Kind){
   let mesh=pools.get(kind)
   if(!mesh){
-   const grass=blades(kind)||kind==='stubble'
+   const grass=blades(kind)||kind==='stubble'||kind==='fringe'
    const geo=grass?swath(kind):specimen(kind)
-   mesh=new T.InstancedMesh(geo,stone(kind)?mineral:leaf,grass?3950:768)
+   mesh=new T.InstancedMesh(geo,stone(kind)?mineral:leaf,kind==='fringe'?24576:kind==='stubble'?8750:grass?3950:stone(kind)?5800:1280)
    mesh.name='Habitat · '+kind;mesh.count=0;mesh.receiveShadow=true;mesh.frustumCulled=false
    pools.set(kind,mesh);scene.add(mesh)
   }
@@ -233,13 +233,16 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   const bounds=new T.Sphere(new T.Vector3(x,(top+bottom)/2,z),Math.hypot(9,(top-bottom)/2))
   return {stems,a,b,x,z,bounds}
  }
- function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[],frustum?:T.Frustum){
+ function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[],frustum?:T.Frustum,flying=false){
   // A narrow shaft should not remove the visible meadow at its rim.
   const ground=eye.y>700?0:data.height(eye.x,eye.z)
   const altitude=eye.y-ground>47&&eye.y<400?eye.y-Math.max(ground,
     data.height(eye.x-25,eye.z),data.height(eye.x+25,eye.z),data.height(eye.x,eye.z-25),data.height(eye.x,eye.z+25)):eye.y-ground
   const id=planet(data.seed)
-  const radius=(low?35:light?47:65)*(1-smooth(47,145,altitude))
+  // Keep a wide skirt while climbing. Lighter profiles thin individual
+  // tufts before shortening the view, preserving the far hillside.
+  const high=smooth(14,85,altitude)
+  const radius=((low?110:148)+(flying?94:high*45))*(1-smooth(148,398,altitude))
   const walkers:Actor[]=[]
   people.forEach(p=>{
    const above=p.y-data.height(p.x,p.z)
@@ -255,11 +258,12 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   const cx=Math.floor(eye.x/8),cz=Math.floor(eye.z/8)
   for(const [k,o] of tiles)if(!radius||(eye.x-o.x)**2+(eye.z-o.z)**2>(radius+18)**2)tiles.delete(k)
   // Grow outwards. Bound work even on a teleport or fast descent.
-  const limit=light?7:14
+  const limit=low?23:light?36:56
   let made=0
-  if(radius>0)outer:for(let r=0;r<=Math.ceil(radius/8)+1;r++)for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
-   if(Math.max(Math.abs(i),Math.abs(j))!==r)continue
-   const a=cx+i,b=cz+j
+  // Visit only each ring's perimeter. Never re-scan the inner square.
+  if(radius>0)outer:for(let r=0;r<=Math.ceil(radius/8)+1;r++)for(let s=0;s<Math.max(1,8*r);s++){
+   const edge=r?Math.floor(s/(2*r)):0,t=r?s%(2*r)-r:0
+   const a=cx+[t,r,-t,-r][edge],b=cz+[-r,t,r,-t][edge]
    if((a*8+4-eye.x)**2+(b*8+4-eye.z)**2>(radius+7)**2)continue
    const k=key(a,b)
    if(!tiles.has(k)){tiles.set(k,seedTile(a,b,data,cleared));if(++made>=limit)break outer}
@@ -272,7 +276,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    tiles.set(k,++refresh%2===0||o.stems.some(p=>p.y<23)?seedTile(o.a,o.b,data,cleared):o)
   }
   stats.tiles=tiles.size
-  const detail=low?10:light?15:22
+  const detail=low?16:light?23:32
   for(const tile of tiles.values()){
    // Retain offscreen shadow casters near the viewer and all contact history.
    if(frustum&&(tile.x-eye.x)**2+(tile.z-eye.z)**2>18**2&&!frustum.intersectsSphere(tile.bounds))continue
@@ -280,14 +284,17 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     const {x,y,z,yaw,size,kind,tint}=p,d2=(eye.x-x)**2+(eye.z-z)**2
     if(d2>radius*radius||cleared.size&&cleared.has(key(Math.floor(x/4),Math.floor(z/4))))continue
     const grass=blades(kind),rock=stone(kind),d=Math.sqrt(d2)
-    if(!grass&&!rock&&d>(light?24:37))continue
-    if((kind==='basalt'||kind==='hoodoo'||kind==='moss')&&d>(light?18:32))continue
-    const fade=1-smooth(radius*.71,radius,d)
-    const reduced=grass&&d>detail+hash(x,z,41)*7
-    const mesh=pool(reduced?'stubble':kind)
+    const jitter=hash(x,z,41)
+    const range=grass||rock?radius:Math.min(radius,(low?41:62)+jitter*16)
+    if(d>=range)continue
+    // Stagger the transition by root, blending the outer band over tens of metres.
+    const fade=1-smooth(range*(.55+.18*jitter),range,d)
+    const reduced=grass&&d>detail+jitter*12
+    const fringe=reduced&&d>(low?53:light?65:82)+jitter*18
+    const mesh=pool(fringe?'fringe':reduced?'stubble':kind)
     if(mesh.count>=mesh.instanceMatrix.count)continue
     const i=mesh.count++,ca=Math.cos(yaw),sa=Math.sin(yaw)
-    const span=grass?1:size*fade,h=size*fade
+    const span=grass?(fringe?1.1:1):size*fade,h=size*fade
     const dx=grass?p.dx:0,dz=grass?p.dz:0
     let vx=0,vz=0
     if(!rigid(kind)){
@@ -306,7 +313,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
      -sa*span,vz*vertical,ca*span,z,0,0,0,1)
     mesh.setMatrixAt(i,m);mesh.setColorAt(i,tint)
     stats.stems++
-    if(grass)stats.blades+=reduced?26:133
+    if(grass)stats.blades+=fringe?10:reduced?26:133
     else if(rock)stats.rocks++
     else stats.flowers++
    }

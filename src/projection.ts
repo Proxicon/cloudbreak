@@ -22,7 +22,7 @@ export function bendSurface(m:T.MeshStandardMaterial|MeshStandardNodeMaterial,tr
       const uv=attribute('uv','vec2')
       const root=vec3(uv.x,h.abs(),uv.y)
       const d=root.xz.sub(cameraPosition.xz).length()
-      const start=h.greaterThan(0).select(363,150)
+      const start=h.greaterThan(0).select(495,338)
       const weight=d.smoothstep(start,start.mul(1.45)).mul(d.smoothstep(1150,1740).oneMinus())
       p=root.add(p.sub(root).mul(weight))
     }
@@ -42,7 +42,7 @@ export function bendSurface(m:T.MeshStandardMaterial|MeshStandardNodeMaterial,tr
       shader.uniforms.globe=globe
       const canopy=trees?`
         vec3 root=vec3(uv.x,abs(rootHeight),uv.y);
-        float start=rootHeight>0.?363.:150.;
+        float start=rootHeight>0.?495.:338.;
         float d=length(root.xz-cameraPosition.xz);
         surface=mix(root,surface,smoothstep(start,start*1.45,d)*(1.-smoothstep(1150.,1740.,d)));`:''
       shader.vertexShader='uniform vec4 globe;\n'+(trees?'attribute float rootHeight;\n':'')+

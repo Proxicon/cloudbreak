@@ -1,6 +1,6 @@
 import {landscape, homeRegion, radii, canonical} from './globe'
 import {highlands} from './headwaters'
-export const LIMITS = { x: 9216, z: 8448, chunk: 128, step: 4, near: 2, far: 5 };
+export const LIMITS = { x: 9216, z: 8448, chunk: 128, step: 4, near: 4, far: 6 };
 export type Edits = Record<string, Float32Array>;
 export const key = (x: number, z: number) => `${x},${z}`;
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

@@ -7,7 +7,7 @@ type Pulse={x:number,z:number,y:number,age:number,power:number,blocked:Float32Ar
 export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:number)=>number,
  level:(x:number,z:number)=>number,edges:()=>ArrayLike<number>[],ceiling:(x:number,y:number,z:number)=>number){
  const pulses:Pulse[]=[]
- const N=64,max=22
+ const N=160,max=22
  const position=new T.BufferAttribute(new Float32Array(max*N*4*3),3)
  const color=new T.BufferAttribute(new Float32Array(max*N*4*4),4)
  const geo=new T.BufferGeometry(),index:number[]=[]
@@ -75,10 +75,14 @@ export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:nu
     if(!e.blocked[j]&&(Math.abs(top-e.y)>3||bed(x,z)>top+.04||ceiling(x,top-1.2,z)<Infinity))e.blocked[j]=1
     const height=top+(e.blocked[j]?0:amplitude(id,x,z)*crest(x,z,time))
     for(let l=0;l<2;l++)for(let k=0;k<2;k++){
-     const d=r-p*l*.9+k*(.14+p*.155)*(.85+.14*Math.sin(9*a+t*3))
+     // Spent foam tears into short irregular streaks rather than
+     // drawing a solid white hoop around every splash or impact.
+     const crestNoise=.46*Math.sin(11*a+e.x)+.31*Math.sin(17*a+t*2)+.23*Math.cos(6*a+e.z+l)
+     const fleck=T.MathUtils.smoothstep(crestNoise,-.12,.76)
+     const d=r-p*l*.9+p*.24*crestNoise+k*(.055+p*.049)*(.66+fleck)
      const n=((2*used+l)*N+j)*2+k
-     position.setXYZ(n,e.x+dx*d,(e.blocked[j]?e.y:height)+.095+p*.06*fade*(1-k),e.z+dz*d)
-     color.setXYZW(n,.74,.94,1,e.blocked[j]||d<0?0:fade*(k?.03:.87)*(l?.5:1));mask.setX(n,color.getW(n))
+     position.setXYZ(n,e.x+dx*d,(e.blocked[j]?e.y:height)+.055+p*.018*fade*(1-k),e.z+dz*d)
+     color.setXYZW(n,.74,.94,1,e.blocked[j]||d<0?0:fade*fade*fleck*(k?.01:.36)*(l?.44:1));mask.setX(n,color.getW(n))
     }
    }
    used++

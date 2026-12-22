@@ -127,7 +127,7 @@ export function islandGroves(){
          }
        }
      }
-     if(n){stones.count=n;stones.userData.fadeDistance=247;stones.name='Gorge basalt';stones.userData.positions=roots;stones.castShadow=true;stones.computeBoundingSphere();group.add(stones)}else stones.dispose()
+     if(n){stones.count=n;stones.userData.fadeDistance=510;stones.name='Gorge basalt';stones.userData.positions=roots;stones.castShadow=true;stones.computeBoundingSphere();group.add(stones)}else stones.dispose()
    }
    for(let i=0;i<64;i++){
      const x=(cx+hash(cx,i,cz+710))*128,z=(cz+hash(i,cz,cx+823))*128
@@ -183,13 +183,13 @@ export function islandGroves(){
      }
      if(roots.length){
        batch.count=roots.length;batch.userData.positions=roots
-       batch.userData.fadeDistance=tall?587:242
+       batch.userData.fadeDistance=tall?776:510
        batch.name=tall?'Ridge forest':'Riverbank rosettes'
        if(!tall)batch.userData.rest=batch.instanceMatrix.array.slice()
        batch.castShadow=fine;batch.computeBoundingSphere();group.add(batch)
      }else batch.dispose()
    }
-   if(count){trees.count=count;trees.userData.fadeDistance=587;trees.name='Island palms';trees.userData.positions=positions;trees.castShadow=fine;trees.computeBoundingSphere();group.add(trees)}else trees.dispose()
+   if(count){trees.count=count;trees.userData.fadeDistance=776;trees.name='Island palms';trees.userData.positions=positions;trees.castShadow=fine;trees.computeBoundingSphere();group.add(trees)}else trees.dispose()
    return cz<0||Math.abs(cz*128+64-shore(cx*128+64))<305
  }
 }
