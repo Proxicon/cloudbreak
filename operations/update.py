@@ -104,9 +104,17 @@ def unpack(blob, dest, digest):
     require((dest/'dist/crew.html').is_file() and (dest/'dist-server/index.mjs').is_file(), 'Incomplete package')
 
 
+class StaleHeartbeat(RuntimeError):
+    """A delayed status file cannot acknowledge a checkpoint."""
+
+
 def status():
     value = json.loads((CONTROL/'status.json').read_text())
-    require(not value['failed'] and abs(time.time()*1000-value['at'])<5000,'Server status stale')
+    age = time.time()*1000-value['at']
+    require(not value['failed'], 'Server reported failure')
+    require(age > -5000, 'Server status clock ahead')
+    if age >= 5000:
+        raise StaleHeartbeat('Server status stale')
     return value
 
 
@@ -201,14 +209,20 @@ def available_legacy(version,world):
 
 
 def await_checkpoint(since, version, world):
-    # The server maintains its heartbeat while the last batch completes.
-    # A busy solver is not a dead process. Never accept an old heartbeat
-    # or extend the window indefinitely on a stalled worker.
-    started = progress = time.monotonic()
+    # The final synchronous SQLite flush can pause the heartbeat. Wait briefly
+    # for a fresh report without counting a stale one as solver progress.
+    started = progress = last_fresh = time.monotonic()
     last = None
     while time.monotonic() - started < 60:
         time.sleep(.2)
-        s = status()
+        try:
+            s = status()
+        except StaleHeartbeat:
+            if time.monotonic() - last_fresh >= 10:
+                raise
+            require(time.monotonic() - progress < 30, 'No progress waiting for checkpoint')
+            continue
+        last_fresh = time.monotonic()
         require(s['version'] == version and s['world'] == world, 'Writer changed during drain')
         if s['at'] < since or not s['closed']:
             continue

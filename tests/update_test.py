@@ -1,5 +1,6 @@
 """Run with python3 tests/update_test.py on the operations host or under WSL."""
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -50,6 +51,40 @@ class DrainTest(unittest.TestCase):
         self.assertFalse(u.idle(dict(players=1, busy=0, emptySince=0), 80000))
         self.assertFalse(u.idle(dict(players=0, busy=0, emptySince=20001), 80000))
         self.assertTrue(u.idle(dict(players=0, busy=0, emptySince=20000), 80000))
+
+    def test_flush_waits_for_a_fresh_durable_report(self):
+        def flush(s):
+            if 1 < self.t < 9:
+                raise u.StaleHeartbeat('Server status stale')
+            if self.t >= 9:
+                s.update(frozen=True, saved=700)
+        self.assertEqual(self.wait(flush)['saved'], 700)
+        self.assertGreaterEqual(self.t, 9)
+
+    def test_lost_heartbeat_and_no_progress_stay_bounded(self):
+        def stalled(s):
+            s.update(water=dict(solvers=[]))
+            if self.t >= pause:
+                raise u.StaleHeartbeat('Server status stale')
+        pause = 1
+        with self.assertRaises(u.StaleHeartbeat):
+            self.wait(stalled)
+        self.assertLess(self.t, 12)
+        pause = 27
+        with self.assertRaisesRegex(RuntimeError, 'No progress'):
+            self.wait(stalled)
+        self.assertLess(self.t, 31)
+
+    def test_only_old_heartbeats_are_retryable(self):
+        with patch.object(u.time, 'time', return_value=10), patch.object(Path, 'read_text') as read:
+            read.return_value = json.dumps(dict(at=5000, failed=False, frozen=True))
+            with self.assertRaises(u.StaleHeartbeat):
+                u.status()
+            for invalid in (dict(at=5000, failed=True), dict(at=15000, failed=False)):
+                read.return_value = json.dumps(invalid)
+                with self.assertRaises(RuntimeError) as failure:
+                    u.status()
+                self.assertNotIsInstance(failure.exception, u.StaleHeartbeat)
 
 
 if __name__ == '__main__':
