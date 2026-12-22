@@ -143,7 +143,7 @@ test('deep lateral salvos tunnel beneath a retained roof and a full ship fits th
   assert.ok(w.cells.size>1000)
   assert.equal(w.p.changes.length,1)
   assert.equal(w.terrain.height(1100,212),before)
-  move(0,1,39)
+  move(0,1,54)
   assert.ok(ship.z<246,'Ship stopped at '+ship.z)
   assert.ok(ship.y< -100)
   const copy=new Game(structuredClone(g.snapshot()))

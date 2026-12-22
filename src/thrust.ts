@@ -1,7 +1,7 @@
 import {burner} from './burner'
 import * as T from 'three'
 import {piece} from './models'
-import {biome,clamp,hash} from './terrain-data'
+import {biome,clamp,hash,planet} from './terrain-data'
 import type {createWorld} from './world'
 const V=T.Vector3
 export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof createWorld>,hull=ship){
@@ -25,14 +25,14 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
  const add=(obj:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,l:number)=>{
   o.position.set(x,y,z);o.scale.set(w,h,l);o.updateMatrix();obj.setMatrixAt(obj.count++,o.matrix)
  }
- const tick=(dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number,accent='methane')=>{
+ const tick=(dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number,accent='methane',spool=1)=>{
   clock+=dt
   const p=ship.position,ground=world.heightAt(p.x,p.z),level=world.water(p.x,p.z),alt=p.y-Math.max(level,ground)
   const dx=clamp((p.x-last.x)/Math.max(dt,.001),-150,150)
   const dz=clamp((p.z-last.z)/Math.max(dt,.001),-150,150)
   const climb=clamp((p.y-last.y)/Math.max(.001,dt),-100,100)
   last.copy(p)
-  power=T.MathUtils.damp(power,lifting?1.15:moving?.56+Math.abs(climb)*.005:0,9,dt)
+  power=T.MathUtils.damp(power,(lifting?1.15:moving?.56+Math.abs(climb)*.005:0)*(.23+.77*(spool??1)),9,dt)
   exhaust=T.MathUtils.damp(exhaust,moving?.14+Math.min(1,Math.abs(velocity)/110)+(boost?.7:0):0,7,dt)
   jets.forEach(({rear,fire},i)=>{
    const q=rear?exhaust:power
@@ -54,14 +54,14 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
   }
   scene.userData.downwash=[p.x,p.z,ship.rotation.y,level>ground?pressure:0,dx,dz,level,clock]
   if(pressure>.03){
-   const spray=level>ground,grass=!spray&&biome(p.x,p.z)!=='Desert valley'&&world.seed()>=0
-   dust.material.color.setHex(spray?0xb2f6ff:grass?0xb7b774:0xe3ae80)
-   stones.material.color.setHex(spray?0xc8faff:grass?0x749644:0x84614a)
+   const frozen=planet(world.seed())===2,spray=level>ground,grass=!spray&&biome(p.x,p.z)!=='Desert valley'&&world.seed()>=0
+   dust.material.color.setHex(spray||frozen?0xb2f6ff:grass?0xb7b774:0xe3ae80)
+   stones.material.color.setHex(spray||frozen?0xc8faff:grass?0x749644:0x84614a)
    for(let i=0;i<Math.floor(110*budget);i++){
     const a=hash(i,41,3)*6.283,life=(hash(i,3,2)+clock*(.48+hash(i,7,3)*.47))%1,r=4+life*(10+pressure*15)
     const x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r,y=Math.max(world.heightAt(x,z),world.water(x,z))
     const f=Math.sin(life*Math.PI)*pressure,size=f*(1+hash(i,5,8)*3)
-    if(!spray)add(dust,x,y+.3+f*1.2,z,size*1.6,size*.79,size)
+    if(!spray&&!frozen)add(dust,x,y+.3+f*1.2,z,size*1.6,size*.79,size)
     if(i<60)add(stones,x,y+.12+f*4,z,f*.15,f*(grass?.4:.16),f*.13)
    }
    if(spray){

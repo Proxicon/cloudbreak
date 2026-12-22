@@ -75,7 +75,7 @@ test('shared planet controls work from any seat, validate input and survive relo
   assert.deepEqual(new Game(structuredClone(g.snapshot())).world(0).p.sky,g.frame(p.id).sky)
 })
 
-test('Kestrel climbs and brakes both ways, pilot and passenger skydive, steer and land',t=>{
+test('Kestrel spools up and reserves orbital acceleration for pitched cruise, pilot and passenger skydive, steer and land',t=>{
   const g=new Game(firstWorld()),s=g.s,p=g.create('Pilot','#fffaaa',0),q=g.create('Guest','#33ffee',1)
   const ship=s.fleet[p.id+'-Kestrel']
   Object.assign(ship,{x:1800,z:900})
@@ -88,18 +88,34 @@ test('Kestrel climbs and brakes both ways, pilot and passenger skydive, steer an
   let seq=0
   const input=(pilot,op,args={})=>g.action(pilot.id,{seq:++seq,op,seat:pilot.seat,epoch:s.fleet[pilot.seat]?.epoch,...args})
   input(p,'resume')
-  const travel=lift=>{
-    let ticks=0
-    while((lift>0?ship.y<18000:ship.y>floor+.1)&&ticks++<400){
-      input(p,'input',{lift,move:0,strafe:0,pitch:0,yaw:0})
-      const y=ship.y
-      s.tick++;g.motion(null,ship,g.active.get(p.id))
-      if(Math.min(y-floor,Math.abs(y-18000))<95)assert.ok(Math.abs(ship.y-y)<6)
-    }
-    t.diagnostic('Transit '+lift+' '+ticks/20+' seconds')
-    assert.ok(ticks>=200&&ticks<=300)
+  function fly(lift,pitch=0){
+    input(p,'input',{lift,move:0,strafe:0,pitch,yaw:0,boost:true})
+    const y=ship.y
+    s.tick++;g.motion(null,ship,g.active.get(p.id))
+    return ship.y-y
   }
-  travel(1);travel(-1);travel(1)
+  for(let i=0;i<18;i++)assert.equal(fly(1),0)
+  assert.ok(ship.spool>.8&&!ship.air)
+  for(let i=0;i<100;i++)assert.ok(fly(1)<=1.201)
+  assert.ok(ship.air&&ship.y>floor+40)
+  ship.y=2200
+  for(let i=0;i<80;i++)assert.ok(Math.abs(fly(-1))<=1.201)
+  assert.ok(ship.y<2180&&!ship.orbit)
+  ship.y=710
+  input(p,'flight')
+  for(let i=0;i<10;i++){fly(0,1.42);assert.equal(ship.orbit,0)}
+  let boosted=false,ticks=0
+  while(ship.y<18000&&ticks++<680){
+    const y=ship.y,delta=fly(0,1.42)
+    if(y<=1000)assert.equal(ship.orbit,0)
+    if(y>3000&&delta>90)boosted=true
+    if(Math.abs(y-18000)<100)assert.ok(delta<21)
+  }
+  t.diagnostic('Cruise transit '+ticks/20+' seconds')
+  assert.ok(boosted&&ship.y>=18000)
+  assert.ok(fly(1,1.42)<=1.201&&!ship.orbit)
+  assert.ok(Math.abs(fly(-1,1.42))<=1.201&&!ship.orbit)
+  input(p,'flight')
   input(q,'exit')
   assert.ok(ship.driver===p.id&&!q.jet)
   input(p,'exit')
@@ -109,10 +125,13 @@ test('Kestrel climbs and brakes both ways, pilot and passenger skydive, steer an
   input(q,'jet');assert.ok(q.jet&&q.vy===0)
   input(p,'input',{lift:0,move:1,strafe:0,pitch:0,yaw:0})
   const z=p.z
-  let ticks=22
+  ticks=22
+  const phases=new Set()
   while(p.y>g.ground(p)+.01&&!p.swim&&ticks++<3400){
     s.tick++;g.motion(p,null,g.active.get(p.id))
+    if(p.flare)phases.add(p.flare)
   }
+  assert.ok(phases.has(1)&&phases.has(3)&&phases.has(9)&&!p.jet)
   t.diagnostic('Skydive '+ticks/20+' seconds')
   assert.ok(ticks>=2400&&ticks<=3000&&p.z<z)
   assert.equal(p.vy,0)

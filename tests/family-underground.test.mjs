@@ -66,7 +66,7 @@ test('land, dismount, reboard and take off in a sealed gallery without passing i
   for(let i=0;i<5;i++)g.step()
   assert(!p.seat&&!w.solid(p.x,p.y+1,p.z)&&p.y< -210)
   act('board',{target:v.id});act('resume')
-  for(let i=0;i<13;i++){
+  for(let i=0;i<82;i++){
     act('input',{lift:1,move:0,strafe:0,yaw:0,pitch:0})
     g.step()
   }
@@ -82,8 +82,10 @@ test('a stranded wing can lift straight out but cannot fly through a wall',()=>{
   Object.assign(v,{x:1102,y:-220,z:350,yaw:0,air:false})
   Object.assign(p,{x:v.x,y:v.y,z:v.z})
   act('board',{target:v.id});act('resume')
-  act('input',{lift:1,move:0,strafe:0,yaw:0,pitch:0})
-  for(let i=0;i<5;i++)g.step()
+  for(let i=0;i<62;i++){
+    act('input',{lift:1,move:0,strafe:0,yaw:0,pitch:0})
+    g.step()
+  }
   assert(v.air&&v.y> -204)
   for(let i=0;i<9;i++){
     act('input',{move:1,lift:0,strafe:0,yaw:0,pitch:0,boost:true})

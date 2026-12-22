@@ -38,7 +38,8 @@ test('no E shuttle, no altitude rescue, pack, A/B pair and reconnect stay local'
   act('portal');assert.equal(p.z,z)
   act('portal');assert.equal(p.z,z+4)
   act('jet');move(1,0,12);assert.ok(p.y>21)
-  move(-1,0,14);assert.equal(p.jet,false)
+  move(-1,0,14);assert.ok(p.flare)
+  step(24);assert.equal(p.jet,false)
   board()
   ship.y=1800;act('warp',{planet:2});ship.y=600
   act('exit');assert.equal(p.planet,2);assert.ok(!p.jet&&p.y===600)
@@ -61,7 +62,7 @@ test('dry excavations permit negative altitude without clipping the rim',()=>{
   w.dig(x,z,145,340)
   const floor=w.floor(x,z)
   assert.ok(floor< -200&&w.water(x,z)<floor)
-  Object.assign(ship,{x,z,y:90});board();move(-1,0,55)
+  Object.assign(ship,{x,z,y:90});board();move(-1,0,450)
   assert.ok(p.y< -150&&p.y>=floor)
 })
 test('Frostfall beam reservation, deploy and enter, gait, flight, pickup, ATV',()=>{

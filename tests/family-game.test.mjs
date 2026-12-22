@@ -64,7 +64,10 @@ test('wheel holds only its driver, bounded input expires, stale packets rejected
   act(a,'board',{target:ship.id});act(b,'board',{target:ship.id})
   act(a,'resume');act(a,'input',{move:99,strafe:0,lift:0,yaw:0})
   act(b,'hold');step(1)
-  assert.equal(ship.z,77-64*.05)
+  assert.equal(ship.z,77)
+  assert.ok(ship.spool>0)
+  for(let i=0;i<7;i++){act(a,'input',{move:99,strafe:0,lift:0,yaw:0});step(4)}
+  assert.ok(ship.z<77&&ship.velocity>0&&ship.velocity<=64)
   assert.throws(()=>act(b,'fire'),/Driver/)
   assert.throws(()=>game.action(a.id,{seq:1,op:'exit'}),/Old/)
   act(a,'hold');const z=ship.z;step(55);assert.equal(ship.z,z)
@@ -102,7 +105,12 @@ test('Kestrel helm controls, no passenger override, roll clearance and safe hove
   assert.throws(()=>act(b,'flight'),/Driver/)
   assert.throws(()=>act(a,'roll',{direction:-1}),/Climb/)
   const input={move:0,strafe:0,lift:1,yaw:0,pitch:.4}
-  act(a,'input',input);step(5)
+  act(a,'shield');assert.equal(ship.shield,true)
+  assert.throws(()=>act(b,'shield'),/Driver/)
+  assert.throws(()=>act(a,'shield'),/cycling/)
+  for(let i=0;i<16;i++){act(a,'input',input);step(4)}
+  assert.ok(!ship.shield&&ship.air)
+  assert.throws(()=>act(a,'shield'),/Land/)
   act(a,'flight');act(a,'input',{...input,lift:0,yaw:.5});step(1)
   assert.ok(ship.bank>0&&ship.pitch===.4&&ship.velocity>0)
   const {x,y,z}=ship

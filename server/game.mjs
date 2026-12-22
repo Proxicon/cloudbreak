@@ -1,3 +1,4 @@
+import {thrust,ascent,flare} from './flight.mjs'
 import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
@@ -33,7 +34,7 @@ const check=(ok,msg)=>{if(!ok)throw new Error(msg)}
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
 const neutral={move:0,strafe:0,lift:0,boost:false}
 function hover(v){
-  if(v?.kind==='Kestrel')Object.assign(v,{cruise:false,velocity:0,pitch:0,bank:0,rollStart:null})
+  if(v?.kind==='Kestrel')Object.assign(v,{cruise:false,velocity:0,side:0,vertical:0,orbit:0,spool:0,lifting:false,boost:false,pitch:0,bank:0,rollStart:null})
 }
 export function firstWorld(){
   return {schema:1,id:randomUUID(),tick:0,planets:{0:planet(0,2841)},players:{},gallery:[],
@@ -62,6 +63,9 @@ export class Game {
     for(const v of values(state.fleet)) {
       check(Object.hasOwn(maxSeats,v.kind)&&this.land.has(v.planet),'Invalid fleet')
       hover(v)
+      // Old builds raised a field on every parked ship. Only explicitly
+      // switched fields survive a reload.
+      if(v.kind==='Kestrel'&&!v.manualShield)v.shield=false
       if(v.kind==='Kestrel'&&v.owner)this.equipBoat(v)
       if(v.driver){v.driver=null;v.claimAt=state.tick+300;v.epoch++}
     }
@@ -152,7 +156,7 @@ export class Game {
     return land.p.modules?.length?Math.max(y,moduleFloor(land.p.modules,q.x,q.z,q.y)):y
   }
   rescue(p){
-    p.seat=null;p.jet=false;p.swim=false;p.vy=0
+    p.seat=null;p.flare=0;p.jet=false;p.swim=false;p.vy=0
     Object.assign(p,this.safe(p.beacon,p)?pos(p.beacon):this.home(p))
   }
   connect(id){
@@ -212,7 +216,7 @@ export class Game {
       const {x,z}=local(v,p)
       p.entry={x,z,y:p.y-v.y}
     }
-    p.jet=false;p.swim=false;p.vy=0
+    p.flare=0;p.jet=false;p.swim=false;p.vy=0
     p.seat=v.id;Object.assign(p,pos(v))
   }
   exit(p,v){
@@ -252,7 +256,7 @@ export class Game {
     // Step onto a nearby surface. A high exit starts a fall until J is pressed.
     // Never use the rescue action as an exit.
     q.y=diving?Math.max(floor,v.y):Math.abs(base-q.y)<6?base:Math.max(floor,q.y)
-    Object.assign(p,q,{vy:0,jet:false,swim:swimming})
+    Object.assign(p,q,{vy:0,jet:false,flare:0,swim:swimming})
     delete p.entry
     if(!rest.length)v.claimAt=0
   }
@@ -417,23 +421,23 @@ export class Game {
       check(hangar(ark,p)&&Math.hypot(x-116,z-233)<12,'Move to the Meridian lift')
       const deck=p.y-ark.y
       p.y=ark.y+(deck<85?88:deck<113?116:20)
-      p.jet=false;p.vy=0
+      p.flare=0;p.jet=false;p.vy=0
     }else if(m.op==='jet'&&!v){
       check(!p.swim,'Surface before using the jetpack')
-      p.jet=!p.jet;p.vy=0
+      p.flare=0;p.jet=!p.jet;p.vy=0
       if(p.jet)p.y+=.45
     }else if(m.op==='portal'&&!v){
       const slot=p.points?.findIndex(q=>q&&distance(q,p)<4&&Math.abs(p.y-q.y)<4)??-1
       const to=p.points?.[1-slot]
       check(slot>=0&&to?.planet===p.planet&&this.safe(to,p),'Stand beside a linked portal')
-      Object.assign(p,pos(to),{jet:false,swim:false,vy:0})
+      Object.assign(p,pos(to),{jet:false,flare:0,swim:false,vy:0})
     }else if(m.op==='savePoint'&&!v){
       check([0,1].includes(m.slot)&&this.safe(p,p),'Choose a safe warp point')
       p.points??=[null,null];p.points[m.slot]=pos(p)
     }else if(m.op==='returnPoint'&&!v){
       const q=p.points?.[m.slot]
       check([0,1].includes(m.slot)&&q?.planet===p.planet&&this.safe(q,p),'Warp point unavailable')
-      Object.assign(p,q,{vy:0,jet:false,swim:false})
+      Object.assign(p,q,{vy:0,jet:false,flare:0,swim:false})
     }else if(m.op==='fire')this.fire(p,v,m)
     else if(m.op==='board')this.board(p,at)
     else if(m.op==='exit'&&v){
@@ -471,6 +475,10 @@ export class Game {
       if(m.op==='tool'&&(mech(v.kind)||fortress(v)||v.kind==='Base'||v.kind==='Rail')){
         check([0,1,2].includes(m.tool),'Invalid tool')
         a.charge=null;v.tool=m.tool
+      }else if(m.op==='shield'&&v.kind==='Kestrel'){
+        check(!v.air&&!v.spool&&!v.task&&!v.docked,'Land before switching the shield')
+        check(!(v.fieldUntil>s.tick),'Emitter cycling')
+        v.shield=!v.shield;v.manualShield=true;v.fieldUntil=s.tick+12
       }else if(m.op==='flight'&&v.kind==='Kestrel'){
         if(v.cruise)hover(v)
         else{v.cruise=true;a.cruiseUntil=s.tick+25}
@@ -575,11 +583,14 @@ export class Game {
       const turn=Math.atan2(Math.sin(yaw-v.yaw),Math.cos(yaw-v.yaw))/dt
       v.bank=clamp(turn*.3-(cruise?0:drive.strafe*.16),-.41,.41)
       v.pitch=cruise?(drive.pitch??0):0
-      const speed=cruise?(drive.boost?390:185)*(1+.8*drive.move):(drive.boost?147:64)*drive.move
-      v.velocity=cruise?(v.velocity||0)+(speed-(v.velocity||0))*dt*2:speed
-      const side=cruise?0:drive.strafe*60,forward=v.velocity*Math.cos(v.pitch)
+      if(drive===neutral){
+        // An expired input lease is a safety stop, not a pilot easing off.
+        v.vertical=v.side=0
+        if(!cruise)v.velocity=0
+      }
+      climb=thrust(v,drive,cruise)
+      const side=v.side,forward=v.velocity*Math.cos(v.pitch)
       dx=dt*(c*side-sn*forward);dz=-dt*(sn*side+c*forward)
-      climb=dt*(v.velocity*Math.sin(v.pitch)+drive.lift*(drive.boost?260:112))
       if(v.air&&a&&!a.held&&!v.task&&a.until>=this.s.tick){
         const cross=drift(w.terrain.seed,radii[t.planet],t.x,t.z,this.s.tick*.05,w.p.sky.wind,
           t.y-Math.max(w.terrain.height(t.x,t.z),w.water(t.x,t.z)),t.y)
@@ -599,7 +610,8 @@ export class Game {
       if(dx||dz||climb)transport(this,{...q,id:v.id},v)
     }else if(air){
       let base=Math.max(water,v.kind==='Kestrel'?this.ground(q):floor)
-      const clearance=v.cruise||drive.move||drive.strafe||drive.lift>0?4:0
+      const clearance=v.spool===1&&(v.cruise||drive.move||drive.strafe||drive.lift>0)?
+        Math.min(4,Math.max(0,t.y-base)+dt*Math.min(4,Math.abs(v.velocity)+Math.abs(v.side)+Math.abs(v.vertical))):0
       if(underground){
         if(v.kind==='Kestrel'&&!v.air&&!clearance&&climb===0){
           const support=landingFloor(w,v,base)
@@ -611,16 +623,8 @@ export class Game {
           if(base>t.y+.1||roof<base+clearance+9)return
         }
       }
-      // Compress open-air travel only. Brake at the surface and at the
-      // carrier's actual deck altitude. A released stick still stops instantly.
-      if(v.kind==='Kestrel'&&!underground&&climb){
-        const ark=this.s.fleet.meridian
-        const deck=ark.planet===v.planet?ark.y+20:18000
-        const gap=Math.min(t.y-base,Math.abs(t.y-deck))
-        const intent=Math.max(Math.abs(drive.lift),clamp((Math.abs(Math.sin(v.pitch))-.55)/.35,0,1))
-        const extra=clamp((gap-100)*1.65,0,2150)
-        climb+=Math.sign(climb)*intent*extra*dt*Math.min(1,Math.abs(climb)/(dt*100))
-      }
+      const ark=this.s.fleet.meridian
+      climb+=ascent(v,drive,base,ark.planet===v.planet?ark.y+20:18000,underground)
       q.y=clamp(t.y+climb,base+clearance,Math.min(22000,roof-9))
       if(underground&&(dx||dz||q.y!==t.y||yaw!==t.yaw)&&!clearPath(w,v,q,dx,dz)){
         if(dx||dz||climb<=0||q.yaw===t.yaw)return
@@ -629,9 +633,11 @@ export class Game {
       }
       if(t.y<=base+.3&&!clearance&&drive.lift<=0)q.y=base
       v.air=q.y>base+.35
-      v.shield=!v.air
+      if(!v.air&&!clearance&&drive.lift<=0&&!drive.move&&!drive.strafe&&!v.cruise){
+        v.vertical=v.spool=v.velocity=v.side=0
+        v.boost=false
+      }
       v.afloat=!v.air&&water>floor+.35
-      v.lifting=drive.lift>0;v.boost=drive.boost
     }else if(boat){
       const bottom=w.terrain.height(q.x,q.z)
       if(water-bottom<1.5)return
@@ -659,10 +665,12 @@ export class Game {
       const swim=water>bed+1.1&&(floor<water||under)&&t.y<=water+.15
       p.swim=swim
       if(swim){
-        p.jet=false;p.vy=0
+        p.flare=0;p.jet=false;p.vy=0
         const rise=drive.lift*6+(drive.pitch||0)*drive.move*3
         q.y=clamp(t.y+rise*dt,bed,under?water-2.5:water-.85)
         if(drive.lift>0&&!under&&q.y>=water-.86){q.y=water+.4;p.jet=true;p.swim=false}
+      }else if(flare(p,q,drive,floor,water)){
+        // The pack owns the vertical axis through the short hover and drop.
       }else if(p.jet){
         q.y=clamp(t.y+drive.lift*dt*(drive.boost?43:20),floor,21500)
         if(q.y<=floor+.01&&drive.lift<=0)p.jet=false
@@ -829,7 +837,7 @@ export class Game {
   frame(id){
     const p=this.s.players[id],here=q=>q.planet===p.planet
     return {tick:this.s.tick,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
-      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,jet:q.jet,swim:q.swim,vy:q.vy}),
+      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,

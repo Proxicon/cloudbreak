@@ -15,12 +15,13 @@ export function dive(scene,world,renderer){
   return (camera,sub,pos,direction,level)=>{
     const depth=Math.max(0,level-camera.position.y)
     beam.on=!!sub&&sub.lamps!==false
+    beam.narrow=sub?.height===1.6
     beam.origin.copy(pos);beam.origin.y+=sub?.height??1.1
     if(sub){
       const a=sub.lightPitch??0,c=Math.cos(a)
       beam.direction.set(-Math.sin(sub.yaw)*c,Math.sin(a),-Math.cos(sub.yaw)*c)
       if(sub.local)beam.direction.copy(direction)
-      beam.origin.addScaledVector(beam.direction,2.8)
+      beam.origin.addScaledVector(beam.direction,beam.narrow ? .38 : 2.8)
     }
     if(native){
       renderer.submerged=depth>0
@@ -30,8 +31,9 @@ export function dive(scene,world,renderer){
     for(const {lamp,side} of lights){
       lamp.intensity=beam.on?2500:0
       lamp.position.copy(beam.origin)
-      lamp.position.x-=1.68*side*beam.direction.z
-      lamp.position.z+=1.68*side*beam.direction.x
+      const offset=beam.narrow ? .1 : 1.68
+      lamp.position.x-=offset*side*beam.direction.z
+      lamp.position.z+=offset*side*beam.direction.x
       lamp.target.position.copy(lamp.position).add(beam.direction)
     }
     if(depth>0){

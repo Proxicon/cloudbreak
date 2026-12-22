@@ -119,7 +119,7 @@ export async function createView(settings={},send,notify){
     const origin=point(b.origin||b),end=point(b)
     const v={family:b.family||'wingorb',origins:[origin],target:end,speed:b.velocity,
       size:b.size||.82,radius:b.power,depth:b.depth||0,arc:b.arc}
-    bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:b.ice}:undefined,
+    bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:!!b.ice||b.planet===2}:undefined,
       predicted(b)?-8*b.input-(b.id-b.salvo):undefined)
   }
   const display=radar(world),panelView=instruments(scene,camera),kestrelView=kestrelPanel(renderer.domElement)
@@ -248,6 +248,14 @@ export async function createView(settings={},send,notify){
       if(item)o.position.copy(item)
     }
     clock.observe(f.tick,performance.now(),!moving.size)
+    for(const p of f.pilots){
+      const prior=state?.planet===f.planet&&state.pilots.find(q=>q.id===p.id)
+      if(p.swim&&prior&&!prior.swim&&!prior.seat){
+        const y=world.caves.level(p.x,p.y,p.z)
+        world.motion.hit(p.x,y,p.z,1.7)
+        spray({x:p.x,y,z:p.z,type:'splash',power:14},true)
+      }
+    }
     state=f;me=player
     const present=new Set()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
@@ -267,11 +275,15 @@ export async function createView(settings={},send,notify){
       }
       if(e.type==='collapse'){rubble.add(e);continue}
       if(e.mode==='plasma'){observe(e,true);continue}
-      const wet=e.ice||e.type==='steam'||world.water(e.x,e.z)>=e.y-.5
+      const wet=f.planet===2||e.ice||e.type==='steam'||world.water(e.x,e.z)>=e.y-.5
       if(e.type==='defeat')sound.play('reward','interface',.55)
       else if(e.type==='stun'||e.type==='hit')sound.play('shield','combat',.55,1,point(e),120)
       else sound.impact(e,wet,e.power)
       world.motion.hit(e.x,e.y,e.z,e.power*.12)
+      spray(e,wet)
+    }
+  }
+  function spray(e,wet){
       for(let i=0;i<Math.min(28,e.power);i++){
         let fx=effects.find(x=>!x.mesh.visible)
         if(!fx){
@@ -279,11 +291,10 @@ export async function createView(settings={},send,notify){
           const mesh=new T.Mesh(new T.IcosahedronGeometry(1,1),new T.MeshBasicMaterial({transparent:true,depthWrite:false}))
           fx={mesh};effects.push(fx);scene.add(mesh)
         }
-        const r=Math.sqrt(e.power),a=i*2.4
+        const r=e.type==='splash'?.96:Math.sqrt(e.power),a=i*2.4
         Object.assign(fx,{age:0,r,steam:e.type==='steam',speed:new T.Vector3(Math.cos(a)*r,2*r+Math.random()*r,Math.sin(a)*r)})
         fx.mesh.visible=true;fx.mesh.position.copy(e);fx.mesh.material.color.set(wet?0xd5faff:0xf6bb72)
       }
-    }
   }
   function draw(now){
     const measured=Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured);previous=now
@@ -417,7 +428,7 @@ export async function createView(settings={},send,notify){
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
     const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
     shower(world.air(),camera.position,wet||covered||!!(inside&&crew)||world.baseworks.dry(pos.x,pos.y,pos.z))
-    const headlamp=covered&&(!crew||ship||suit)?{local:true,height:ship?5:suit?6:1.6}:null
+    const headlamp=settings.torch&&(!crew||ship||suit)?{local:true,height:ship?5:suit?6:1.6}:null
     subView(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
@@ -474,20 +485,23 @@ export async function createView(settings={},send,notify){
         a.bank=T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
         const spin=v.rollStart==null?0:T.MathUtils.smoothstep(t-v.rollStart*.05,0,1.05)
         a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
-        const landed=(!v.task&&!v.air)||!!v.docked
+        const landed=(!v.task&&!v.air&&!v.spool)||!!v.docked
         if(v.task?.kind==='recall'&&v.owner===me.id&&(!v.task.jump||t*20>v.task.crossAt+18))tag(a,m.pos.clone().add(new T.Vector3(0,10,0)),'Kestrel inbound','#a5f6d8')
         a.quad.root.visible=landed&&state.fleet.some(o=>o.carrier===v.id&&o.kind==='ATV')
         for(const hinge of a.gear)hinge.visible=landed&&!!v.afloat
-        a.shield.root.visible=landed&&!!v.shield&&!v.docked
-        a.shield.grid.rotation.y=t*.026
-        const fly=!!v.task||v.air
+        const fieldOn=landed&&v.shield&&!v.docked
+        a.charge=T.MathUtils.damp(a.charge||0,fieldOn?1:0,fieldOn?4.5:7,dt)
+        a.shield.root.visible=a.charge>.02&&!v.docked
+        a.shield.root.scale.setScalar(.1+.9*a.charge)
+        a.shield.surface.material.opacity=.07+.019*Math.sin(t*3)+.22*(1-a.charge)
+        a.shield.grid.rotation.y=t*.044+a.charge*.65
+        const fly=!!v.task||v.air||v.spool>0
         if(d<270){
-          a.wash(dt,fly,v.boost,v.task?85:v.velocity||0,v.lifting,undefined,0,false,d<80&&quality>.73?1:.32,v.accent)
+          a.wash(dt,fly,!!v.boost&&!!(v.velocity||v.task),v.task?85:v.velocity||0,v.lifting||!!v.task||!!v.spool&&!v.air,undefined,0,false,d<80&&quality>.73?1:.32,v.accent,v.task||v.air?1:v.spool)
           if(fly&&d<strongest){strongest=d;wash=scene.userData.downwash}
         }else a.wash.hide()
-        if(v.task)sound.bed('hover','vehicles',.42,.92,m.pos,240,true,v.id)
         a.ramp.rotation.x=T.MathUtils.damp(a.ramp.rotation.x,landed?.135:-Math.PI/2,9,dt)
-        for(const leg of a.legs)leg.visible=landed&&!v.afloat
+        for(const leg of a.legs)leg.visible=(landed||!!v.spool&&!v.air)&&!v.afloat
       }
       a.update?.(d,t,m.walk,!!v.air&&!tow,v.tool||0,!!v.driver,d>120)
       a.fire?.(!!v.air&&!tow,t,v.accent)
@@ -511,22 +525,25 @@ export async function createView(settings={},send,notify){
       .map(p=>{const {x,y,z}=moving.get(p.id).pos;return {id:p.id,x,y,z,jet:p.jet,d:(x-pos.x)**2+(z-pos.z)**2}})
       .sort((a,b)=>a.d-b.d)
     world.landscapes(camera,dt,low,quality<.85,walkers,
-      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew))
+      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship)
     for(const p of state.pilots)if(p.transit){
       const a=get('pod'+p.id,()=>pod(scene))
       a.root.position.copy(moving.get(p.id).pos);a.root.rotation.y=p.yaw
       sound.bed('skyrail','vehicles',.37,1.05,a.root.position,70,true,'rail'+p.id)
     }
+    scene.userData.swimmer=null
+    let closestSwimmer=Infinity
     for(const p of state.pilots){
       if(p.seat||p.id===me.id&&inside)continue
       const m=moving.get(p.id),d=m.pos.distanceTo(pos)
       if(d>480)continue
       const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p)}})
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
-      a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7,p.color,exhaustColour(p.color,p.flame),world.air().flow.gust)
+      const reflection=a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7,p.color,exhaustColour(p.color,p.flame),world.air().flow.gust,p.flare,!!renderer.engine)
+      if(reflection&&d<closestSwimmer){scene.userData.swimmer=reflection;closestSwimmer=d}
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
-    for(const p of state.pilots)if(p.jet&&!p.seat)sound.bed('jet','vehicles',.26,1.37,point(p),90,true,p.id)
+    for(const p of state.pilots)if(p.jet&&!p.seat)audio.pack(p,moving.get(p.id),me)
     for(const [i,q] of (me.points||[]).entries())if(q?.planet===me.planet){
       const a=get('portal'+i,()=>portal(scene,i))
       a.root.position.copy(q);a.root.rotation.y=q.yaw

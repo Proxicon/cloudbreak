@@ -25,7 +25,7 @@ export function hangar(v,p){
 }
 export function approach(g,v,to,kind,seconds,extra={}){
   check(!v.task,'Manoeuvre in progress')
-  Object.assign(v,{cruise:false,velocity:0,pitch:0,bank:0,rollStart:null,docked:null,
+  Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
     task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
 }
 export function pickup(g,v,o,id){

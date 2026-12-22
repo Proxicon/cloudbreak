@@ -72,30 +72,33 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
   for(const side of [-1,1])panel(head,paint,.307*side,.83,-.044,.059,.196,.196,.03)
  }
  batch(suit);batch(head)
- const mirror=body.clone()
- mirror.name='Scout • water reflection';scene.add(mirror)
- const parts:T.Object3D[]=[],copies:T.Object3D[]=[]
- body.traverse(o=>{parts.push(o);o.castShadow=true})
- mirror.traverse(o=>{copies.push(o);if(o instanceof T.Mesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.79;o.material.depthWrite=false;o.material.color.multiplyScalar(.56);o.renderOrder=2}})
- const painted:T.Color[]=[],reflections:T.Color[]=[]
- if(pilot)parts.forEach((o,i)=>{
-  if(!(o instanceof T.Mesh)||o.material.color.getHex()!==paint)return
+ // Reflect the current pose, never put another diver below the surface.
+ const swimmer={helmet:new V(),chest:new V(),paint:new T.Color(paint)}
+ const painted:T.Color[]=[]
+ body.traverse(o=>{
+  o.castShadow=true
+  if(!pilot||!(o instanceof T.Mesh)||o.material.color.getHex()!==paint)return
   o.material=o.material.clone()
   painted.push(o.material.color)
-  reflections.push((copies[i] as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>).material.color)
  })
+ // WebGL / Three fallback projects short, wave-broken strips onto the
+ // free surface. Native water traces the same pose directly in its shader.
+ const sheen=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+  new T.MeshBasicMaterial({transparent:true,opacity:.21,depthWrite:false}),24)
+ sheen.frustumCulled=false;sheen.visible=false;sheen.renderOrder=2;scene.add(sheen)
+ const strip=new T.Object3D()
  const jets=pilot?backpack(suit):undefined
  let current=''
  const up=new V(0,1,0),axis=new V()
- let clock=0
- return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0)=>{
-  body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot;mirror.visible=false
+ let clock=0,tilt=0,spread=0
+ return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0,flare=0,native=false)=>{
+  body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot;sheen.visible=false
   if(!onFoot&&!atv)return
   clock+=dt
   if(color&&color!==current){
    current=color
    for(const c of painted)c.set(color)
-   for(const c of reflections)c.set(color).multiplyScalar(.56)
+   swimmer.paint.set(color)
   }
   jets?.(dt,clock,flight,!swim&&!fall&&!atv&&(flight||!low),accent)
   body.position.copy(atv?atv.position:p);body.rotation.y=atv?atv.rotation.y:yaw+Math.PI
@@ -106,10 +109,13 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
    body.position.x+=Math.sin(yaw)*setback
    body.position.z+=Math.cos(yaw)*setback
   }
+  spread=T.MathUtils.damp(spread,fall?1:0,flare?7:10,dt)
+  if(flare)walk=0
   const stride=flight||fall?0:Math.sin(clock*8)*walk
   suit.position.set(0,atv?1.94:swim?1.06:.91+Math.abs(stride)*.045,atv?-.42:0)
-  suit.rotation.set(fall?1.31+.045*Math.sin(clock*3):atv?.25:flight?.25+walk*.52:swim?1.12:-.083+.18*Math.min(gust,1),0,atv?-turn*.13:0)
-  head.rotation.x=fall?-.94:flight?-.21-walk*.41:swim?-.98:atv?-.18:-.12*Math.min(gust,1)
+  tilt=T.MathUtils.damp(tilt,flare?-.11:fall?1.31+.045*Math.sin(clock*3):atv?.25:flight?.25+walk*.52:swim?1.12:-.083+.18*Math.min(gust,1),flare?7:13,dt)
+  suit.rotation.set(tilt,0,atv?-turn*.13:0)
+  head.rotation.x=spread>0.04?-.94*spread:flight?-.21-walk*.41:swim?-.98:atv?-.18:-.12*Math.min(gust,1)
   head.rotation.y=turn*.25
   suit.updateMatrix()
   for(const {side:s,links,joints,glove,shoe} of limbs){
@@ -120,22 +126,28 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
    const hand=atv?new V(.71*s,2.25,.31):swim?new V((.42-.13*stroke)*s,1.21+Math.cos(clock*6)*.13,1.01+.31*stroke):new V(.324*s,.802,.468-swing*.229)
    const knee=atv?new V(.71*s,1.46,.18):new V(.17*s,swim?1.08:.53,swim?-.35:.23+swing*.22)
    const boot=atv?new V(.88*s,.83,-.13):new V(.18*s,swim?1+swing*.17:.13+Math.max(0,s*Math.cos(clock*8))*walk*.18,swim?-.84:.288+swing*.34)
-   if(fall){
-    const flutter=.046*Math.sin(4.2*clock+s)
-    elbow.set(.59*s,1.04+flutter,.32)
-    hand.set(.78*s,1.13+flutter,.61)
-    knee.set(.32*s,.86,-.37)
-    boot.set(.42*s,1.16-flutter,-.65)
-   }else if(flight){
+   if(flight){
     const sway=.027*Math.sin(clock*2.3)
     elbow.set(.47*s,1.02+sway,-.07+.27*walk)
     hand.set(.52*s,.84+sway,.23+.27*walk)
     knee.set(.21*s,.56,.13-.25*walk)
     boot.set(.24*s,.22+.16*walk,-.12-.38*walk+sway)
    }
+   if(flare){
+    const extend=T.MathUtils.smoothstep(flare,1,9)
+    boot.lerp(new V(.19*s,.13,.225),extend)
+    knee.lerp(new V(.2*s,.51,.28),extend)
+   }
+   if(spread>.01){
+    const flutter=.046*Math.sin(4.2*clock+s)
+    elbow.lerp(new V(.59*s,1.04+flutter,.32),spread)
+    hand.lerp(new V(.78*s,1.13+flutter,.61),spread)
+    knee.lerp(new V(.32*s,.86,-.37),spread)
+    boot.lerp(new V(.42*s,1.16-flutter,-.65),spread)
+   }
    glove.position.copy(hand);shoe.position.copy(boot)
    glove.rotation.x=atv?-.88:swim?-1.26:-.12-swing*.25
-   shoe.rotation.x=fall?1.67:flight?.53+walk*.33:swim?1.13:atv?-.16:-swing*.16
+   shoe.rotation.x=spread>.02?1.67*spread:flight&&!flare?.53+walk*.33:swim?1.13:atv?-.16:-swing*.16
    const starts=[arm,elbow,hip,knee]
    ;[elbow,hand,knee,boot].forEach((v,i)=>{
     const m=links[i],r=i<2?.102:.131
@@ -144,20 +156,24 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
     joints[i].position.copy(v);if(i===1)joints[i].scale.set(.076,.098,.087)
    })
   }
-  if(!low&&level>body.position.y-.9&&level<body.position.y+2.2){
-   parts.forEach((o,i)=>{copies[i].position.copy(o.position);copies[i].quaternion.copy(o.quaternion);copies[i].scale.copy(o.scale)})
-   mirror.scale.y=-1;mirror.position.y=2*level-body.position.y;mirror.visible=true
-   mirror.updateMatrixWorld(true)
-   copies.forEach(o=>{
-    if(!(o instanceof T.Mesh))return
-    // Preserve the mirror projection, moving it to the plane so the riverbed cannot occlude it.
-    const v=new V().setFromMatrixPosition(o.matrixWorld),ratio=(eye.y-level)/Math.max(.001,eye.y-v.y)
-    o.visible=ratio>0&&ratio<1&&v.y<level
-    if(!o.visible)return
-    const hit=eye.clone().lerp(v,ratio)
-    o.position.copy(hit.applyMatrix4(o.parent!.matrixWorld.clone().invert()))
-    o.scale.multiplyScalar(ratio)
-   })
+  if(low||eye.y<=level||Math.abs(level-body.position.y)>1.6)return
+  head.localToWorld(swimmer.helmet.set(0,.84,0))
+  suit.localToWorld(swimmer.chest.set(0,.33,0))
+  if(native)return swimmer
+  const height=eye.y-level
+  sheen.count=0;sheen.material.color.copy(swimmer.paint).multiplyScalar(.54)
+  for(const source of [swimmer.helmet,swimmer.chest]){
+   for(let j=0;j<12;j++){
+    const u=(j+.5)/6-1,above=source.y+.33*u-level
+    if(above<=0)continue
+    const k=height/(height+above),wave=Math.sin(j*2.7+clock*3)
+    strip.position.lerpVectors(eye,source,k);strip.position.y=level+.025
+    strip.position.x+=.035*wave
+    strip.rotation.y=Math.atan2(eye.x-source.x,eye.z-source.z)
+    strip.scale.set(.61*k*Math.sqrt(1-u*u),1,.04*k*k*eye.distanceTo(source)/height)
+    strip.updateMatrix();sheen.setMatrixAt(sheen.count++,strip.matrix)
+   }
   }
+  sheen.visible=sheen.count>0;sheen.instanceMatrix.needsUpdate=true
  }
 }
