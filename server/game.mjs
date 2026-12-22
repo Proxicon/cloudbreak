@@ -2,7 +2,7 @@ import {thrust,ascent,flare} from './flight.mjs'
 import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
-import {clearPath,landingFloor} from './clearance.mjs'
+import {clearPath,divePath,landingFloor} from './clearance.mjs'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
 import {buildAction} from './building.mjs'
 import {moduleFloor,moduleBlocked} from '../src/modules.ts'
@@ -248,9 +248,10 @@ export class Game {
       })
       Object.assign(q,safe??pos(v))
     }else if(w.cells.size&&this.ground(q)>v.y+5&&w.passage(v.x,v.y,v.z))Object.assign(q,pos(v))
-    const water=w.passage(q.x,q.y,q.z)?.water??w.water(q.x,q.z)
+    const room=w.passage(q.x,q.y,q.z)
+    const water=room?.water??w.water(q.x,q.z)
     const diving=v.kind==='Bubble'&&v.y<water-2
-    const floor=diving?w.terrain.height(q.x,q.z):this.ground(q,true)
+    const floor=diving?(room?.bottom??w.terrain.height(q.x,q.z)):this.ground(q,true)
     const swimming=water>floor+1&&q.y<=water+4
     const base=swimming?water-1.2:floor
     // Step onto a nearby surface. A high exit starts a fall until J is pressed.
@@ -638,14 +639,16 @@ export class Game {
         v.boost=false
       }
       v.afloat=!v.air&&water>floor+.35
+    }else if(v?.kind==='Bubble'){
+      v.lightPitch=drive.pitch??v.lightPitch
+      // Test the hull after applying the surface current below.
     }else if(boat){
       const bottom=w.terrain.height(q.x,q.z)
       if(water-bottom<1.5)return
       const top=floor>bottom?Math.min(water,floor-5):w.surface(q.x,q.z,this.s.tick)
       if(top-bottom<1.5)return
       if(v.kind==='Anchor'&&floor>bottom)return
-      if(v.kind==='Bubble')v.lightPitch=drive.pitch??v.lightPitch
-      q.y=v.kind==='Bubble'?clamp(t.y+drive.lift*rate,bottom+1,top):top
+      q.y=top
     }else if(v&&(fortress(v)||mech(v.kind))){
       const base=Math.max(floor,water)
       const powered=drive.lift!==0||v.air
@@ -695,7 +698,13 @@ export class Game {
       q.x+=dt*clamp((current(q.x-4,q.z)-current(q.x+4,q.z))*2,-2,2)
       q.z+=dt*clamp((current(q.x,q.z-4)-current(q.x,q.z+4))*2,-2,2)
     }
-    if(Number.isFinite(roof)&&!air)q.y=Math.min(q.y,roof-(v?9:2))
+    if(v?.kind==='Bubble'){
+      if(!divePath(w,v,q,climb,this.s.tick)){
+        // A bank ahead must not disable a vertical escape or a dive in place.
+        Object.assign(q,pos(v))
+        if(!climb||!divePath(w,v,q,climb,this.s.tick))return
+      }
+    }else if(Number.isFinite(roof)&&!air)q.y=Math.min(q.y,roof-(v?9:2))
     if(!v&&underground){
       if(q.y<floor-.01||roof-floor<2)return
       if(q.y>=roof-2)p.vy=Math.min(0,p.vy||0)

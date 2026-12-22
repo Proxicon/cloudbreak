@@ -633,7 +633,10 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    if(id===4&&rise<0&&y<=groundLevel+.04){move(new V(x,y,z));a.pilot=-1;save();return}
    if(id<4&&rise>0&&p.y-ground<6&&ground===h(p.x,p.z))ignite(p.x,p.z)
   }
-  let fail=w.baseworks.blocked(x,y,z,2,3)||id===0&&wet-bed<.75||id===1&&wet-bed<3.2||id>1&&bed>p.y+1.25&&rise<=0
+  // Don't climb the overburden when the next column is solid. The
+  // stationary vertical fallback below still lets the pilot dive.
+  const blockedRise=id===1&&y>p.y+Math.max(.55,dt*34+.01)
+  let fail=blockedRise||w.baseworks.blocked(x,y,z,2,3)||id===0&&wet-bed<.75||id===1&&wet-bed<3.2||id>1&&bed>p.y+1.25&&rise<=0
   if(id<2){
    const clear=sweep(id,p,v.yaw,x,z,yaw,(xx,zz,u,v)=>{
     const bottom=w.caves.floor(xx,zz,y),depth=(id===1?waterAt(xx,y,zz):water(xx,zz))-bottom
@@ -641,6 +644,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(ark.here()&&fort.overHull(xx,zz,.15)||!trip.away&&Math.abs(zz-damZ)<34&&Math.abs(xx-damX)<128)return false
     if(id===1){
      const keel=Math.abs(u)>2.5?1.54:Math.abs(v)>5.51?1.53:2.11
+     if(bottom+keel>p.y+Math.max(.55,dt*34+.01))return false
      y=Math.max(y,bottom+keel)
      if(y+2>w.caves.roof(xx,y,zz)||y>waterAt(xx,y,zz)||trip.planet===6&&life.rock(xx,y,zz))return false
     }
@@ -695,7 +699,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   for(const [i,v] of a.craft.entries()){
    if(!here(i)||v.place===-2||a.pilot===i||d.lock.pilot===i)continue
    if(i===0)v.y=Math.max(water(v.x,v.z),h(v.x,v.z))
-   if(i===1)v.y=Math.max(w.caves.floor(v.x,v.z,v.y)+2.25,Math.min(water(v.x,v.z),v.y===22?reservoir(d):v.y))
+   if(i===1)v.y=Math.max(w.caves.floor(v.x,v.z,v.y)+2.25,Math.min(waterAt(v.x,v.y,v.z),w.caves.roof(v.x,v.y,v.z)-2,v.y===22?reservoir(d):v.y))
    if(i>1)v.y=floor(v.x,v.z,v.y)
   }
  }
