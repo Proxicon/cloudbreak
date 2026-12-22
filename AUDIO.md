@@ -10,9 +10,17 @@ Start with **Play Cloudbreak Works.cmd**. If the game is already open in this fo
 4. In the ship, **K** switches between the cabin and chase camera. Climb to 1,500 m for the orbit music. Press **T** and then **7** for Ocean World. Let a theme finish. The next passage follows a quiet stretch of 15 to 40 seconds.
 5. Try the boat lock, the train and both Titans. Each travels with its own engine or foot rhythm.
 
+## Regional storms
+
+Walk from the Riverlands into shelter during a shower, then fly up through the cloud base. The rain loop follows local intensity in the environment mix, softens under cover and fades out above the deck. It retires when the shower ends. Each nearby lightning event can trigger one positional thunderclap after the sound travel time. Reduce flashes controls the light independently. Pausing, muting and travel use the existing mixer.
+
+Wind, grass, canopy, footsteps and jet exhaust keep their movement sounds. Bending, springing back, cloud shadows, wet surfaces and individual drops have no separate voices. Snow, dust and ash use the existing wind and planet ambience. The two new edited clips and the bank ship with the game. The local production notes are under `planning/living-landscapes/`.
+
+Set `GAME` to the staged index and `WWQA` to a disposable evidence directory. Run `node tests/field-mixer.cjs` with `WEATHER_AUDIO=1` to capture the storm mix, check the rain voice and count thunder events.
+
 ## Meridian
 
-The version 7 bank now contains 99 cues and 131 Ogg files. Production recipes, mastering scripts and the combined catalogue are kept locally under planning/phase-8/audio/. Preserve the earlier bank and catalogue when remastering.
+The version 7 bank now contains 101 cues and 133 Ogg files. Production recipes, mastering scripts and the combined catalogue are kept locally under planning/phase-8/audio/. Preserve the earlier bank and catalogue when remastering.
 
 | Action | Listen for |
 | --- | --- |

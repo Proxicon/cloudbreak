@@ -32,6 +32,14 @@ The initial install needs access to the package registry. All game assets and so
 
 Start on **Balanced**. If the default Gelatin renderer fails, try [compatibility mode](http://127.0.0.1:4173/?renderer=compat) or [WebGL 2](http://127.0.0.1:4173/?renderer=webgl). These use simpler water shading. The 40–60 FPS target depends on resolution, hardware and scene.
 
+## A flight through the Riverlands
+
+Take the Kestrel north along the river towards Beacon Reservoir. Look for reed beds at shallow bends and lilies near the reservoir margins. Follow the woods towards open ground, then descend over the flowers. At low hover the six lift jets bend the grass outwards. Fly on to leave a trail for about thirteen seconds. A jetpack leaves a smaller trace for about four seconds and walking parts the stems briefly.
+
+Weather moves across each planet with game time. Fly towards a dark cloud bank to find a local shower, climb through it, then return to the ground to see wet surfaces dry. Strong gusts give manual flight a gentle lateral drift. Walking and landing assist stay steady. Above the fields the renderer gradually trades individual blades for canopy, ground colour and clouds. The saved quality setting stays in place.
+
+Look for ochre spires on Ember, blue moraine under snow on Frostfall, violet slopes on Lumina, basalt in the ash on Inferno, flowering arches on Verdara and reef gardens in Ocean World's shallows. The existing seed and your edits determine what grows. Old saves start the weather clock on first load. Terrain, inventory and clearings carry over. Temporary grass movement fades locally.
+
 ## Saves and updates
 
 Playgrounds are stored in the browser's IndexedDB. Preferences are local to that browser profile and origin. Keep using **127.0.0.1 on port 4173** in the same profile. Older `/gelatin/index.html` bookmarks redirect to the game here. Use one game tab at a time.
@@ -57,6 +65,8 @@ pnpm start
 
 ## Development
 
+Use `node tests/living-landscapes.mjs` and `node --test tests/planet-effects.test.mjs` for field and weather checks. For a staged Edge run set `GAME` to the local index URL and `WWQA` to a new capture folder. Run `node tests/landscapes.cjs native balanced` with `PLANETS=1` for the extended route. Set `MATRIX=1` for the short pass and repeat for native, compat and webgl on each preset. Use `node tests/weather-save.cjs` with `PREVIOUS_DIST` pointing at the prior build to rehearse a rollback in a disposable profile.
+
 | Command | Purpose |
 | --- | --- |
 | `pnpm dev` | Run Vite with live updates on 127.0.0.1:5173 with separate browser storage. |
@@ -72,7 +82,7 @@ The smoke test uses installed Edge on Windows. Elsewhere run `pnpm exec playwrig
 
 - TypeScript and JavaScript in `src/` implement simulation, vehicles, missions, persistence and procedural models. `src/main.ts` starts the game. `index.html` and `src/style.css` define the interface.
 - Three.js 0.187.0 provides scene geometry, transforms and fallback renderers. Gelatin 1.7.3 handles the WebGPU frame through `src/gelatin.js` and WGSL shaders. WateryJS 0.8.4 source is pinned in `vendor/wateryjs/`. Terrain, globes and flood simulation use browser workers.
-- Web Audio plays 99 cues from 131 edited Ogg clips under `public/audio/phase-7/`. The Vite build copies these and the runtime notices. Keep the [third-party notices](THIRD-PARTY-NOTICES.txt) with releases. The repository [license](LICENSE) is retained. Check rights to generated audio and third-party content before distributing outside the private project.
+- Web Audio plays 101 cues from 133 edited Ogg clips under `public/audio/phase-7/`. The Vite build copies these and the runtime notices. Keep the [third-party notices](THIRD-PARTY-NOTICES.txt) with releases. The repository [license](LICENSE) is retained. Check rights to generated audio and third-party content before distributing outside the private project.
 - `runtime/server.mjs` serves only the built game on loopback and handles local launcher health and shutdown. It does not synchronize players or saves. The dedicated family server and its WebSocket endpoint run separately from this launcher.
 
 ### Cloudbreak multiplayer

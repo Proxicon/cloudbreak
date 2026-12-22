@@ -29,9 +29,9 @@ This is the playable Gelatin edition of Cloudbreak, a browser sandbox with a des
 Cloudbreak uses small, pinned MIT source subsets. Consult the upstream README and source at the revision in THIRD-PARTY-NOTICES.txt. Refresh the imported files and their relative imports together, retain each LICENSE under vendor and public, and keep game adapters separate. No demo pages, extra renderer, runtime downloads or asset packs are needed.
 
 - [FireyJS](https://github.com/maxliebscher/FireyJS) supplies the palettes, propulsion presets, balloon valve and basalt thermal response. See vendor/fireyjs, src/ignition.js, src/burner.ts and src/magma.ts. Keep exhaust in local nozzle coordinates. Validate colour changes per pilot on the server. Match the active driver first and use the owner when unoccupied. Thermal flow is a local visual effect on Inferno. Keep it separate from swim, damage and persistent flood data.
-- [GeoloJS](https://github.com/maxliebscher/GeoloJS) provides lithologies, sediment, grain and seeded streams for the exposed sections in src/caverns.ts. Keep original coordinates shared across section boundaries. Run node tests/field.mjs for hit and lip alignment.
-- [AllWeatherJS](https://github.com/maxliebscher/AllWeatherJS) drives cloud cover, fog and drift from src/climate.ts. Keep the planet clock and wind controls authoritative. Check src/weather.ts and the frame uniforms in src/gelatin.js and src/meridian.wgsl together.
-- [WeedsJS](https://github.com/maxliebscher/WeedsJS) supplies grass ribbon attributes, index ranges and meadow profiles. Bake a shared tuft in src/growth.ts. Preserve clearing masks, wind and instancing in src/world.ts.
+- [GeoloJS](https://github.com/maxliebscher/GeoloJS) provides cave strata in `src/caverns.ts` and formations for `src/field.ts`, `src/landmarks.ts` and `src/frontier.ts`. Keep world coordinates continuous across sections, preserve ridge footprints and check new supports after digging. Run `node tests/field.mjs` for hit and lip alignment.
+- [AllWeatherJS](https://github.com/maxliebscher/AllWeatherJS) supplies the weather model, storm fronts and precipitation. `src/fronts.js` samples the seed and simulation clock for both flight paths. Keep the family clock authoritative. Check `src/climate.ts`, `src/squall.ts`, `src/weather.ts`, `src/gelatin.js` and `src/meridian.wgsl` together. Test a stopped sun, late join and interrupted ascent.
+- [WeedsJS](https://github.com/maxliebscher/WeedsJS) supplies the grass profiles, swept contacts, plant and moss geometry and reef recipes. `src/terrain-data.ts` and `src/field.ts` share the habitat sampler. Preserve cleared cells, openings and shore lanes. Test contact, flight, recovery and regrowth with `node tests/living-landscapes.mjs`. To regenerate `src/specimens.js`, run `node tools/bake-landscapes.mjs <WeedsJS-root> <GeoloJS-root>` with the pinned source checkouts and the game's Three.js version. Normal builds use the checked-in data.
 - [animaJS](https://github.com/maxliebscher/animaJS) provides sampled swallow flight tracks for the existing birds. Bake shared wing poses in src/growth.ts and keep the flock and sound positions together.
 
 Run node --test tests/planet-effects.test.mjs alongside the family suite. Check idle and active flames, pilot colour replication, planetary transitions, open and sealed lava passages and both rendering paths.
@@ -50,7 +50,7 @@ These rules apply to every new feature. Preserve the private family playground, 
 
 ## Every audible feature needs sound
 
-- List starts, sustained motion, load, contact, stops and any deliberate silence. Match realistic cues in public/audio/phase-7/bank.json first. Use an existing clip when it convincingly fits. Fill missing sounds locally before calling the asset complete. The current bank contains 99 cues and 131 edited Ogg clips.
+- List starts, sustained motion, load, contact, stops and any deliberate silence. Match realistic cues in public/audio/phase-7/bank.json first. Use an existing clip when it convincingly fits. Fill missing sounds locally before calling the asset complete. The current bank contains 101 cues and 133 edited Ogg clips.
 - In Windows PowerShell, run Stable Audio 3 Small SFX or Music through the local LiteRT CPU environment. Choose an unused take name, description, duration and seed. This is an example only.
 
 ```powershell
