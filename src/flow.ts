@@ -271,6 +271,46 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     }
     return {version:1 as const,ticks,inflow,outflow,cells,sources:[...sources]}
   }
+  // Older builds could repeatedly credit a stack of cave mouths against
+  // one stale surface, creating kilometre-high columns. On load only,
+  // return this impossible head to its own wet ocean-connected reach.
+  // Never drain a sealed lake, a raised reservoir or a deep seabed.
+  function recoverColumns(){
+    if(!coastal||source!==natural)return
+    const seen=new Set<number>()
+    for(const start of water){
+      if(floor[start]>=.6||floor[start]+depth[start]<256||seen.has(start))continue
+      const patch=[start]
+      seen.add(start)
+      let sea=false,excess=0,room=0
+      for(const i of patch){
+        const gap=.6-floor[i]-depth[i]
+        if(gap>0)room+=gap
+        else excess-=gap
+        if(neighbors[i*4]===-1)link(i)
+        for(let n=i*4;n<i*4+4;n++){
+          const j=neighbors[n]
+          if(j<0||floor[j]>=.6||seen.has(j))continue
+          if(depth[j]<=0){
+            const k=keys[j]
+            if(depth[j]<0&&sources.has(k)&&coastalCell[j]&&regional(east(k),south(k)))sea=true
+            continue
+          }
+          // At least one face must overtop the common sill.
+          if(Math.max(floor[i]+depth[i],floor[j]+depth[j])<=Math.max(floor[i],floor[j]))continue
+          seen.add(j);patch.push(j)
+        }
+      }
+      if(!sea)continue
+      const fraction=room>excess?excess/room:1
+      for(const i of patch){
+        const gap=.6-floor[i]-depth[i]
+        depth[i]=gap<0?.6-floor[i]:depth[i]+fraction*gap
+      }
+      const returned=Math.max(0,excess-room)
+      outflow+=16*returned;supplied-=returned
+    }
+  }
   function restore(s:Flood) {
     ticks=s.ticks;coastWater.length=0;inflow=s.inflow??0;outflow=s.outflow??0
     supplied=0
@@ -279,6 +319,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     for(const a of [keys,depth,floor,channels,neighbors,water,change,incoming])a.length=0
     for(let j=0;j<s.cells.length;j+=2)fill(slot(s.cells[j]),s.cells[j+1])
     for(const i of s.sources)admitSource(i)
+    recoverColumns()
   }
   return {
     push,step,breach,restore,

@@ -146,3 +146,23 @@ console.log('Transferred depth buffer, reload, terrain edit and subsequent spill
  assert(copy.levelAt(200,3320)<0)
  console.log('Ocean pressure through two bends, sealed pocket, closure, volume and exact restart PASS')
 }
+
+// A corrupted legacy pillar shares its flooded reach with a partially
+// filled trench. A sealed column across a ridge and a deep pool are intact.
+{
+ const bed=(x,z)=>z===3684&&((x>=-12&&x<=0)||x===-20)?-5:30
+ const k=x=>cell(x,3684)
+ const sea=basin(bed)
+ const state={ticks:72,sources:[k(0)],cells:[k(-4),4095,k(-8),1,k(-12),2,k(-20),4000],version:1}
+ sea.restore(state)
+ for(const x of [-4,-8,-12])assert(Math.abs(sea.levelAt(x,3684)-.6)<1e-8)
+ const saved=sea.snapshot()
+ assert.equal(sea.wet.get(k(-20)),4000)
+ assert(Math.abs(saved.outflow-16*(4095+1+2-3*5.6))<1e-6)
+ sea.restore(saved)
+ assert.deepEqual(sea.snapshot(),saved)
+ const abyss=basin(()=>-4100)
+ abyss.restore({ticks:72,sources:[k(0)],cells:[k(-4),4100.6],version:1})
+ assert.equal(abyss.wet.get(k(-4)),4100.6)
+ console.log('Flooded legacy pillar returned to the ocean with exact accounting PASS')
+}
