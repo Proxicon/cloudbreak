@@ -67,7 +67,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
    await p.waitForTimeout(duration)
    const stats=await p.evaluate(()=>{
     const q=cloudbreakQA,s=q.state(),a=q.frames(true).sort((a,b)=>a-b),w=q.snapshot().world
-    return {frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],max:a.at(-1),over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
+    return {frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
    })
    if(process.env.BLOCK||process.env.TRACE_HULL){
     const trace=await p.evaluate(()=>window.hullTrace)
@@ -93,13 +93,30 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
     console.log(top.map(n=>[n.hitCount,n.callFrame.functionName,n.callFrame.lineNumber,n.callFrame.columnNumber]))
    }
    if(process.env.STRESS_VALLEY){
+    // Profile separately from the matched throughput runs. Record frame buckets
+    // as well as the 95th percentile, which can jump by a whole refresh period.
+    const trace=process.env.PROFILE_OVERLAP&&await p.context().newCDPSession(p)
+    if(trace){
+     await trace.send('Profiler.enable')
+     await trace.send('Profiler.start')
+     await p.evaluate(()=>{window.editCost=[]})
+    }
     await measure('overlap',10000,async()=>p.evaluate(()=>{
      for(let i=0;i<10;i++)setTimeout(()=>{
       const x=560+i*14,z=406-i*9
+      const start=window.editCost&&performance.now()
       cloudbreakQA.damage(x,z,145,79)
       cloudbreakQA.sprayTest(x,z)
+      if(window.editCost)window.editCost.push(Math.round(performance.now()-start))
      },i*850)
     }))
+    if(trace){
+     const {profile}=await trace.send('Profiler.stop')
+     const samples=profile.nodes.sort((a,b)=>b.hitCount-a.hitCount).slice(0,25)
+       .map(({hitCount,callFrame:f})=>[hitCount,f.functionName,f.url.split('/').at(-1),f.lineNumber,f.columnNumber])
+     console.log('Edit cost',JSON.stringify(await p.evaluate(()=>window.editCost)))
+     console.log('CPU samples',JSON.stringify(samples))
+    }
     assert(results.at(-1).edits>=check.edits+11)
    }
    if(process.env.SOAK_VALLEY){

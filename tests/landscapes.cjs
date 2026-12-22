@@ -50,7 +50,7 @@ fs.mkdirSync(out,{recursive:true})
   await capture('sunset',[x+30,65,z,x-50,78,z+18])
   for(const y of [215,472,600,750,1600,3250,5200,5750,18000])await capture('height-'+y,[x+10,y,z,x,0,z-y*.67],360)
   await qa(()=>{cloudbreakQA.setTime(12);cloudbreakQA.weatherTime(0)})
-  await capture('settled',[x,111,z-28,x,0,z+5])
+  await capture('later',[x,111,z-28,x,0,z+5])
   const inspect=async(name,x,z)=>{
    const view=await qa(([x,z,name])=>{
     const q=cloudbreakQA
