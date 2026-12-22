@@ -138,10 +138,12 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
             const src:any=model.release(lips[b],t+phase,{},1,0)
             for(let a=0;a<=8;a++){
               const f=a/8,p:any=model.flight(src,src.duration*f,{})
-              const l=.55+3.61*f+.29*p.z,s=p.x*(.28+power*1.1)*(1-.13*f)
+              // Join the upper wet edge before throwing the sheet forward.
+              // The old .55 m offset left daylight under the crest of deep drops.
+              const l=-.06+4.22*f+.29*p.z*f,s=p.x*(.28+power*1.1)*(1-.13*f)
               const v=sheets*63+a*7+b
               flight.setXY(v,src.x,src.duration*f)
-              cp.setXYZ(v,x+dx*l-dz*s,tail+(high-tail)*p.y/src.start+.055,z+dz*l+dx*s)
+              cp.setXYZ(v,x+dx*l-dz*s,a===0?high:tail+(high-tail)*p.y/src.start+.055,z+dz*l+dx*s)
               const foam=.28+.58*f+.14*Math.sin(3*b+f*8-t*6)
               cc.setXYZ(v,foam*.72,.37+foam*.58,.56+foam*.43)
             }

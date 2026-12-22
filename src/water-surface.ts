@@ -92,7 +92,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       const mask=y<=-999?2:p.inlet?1:0
       if(hidden[i]!==mask){hidden[i]=mask;rebuild=true}
       const bed=p.bottom??p.floor
-      if(detail&&y>=bed){minWet=Math.min(y,minWet);maxWet=Math.max(y,maxWet)}
+      if(y>=bed&&mask!==2){minWet=Math.min(y,minWet);maxWet=Math.max(y,maxWet)}
       if(floor.getX(i)!==Math.fround(bed)){floor.setX(i,bed);floorChanged=true}
       const a=T.MathUtils.clamp((y-bed)/4,0,1)
       tint.setXYZ(i,shallow.r+(deep.r-shallow.r)*a,shallow.g+(deep.g-shallow.g)*a,shallow.b+(deep.b-shallow.b)*a)
@@ -102,7 +102,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
           T.MathUtils.lerp(tint.getY(i),.12+t*.38,salt[i]),T.MathUtils.lerp(tint.getZ(i),.23+t*.24,salt[i]))
       }
     }
-    const plunges=maxWet-minWet>2
+    const plunges=maxWet-minWet>(detail?2:8)
     let count=geo.drawRange.count,used=vertices.length,topology=false
     mids.clear()
     function midpoint(a:number,b:number){
@@ -112,8 +112,11 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       const i=used++,ya=pos.getY(a),yb=pos.getY(b)
       mids.set(key,i)
       const distance=Math.max(Math.abs((pos.getX(a)+pos.getX(b))/2-cx-64),Math.abs((pos.getZ(a)+pos.getZ(b))/2-cz-64))
+      // Ballistic midpoint falls a quarter of the total drop. Keep this
+      // component independent of camera distance on both sides of a tile.
+      const fall=Math.abs(ya-yb)
       const bend=vertices[a].pool===undefined&&vertices[b].pool===undefined&&
-        ya>=floor.getX(a)&&yb>=floor.getX(b)?Math.min(1.6,Math.max(0,Math.abs(ya-yb)-2)*.24)*(1-smooth(118,188,distance)):0
+        ya>=floor.getX(a)&&yb>=floor.getX(b)?Math.max(0,fall-8)*.25+Math.min(1.5,Math.max(0,fall-2)*.25)*(1-smooth(118,188,distance)):0
       pos.setXYZ(i,(pos.getX(a)+pos.getX(b))/2,(ya+yb)/2+bend,(pos.getZ(a)+pos.getZ(b))/2)
       floor.setX(i,(floor.getX(a)+floor.getX(b))/2)
       uv.setXY(i,(uv.getX(a)+uv.getX(b))/2,(uv.getY(a)+uv.getY(b))/2)

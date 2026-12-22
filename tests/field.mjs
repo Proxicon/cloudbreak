@@ -197,6 +197,18 @@ console.log('open lanes and closed doors')
   for(let i=0;i<3;i++)surface.draw(-2048,-2048)
   for(const {geometry:g} of group.children)for(let i=0;i<g.drawRange.count;i++)
     assert.equal(Math.abs(g.attributes.position.getX(g.index.getX(i))%4),0,'distant drops return to the base grid')
+  // A large vertical jump used to lose the entire bevel on changing tiles.
+  surface.receive([cell(660,0),60,cell(664,0),1])
+  for(const camera of [640,-2048,640]){
+    for(let i=0;i<3;i++)surface.draw(camera,0)
+    let crest=-Infinity
+    for(const {geometry:g} of group.children)for(let i=0;i<g.drawRange.count;i++){
+      const v=g.index.getX(i),p=g.attributes.position
+      if(p.getX(v)===662&&p.getZ(v)===0)crest=Math.max(crest,p.getY(v))
+    }
+    assert(crest>39&&crest<44,'deep lip retains its curved profile across camera changes')
+    assert.equal(surface.level(cell(660,0)),57)
+  }
   surface.dispose()
 }
 {
