@@ -36,6 +36,14 @@ export async function run(dir,port,origin,options={}){
   let stopped=false,busy=0,emptySince=0,late=0,maxMs=0,saved=0,frozen=false,saveMs=0
   const start=performance.now(),firstTick=game.s.tick
   const blocked=()=>stopped||frozen||existsSync(flag('closed'))
+  let draining=0
+  const waterStatus=()=>{
+    const solvers=[...game.land.values()].flatMap(w=>w.solver?[w.solver.stats()]:[])
+    const pending=solvers.reduce((n,w)=>n+w.pending,0)
+    const elapsedMs=draining?Math.round(performance.now()-draining):0
+    const stalled=solvers.some(w=>w.pending&&Date.now()-w.lastProgress>30000)
+    return {pending,elapsedMs,stalled,solvers}
+  }
   function save(profile){
     const before=performance.now()
     try{db.save(game.snapshot(),profile);saved=game.s.tick;saveMs=performance.now()-before}
@@ -107,7 +115,13 @@ export async function run(dir,port,origin,options={}){
     for await(const part of req){body+=part;insist(body.length<2048)}
     const data=JSON.parse(body),{device,session}=cookies(req)
     const allowed=()=>db.validDevice(device)
-    if(path==='status')return {approved:allowed(),pilots:allowed()?game.pilots():[],maintenance:blocked(),version}
+    if(path==='status'){
+      const maintenance=blocked(),water=waterStatus()
+      const stage=maintenance?(water.stalled?'stalled':frozen?'installing':'draining'):
+        existsSync(flag('retrying'))?'retrying':existsSync(flag('pending'))?'waiting':'open'
+      return {approved:allowed(),pilots:allowed()?game.pilots():[],maintenance,version,
+        stage,pending:water.pending,seconds:Math.floor(water.elapsedMs/1000)}
+    }
     insist(!blocked(),'Maintenance in progress')
     if(path==='logout'){
       invalidate(s=>s===sessions.get(session))
@@ -228,6 +242,7 @@ export async function run(dir,port,origin,options={}){
     }
     if(!reset)ws.water(f,land,pilot)
     f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
+    if(f.queued&&existsSync(flag('retrying')))f.retrying=true
     ws.send(JSON.stringify(f))
   }
   http.on('upgrade',(req,socket,head)=>{
@@ -281,7 +296,7 @@ export async function run(dir,port,origin,options={}){
     while(requested){
       requested=false
       await writeFile(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,
-      at:Date.now(),tick:game.s.tick,saved,maxMs,late,saveMs,frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
+      at:Date.now(),water:waterStatus(),tick:game.s.tick,saved,maxMs,late,saveMs,frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
       await rename(file+'.tmp',file)
     }
     publishing=undefined
@@ -294,17 +309,22 @@ export async function run(dir,port,origin,options={}){
       throw err
     })
   }
-  let next=performance.now()+50
+  let next=performance.now()+50,heartbeatAt=0
   function advance(){
     if(stopped)return
     // Close admissions, let in-flight requests settle, then park at a durable step.
-    if(!clients.size&&!busy&&!writing&&existsSync(flag('closed'))){
-      for(const w of game.land.values())if(w.solver?.busy)return
-      if(!frozen){save();db.checkpoint();frozen=true;report()}
-      else if(performance.now()>=next){report();next=performance.now()+1000}
+    if(!clients.size&&existsSync(flag('closed'))){
+      const now=performance.now()
+      if(!draining){draining=now;heartbeatAt=0}
+      // No new simulation steps while parked. Polling the login page
+      // must not restart the clock or extend the water queue.
+      if(!frozen&&!busy&&!writing&&![...game.land.values()].some(w=>w.solver?.busy)){
+        save();db.checkpoint();frozen=true;heartbeatAt=0
+      }
+      if(now>=heartbeatAt){heartbeatAt=now+1000;report()}
       return
     }
-    if(frozen){frozen=false;next=performance.now()+50;report()}
+    if(draining){draining=0;frozen=false;next=performance.now()+50;report()}
     let n=0
     while(performance.now()>=next&&n++<5){
       const start=performance.now()

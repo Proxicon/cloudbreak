@@ -108,8 +108,24 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   const last=once(b.ws,'close')
   b.ws.close()
   await last
+  const land=server.game.world(0)
+  let pending=4
+  land.solver={get busy(){return pending>0},step(){},async close(){},
+    stats:()=>({pending,completed:4-pending,lastProgress:Date.now()})}
   const closed=join(dir,'closed')
   writeFileSync(closed,'')
+  for(let i=0;i<100&&!status().closed;i++)await delay(50)
+  const start=status()
+  assert(start.closed&&!start.frozen)
+  assert.equal(start.water.pending,4)
+  pending=2
+  for(let i=0;i<80&&status().water.pending!==2;i++)await delay(50)
+  const draining=status()
+  assert.equal(draining.water.pending,2)
+  assert(draining.at>start.at&&draining.water.elapsedMs>=900)
+  assert.equal(draining.tick,start.tick)
+  assert.equal((await post({},'status')).stage,'draining')
+  pending=0
   for(let i=0;i<100&&!status().frozen;i++)await delay(50)
   const final=status()
   assert(final.frozen&&final.emptySince&&final.tick===final.saved)

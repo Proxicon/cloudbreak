@@ -21,6 +21,7 @@ ROOT = Path('/var/lib/cloudbreak')
 CONTROL = ROOT / 'control'
 CLOSED = CONTROL / 'closed'
 PENDING = CONTROL / 'pending'
+RETRYING = CONTROL / 'retrying'
 JOURNAL = STATE / 'switch.json'
 LIVE = STATE / 'live.json'
 # Git writes its negotiation to the SSH child's stdin. Disconnect stdin only
@@ -181,6 +182,7 @@ def finish(tx):
     if committed:
         record(LIVE,tx['release'])
     PENDING.unlink(missing_ok=True)
+    RETRYING.unlink(missing_ok=True)
     JOURNAL.unlink()
     sync(STATE)
     print('Live' if committed else 'Rolled back',version,flush=True)
@@ -198,6 +200,31 @@ def available_legacy(version,world):
     raise RuntimeError('Initial service failed to recover')
 
 
+def await_checkpoint(since, version, world):
+    # The server maintains its heartbeat while the last batch completes.
+    # A busy solver is not a dead process. Never accept an old heartbeat
+    # or extend the window indefinitely on a stalled worker.
+    started = progress = time.monotonic()
+    last = None
+    while time.monotonic() - started < 60:
+        time.sleep(.2)
+        s = status()
+        require(s['version'] == version and s['world'] == world, 'Writer changed during drain')
+        if s['at'] < since or not s['closed']:
+            continue
+        require(not s['players'] and (not s['emptySince'] or since-s['emptySince'] >= 60000),
+                'New activity during drain')
+        if s.get('frozen', True) and not s['busy']:
+            require('frozen' not in s or s['saved'] == s['tick'], 'Checkpoint not durable')
+            return s
+        water = s.get('water', {})
+        current = sum(w['completed'] for w in water.get('solvers', []))
+        if current != last:
+            last, progress = current, time.monotonic()
+        require(time.monotonic() - progress < 30, 'No progress waiting for checkpoint')
+    raise RuntimeError('Checkpoint deadline exceeded')
+
+
 def apply(release, blob, rehearsal=False):
     step = release['step']
     require(re.fullmatch('[A-Z0-9]{26}',step) and re.fullmatch('[0-9a-f]{40}',release['commit']), 'Bad identity')
@@ -212,6 +239,14 @@ def apply(release, blob, rehearsal=False):
     flag(PENDING)
     if not idle(s,time.time()*1000):
         return
+    # Failed drains leave the game open. Back off instead of repeatedly
+    # closing admissions every minute on a stuck worker.
+    retry = STATE/'retry.json'
+    if retry.exists() and not rehearsal:
+        prior = json.loads(retry.read_text())
+        if prior['step']==step and time.time()<prior['after']:
+            return
+    RETRYING.unlink(missing_ok=True)
     require(shutil.disk_usage(BASE).free>2<<30,'Insufficient rollback space')
     app = Path(tempfile.mkdtemp(dir=BASE/'releases',prefix=step+'-'))
     app.chmod(0o755)
@@ -228,13 +263,7 @@ def apply(release, blob, rehearsal=False):
     try:
         # Never trust the previous sample after closing the join gate.
         since = time.time()*1000
-        for _ in range(40):
-            time.sleep(.2)
-            s = status()
-            if s['closed'] and s['at']>=since and (s.get('frozen',True) or s['players'] or s['busy']):
-                break
-        require(s['closed'] and s['at']>=since and s.get('frozen',True) and idle(s,time.time()*1000),
-                'New activity or missing checkpoint')
+        s = await_checkpoint(since, s['version'], s['world'])
         if not rehearsal:
             require(tip()==release['commit'],'Main changed during drain')
         tx = dict(phase='testing',old=str(ACTIVE.resolve()),previous=s['version'],world=s['world'],
@@ -243,6 +272,9 @@ def apply(release, blob, rehearsal=False):
     except Exception:
         CLOSED.unlink(missing_ok=True)
         JOURNAL.unlink(missing_ok=True)
+        if not rehearsal:
+            flag(RETRYING)
+            record(retry,dict(step=step,after=time.time()+300))
         shutil.rmtree(app)
         raise
     try:
@@ -288,6 +320,7 @@ def main():
         row = approved()
         if not row or row['commit']==status()['version'] or (STATE/('failed-'+row['step']+'.json')).exists():
             PENDING.unlink(missing_ok=True)
+            RETRYING.unlink(missing_ok=True)
             return
         if not idle(status(),time.time()*1000):
             flag(PENDING)

@@ -88,9 +88,23 @@ function portrait(p){
     <path d="M27 45Q32 31 69 34L47 42Z" fill="#bafaff"/><path d="M36 64H64" stroke="#20354a" stroke-width="4"/>
     <text x="50" y="90" text-anchor="middle" font-size="12" fill="white">${p.mark}</text></svg>`
 }
+let retryUpdate
 async function refresh(){
-  const {approved,pilots,maintenance}=await api('status')
-  text('connection',maintenance?'Updating world':'●  Server online')
+  clearTimeout(retryUpdate)
+  const {approved,pilots,maintenance,version:live,stage,pending,seconds}=await api('status')
+  if(live!==version&&version!=='local'){location.reload();return}
+  text('connection',maintenance?'Updating world':stage==='retrying'?'Update delayed':stage==='waiting'?'Update queued':'●  Server online')
+  if(maintenance){
+    text('status',stage==='stalled'?'Waiting for the server to recover. This page will retry.':
+      stage==='installing'?'Installing the update. This page will refresh automatically.':
+      'Saving the world · '+pending+' water steps left · '+seconds+' s. Joining will reopen automatically.')
+    $('join').disabled=true
+    $('pin').disabled=true
+    retryUpdate=setTimeout(checkUpdate,2500)
+    return
+  }
+  if($('pin').disabled){$('pin').disabled=false;text('status','The world is ready. Select a pilot to join.')}
+
   selected=null
   $('roster').replaceChildren()
   $('join').disabled=true
@@ -106,6 +120,13 @@ async function refresh(){
       $('pin').value='';$('pin').focus()
     }
     $('roster').append(b)
+  }
+}
+async function checkUpdate(){
+  try{await refresh()}
+  catch{
+    text('status','Server restarting. This page will retry automatically.')
+    retryUpdate=setTimeout(checkUpdate,2500)
   }
 }
 function fields(){
@@ -136,7 +157,7 @@ $('parent').onsubmit=async e=>{
     text('status','Ready')
   }catch(err){showError(err)}
 }
-refresh().catch(()=>text('connection','Server unavailable'))
+checkUpdate()
 $('entry').onsubmit=async e=>{
   e.preventDefault()
   if(!selected)return
@@ -209,6 +230,11 @@ function connect(id){
     text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(arsenal(v)?' · '+arsenal(v)[v.tool||0]:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))
     text('crew',f.pilots.map(q=>q.name).join('  •  '))
     $('upgrade').hidden=!f.queued
+    if(f.queued){
+      text('upgradeTitle',f.retrying?'Update delayed':'Server update ready')
+      text('upgradeInfo',f.retrying?'You can keep playing. The server will retry when everyone leaves.':
+        'Save and exit so the server can update. Rejoin after everyone has left and the update finishes.')
+    }
     const target=boarding()[0]
     const flight=target&&['Alpha','Bravo','Delta'].includes(target.kind)&&
       Math.hypot(p.x-target.x-34.44*Math.cos(target.yaw)+29*Math.sin(target.yaw),p.z-target.z+34.44*Math.sin(target.yaw)+29*Math.cos(target.yaw))<6
