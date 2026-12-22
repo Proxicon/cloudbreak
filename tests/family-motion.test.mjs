@@ -95,3 +95,52 @@ test('background water matches synchronous exchange across queued explosions and
   }
   assert(b.wetRows.size>0)
 })
+
+test('parallel pressure agrees with one solver after two islands merge and a sill changes',async t=>{
+  const data=firstWorld()
+  const cells=data.planets[0].caves=[]
+  for(const x of [160,162,190])for(let y=-7;y<=0;y++)cells.push([x,y,953,-10000])
+  const a=new Game(data).world(0),b=new Game(structuredClone(data)).world(0)
+  b.solver=waterJobs(b,3)
+  t.after(()=>b.solver.close())
+  for(let i=0;i<16;i++){
+    for(const w of [a,b]){
+      if(i===2)w.dig(647,3810,24,28)
+      if(i===6)w.append([[161,-6,953,-10000]])
+      if(i===9){w.p.modules=[{k:0,r:0,x:646,z:3814,y:-12,hp:80,open:false}];w.graph=undefined}
+      w.step();w.cavesStep()
+    }
+    if(i%4===3){
+      await b.solver.idle()
+      assert.deepEqual(b.flow.wet,a.flow.wet)
+      assert.deepEqual(b.p.caves,a.p.caves)
+      assert.deepEqual(b.wetRows,a.wetRows)
+      assert.deepEqual(b.spills,a.spills)
+    }
+  }
+  assert.equal(b.solver.stats().completed,16)
+  assert.equal(b.solver.stats().coalesced,0)
+})
+
+test('a stalled worker keeps a bounded queue including last edits, cave additions and water',async t=>{
+  const data=firstWorld()
+  data.planets[0].caves=[[160,-1,953,-10000]]
+  const land=new Game(data).world(0)
+  land.solver=waterJobs(land,2)
+  t.after(()=>land.solver.close())
+  // No worker replies are delivered on this turn of the event loop.
+  for(let i=0;i<82000;i++){
+    if(i===81000)land.dig(642,3814,24,28)
+    if(i===81999)land.append([[160,-2,953,-10000]])
+    land.waterTick++
+    land.solver.step()
+  }
+  const stats=land.solver.stats()
+  assert(stats.pending<=17&&stats.coalesced>81970)
+  await land.solver.idle()
+  const done=land.solver.stats()
+  assert.equal(done.pending,0)
+  assert.equal(done.completed+done.coalesced,82000)
+  assert(land.flow.wet.size>0)
+  assert(land.p.caves.at(-1)[3]>-10000)
+})

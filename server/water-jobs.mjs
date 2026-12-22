@@ -1,3 +1,4 @@
+import {availableParallelism} from 'node:os'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {signature} from '../src/cave-water.ts'
@@ -6,19 +7,41 @@ import {packCaves} from './cave-runs.mjs'
 // The game owns collisions, edits and saves. The worker owns both sides of
 // water exchange. Publish a completed surface and its cave heads together.
 // Never queue a copy of the whole planet for each tick.
-export function waterJobs(land){
+export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
+  Math.min(3,Math.max(1,availableParallelism()-1)):1){
   const p=land.p
   const worker=new Worker(new URL('./hydrology.mjs',import.meta.url))
   const initial={id:p.id,seed:p.seed,changes:p.changes,streams:land.streams?.save(),flood:land.flow?.packet()}
-  worker.postMessage({initial},initial.flood?[initial.flood.cells.buffer]:[])
+  worker.postMessage({initial,lanes},initial.flood?[initial.flood.cells.buffer]:[])
   let edits=p.changes.length,count=0,panels,busy=false
   const waiting=[]
   const queue=[]
+  let running=0,completed=0,coalesced=0,lastProgress=Date.now(),started=0,batchMs=0
+  // Keep a short burst of full-fidelity history. Once full, leave new
+  // terrain and append-only cells on the authoritative world until space
+  // opens. One deferred sample captures every edit since the last job.
+  let deferred=false,deferredCave=false
+  function capture(){
+    const key=signature(p.modules||[])
+    const job={hydro:structuredClone(p.hydro),cave:deferredCave||land.waterTick%2===1}
+    if(key!==panels){job.parts=structuredClone(p.modules||[]);panels=key}
+    if(edits<p.changes.length){
+      job.edits=p.changes.slice(edits)
+      edits=p.changes.length
+    }
+    if(count<p.caves.length){
+      job.runs=packCaves(p.caves,count,true)
+      count=p.caves.length
+    }
+    queue.push(job)
+  }
   function dispatch(){
     if(busy||!queue.length)return
     busy=true
     // Limit each publication batch even after a large graph rebuild.
     const jobs=queue.splice(0,4)
+    running=jobs.length
+    started=performance.now()
     worker.postMessage({jobs},jobs.filter(j=>j.runs).map(j=>j.runs.buffer))
   }
   worker.on('message',({heads,flood,spills})=>{
@@ -32,7 +55,10 @@ export function waterJobs(land){
       land.wetRows.add(i)
     }
     if(heads.length)land.wetRevision++
+    completed+=running;running=0
+    lastProgress=Date.now();batchMs=Math.round(performance.now()-started)
     busy=false
+    if(deferred){capture();deferred=deferredCave=false}
     dispatch()
     if(!busy)for(const resolve of waiting.splice(0))resolve()
   })
@@ -42,6 +68,7 @@ export function waterJobs(land){
   land.graph=undefined
   return {
     get busy(){return busy},
+    stats(){return {lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs}},
     idle(){return busy?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},
     async close(){
       await this.idle()
@@ -50,18 +77,13 @@ export function waterJobs(land){
       await exit
     },
     step(){
-      const key=signature(p.modules||[])
-      const job={hydro:structuredClone(p.hydro),cave:land.waterTick%2===1}
-      if(key!==panels){job.parts=structuredClone(p.modules||[]);panels=key}
-      if(edits<p.changes.length){
-        job.edits=p.changes.slice(edits)
-        edits=p.changes.length
+      if(queue.length>=12){
+        if(deferred)coalesced++
+        deferredCave||=land.waterTick%2===1
+        deferred=true
+        return
       }
-      if(count<p.caves.length){
-        job.runs=packCaves(p.caves,count,true)
-        count=p.caves.length
-      }
-      queue.push(job)
+      capture()
       dispatch()
     }
   }

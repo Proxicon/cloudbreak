@@ -1,13 +1,22 @@
-import {parentPort} from 'node:worker_threads'
+import {parentPort,workerData} from 'node:worker_threads'
 import {network} from '../src/cave-water.ts'
 import {Land} from './land.mjs'
+import {pressurePool} from './pressure-pool.mjs'
 
-// Keep the pressure graph off the 20 Hz movement thread. Coordinates are
-// append-only in save order. A job transfers only newly excavated columns.
-const cells=[],changed=new Set()
-const unlimited=(_x,_z,q)=>q
-let land,parts=[]
-function advance({hydro,cave,edits,runs,parts:updated}){
+// The coordinator owns the surface. Each pressure worker mirrors its
+// current water levels and returns only the amounts actually exchanged.
+const pressure=workerData?.pressure
+const cells=[],changed=new Set(),transfers=[]
+let land,parts=[],pool
+function exchange(x,z,request,head){
+  if(!land.flow)return request
+  const q=land.flow.exchange(x,z,request,head)
+  if(pressure&&q)transfers.push(x,z,q)
+  return q
+}
+async function advance(job){
+  const {hydro,cave,edits,runs,parts:updated,reset,surface}=job
+  if(reset){cells.length=0;land.graph=undefined}
   if(updated){parts=updated;land.graph=undefined}
   if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
   if(runs)for(let n=0;n<runs.length;n+=5){
@@ -20,23 +29,35 @@ function advance({hydro,cave,edits,runs,parts:updated}){
   if(land.flow){
     land.p.hydro=hydro
     land.streams.step()
-    land.surfaceStep()
+    if(!pressure)land.surfaceStep()
+    else if(surface)land.flow.receive(surface)
   }
+  if(pool)return pool.advance(job,land,cells,changed)
   if(cave){
     land.graph??=network(cells,land.terrain,parts,i=>changed.add(i))
-    land.graph.tick((x,z)=>land.water(x,z),land.flow?.exchange??unlimited)
+    land.graph.tick((x,z)=>land.water(x,z),exchange)
   }
 }
-parentPort.on('message',message=>{
-  if(!message)return parentPort.close()
-  if(message.initial){land=new Land(message.initial);return}
-  for(const job of message.jobs)advance(job)
+parentPort.on('message',async message=>{
+  if(!message){await pool?.close();parentPort.close();return}
+  if(message.initial){
+    if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
+    land=new Land(message.initial)
+    return
+  }
+  for(const job of message.jobs)await advance(job)
   const heads=new Float64Array(changed.size*2)
   let j=0
   for(const i of changed){heads[j++]=i;heads[j++]=cells[i][3]}
   changed.clear()
-  const flood=land.flow?.packet()
   const buffers=[heads.buffer]
-  if(flood)buffers.push(flood.cells.buffer)
-  parentPort.postMessage({heads,flood,spills:land.spills},buffers)
+  if(pressure){
+    const amounts=Float64Array.from(transfers)
+    transfers.length=0
+    parentPort.postMessage({heads,transfers:amounts},[heads.buffer,amounts.buffer])
+  }else{
+    const flood=land.flow?.packet()
+    if(flood)buffers.push(flood.cells.buffer)
+    parentPort.postMessage({heads,flood,spills:land.spills},buffers)
+  }
 })
