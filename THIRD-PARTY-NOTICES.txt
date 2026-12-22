@@ -246,15 +246,15 @@ Unmodified subset in vendor/fireyjs/ (presets, combustion, math and thermal). Cl
 MIT licence and attribution in public/FireyJS-LICENSE.txt and vendor/fireyjs/LICENSE.
 
 GeoloJS — https://github.com/maxliebscher/GeoloJS/tree/60ac9d015b09880de02304d3e663db5e70188c1b/src
-Unmodified subset in vendor/geolojs/ (geology). Cloudbreak-specific rendering and controls live in src/.
+Unmodified subset in vendor/geolojs/ (geology). Stone, basalt, hoodoo, tsingy and concretion meshes in src/specimens.js were compiled and normalised by tools/bake-landscapes.mjs.
 MIT licence and attribution in public/GeoloJS-LICENSE.txt and vendor/geolojs/LICENSE.
 
 AllWeatherJS — https://github.com/maxliebscher/AllWeatherJS/tree/8e715ffa6f6e8761f96f9fff88a0ad16f54db00a/src
-Unmodified subset in vendor/allweatherjs/ (weather model and its local imports). Cloudbreak-specific rendering and controls live in src/.
+Unmodified subset in vendor/allweatherjs/ (weather model, storm front, lightning and precipitation core). Cloudbreak-specific rendering and controls live in src/.
 MIT licence and attribution in public/AllWeatherJS-LICENSE.txt and vendor/allweatherjs/LICENSE.
 
 WeedsJS — https://github.com/maxliebscher/WeedsJS/tree/ceb06436d4314594aeea9d988ae9eb51196e37cc/src
-Unmodified subset in vendor/weedsjs/ (blades and taxonomy). Cloudbreak-specific rendering and controls live in src/.
+Unmodified subset in vendor/weedsjs/ (blades, taxonomy, swept contacts and seed helpers). Plant, moss and marine mesh data and lagoon recipes in src/specimens.js were baked by tools/bake-landscapes.mjs.
 MIT licence and attribution in public/WeedsJS-LICENSE.txt and vendor/weedsjs/LICENSE.
 
 animaJS — https://github.com/maxliebscher/animaJS/tree/5ae1bd4d90db70226067cb201e1b4468a5787ac9/src
