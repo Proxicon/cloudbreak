@@ -1595,7 +1595,7 @@ let walkPitch = 0.039;
     clouds(camera,dt,hour,cloudSamples[prefs.quality][budget.level])
     const onFoot=mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0&&!swim
     const jet=trip.state.sea.pilot===4
-    valley.landscapes(camera.position,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit)
+    valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit)
     valley.lightFocus(debugView?camera.position:player)
     details(scene,camera,budget.level)
     updateShadows()

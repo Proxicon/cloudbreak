@@ -510,7 +510,7 @@ export async function createView(settings={},send,notify){
     const walkers=state.pilots.filter(p=>!p.seat&&!p.swim&&!p.transit&&moving.has(p.id))
       .map(p=>{const {x,y,z}=moving.get(p.id).pos;return {id:p.id,x,y,z,jet:p.jet,d:(x-pos.x)**2+(z-pos.z)**2}})
       .sort((a,b)=>a.d-b.d)
-    world.landscapes(camera.position,dt,low,quality<.85,walkers,
+    world.landscapes(camera,dt,low,quality<.85,walkers,
       [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew))
     for(const p of state.pilots)if(p.transit){
       const a=get('pod'+p.id,()=>pod(scene))
@@ -607,7 +607,7 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
-    window.crewReport=()=>({feedback,hour,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+    window.crewReport=()=>({feedback,hour,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
   return {accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}

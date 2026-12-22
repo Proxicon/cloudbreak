@@ -10,7 +10,7 @@ type Blade='meadow'|'painterly'|'lawn'
 type Kind=Species|Blade|'stubble'
 type Actor={id:string,x:number,y:number,z:number,jet?:boolean}
 type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color}
-type Tile={x:number,z:number,stems:Stem[],a:number,b:number}
+type Tile={x:number,z:number,bounds:T.Sphere,stems:Stem[],a:number,b:number}
 type Wake={x:number,z:number,until:number,duration:number}
 type Flow={x:number,z:number,gust:number}
 const outcrops=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] as const
@@ -210,9 +210,12 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     if(rand(87)<.43)add(name,growth*.97,white,y+.23*dx-.17*dz,.23,-.17)
    }
   }
-  return {stems,a,b,x:a*8+4,z:b*8+4}
+  // Include tall reeds, bent tips and floating leaves above the bed.
+  const x=a*8+4,z=b*8+4,bottom=Math.min(...elev)-2,top=Math.max(...elev)+7
+  const bounds=new T.Sphere(new T.Vector3(x,(top+bottom)/2,z),Math.hypot(9,(top-bottom)/2))
+  return {stems,a,b,x,z,bounds}
  }
- function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[]){
+ function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[],frustum?:T.Frustum){
   // A narrow shaft should not remove the visible meadow at its rim.
   const ground=eye.y>700?0:data.height(eye.x,eye.z)
   const altitude=eye.y-ground>47&&eye.y<400?eye.y-Math.max(ground,
@@ -252,39 +255,43 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   }
   stats.tiles=tiles.size
   const detail=low?10:light?15:22
-  for(const tile of tiles.values())for(const p of tile.stems){
-   const {x,y,z,yaw,size,kind,tint}=p,d2=(eye.x-x)**2+(eye.z-z)**2
-   if(d2>radius*radius||cleared.size&&cleared.has(key(Math.floor(x/4),Math.floor(z/4))))continue
-   const grass=blades(kind),rock=stone(kind),d=Math.sqrt(d2)
-   if(!grass&&!rock&&d>(light?24:37))continue
-   if((kind==='basalt'||kind==='hoodoo'||kind==='moss')&&d>(light?18:32))continue
-   const fade=1-smooth(radius*.71,radius,d)
-   const reduced=grass&&d>detail+hash(x,z,41)*7
-   const mesh=pool(reduced?'stubble':kind)
-   if(mesh.count>=mesh.instanceMatrix.count)continue
-   const i=mesh.count++,ca=Math.cos(yaw),sa=Math.sin(yaw)
-   const span=grass?1:size*fade,h=size*fade
-   const dx=grass?p.dx:0,dz=grass?p.dz:0
-   let vx=0,vz=0
-   if(!rigid(kind)){
-    const marine=!grass&&(id===6||!id&&y<0)&&!['cattail','reeds','floweringRush'].includes(kind)
-    const wave=Math.sin(x*.27+z*.135-clock*(marine?.77:2.35))
-    const bend=(.13+.09*wave+.046*Math.sin(z*.94-clock*3.2))*(1+flow.gust)
-    if(marine){vx=.24*wave;vz=.12}
-    else{
-     wake.at(x,z,delta)
-     vx=bend*flow.x+delta.x;vz=bend*flow.z+delta.y
+  for(const tile of tiles.values()){
+   // Retain offscreen shadow casters near the viewer and all contact history.
+   if(frustum&&(tile.x-eye.x)**2+(tile.z-eye.z)**2>18**2&&!frustum.intersectsSphere(tile.bounds))continue
+   for(const p of tile.stems){
+    const {x,y,z,yaw,size,kind,tint}=p,d2=(eye.x-x)**2+(eye.z-z)**2
+    if(d2>radius*radius||cleared.size&&cleared.has(key(Math.floor(x/4),Math.floor(z/4))))continue
+    const grass=blades(kind),rock=stone(kind),d=Math.sqrt(d2)
+    if(!grass&&!rock&&d>(light?24:37))continue
+    if((kind==='basalt'||kind==='hoodoo'||kind==='moss')&&d>(light?18:32))continue
+    const fade=1-smooth(radius*.71,radius,d)
+    const reduced=grass&&d>detail+hash(x,z,41)*7
+    const mesh=pool(reduced?'stubble':kind)
+    if(mesh.count>=mesh.instanceMatrix.count)continue
+    const i=mesh.count++,ca=Math.cos(yaw),sa=Math.sin(yaw)
+    const span=grass?1:size*fade,h=size*fade
+    const dx=grass?p.dx:0,dz=grass?p.dz:0
+    let vx=0,vz=0
+    if(!rigid(kind)){
+     const marine=!grass&&(id===6||!id&&y<0)&&!['cattail','reeds','floweringRush'].includes(kind)
+     const wave=Math.sin(x*.27+z*.135-clock*(marine?.77:2.35))
+     const bend=(.13+.09*wave+.046*Math.sin(z*.94-clock*3.2))*(1+flow.gust)
+     if(marine){vx=.24*wave;vz=.12}
+     else{
+      wake.at(x,z,delta)
+      vx=bend*flow.x+delta.x;vz=bend*flow.z+delta.y
+     }
     }
+    const vertical=h/Math.sqrt(1+vx*vx+vz*vz)
+    m.set(ca*span,vx*vertical,sa*span,x,
+     (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,y,
+     -sa*span,vz*vertical,ca*span,z,0,0,0,1)
+    mesh.setMatrixAt(i,m);mesh.setColorAt(i,tint)
+    stats.stems++
+    if(grass)stats.blades+=reduced?26:133
+    else if(rock)stats.rocks++
+    else stats.flowers++
    }
-   const vertical=h/Math.sqrt(1+vx*vx+vz*vz)
-   m.set(ca*span,vx*vertical,sa*span,x,
-    (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,y,
-    -sa*span,vz*vertical,ca*span,z,0,0,0,1)
-   mesh.setMatrixAt(i,m);mesh.setColorAt(i,tint)
-   stats.stems++
-   if(grass)stats.blades+=reduced?26:133
-   else if(rock)stats.rocks++
-   else stats.flowers++
   }
   for(const mesh of pools.values()){
    mesh.visible=mesh.count>0
@@ -294,8 +301,9 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   }
  }
  function reset(){tiles.clear();wake.reset();wash.length=0}
- return {draw,wash,reset,invalidate(touched:Set<string>){
+ return {draw,wash,reset,invalidate(touched:Set<string>,impact?:T.Vector3,radius=0){
    for(const [k,{x,z}] of tiles){
+    if(impact&&radius>0&&(x-impact.x)**2+(z-impact.z)**2>(radius+12)**2)continue
     for(const a of [-6,6])for(const b of [-6,6])
      if(touched.has(key(Math.floor((x+a)/128),Math.floor((z+b)/128))))tiles.delete(k)
    }

@@ -367,7 +367,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   }
   function rebuild(touched:Set<string>,impact?:THREE.Vector3,radius=0){
     if(!touched.size)return;
-    field.invalidate(touched)
+    field.invalidate(touched,impact,radius)
     lavaRevision++
     for(const id of touched){
       const [x,z]=id.split(',').map(Number)
@@ -390,7 +390,11 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       else install({...terrainMesh(data,c.cx,c.cz,target.step),...target,generation});
     }
   }
-  function landscapes(eye:THREE.Vector3,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false){
+  const fieldView=new THREE.Frustum(),projection=new THREE.Matrix4()
+  function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false){
+   const eye=camera.position
+   camera.updateMatrixWorld()
+   fieldView.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
    decks=surfaces
    branches.length=0
    if(scene.userData.atmosphere?.rain>0&&eye.y<230){
@@ -409,7 +413,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
    }
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
-   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people)
+   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView)
   }
   function bend(p:THREE.Vector3,strength:number){
    for(const c of chunks.values()){
