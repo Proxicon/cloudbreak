@@ -422,7 +422,7 @@ export async function createView(settings={},send,notify){
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
     world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
-    clouds(camera,dt,hour,low||quality<.85?6:12)
+    clouds(camera,dt,hour,settings.weatherQuality)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
@@ -624,8 +624,8 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
-    window.crewReport=()=>({feedback,hour,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+    window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
-  return {accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
+  return {conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
 }

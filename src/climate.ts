@@ -1,5 +1,6 @@
 import {createWeather,presets} from '../vendor/allweatherjs/weather.js'
 
+import {climates,forecast} from './regions.js'
 import {fronts} from './fronts.js'
 // Weather drives the visible cloud deck. The planet clock and wind controls
 // still belong to the game. Do not run a second sun, audio or lightning loop.
@@ -9,7 +10,11 @@ const skies:Array<[keyof typeof presets,number]>=[
 ]
 export function climate(scene:import('three').Scene){
  let seed:number,model:ReturnType<typeof createWeather>
- const air=scene.userData.atmosphere={x:0,z:0,cover:.42,fog:0,tint:0xffffff,time:0,flash:0,...fronts(0,53000,0,0,0)}
+ const air=scene.userData.atmosphere={
+  x:0,z:0,cover:.42,fog:0,tint:0xffffff,time:0,flash:0,planet:0,radius:53000,seed:0,
+  base:510,top:860,form:.75,layout:climates[0],heating:0,dawn:0,name:'fair',
+  ...fronts(0,53000,0,0,0)
+ }
  return (world:number,id:number,hour:number,dt:number,wind:number,t=air.time+dt,x=0,z=0,radius=53000,reduced=false,advection?:number)=>{
   const [name,tint]=skies[id]??skies[0]
   if(seed!==world){
@@ -30,12 +35,12 @@ export function climate(scene:import('three').Scene){
    const travel=advection*profile.speed*1.531
    air.x=-Math.sin(bearing)*travel;air.z=Math.cos(bearing)*travel
   }
-  const local=fronts(world,radius,x,z,t,wind)
-  Object.assign(air,local)
+  const local=fronts(world,radius,x,z,t,wind,true)
+  const dawn=Math.max(0,1-Math.abs(hour-6)/2.5)
+  Object.assign(air,local,{seed:world,radius,planet:id,layout:climates[id],heating:.06*wave,dawn})
   air.time=t
   air.flash=reduced?0:Math.min(.65,local.strike?.flash??0)
-  air.cover=s.clouds
-  air.fog=s.fog+.15*local.cloud+.28*local.rain+.45*local.snow+.58*local.dust
+  Object.assign(air,forecast(air,x,z))
   return air
  }
 }

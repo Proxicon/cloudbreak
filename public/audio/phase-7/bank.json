@@ -879,6 +879,48 @@
    ],
    "loop": false,
    "score": false
+  },
+  "finedrops": {
+   "files": [
+    "sc-finedrops-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "snowdrift": {
+   "files": [
+    "sc-snowdrift-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "gritwind": {
+   "files": [
+    "sc-gritwind-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "farpeal": {
+   "files": [
+    "sc-farpeal-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "skyselect": {
+   "files": [
+    "sc-skyselect-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cavewash": {
+   "files": [
+    "sc-cavewash-0.ogg"
+   ],
+   "loop": true,
+   "score": false
   }
  }
 }

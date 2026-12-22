@@ -10,8 +10,9 @@ import {drawDial,drawSelection} from './crew-dial'
 const $=id=>document.getElementById(id)
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value}
 const logbook=$('logbook')
-const settings={alwaysRun:true,quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:matchMedia('(prefers-reduced-motion: reduce)').matches,master:sound.previous}
+const settings={weatherQuality:'medium',alwaysRun:true,quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:matchMedia('(prefers-reduced-motion: reduce)').matches,master:sound.previous}
 try{Object.assign(settings,JSON.parse(localStorage.getItem('crew-settings')))}catch{}
+if(!['low','medium','high'].includes(settings.weatherQuality))settings.weatherQuality='medium'
 const mix=mountMixer($('master'))
 for(const key of Object.keys(settings)){
   const el=$(key)
@@ -20,6 +21,7 @@ for(const key of Object.keys(settings)){
   el[prop]=settings[key]
   el.oninput=()=>{
     settings[key]=el[prop]
+    if(key==='weatherQuality')sound.play('skyselect','interface',.56)
     if(key==='alwaysRun')sound.play('runshift','interface',.55,settings.alwaysRun?1.1:.9)
     if(key==='master'){sound.unlock();sound.setVolume(settings.master);mix()}
     try{localStorage.setItem('crew-settings',JSON.stringify(settings))}catch{}
@@ -40,6 +42,11 @@ function paintSky(){
   if(sky.hidden)return
   const h=hourAt(frame.sky,frame.tick),minutes=Math.floor(h*60)
   text('sky-time',String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0'))
+  const air=view?.conditions()
+  if(air){
+    const label=({clear:'Clear',fair:'Fair',cloudy:'Cloudy',fog:'Mist',drizzle:'Drizzle',rain:'Rain',storm:'Thunderstorm',dust:'Blowing dust',snow:'Snow'})[air.name]
+    text('sky-local',label+' · '+Math.round(100*air.cover)+'% cover'+(air.cover<.1?'':' · Base '+Math.round(air.base)+' m'))
+  }
   text('sky-shared','Everyone on '+worlds[frame.planet]+' shares these settings.')
   text('pause-sky',frame.sky.paused?'▶ Run clock':'Ⅱ Pause clock')
   const period=h<5.5||h>=19?0:h<8?6.5:h<17?12:17.75

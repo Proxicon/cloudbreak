@@ -100,6 +100,15 @@ try{
     assert.ok(fn(),String(fn))
   }
   if(!process.env.CI){
+    await a.keyboard.press(',')
+    const quality=a.locator('#weatherQuality')
+    for(const [value,steps] of [['low',6],['high',22],['medium',13]]){
+      await quality.selectOption(value)
+      await a.waitForFunction(n=>crewReport().samples===n,steps)
+      assert.equal(await a.evaluate(()=>JSON.parse(localStorage.getItem('crew-settings')).weatherQuality),value)
+      assert.equal(await b.evaluate(()=>crewReport().samples),13)
+    }
+    await a.click('#done')
     const pilot=Object.values(server.game.s.players)[0]
     await a.click('#preferences')
     await a.locator('#suit-colour').fill('#ffdc34')

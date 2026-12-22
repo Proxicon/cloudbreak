@@ -159,6 +159,8 @@ export function crewSound(){
     }else{
       const cue=({Anchor:'boat',Bubble:'sub',Meridian:'fusion',ATV:'atv',Rail:'rail'})[k]||'fortress'
       loop(cue,.34+.23*a,.86+.31*a)
+      if(k==='Bubble'&&Number.isFinite(w.caves.roof(v.x,v.y,v.z))&&w.caves.level(v.x,v.y,v.z)>v.y)
+        loop('cavewash',.29+.25*a,.86+.29*a,85)
       if(k==='Anchor')loop('wake',.52*a,.82+.26*a)
       if(k==='ATV'||cue==='fortress'&&!v.air)loop(w.water(v.x,v.z)>v.y+.3?'floatdrive':'tread',.49*a,1.04)
     }

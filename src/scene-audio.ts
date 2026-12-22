@@ -231,6 +231,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     down=under
     const diving=sub&&p.y<water-.65
     if(sub){
+      if(diving&&Number.isFinite(w.caves.roof(p.x,p.y,p.z)))bed('cavewash','vehicles',.29+.25*speed01,.86+.29*speed01)
       bed('sub','vehicles',.37+.24*speed01,.86+speed01*.29+thrustUp*.11)
       const direction=climb>1?1:climb< -1?-1:0
       if(direction!==depthState&&direction)play('servo','vehicles',.22,direction>0?1.3:.85)

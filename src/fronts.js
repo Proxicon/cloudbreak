@@ -1,3 +1,4 @@
+import {strokeAt} from '../vendor/allweatherjs/weather/lightning.js'
 import {createStormFront} from '../vendor/allweatherjs/storm-front.js'
 
 // Authoritative time in seconds. A cell's identity does not depend on the
@@ -22,23 +23,32 @@ function cell(seed,i,j,t){
   const k=s^Math.imul(epoch,78463)
   const duration=Math.min(period-15,360+360*random(k^3917))
   const front=createStormFront({seed:k,direction:360*random(k^314),duration,span:4900+2000*random(k^46)})
-  v={front,start:epoch*period-offset,key,x:(random(k^78)-.5)*1800,z:(random(k^22)-.5)*1800}
+  // Intermediate strikes travel with the mature core. Generate positions
+  // once per cell, so late joiners get the same channel and acoustic delay.
+  const events=[...front.events]
+  for(let n=0;n<3;n++){
+   const t=duration*(.37+.067*n+.028*random(k^n^9844)),p=front.sample(t)
+   const along=(p.phase-15.6)*front.span/30
+   const side=(random(k^n^4341)-.5)*front.span*.31
+   events.push({time:t,x:along*p.axisX-side*p.axisZ,z:along*p.axisZ+side*p.axisX,strength:.62+.34*random(k^n^569)})
+  }
+  v={front,events,r:front.span*(.24+.15*random(k^74)),start:epoch*period-offset,key,x:(random(k^78)-.5)*1800,z:(random(k^22)-.5)*1800}
   if(cache.size>=144)cache.delete(cache.keys().next().value)
   cache.set(key,v)
  }
  return v
 }
 
-export function fronts(seed,radius,x,z,time,wind=1){
+export function fronts(seed,radius,x,z,time,wind=1,wide=false){
  const id=seed<0?-seed%10:0
- const circ=2*Math.PI*radius,rows=Math.round(circ/4/7200),span=circ/4/rows
- const row=Math.round(z/span),near=[]
+ const circ=2*Math.PI*radius,rows=Math.round(circ/4/5260),span=circ/4/rows
+ const row=Math.round(z/span),near=[],reach=wide?3:1
  const wet=id===0||id===3||id===5||id===6
  let rain=0,gust=0,wetness=0,cloud=0,wx=0,wz=0,strike=null
  const direction=seed*.163+time*.002
- for(let j=Math.max(-rows,row-1);j<=Math.min(rows,row+1);j++){
-  const scale=Math.max(.001,Math.cos(j*span/radius)),count=Math.max(1,Math.round(circ*scale/7600))
-  const col=Math.round(x/circ*count),n=Math.min(count,3)
+ for(let j=Math.max(-rows,row-reach);j<=Math.min(rows,row+reach);j++){
+  const scale=Math.max(.001,Math.cos(j*span/radius)),count=Math.max(1,Math.round(circ*scale/5380))
+  const col=Math.round(x/circ*count),n=Math.min(count,reach*2+1)
   for(let a=0;a<n;a++){
    const i=(col+a-(n>>1)+count)%count
    const v=cell(seed,i,j,time),age=time-v.start,front=v.front
@@ -48,11 +58,14 @@ export function fronts(seed,radius,x,z,time,wind=1){
    const travel=(p.phase-15.6)*front.span/30
    const cx=ox+travel*p.axisX/scale,cz=oz+travel*p.axisZ
    const d=Math.hypot((cx-x)*scale,cz-z)
-   const intensity=p.weight*(.49+.51*p.storm)
-   const r=front.span*.393
+   const intensity=p.weight*(.35+.65*p.storm)
+   const r=v.r
    const coverage=intensity*ramp((r-d)/(.45*r))
-   const local=p.rain*coverage
-   if(d<9000)near.push({x:cx,z:cz,r,strength:intensity,d,scale,key:v.key})
+   // The core rains even when seen from the dry side. Never use the
+   // observer's rain value for an entire storm in the horizon view.
+   const rate=intensity*p.band*p.storm
+   const local=rate*ramp((.82-d/r)/.4)
+   if(d<(wide?14400:9000))near.push({x:cx,z:cz,r,strength:intensity,rate,d,scale,key:v.key})
    cloud=Math.max(cloud,coverage)
    rain=Math.max(rain,local)
    const trail=Math.hypot((cx-x)*scale-840*p.axisX,cz-z-840*p.axisZ)
@@ -61,19 +74,20 @@ export function fronts(seed,radius,x,z,time,wind=1){
     gust=Math.max(gust,p.gust*coverage)
     wx+=coverage*p.windX*.085;wz+=coverage*p.windZ*.085
    }
-   if(wet&&id!==3)for(const [index,event] of front.events.entries()){
+   if(wet&&d<5600)for(const [index,event] of v.events.entries()){
     const ex=ox+event.x/scale,ez=oz+event.z
     const distance=Math.hypot((ex-x)*scale,ez-z)
     const elapsed=age-event.time
     if(distance<3400&&elapsed>=-.1&&elapsed<11&&(!strike||strike.distance>distance)){
-     strike={id:v.key+'/'+index,x:ex,z:ez,age:elapsed,distance,bolt:p.bolt,flash:p.charge+p.afterglow}
+     const light=strokeAt(elapsed,event.strength,index,{})
+     strike={id:v.key+'/'+index,x:ex,z:ez,age:elapsed,distance,bolt:light.bolt,flash:light.charge+light.afterglow}
     }
    }
   }
  }
  near.sort((a,b)=>a.d-b.d)
  const flow={x:(Math.cos(direction)+wx)*wind,z:(Math.sin(direction)+wz)*wind,gust:gust*wind}
- return {near:near.slice(0,4),flow,cloud,rain:wet?rain:0,snow:id===2?rain:0,dust:id===1||id===4?rain:0,wetness:wet?wetness:0,strike}
+ return {near:wide?near:near.slice(0,4),flow,cloud,rain:wet?rain:0,snow:id===2?rain:0,dust:id===1||id===4?rain:0,wetness:wet?wetness:0,strike}
 }
 
 // Crosswind only during manual flight. Ease to zero before touchdown or

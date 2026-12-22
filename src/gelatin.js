@@ -26,7 +26,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(184)
+  const frame=new Float32Array(192)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
@@ -68,11 +68,14 @@ export async function createCinema(){
   const volume=device.createTexture({size:[128,32,128],dimension:'3d',format:'rgba8unorm',
     usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
   const cloudView=volume.createView()
-  let cloudSource
+  const weatherMap=device.createTexture({size:[64,64],format:'rgba8unorm',
+    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
+  const weatherView=weatherMap.createView()
+  let cloudSource,weatherVersion
   const emptyColor=device.createTexture({size:[1,1],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()
   const bind=(pipeline,solid=false,color=emptyColor,bed=depth)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
     {binding:0,resource:{buffer:uniform}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
-    {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView}])]})
+    {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView},{binding:10,resource:weatherView}])]})
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
   lightCam.coordinateSystem=T.WebGPUCoordinateSystem; lightCam.updateProjectionMatrix()
   const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
@@ -306,7 +309,14 @@ export async function createCinema(){
       queue.writeTexture({texture:volume},cloudSource,{bytesPerRow:512,rowsPerImage:32},[128,32,128])
     }
     frame[147]=scene.userData.cloudSamples??8
-    air?.near?.forEach(({x,z,r,strength,scale},i)=>{
+    const chart=scene.userData.weatherChart
+    if(chart&&chart.version!==weatherVersion){
+      queue.writeTexture({texture:weatherMap},chart.data,{bytesPerRow:256},[64,64])
+      weatherVersion=chart.version
+    }
+    frame.set(scene.userData.cloudDeck??[510,350,4260,3740],184)
+    frame.set(scene.userData.cloudRegion??[0,0,1/16384,.38],188)
+    air?.near?.slice(0,4).forEach(({x,z,r,strength,scale},i)=>{
       frame.set([x,z,r,strength],148+4*i)
       frame[164+i]=scale
     })

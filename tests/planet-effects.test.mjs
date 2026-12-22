@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {openings,linkLava,advanceLava} from '../src/magma.ts'
+import {column,weatherChart} from '../src/regions.js'
 import {fronts,drift} from '../src/fronts.js'
 import {climate} from '../src/climate.ts'
 import {burner,backpack} from '../src/burner.ts'
@@ -29,10 +30,58 @@ test('planet climates respond to wind and keep distinct cloud cover',()=>{
   const model=climate(new T.Scene())
   const dry={...model(-101,1,12,.1,1)}
   const snow={...model(-102,2,12,.1,1)}
-  assert(snow.cover>dry.cover+.6)
+  // An individual pass over Ember can now be cloudier than a clear patch
+  // on Frostfall. Compare their prevailing weather along the same route.
+  const mean=id=>Array.from({length:100},(_,i)=>
+    model(-100-id,id,12,0,1,i*31,i*367,i*121,53000,false,i*31).cover
+  ).reduce((a,b)=>a+b)/100
+  assert(mean(2)>mean(1)+.13)
+  assert(dry.base>snow.base+180)
+  const moving={...model(-102,2,12,.1,1)}
   const still={...model(-102,2,12,.4,0)}
-  assert.equal(snow.x,still.x)
+  assert.equal(moving.x,still.x)
   assert.notEqual(model(-102,2,12,.4,1).x,still.x)
+})
+
+test('five minutes of level Home cruise crosses open, layered and storm regions below the deck',()=>{
+  const model=climate(new T.Scene()),radius=333000/(2*Math.PI)
+  const skies=new Set(),strikes=new Set()
+  for(let i=0;i<=300;i++){
+    const t=1500+i,x=660,z=-780-i*185
+    const a=model(2841,0,12,.05,1,t,x,z,radius,false,t)
+    skies.add(a.name)
+    assert(a.base>=465&&a.base<600&&a.top>a.base)
+    assert(Math.abs(a.precip-a.rain)<1e-6)
+    if(a.strike)strikes.add(a.strike.id)
+  }
+  for(const s of ['clear','fair','cloudy','rain','drizzle','storm'])assert.ok(skies.has(s),s)
+  assert.ok(strikes.size>0)
+})
+
+test('the distant shower, rain at the pilot, and late join share the same map',()=>{
+  const radius=333000/(2*Math.PI)
+  const get=x=>climate(new T.Scene())(2841,0,12,0,1,150,x,-780,radius,false,150)
+  const a=get(4460),b=get(660),core=column(a,660,-780)
+  assert.equal(a.rain,0)
+  assert.equal(core.precip,b.rain)
+  assert.equal(core.base,b.base)
+  const render=weatherChart(),chart=render(a,4460,-780)
+  assert.ok(chart.data.some((v,i)=>i%4===3&&v>235))
+  assert.equal(chart.data.length,16384)
+  const live=get(166499),wrapped=get(-166501)
+  for(const k of ['base','depth','cover','form','precip'])assert.ok(Math.abs(live[k]-wrapped[k])<1e-7,k)
+})
+
+test('each planet has its own layer and scale, with airspace for low flight',()=>{
+  const model=climate(new T.Scene()),profiles=new Set()
+  for(let id=0;id<7;id++){
+    for(const t of [0,150,3200,196000]){
+      const a=model(id?-7000-id:2841,id,8,.05,1,t,105,503,53000,false,t)
+      profiles.add(a.layout.slice(0,4).join('/'))
+      assert(a.base>425&&a.top>=a.base+70)
+    }
+  }
+  assert.equal(profiles.size,7)
 })
 
 test('both pilot lights point down and throttle up while rear engines point aft',()=>{

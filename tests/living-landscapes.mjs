@@ -150,7 +150,16 @@ test('rain stops above clouds and under cover, thunder follows a single physical
  const events=[],beds=[]
  const cue=weatherAudio({play:k=>events.push(k),bed:k=>beds.push(k)})
  for(let i=0;i<300;i++)cue(air(8+i*.05),eye,false)
- assert.deepEqual(events,['thunder'])
+ assert.deepEqual(events,['thunder','farpeal'])
+ cue({...air(149),base:510,snow:.74,rain:0},eye,false)
+ cue({...air(149),base:510,dust:.74,rain:0},eye,false)
+ cue({...air(149),base:510,rain:.17},eye,false)
+ for(const key of ['finedrops','snowdrift','gritwind'])assert.ok(beds.includes(key))
+ beds.length=0
+ eye.y=850
+ cue({...air(150),base:490},eye,false)
+ assert.equal(beds.length,0)
+ eye.y=310
  cue(air(150),eye,false)
  assert.ok(beds.includes('rain'))
  field.dispose()

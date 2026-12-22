@@ -74,6 +74,7 @@
     <label>Engine flames<select id="flame"><option value="auto">Match my suit</option></select></label>
     <label>Mouse sensitivity<input type="range" id="sensitivity" min=".2" max="2.5" step=".05"></label>
     <label>Atmosphere<input type="range" id="fog" min="0" max="100"></label>
+    <label>Weather quality<select id="weatherQuality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
     <label>Graphics after reload<select id="quality"><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
     <label><input type="checkbox" id="alwaysRun" checked> Always run &amp; boost · Hold Shift for slow movement</label>
     <label><input type="checkbox" id="flashes"> Reduce flashes</label>
@@ -93,6 +94,7 @@
     <fieldset><legend>Wind</legend><div>
       <button data-wind="0">Calm</button><button data-wind="1">Breeze</button><button data-wind="2">Strong</button>
     </div></fieldset>
+    <output id="sky-local"></output>
     <p id="sky-shared"></p>
   </div>
   <div id="entries"></div>

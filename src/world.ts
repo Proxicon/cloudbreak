@@ -341,12 +341,12 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     weatherTime=seconds
     const id=planet(data.seed)
     const air=skyModel(data.seed,id,hour,dt,wind,seconds,observer.x,observer.z,radii[id],reduced,advection)
-    fog*=1+air.fog*1.8
+    const below=1-THREE.MathUtils.smoothstep(observer.y,air.base,air.top)
+    fog*=1+air.fog*1.8*below
     original.update(dt,hour,quality,fog);baseFog=fog*THREE.MathUtils.lerp(.0018,.00121,THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44));river.visible=!planet(data.seed);time+=dt;const sunLevel=THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44);
     // Valley caches the light while the clock is stopped. Derive the
     // weather adjustment from daylight each frame so it cannot compound.
     const daylight=THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.27,.48)
-    const below=1-THREE.MathUtils.smoothstep(observer.y,165,355)
     sun.intensity=(.76+2.28*daylight)*(1+below*(.36*air.flash-.18*air.cloud))
     waterMat.color.copy(midnight).lerp(noon,sunLevel);
     clock.value=time

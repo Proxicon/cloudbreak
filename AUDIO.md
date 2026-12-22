@@ -28,7 +28,18 @@ Use isolated test pilots and record the Web Audio output at the compressor. Repe
 
 Walk from the Riverlands into shelter during a shower, then fly up through the cloud base. The rain loop follows local intensity in the environment mix, softens under cover and fades out above the deck. It retires when the shower ends. Each nearby lightning event can trigger one positional thunderclap after the sound travel time. Reduce flashes controls the light independently. Pausing, muting and travel use the existing mixer.
 
-Wind, grass, canopy, footsteps and jet exhaust keep their movement sounds. Bending, springing back, cloud shadows, wet surfaces and individual drops have no separate voices. Snow, dust and ash use the existing wind and planet ambience. The two new edited clips and the bank ship with the game. The local production notes are under `planning/living-landscapes/`.
+The regional weather and diving update adds six locally generated and edited Stable Audio 3 Small SFX takes. The phase 7 bank now has 127 cues and 159 clips.
+
+| Cue | Bus | Listening check |
+| --- | --- | --- |
+| `finedrops` | Environment | Fine droplets crossfade into the heavier rain loop between the fringe and core of a shower. |
+| `farpeal` | Environment | Beyond 1.2 km the thunderclap has a longer, rolling tail. Both parts use the same strike and acoustic delay. |
+| `snowdrift` | Environment | Frostfall snow has a light whistle that rises with gusts. |
+| `gritwind` | Environment | Listen for grains sweeping past in a dust or ash cell on Ember or Inferno. |
+| `cavewash` | Vehicles | The propeller gains a hollow underwater echo beneath a submerged roof. Surface, exit or leave range to retire the loop. |
+| `skyselect` | Interface | Each change of the local weather quality selector produces one short click. |
+
+Wind, grass, canopy, footsteps and jet exhaust keep their movement sounds. Clouds, shadows, distant rain curtains outside the shower and colour changes at sunset are silent. Wind and precipitation follow local conditions. Switching the weather detail keeps the audio mix intact.
 
 Set `GAME` to the staged index and `WWQA` to a disposable evidence directory. Run `node tests/field-mixer.cjs` with `WEATHER_AUDIO=1` to capture the storm mix, check the rain voice and count thunder events.
 

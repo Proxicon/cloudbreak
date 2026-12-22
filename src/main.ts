@@ -32,14 +32,14 @@ import {frameBudget, renderScales, type Preset as Quality} from './pacing'
 
 type Mode = 'explore' | 'atv' | 'cannon' | 'build' | 'fortress';
 type Renderer = THREE.WebGLRenderer | WebGPURenderer;
-type Settings = { fog:number; quality: Quality; sensitivity: number; volume: number; drag: boolean; reducedFlash: boolean; reducedMotion: boolean };
+type Settings = { weatherQuality:string; fog:number; quality: Quality; sensitivity: number; volume: number; drag: boolean; reducedFlash: boolean; reducedMotion: boolean };
 
 function element<T extends HTMLElement = HTMLElement>(id: string) {
   return document.getElementById(id) as T;
 }
 
 const prefs: Settings = {
-  fog:65, quality: 'balanced', sensitivity: 1, volume: .4, drag: false,
+  weatherQuality:'medium',fog:65, quality: 'balanced', sensitivity: 1, volume: .4, drag: false,
   reducedFlash: matchMedia('(prefers-reduced-motion: reduce)').matches,
   reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches
 };
@@ -47,6 +47,7 @@ try {
   const prior=localStorage.getItem('cloudbreak-preferences-v1')
   if(prior&&!localStorage.getItem('gelatin-preferences-v1'))localStorage.setItem('gelatin-preferences-v1',prior)
   const saved = JSON.parse(localStorage.getItem('gelatin-preferences-v1') || '{}') as Partial<Settings>;
+  if (saved.weatherQuality && ['low','medium','high'].includes(saved.weatherQuality)) prefs.weatherQuality=saved.weatherQuality;
   if (['low', 'balanced', 'high','ultra'].includes(saved.quality || '')) prefs.quality = saved.quality!;
   if (typeof saved.volume === 'number') prefs.volume = THREE.MathUtils.clamp(saved.volume, 0, 1);
   if(Number.isFinite(saved.fog))prefs.fog=THREE.MathUtils.clamp(saved.fog!,0,100);
@@ -63,7 +64,6 @@ const idleYaw = 1.37;
 const baseYaw = 0.13;
 const basePitch = 0.18;
 import {attachDetails,details} from './forge'
-const cloudSamples = {ultra:[32,24,18,12,8],high:[24,18,14,10,8],balanced:[14,12,9,7,6],low:[8,7,6,6,6]}
 const start = element('start');
 const play = element<HTMLButtonElement>('play');
 const introSettings = element<HTMLButtonElement>('intro-settings');
@@ -947,6 +947,9 @@ let walkPitch = 0.039;
     notify(prefs.volume?'Sound on':'Sound muted');
   }
   function updateSettings() {
+    const weatherQuality=element<HTMLSelectElement>('weatherQuality').value
+    if(weatherQuality!==prefs.weatherQuality)sound.play('skyselect','interface',.56)
+    prefs.weatherQuality=weatherQuality
     prefs.quality = element<HTMLSelectElement>('quality').value as Quality;
     prefs.fog=element<HTMLInputElement>('fog').valueAsNumber;
     element('fog-level').textContent=prefs.fog+'%';dirtyFrame=true;
@@ -972,7 +975,8 @@ let walkPitch = 0.039;
   const fogControl=element<HTMLInputElement>('fog')
   fogControl.value=String(prefs.fog);element('fog-level').textContent=prefs.fog+'%'
   fogControl.addEventListener('input',updateSettings)
-  const controlIds = ['quality', 'sensitivity', 'volume', 'drag-look', 'reduce-flash', 'reduce-motion'];
+  element<HTMLSelectElement>('weatherQuality').value=prefs.weatherQuality
+  const controlIds = ['weatherQuality','quality', 'sensitivity', 'volume', 'drag-look', 'reduce-flash', 'reduce-motion'];
   element<HTMLSelectElement>('quality').value = prefs.quality;
   element<HTMLInputElement>('sensitivity').value = String(prefs.sensitivity);
   element<HTMLInputElement>('volume').value = String(prefs.volume);
@@ -1592,7 +1596,7 @@ let walkPitch = 0.039;
       camHeading()
     }
     if(debugView){camera.position.fromArray(debugView.slice(0,3));camera.lookAt(debugView[3],debugView[4],debugView[5]);camera.updateMatrixWorld()}
-    clouds(camera,dt,hour,cloudSamples[prefs.quality][budget.level])
+    clouds(camera,dt,hour,prefs.weatherQuality)
     const onFoot=mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0&&!swim
     const jet=trip.state.sea.pilot===4
     valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit)
