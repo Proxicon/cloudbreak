@@ -1,4 +1,5 @@
 import {exhaustColour,flameNames} from '../src/ignition.js'
+import {drift} from '../src/fronts.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
 import {clearPath,landingFloor} from './clearance.mjs'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
@@ -579,6 +580,11 @@ export class Game {
       const side=cruise?0:drive.strafe*60,forward=v.velocity*Math.cos(v.pitch)
       dx=dt*(c*side-sn*forward);dz=-dt*(sn*side+c*forward)
       climb=dt*(v.velocity*Math.sin(v.pitch)+drive.lift*(drive.boost?260:112))
+      if(v.air&&a&&!a.held&&!v.task&&a.until>=this.s.tick){
+        const cross=drift(w.terrain.seed,radii[t.planet],t.x,t.z,this.s.tick*.05,w.p.sky.wind,
+          t.y-Math.max(w.terrain.height(t.x,t.z),w.water(t.x,t.z)),t.y)
+        dx+=dt*cross.x;dz+=dt*cross.z
+      }
     }
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
     const tunnel=w.passage(q.x,q.y,q.z)

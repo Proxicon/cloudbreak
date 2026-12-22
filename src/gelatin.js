@@ -26,7 +26,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(148)
+  const frame=new Float32Array(172)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
@@ -39,7 +39,7 @@ export async function createCinema(){
   // the surface, hull, wake and camera even while the compute passes warm up.
   const calm=device.createTexture({size:[1,1,9],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView({dimension:'2d-array'})
   const relief=reliefMap(device),grain=mipTexture(device,256,makeWaterGrain(),'WateryJS microstructure')
-  const oceanSampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'})
+  const oceanSampler=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',addressModeU:'repeat',addressModeV:'repeat',addressModeW:'repeat'})
   let spectrum=null,resolution=0,loading=null
   // Supply Open Sea's nine displacement, gradient and foam-history layers
   // directly to the game's existing render pass. No framebuffer copy.
@@ -65,10 +65,14 @@ export async function createCinema(){
       if(!signal.aborted)console.warn('Using analytic swell',e)
     }
   }
+  const volume=device.createTexture({size:[128,32,128],dimension:'3d',format:'rgba8unorm',
+    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST})
+  const cloudView=volume.createView()
+  let cloudSource
   const emptyColor=device.createTexture({size:[1,1],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()
   const bind=(pipeline,solid=false,color=emptyColor,bed=depth)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
     {binding:0,resource:{buffer:uniform}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
-    {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed}])]})
+    {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView}])]})
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
   lightCam.coordinateSystem=T.WebGPUCoordinateSystem; lightCam.updateProjectionMatrix()
   const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
@@ -188,7 +192,7 @@ export async function createCinema(){
     if(o.isDirectionalLight&&o.userData.sun)sun=o
     if(o.isPointLight&&o.intensity>0){lights.push(o);return}
     if(!(o.isMesh||o.isSprite||o.isLineSegments||o.isPoints)||o.count===0||!o.material)return
-    if(o.renderOrder===-25||o.name==='High graphics canyon haze volume'||o.name.startsWith('Cloudbank'))return
+    if(o.renderOrder===-25||o.name==='High graphics canyon haze volume')return
     const g=o.isSprite?quad:o.geometry
     if(!g?.attributes.position?.count)return
     // Culling in the tangent plane can otherwise remove patches that bend into view.
@@ -291,6 +295,16 @@ export async function createCinema(){
     frame[142]=air?.cover??.42
     frame[143]=air?.fog??0
     cloudTint.setHex(air?.tint??0xffffff).toArray(frame,144)
+    if(scene.userData.cloudField&&scene.userData.cloudField!==cloudSource){
+      cloudSource=scene.userData.cloudField
+      queue.writeTexture({texture:volume},cloudSource,{bytesPerRow:512,rowsPerImage:32},[128,32,128])
+    }
+    frame[147]=scene.userData.cloudSamples??8
+    air?.near?.forEach(({x,z,r,strength,scale},i)=>{
+      frame.set([x,z,r,strength],148+4*i)
+      frame[164+i]=scale
+    })
+    frame.set([air?.rain??0,air?.snow??0,air?.flash??0,air?.wetness??0],168)
     const beam=scene.userData.subBeam
     if(beam?.on){
       frame.set(beam.origin.toArray(),132);frame[135]=1
@@ -307,7 +321,7 @@ export async function createCinema(){
       pass.setPipeline(shadow);draw(pass,shadowGroup,casters);pass.end();queue.submit([enc.finish()])
     }
     if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:api.submerged?.35:day*.75+.23})
-    info.memory.textures=textures.size+2;info.render.calls=solid.length+glass.length+points.length+lines.length;info.memory.geometries=cache.size
+    info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length;info.memory.geometries=cache.size
     engine.render(view,api.time)
   }
   function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}

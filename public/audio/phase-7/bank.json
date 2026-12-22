@@ -725,6 +725,20 @@
    ],
    "loop": false,
    "score": false
+  },
+  "rain": {
+   "files": [
+    "rain-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "thunder": {
+   "files": [
+    "thunder-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

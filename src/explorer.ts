@@ -88,7 +88,7 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
  let current=''
  const up=new V(0,1,0),axis=new V()
  let clock=0
- return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame')=>{
+ return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0)=>{
   body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot;mirror.visible=false
   if(!onFoot&&!atv)return
   clock+=dt
@@ -108,8 +108,8 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
   }
   const stride=flight||fall?0:Math.sin(clock*8)*walk
   suit.position.set(0,atv?1.94:swim?1.06:.91+Math.abs(stride)*.045,atv?-.42:0)
-  suit.rotation.set(fall?1.31+.045*Math.sin(clock*3):atv?.25:flight?.25+walk*.52:swim?1.12:-.083,0,atv?-turn*.13:0)
-  head.rotation.x=fall?-.94:flight?-.21-walk*.41:swim?-.98:atv?-.18:0
+  suit.rotation.set(fall?1.31+.045*Math.sin(clock*3):atv?.25:flight?.25+walk*.52:swim?1.12:-.083+.18*Math.min(gust,1),0,atv?-turn*.13:0)
+  head.rotation.x=fall?-.94:flight?-.21-walk*.41:swim?-.98:atv?-.18:-.12*Math.min(gust,1)
   head.rotation.y=turn*.25
   suit.updateMatrix()
   for(const {side:s,links,joints,glove,shoe} of limbs){

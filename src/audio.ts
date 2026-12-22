@@ -6,7 +6,7 @@ type Clip={files:string[],loop:boolean,score:boolean}
 type Voice={key:string,file:string,bus:Bus,source:AudioBufferSourceNode,level:GainNode,pan:StereoPannerNode,
   filter:BiquadFilterNode,dying:boolean,mark:number}
 const root='./audio/phase-7/', storeKey='gelatin-mix-v1', budget=96*1048576
-const common='menu click step grass steel paddle spark laser pulse splash scan'.split(' ')
+const common='menu click step grass steel paddle spark laser pulse splash scan rain thunder'.split(' ')
 const clamp=(x:number)=>Math.min(1,Math.max(0,x))
 const size=(b:AudioBuffer)=>b.numberOfChannels*b.length*4
 function mix(){

@@ -838,7 +838,7 @@ let walkPitch = 0.039;
     else trip.fire()
   }
 
-  function snapshot():Playground {reserve();syncBay();trip.state.carrier.rider=mode==="atv"&&vehicleSlot>=0?vehicleSlot:-1;return {version:6,savedAt:Date.now(),seed,hour,...trip.snapshot(),fortress:fortress.snapshot(),vehicles:vehicles.map(v=>({position:v.root.position.toArray(),yaw:v.root.rotation.y,attached:v.root.parent!==scene,deck:v.root.parent===deckParent})),building:builder.snapshot(),player:player.toArray(),look:[walkYaw,walkPitch]};}
+  function snapshot():Playground {reserve();syncBay();trip.state.carrier.rider=mode==="atv"&&vehicleSlot>=0?vehicleSlot:-1;return {version:6,savedAt:Date.now(),weatherTime:valley.weatherTime(),seed,hour,...trip.snapshot(),fortress:fortress.snapshot(),vehicles:vehicles.map(v=>({position:v.root.position.toArray(),yaw:v.root.rotation.y,attached:v.root.parent!==scene,deck:v.root.parent===deckParent})),building:builder.snapshot(),player:player.toArray(),look:[walkYaw,walkPitch]};}
   let savingReset=false
   trip.regenerate=async(id:number)=>{
     if(savingReset||practice||id===0||trip.planet===id)return false
@@ -882,7 +882,7 @@ let walkPitch = 0.039;
     const restored=new THREE.Vector3().fromArray(s.player);
     if(legacy)fortress.migratePoint(restored);
     if(s.look){walkYaw=s.look[0];walkPitch=s.look[1]}
-    navigation.moveTo(restored);trip.restore(s.version>=3?s.expedition:undefined);parkOutside();ocean.reset();syncBay();navigation.setAway(trip.away);if(trip.state.carrier.rider>=0)mount(trip.state.carrier.rider);setTime(s.hour);if(player.y<7500)valley.tick(player.x,player.z);syncWorldStatus();notify(report||'Saved playground restored.');if(report)toastTime=11;
+    valley.weatherTime(s.weatherTime??0);navigation.moveTo(restored);trip.restore(s.version>=3?s.expedition:undefined);parkOutside();ocean.reset();syncBay();navigation.setAway(trip.away);if(trip.state.carrier.rider>=0)mount(trip.state.carrier.rider);setTime(s.hour);if(player.y<7500)valley.tick(player.x,player.z);syncWorldStatus();notify(report||'Saved playground restored.');if(report)toastTime=11;
   }
 
   function look(dx: number, dy: number) {
@@ -1450,7 +1450,7 @@ let walkPitch = 0.039;
     }
     if (element<HTMLInputElement>('run-clock').checked) setTime(hour + dt * (hour<5||hour>20?.083:.043));
     const waterDt=started&&!paused&&!trip.menu&&!ocean.open?Math.min(.25,elapsed/1000):0
-    valley.update(dt, hour, quality(),prefs.fog/100,waterDt,lightEffects());
+    valley.update(dt,hour,quality(),prefs.fog/100,waterDt,lightEffects(),1,undefined,player,prefs.reducedFlash);
     volume?.update(hour, quality() === 'high' && !lightEffects(),prefs.fog/100);
     const night = 1 - THREE.MathUtils.smoothstep(Math.cos((hour - 12) * Math.PI / 12), -0.14, 0.3);
     complex.setNight(night);
@@ -1566,11 +1566,10 @@ let walkPitch = 0.039;
       element('mode-title').textContent='Expedition ATV • '+Math.round(Math.abs(speed)*3.6)+' km/h'
       element('key-guide').textContent='WASD Drive   Space Brake   E Step off   C Call ship   P Park here   Y Rescue'
     }
-    clouds(camera,dt,hour,cloudSamples[prefs.quality][budget.level])
     const riding=mode==='atv'?vehicles[vehicleSlot]?.root:undefined
     const water=waterAt(player.x,player.y,player.z)
     const swim=water-player.y>1
-    scout(dt,player,riding,walkYaw,mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0,Math.min(1,Math.abs(axis('KeyW','KeyS'))+Math.abs(axis('KeyD','KeyA'))),axis('KeyA','KeyD'),water,swim,camera.position,lightEffects())
+    scout(dt,player,riding,walkYaw,mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0,Math.min(1,Math.abs(axis('KeyW','KeyS'))+Math.abs(axis('KeyD','KeyA'))),axis('KeyA','KeyD'),water,swim,camera.position,lightEffects(),false,false,undefined,'flame',valley.air().flow.gust)
     const heavy=mode==='fortress'
     wash(dt,ark.local()&&(trip.state.flight!=='park'||trip.closing),pressed.has('ShiftLeft')||pressed.has('ShiftRight'),trip.state.velocity,trip.closing,heavy?fortress.root:riding,Math.abs(heavy?fortress.speed():speed),heavy,prefs.quality==='low'?.3:1-budget.level*.16)
     if(activeRescue)element('key-guide').textContent='ATV recovery • Y to board ship';else if(swim&&mode==='explore'&&!trip.state.ride)element('key-guide').textContent='WASD Swim   Q Dive   Space Rise   C Pickup   Y Rescue'
@@ -1593,7 +1592,11 @@ let walkPitch = 0.039;
       camHeading()
     }
     if(debugView){camera.position.fromArray(debugView.slice(0,3));camera.lookAt(debugView[3],debugView[4],debugView[5]);camera.updateMatrixWorld()}
-    valley.lightFocus(player)
+    clouds(camera,dt,hour,cloudSamples[prefs.quality][budget.level])
+    const onFoot=mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0&&!swim
+    const jet=trip.state.sea.pilot===4
+    valley.landscapes(camera.position,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit)
+    valley.lightFocus(debugView?camera.position:player)
     details(scene,camera,budget.level)
     updateShadows()
     if(gel){
@@ -1654,7 +1657,7 @@ let walkPitch = 0.039;
   window.addEventListener('pageshow',event=>{if(event.persisted){lastFrame=performance.now();paused=true;renderer.setAnimationLoop(frame);if(started)openMenu();}});
 
   if (query.has('qa')) {
-    const dev = {waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>{debugView=v;if(v)valley.prepare(v[0],v[2])},streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
+    const dev = {weatherTime:valley.weatherTime,waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>{debugView=v;if(v)valley.prepare(v[0],v[2])},streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
       state: () => ({
         seed, mode, hour, paused, started, renderCount, adapter:adapterInfo?{description:adapterInfo.description,vendor:adapterInfo.vendor,architecture:adapterInfo.architecture}:null, fortress:fortress.snapshot(),world:valley.stats(), pointerLocked: document.pointerLockElement === canvas,
         vehicleSlot, speed, yaw: mode === 'cannon' ? gunYaw : walkYaw, pitch: mode === 'cannon' ? gunPitch : walkPitch,

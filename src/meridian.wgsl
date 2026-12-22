@@ -3,9 +3,11 @@ struct Frame {
   vp: mat4x4f, light: mat4x4f, eye: vec4f, sun: vec4f, haze: vec4f, flags: vec4f,
   lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
   beam:vec4f, axis:vec4f, atmosphere:vec4f, cloudTint:vec4f,
+  cells:array<vec4f,4>, scales:vec4f, weather:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
+@group(0) @binding(9) var clouds3d:texture_3d<f32>;
 @group(0) @binding(8) var sceneDepth: texture_depth_2d;
 @group(0) @binding(1) var shadow: texture_depth_2d;
 @group(0) @binding(2) var compare: sampler_comparison;
@@ -53,7 +55,7 @@ fn world(v:Vertex)->vec3f{
 // Exponential map from the flight's tangent plane. Bend every ground
 // layer identically, retaining unprojected coordinates for light and flow.
 fn projectGround(p:vec3f,kind:f32)->vec3f{
-  if(kind==17.||kind==6.||kind==9.||(p.y>550.&&kind!=1.)||f.eye.y<55.){return p;}
+  if(kind==24.||kind==17.||kind==6.||kind==9.||(p.y>550.&&kind!=1.)||f.eye.y<55.){return p;}
   let delta=p.xz-f.eye.xz;
   let r=length(delta);
   let radius=f.globe.x;
@@ -117,6 +119,7 @@ fn impact(p:vec2f)->f32{
   if(v.material.x==8.){uv.z=v.pos.y;}
   var clip=f.vp*vec4f(projectGround(p,v.material.x),1.);
   // Gelatin writes reversed depth even for the sky dome. Keep it behind the entire globe.
+  if(v.material.x==24.){clip.z=clip.w*.99999;}
   if(v.material.x==6.){clip.z=clip.w*0.00000001;}
   // Draw the globe after the local water. Move it partway along the
   // same view ray during the crossfade to clear the shallow depth buffer
@@ -152,7 +155,10 @@ fn air(d:vec3f)->vec3f{
   let h=max(d.y,0.);
   let s=clamp(dot(d,f.sun.xyz),0.,1.);
   let sky=mix(vec3f(.29,.713,1.1),vec3f(.004,.082,.271),pow(h,.29));
-  return mix(vec3f(.004,.009,.031),sky,day)+vec3f(1.,.85,.58)*(pow(s,12.)*.2+pow(s,400.)*.83)*day;
+  let dusk=1.-smoothstep(.04,.45,f.sun.y);
+  let warmth=vec3f(1.4,.45,.18)*exp(-h*4.)*(.4+1.4*s*s*s);
+  let sunset=mix(sky,sky*vec3f(.54,.28,.44)+warmth,dusk);
+  return mix(vec3f(.004,.009,.031),sunset,day)+vec3f(1.,.85,.58)*(pow(s,12.)*.2+pow(s,400.)*1.94)*day;
 }
 fn relief(uv:vec2f,lod:f32)->vec4f{
   return textureSampleLevel(minerals,swellSampler,uv,max(0.,lod));
@@ -230,6 +236,60 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   let water=mix(blue,vec3f(1.3,1.64,1.78),smoothstep(.42,1.98,impact(label))*.71);
   return water*(.06+1.18*f.sun.w)*(.47+.53*lit);
 }
+// Project each travelling front into the local east/north chart. Longitude
+// contracts towards a pole. Inactive uniforms have zero weight.
+fn stormAt(xz:vec2f)->f32{
+  var storm=0.;
+  for(var i=0;i<4;i++){
+    let cell=f.cells[i];
+    let q=length((xz-cell.xy)*vec2f(f.scales[i],1.))/max(cell.z,1.);
+    storm=max(storm,cell.w*(1.-smoothstep(.55,1.,q)));
+  }
+  return storm;
+}
+fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
+  if(f.flags.z>0.){discard;}
+  let origin=f.eye.xyz;
+  let a=(165.-origin.y)/(dir.y+.00001);
+  let b=(354.-origin.y)/(dir.y+.00001);
+  let z=textureLoad(sceneDepth,pixel,0);
+  let q=f.vp*vec4f(dir,0.);
+  let o=f.vp*vec4f(origin,1.);
+  let opaqueT=(o.z-z*o.w)/max(.0000001,z*q.w-q.z);
+  let reach=max(5400.,origin.y*3.);
+  let start=max(0.,min(a,b));
+  let end=min(min(reach,opaqueT),max(a,b));
+  if(end<=start){discard;}
+  let samples=clamp(f.cloudTint.w,6.,24.);
+  let stepSize=(end-start)/samples;
+  let jitter=.3+.4*hash(vec2f(pixel));
+  var alpha=0.;var lit=0.;var rainShade=0.;
+  let storm=stormAt(origin.xz+dir.xz*(start+end)*.5);
+  let coverage=clamp(f.atmosphere.z*1.9+storm,0.,1.);
+  let wind=f.atmosphere.xy;
+  for(var i=0.;i<samples;i+=1.){
+    if(alpha>.993){break;}
+    let t=start+(i+jitter)*stepSize;
+    let pos=origin+dir*t;
+    let h=(pos.y-165.)/189.;
+    let xz=(pos.xz+wind)/2550.;
+    let v=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x,h,xz.y),0.).rg;
+    let detail=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x*2.73,.23+h*.52,xz.y*2.73),0.).r;
+    let mass=max(0.,v.x*(.68+.72*detail)+storm*(h*(1.-h)*(.44+detail*1.36)-.047));
+    rainShade+=storm*mass/samples;
+    let opacity=(1.-exp(-mass*stepSize*.029))*(1.-alpha)*(1.-smoothstep(reach*.57,reach,t));
+    lit+=opacity*v.y*(1.-storm*(1.-h)*.92)*(.86+.14*detail);
+    alpha+=opacity;
+  }
+  let day=f.sun.w+.055;
+  let dusk=1.-smoothstep(.04,.48,f.sun.y);
+  let edge=pow(max(0.,dot(dir,f.sun.xyz)),5.);
+  let top=mix(vec3f(1.74,1.86,2.),vec3f(2.7,1.13,.45),dusk)*f.cloudTint.rgb;
+  let base=mix(vec3f(.20,.30,.48),vec3f(.12,.09,.21),dusk)*(1.-.65*storm);
+  let light=lit/max(alpha,.001);
+  let colour=mix(base,top,clamp(light*(.94+edge*.55),0.,1.))*day*(1.-min(.43,rainShade*.82))+f.weather.z*.85;
+  return vec4f(colour,alpha*(.33+.67*coverage)*(1.-smoothstep(3250.,5750.,origin.y)));
+}
 @fragment fn fs_main(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
   let view=f.eye.xyz-v.p;let dist=length(view);let eye=view/max(.0001,dist);
   let p=v.p;let t=f.eye.w;let l=f.sun.xyz;let day=f.sun.w;
@@ -237,6 +297,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   var n=normalize(v.n);var base=v.tint.rgb;var alpha=v.tint.a;
   let altitude=f.globe.w;
   let arc=length(view.xz)/f.globe.x;
+  if(kind==24.){return cloudDeck(-eye,vec2i(v.clip.xy));}
   if(kind==17.){
     // The shared glass pass is two-sided and has no depth writes.
     // Blend only the near hemisphere during the transition.
@@ -244,10 +305,11 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     let radial=normalize(vec3f(p.x-f.eye.x,p.y+f.globe.x,p.z-f.eye.z));
     let limb=pow(1.-clamp(dot(eye,radial),0.,1.),2.);
     let light=max(.12,.56+.67*dot(l,radial));
-    let coord=radial.xz*10.+radial.y*vec2f(3.,-4.)+vec2f(t*.001,0.);
+    let chart=f.eye.xz+radial.xz*f.globe.x;
+    let coord=(chart+f.atmosphere.xy)*.00019+radial.y*vec2f(3.,-4.);
     let vapour=fbm(coord+fbm(coord*1.9)*1.5);
     let wisp=fbm(coord*6.+vapour*.9);
-    let cloud=smoothstep(.55,.763,vapour+.31*(wisp-.47)+.17*(fbm(coord*25.)-.55));
+    let cloud=max(stormAt(chart),smoothstep(.55,.763,vapour+.31*(wisp-.47)+.17*(fbm(coord*25.)-.55)));
     var land=v.tint.rgb*light*(.77+.4*fbm(coord*13.));
     land=mix(land,f.cloudTint.rgb*light*(.53+wisp),cloud*min(.88,f.atmosphere.z*1.55));
     return vec4f(mix(land,vec3f(.12,.47,1.)*light,.042+.75*limb),alpha);
@@ -262,7 +324,22 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   if(kind==9.||kind==10.){return vec4f(base,alpha);}
   let metallic=v.mat.z;
   let sun=vec3f(1.,.91,.78)*day*2.24;
-  let lit=shade(p,n);
+  var lit=shade(p,n);
+  if(kind!=6.&&p.y<165.){
+    let projected=p.xz+l.xz*(238.-p.y)/max(.27,l.y);
+    let storm=stormAt(projected);
+    if(f.flags.x>0.){
+      let uv=(projected+f.atmosphere.xy)/2550.;
+      let volume=textureSampleLevel(clouds3d,swellSampler,vec3f(uv.x,.43,uv.y),0.);
+      lit*=1.-.48*storm-.19*volume.r;
+    }
+    if(kind==1.||kind==7.||kind==11.||kind==12.){
+      let wet=f.weather.w*(1.-smoothstep(320.,1280.,dist));
+      base*=1.-wet*.26;
+      rough=mix(rough,.31,wet);
+      base=mix(base,vec3f(.79,.88,1.),smoothstep(.4,.95,n.y)*f.weather.y*.49);
+    }
+  }
   let fog=1.-exp(-pow(max(.0,dist*f.haze.w),1.55));
   // The offshore shader already includes aerial perspective. Fade out
   // the scene haze when mixing into it to avoid a second, angular fog line.
@@ -308,18 +385,12 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     if(f.flags.z>0.){return vec4f(immerse(-eye,1500.,vec3f(0.)),1.);}
     let d=-eye;
     let projected=d.xz/(max(d.y,.0)+.145);
-    let coord=projected*1.45+f.atmosphere.xy*.00062;
-    let cloud=fbm(coord+fbm(coord*2.2)*.7);
-    let feather=fbm(coord*6.1);
-    let edge=fbm(coord*10.+feather*.86);
-    let shadeCloud=fbm(coord*2.5+vec2f(.18,.23)+edge*.41);
-    let billow=relief(coord*.17+.05*edge,1.2);
-    let fringe=relief(coord*.48+.12*feather,1.).r;
-    let cover=smoothstep(.535,.702,cloud+.31*(f.atmosphere.z-.42)+.14*feather+.1*edge-.074+.091*(billow.r-.51)+.055*(fringe-.5))*smoothstep(.0,.13,d.y);
-    let light=clamp(.1+1.84*(cloud-.5)+.39*edge-1.08*(shadeCloud-.38)+.33*(billow.r-.55)+.19*(fringe-.5),.0,1.);
-    let clouds=mix(vec3f(.158,.263,.394),vec3f(2.3,2.26,2.14),light)*(.016+day);
-    let sky=mix(air(d),clouds*f.cloudTint.rgb,cover);
-    let stars=smoothstep(.997,1.,hash(floor(projected*220.)))*(1.-day);
+    let spectrum=acos(clamp(-dot(d,l),-1.,1.));
+    let x=(spectrum-.715)*22.;
+    let rainbow=exp(-pow(abs(x),2.))*vec3f(smoothstep(-.4,.75,x),1.-smoothstep(.05,.8,abs(x)),1.-smoothstep(-.8,.34,x));
+    let arcLight=rainbow*max(0.,f.weather.w-f.weather.x)*day*smoothstep(0.,.13,d.y);
+    let sky=air(d)+f.weather.z*.54+.42*arcLight;
+    let stars=smoothstep(.997,1.,hash(floor(projected*220.)))*(1.-smoothstep(.13,.35,day));
     let limb=abs(asin(clamp(d.y,-1.,1.))+f.globe.z);
     let glow=exp(-limb*(16.+40.*altitude))*altitude;
     let starCell=d.xz/(1.22+abs(d.y))*510.;
@@ -708,7 +779,16 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     let tint=mix(landFog,vec3f(.41,.7,.98)*(.04+day),maritime*.91);
     // Keep landmarks registered through ascent. The slant path through
     // the atmosphere grows near the limb, even as the zenith turns black.
-    let lower=mix(rgb,tint,mist*(1.-seaHaze));
+    // A rain shaft remains visible from the dry side of the front.
+    var lower=mix(rgb,tint,mist*(1.-seaHaze));
+    if(dist>120.&&p.y<210.&&f.eye.y<1100.&&f.flags.z==0.){
+      let rainPoint=mix(p.xz,f.eye.xz,.22);
+      let shaft=stormAt(rainPoint)*smoothstep(120.,1300.,dist);
+      if(shaft>.01){
+        let streak=noise((rainPoint+f.atmosphere.xy)*.032);
+        lower=mix(lower,vec3f(.32,.40,.48)*day,shaft*(.24+.26*streak));
+      }
+    }
     if(altitude>0. && p.y<550.){
       let radial=clamp(arc/f.globe.z,0.,1.);
       let sunward=dot(normalize(p.xz-f.eye.xz+.001),l.xz);
@@ -720,13 +800,10 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       let continental=mix(v.tint.rgb*vec3f(.74,.96,.87),vec3f(.012,.123,.23),smoothstep(.0,.07,v.tint.b-v.tint.g));
       planet=mix(planet,continental*sunlight,smoothstep(2000.,6400.,dist));
     }
-      if(f.flags.w==0. || f.flags.w==6.){
-        let uv=p.xz*.00019+vec2f(f.axis.w*.002,0.);
-        let weather=fbm(uv+vec2f(.87,-.62)*fbm(uv*1.8));
-        let vapour=fbm(uv*6.1+.92*weather);
-        let cirrus=fbm(uv*27.+vapour*1.4);
-        let cloud=smoothstep(.52,.75,weather+.22*(vapour-.42)+.15*(cirrus-.5));
-        planet=mix(planet,vec3f(.86,.95,1.09)*sunlight*(.48+vapour+.51*cirrus),cloud*.89);
+      if(dist>4800.){
+        let uv=(p.xz+f.atmosphere.xy)*.00019;
+        let cover=max(stormAt(p.xz),smoothstep(.55,.76,fbm(uv+fbm(uv*1.9)*1.5)));
+        planet=mix(planet,f.cloudTint.rgb*sunlight,cover*.85*smoothstep(4800.,8000.,dist));
       }
       planet=mix(planet,airlight*sunlight,.06+.21*radial+.69*rim);
       rgb=mix(lower,planet,altitude);

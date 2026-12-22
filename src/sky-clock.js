@@ -19,7 +19,11 @@ export function hourAt(sky=morning,tick){
   return (lo+hi)/2
 }
 export const choices={hour:[6.5,12,17.75,0],cycle:[60,120,240],wind:[0,1,2],paused:[true,false]}
+// Preserve the distance already travelled when changing wind at a shared tick.
+export function windTime(sky,tick){
+  return ((sky.windTicks??sky.tick)+(tick-sky.tick)*sky.wind)*.05
+}
 export function adjustSky(sky=morning,tick,key,value){
   if(typeof key!=='string'||!Object.hasOwn(choices,key)||!choices[key].includes(value))throw Error('Unknown sky setting')
-  return {...sky,hour:hourAt(sky,tick),tick,[key]:value}
+  return {...sky,hour:hourAt(sky,tick),windTicks:Math.round(windTime(sky,tick)*20),tick,[key]:value}
 }

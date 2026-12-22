@@ -1,10 +1,11 @@
+import {weatherAudio} from './squall'
 import {weather} from './weather'
 import {exhaustColour} from './ignition.js'
 import {motionClock,recordPose,samplePose} from './crew-motion.js'
 import {volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
-import {hourAt} from './sky-clock.js'
+import {hourAt,windTime} from './sky-clock.js'
 import {unpackCaves} from '../server/cave-runs.mjs'
 import {rockfall} from './rockfall.js'
 import {stations,pod} from './skyrail.js'
@@ -77,7 +78,7 @@ export async function createView(settings={},send,notify){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
-  const clouds=renderer.engine?null:weather(scene,false)
+  const clouds=weather(scene,false),shower=weatherAudio(sound)
   const rubble=rockfall(scene,world,sound)
   const subView=dive(scene,world,renderer)
   const wind=slipstream(scene),lights=bayLighting(scene)
@@ -409,12 +410,13 @@ export async function createView(settings={},send,notify){
     const targetHour=hourAt(state.sky,t*20)
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
-    world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind)
-    clouds?.(camera,dt,hour,low||quality<.85?6:12)
+    world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
+    clouds(camera,dt,hour,low||quality<.85?6:12)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
     const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
+    shower(world.air(),camera.position,wet||covered||!!(inside&&crew)||world.baseworks.dry(pos.x,pos.y,pos.z))
     const headlamp=covered&&(!crew||ship||suit)?{local:true,height:ship?5:suit?6:1.6}:null
     subView(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
@@ -505,6 +507,11 @@ export async function createView(settings={},send,notify){
       }
     }
     scene.userData.downwash=wash
+    const walkers=state.pilots.filter(p=>!p.seat&&!p.swim&&!p.transit&&moving.has(p.id))
+      .map(p=>{const {x,y,z}=moving.get(p.id).pos;return {id:p.id,x,y,z,jet:p.jet,d:(x-pos.x)**2+(z-pos.z)**2}})
+      .sort((a,b)=>a.d-b.d)
+    world.landscapes(camera.position,dt,low,quality<.85,walkers,
+      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew))
     for(const p of state.pilots)if(p.transit){
       const a=get('pod'+p.id,()=>pod(scene))
       a.root.position.copy(moving.get(p.id).pos);a.root.rotation.y=p.yaw
@@ -516,7 +523,7 @@ export async function createView(settings={},send,notify){
       if(d>480)continue
       const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p)}})
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
-      a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7,p.color,exhaustColour(p.color,p.flame))
+      a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7,p.color,exhaustColour(p.color,p.flame),world.air().flow.gust)
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
     for(const p of state.pilots)if(p.jet&&!p.seat)sound.bed('jet','vehicles',.26,1.37,point(p),90,true,p.id)

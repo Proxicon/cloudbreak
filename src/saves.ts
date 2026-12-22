@@ -5,6 +5,7 @@ export type Playground = {
   version: 2 | 3 | 4 | 5 | 6;
   expedition?: import('./expedition').State;
   savedAt: number;
+  weatherTime?: number;
   seed: number;
   hour: number;
   world: unknown;
@@ -30,6 +31,7 @@ export function valid(s: unknown): s is Playground {
   if (
     (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6) ||
     !Number.isInteger(a.seed) ||
+    (a.weatherTime!==undefined&&(!Number.isFinite(a.weatherTime)||a.weatherTime<0||a.weatherTime>1e10)) ||
     !Number.isFinite(a.hour) ||
     !point(a.player) ||
     a.look!==undefined&&(!Array.isArray(a.look)||a.look.length!==2||!a.look.every(Number.isFinite)||Math.abs(a.look[1])>Math.PI/2) ||

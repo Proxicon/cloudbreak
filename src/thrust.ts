@@ -42,6 +42,16 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
   for(const obj of [dust,stones,waves])obj.count=0
   const pressure=power*clamp(1-alt/32,0,1)
   world.bend(p,pressure)
+  // Lift nozzles affect both banks even when the fuselage is over water.
+  if(pressure>.025&&alt>=-1){
+   const a=ship.rotation.y,c=Math.cos(a),s=Math.sin(a)
+   let index=ship.id*8
+   for(const side of [-1,1])for(const [x,z] of [[3,-4.8],[3,4.8],[9,2]]){
+    const u=p.x+c*x*side+s*z,v=p.z-s*x*side+c*z
+    if(p.y>=world.heightAt(u,v)-.5)world.wash.push({id:index,x:u,z:v,power:pressure})
+    index++
+   }
+  }
   scene.userData.downwash=[p.x,p.z,ship.rotation.y,level>ground?pressure:0,dx,dz,level,clock]
   if(pressure>.03){
    const spray=level>ground,grass=!spray&&biome(p.x,p.z)!=='Desert valley'&&world.seed()>=0

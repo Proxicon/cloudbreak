@@ -1,0 +1,87 @@
+import {createStormFront} from '../vendor/allweatherjs/storm-front.js'
+
+// Authoritative time in seconds. A cell's identity does not depend on the
+// observer, streaming order, sun dial, graphics settings or active preset.
+const wrap=(v,n)=>v-n*Math.floor(v/n+.5)
+const clamp=x=>Math.min(1,Math.max(0,x))
+function ramp(x){const u=clamp(x);return u*u*(3-2*u)}
+function random(seed){
+ let n=Math.imul(seed^(seed>>>16),0x7feb352d)
+ n=Math.imul(n^(n>>>15),0x846ca68b)
+ return ((n^(n>>>16))>>>0)/4294967296
+}
+const cache=new Map()
+function cell(seed,i,j,t){
+ const s=seed^Math.imul(i,238993)^Math.imul(j,708239)
+ const period=685+random(s^988)*125
+ const offset=(!i&&!j?.19:random(s^887))*period
+ const epoch=Math.floor((t+offset)/period)
+ const key=seed+'/'+i+'/'+j+'/'+epoch
+ let v=cache.get(key)
+ if(!v){
+  const k=s^Math.imul(epoch,78463)
+  const duration=Math.min(period-15,360+360*random(k^3917))
+  const front=createStormFront({seed:k,direction:360*random(k^314),duration,span:4900+2000*random(k^46)})
+  v={front,start:epoch*period-offset,key,x:(random(k^78)-.5)*1800,z:(random(k^22)-.5)*1800}
+  if(cache.size>=144)cache.delete(cache.keys().next().value)
+  cache.set(key,v)
+ }
+ return v
+}
+
+export function fronts(seed,radius,x,z,time,wind=1){
+ const id=seed<0?-seed%10:0
+ const circ=2*Math.PI*radius,rows=Math.round(circ/4/7200),span=circ/4/rows
+ const row=Math.round(z/span),near=[]
+ const wet=id===0||id===3||id===5||id===6
+ let rain=0,gust=0,wetness=0,cloud=0,wx=0,wz=0,strike=null
+ const direction=seed*.163+time*.002
+ for(let j=Math.max(-rows,row-1);j<=Math.min(rows,row+1);j++){
+  const scale=Math.max(.001,Math.cos(j*span/radius)),count=Math.max(1,Math.round(circ*scale/7600))
+  const col=Math.round(x/circ*count),n=Math.min(count,3)
+  for(let a=0;a<n;a++){
+   const i=(col+a-(n>>1)+count)%count
+   const v=cell(seed,i,j,time),age=time-v.start,front=v.front
+   if(age<0||age>front.duration)continue
+   const ox=x+wrap(i*circ/count-x,circ)+v.x,oz=j*span+v.z
+   const p=front.sample(age,(x-ox)*scale,z-oz)
+   const travel=(p.phase-15.6)*front.span/30
+   const cx=ox+travel*p.axisX/scale,cz=oz+travel*p.axisZ
+   const d=Math.hypot((cx-x)*scale,cz-z)
+   const intensity=p.weight*(.49+.51*p.storm)
+   const r=front.span*.393
+   const coverage=intensity*ramp((r-d)/(.45*r))
+   const local=p.rain*coverage
+   if(d<9000)near.push({x:cx,z:cz,r,strength:intensity,d,scale,key:v.key})
+   cloud=Math.max(cloud,coverage)
+   rain=Math.max(rain,local)
+   const trail=Math.hypot((cx-x)*scale-840*p.axisX,cz-z-840*p.axisZ)
+   wetness=Math.max(wetness,local,ramp((r-trail)/(.6*r))*p.storm)
+   if(coverage>0){
+    gust=Math.max(gust,p.gust*coverage)
+    wx+=coverage*p.windX*.085;wz+=coverage*p.windZ*.085
+   }
+   if(wet&&id!==3)for(const [index,event] of front.events.entries()){
+    const ex=ox+event.x/scale,ez=oz+event.z
+    const distance=Math.hypot((ex-x)*scale,ez-z)
+    const elapsed=age-event.time
+    if(distance<3400&&elapsed>=-.1&&elapsed<11&&(!strike||strike.distance>distance)){
+     strike={id:v.key+'/'+index,x:ex,z:ez,age:elapsed,distance,bolt:p.bolt,flash:p.charge+p.afterglow}
+    }
+   }
+  }
+ }
+ near.sort((a,b)=>a.d-b.d)
+ const flow={x:(Math.cos(direction)+wx)*wind,z:(Math.sin(direction)+wz)*wind,gust:gust*wind}
+ return {near:near.slice(0,4),flow,cloud,rain:wet?rain:0,snow:id===2?rain:0,dust:id===1||id===4?rain:0,wetness:wet?wetness:0,strike}
+}
+
+// Crosswind only during manual flight. Ease to zero before touchdown or
+// climbing out of the atmosphere. No changes to vertical clearance or aim.
+export function drift(seed,radius,x,z,time,wind,clearance,altitude){
+ if(clearance<8||altitude>880||wind===0)return {x:0,z:0}
+ const {flow,cloud}=fronts(seed,radius,x,z,time,wind)
+ const weight=ramp((clearance-8)/27)*ramp((880-altitude)/530)*cloud
+ const gain=weight*(.46+.32*flow.gust+.17*Math.sin(time*2.2))
+ return {x:Math.max(-1.7,Math.min(1.7,flow.x*gain)),z:Math.max(-1.7,Math.min(1.7,flow.z*gain))}
+}

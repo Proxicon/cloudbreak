@@ -10,12 +10,14 @@ import {sound} from './audio'
 import {newSea,anchored,dives} from './tides'
 import {orbit} from './orbit'
 import { guardians } from './guardians';
+import {specimen} from './field'
 import { landmarks } from './landmarks';
 import {counts} from './transport'
 import * as T from 'three';
 import { TerrainData, hash, track, clamp, planet, LIMITS } from './terrain-data';
 import { freshRail, motion, railway, nodes, names, snap, followGrade, type Pair } from './rail';
 import { models, group, piece, relic, relicNames } from './models';
+import {drift} from './fronts.js'
 import type { createWorld } from './world';
 type World = ReturnType<typeof createWorld>;
 type Ground = ReturnType<World['snapshot']>;
@@ -179,8 +181,8 @@ export function expedition(
     spire = new T.ConeGeometry(1, 1, 6);
   const landforms = [0xc45324, 0xb5efff, 0x53308a, 0x231928, 0x23744c].map((c, i) => {
     const a = new T.InstancedMesh(
-      i === 1 || i === 3 ? spire : rock,
-      new T.MeshStandardMaterial({ color: c, flatShading: true }),
+      i===2?specimen('tsingy'):i === 1 || i === 3 ? spire : rock,
+      new T.MeshStandardMaterial({ color: i===2?0xb58aef:c, vertexColors:i===2,flatShading: true }),
       220,
     );
     props.add(a);
@@ -1131,7 +1133,9 @@ export function expedition(
         const speedAlongSurface=s.velocity*(cruise?Math.cos(s.pitch):1)
         const east = side*Math.cos(s.yaw)-speedAlongSurface*Math.sin(s.yaw)
         const south = -side*Math.sin(s.yaw)-speedAlongSurface*Math.cos(s.yaw)
-        const at=flightStep(ship.x,ship.z,east*dt,south*dt,radii[place],ship.y,s.view,settlement)
+        const cross=drift(world.seed(),radii[place],ship.x,ship.z,world.weatherTime(),closeBay?0:1,
+          ship.y-Math.max(h(ship.x,ship.z),world.water(ship.x,ship.z)),ship.y)
+        const at=flightStep(ship.x,ship.z,(east+cross.x)*dt,(south+cross.z)*dt,radii[place],ship.y,s.view,settlement)
         ship.x=at.x;ship.z=at.z
         s.view+=at.turn;s.yaw=s.view
         const climb=(cruise?s.velocity*Math.sin(s.pitch):0)+(down('Space')-Math.max(down('ControlLeft'),down('KeyQ')))*(boost?260:112)*orbitalGain
