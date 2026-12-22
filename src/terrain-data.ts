@@ -324,7 +324,6 @@ export function terrainMesh(data: TerrainData, cx: number, cz: number, step: num
           : region === 'Riverlands'
             ? [0.25, 0.3, 0.22]
             : [0.63 + t * 0.14, 0.4 + t * 0.19, 0.24 + t * 0.16];
-      const c=groundTint(x,z,data.seed,y,region,substrate)
       // Expose rock on slopes and charred earth where saved edits cut the surface.
       const rock = smooth(0.12, 0.64, 1 - 8 / length);
       const delta = data.edits[key(Math.floor(x / 128), Math.floor(z / 128))] ? data.raw(x, z) - y : 0;
@@ -332,6 +331,7 @@ export function terrainMesh(data: TerrainData, cx: number, cz: number, step: num
         dust = smooth(0.01, 1, -delta);
       const shade = f * (1 - 0.21 * rock - 0.56 * scar + 0.2 * dust);
       const stone = Math.max(p ? rock * 0.38 : rock, scar);
+      const c=stone===1?substrate:groundTint(x,z,data.seed,y,region,substrate)
       colors.push(
         (c[0] + (0.46 - c[0]) * stone) * shade,
         (c[1] + (0.31 - c[1]) * stone) * shade,

@@ -272,7 +272,20 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       install({...terrainMesh(data,centerX,centerZ,4),...center,generation})
       horizonDirty=true
     }
-    maskHorizon();if(!busy){const next=[...want.entries()].find(([k,v])=>redraw.has(k)||chunks.get(k)?.step!==v.step);if(next){busy=true;const nearby:Edits={};for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const k=key(next[1].cx+a,next[1].cz+b);if(data.edits[k])nearby[k]=data.edits[k];}worker.postMessage({...next[1],generation,edits:nearby});}}
+    maskHorizon()
+    if(!busy){
+      const pending=redraw.values().next().value
+      const next=(pending&&want.get(pending))||[...want.entries()].find(([k,v])=>chunks.get(k)?.step!==v.step)?.[1]
+      if(next){
+        busy=true
+        const nearby:Edits={}
+        for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
+          const k=key(next.cx+a,next.cz+b)
+          if(data.edits[k])nearby[k]=data.edits[k]
+        }
+        worker.postMessage({...next,generation,edits:nearby})
+      }
+    }
     sky.position.set(x,0,z);sun.target.position.set(x,0,z);sun.target.updateMatrixWorld();
   }
   select(4,77);for(const v of want.values())if(Math.max(Math.abs(v.cx),Math.abs(v.cz))<=2)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});
@@ -373,6 +386,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       const [x,z]=id.split(',').map(Number)
       trees.invalidate(x*128,z*128)
     }
+    // Keep local cuts synchronous. For impacts several tiles away, use the
+    // family redraw queue. Collision and water see the edit immediately.
+    const distantHit=impact&&radius>=80&&Math.hypot(impact.x-centerX*128-64,impact.z-centerZ*128-64)>radius+224
     generation++;
     result=null;
     for(const c of [...chunks.values()]){
@@ -386,8 +402,11 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       const target=want.get(key(c.cx,c.cz))
       if(!target)continue
       if(caves.detailed(c.cx,c.cz))target.step=4
-      if(authoritative)redraw.add(key(c.cx,c.cz))
-      else install({...terrainMesh(data,c.cx,c.cz,target.step),...target,generation});
+      if(authoritative||distantHit)redraw.add(key(c.cx,c.cz))
+      else{
+        redraw.delete(key(c.cx,c.cz))
+        install({...terrainMesh(data,c.cx,c.cz,target.step),...target,generation})
+      }
     }
   }
   const fieldView=new THREE.Frustum(),projection=new THREE.Matrix4()
