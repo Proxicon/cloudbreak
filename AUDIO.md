@@ -1,6 +1,20 @@
 # Cloudbreak Ford · Immersive Audio
 
-Start with **Play Cloudbreak Works.cmd**. If the game is already open in this folder, save and reload that tab. Sound begins with a click. The game uses local Ogg files. Nothing needs to run in the background except the included game server.
+Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
+
+## Family flight and weather
+
+The flight set contains 20 edited Ogg cues generated locally with Stable Audio 3 Small SFX. The bank maps each key to its `fv-` file. The crew client compares consecutive snapshots for one-shots and updates loops with each rendered pose.
+
+| Action | Cues and listening check |
+| --- | --- |
+| Jetpack | Vehicles plays `packfire` on ignition and varies `packburn` with load. Listen for `packbrake` at cutoff or during a fall, then `packstep` on land or Environment’s `packwater` in water. |
+| Kestrel | Call an empty ship. Follow `fanstart`, `fanhover`, `flyby` and low-altitude `vectorwash` through approach. Check `fanstop` and `rampdrive` as the ship settles. Board and hold Space. The fans should start while still parked. Pitch up in cruise to hear `cruiserush`. Check inside and outside in Vehicles. |
+| Shield | With the ship parked use Y twice, allowing a second between presses. Check `fieldrise`, steady `fieldhold` and `fielddrop` in Vehicles. Repeat with takeoff to cut power. |
+| Weather and terrain | Compare `rainfall` in Environment with a clear interval and submerged listening. Compare a Frostfall wing impact (`iceburst`) with a dry rock strike (`rockburst`). |
+| Controls | Listen for `lampswitch` on both light changes and `runshift` when changing Always run in Options. Both use Interface. |
+
+Use isolated test pilots and record the Web Audio output at the compressor. Repeat with music, after muting and resuming, and after leaving the planet. Listen for residual loops after a stop, exit or reconnect. Never capture microphone or pilot data.
 
 ## A listening trip
 

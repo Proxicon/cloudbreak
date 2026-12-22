@@ -5,6 +5,7 @@ import {damX,damZ,riverX,shore,biome} from './terrain-data'
 const themes=['home','ember','frost','lumina','inferno','verdara','ocean']
 const dam={x:damX,y:10,z:damZ}
 const {bed,play}=sound
+const powered=v=>!v.docked&&!!(v.task||v.air||v.spool)
 export function crewSound(){
   let last,hydro,walk=0,seat,spill,spillAt=0
   const strides=new Map()
@@ -25,9 +26,28 @@ export function crewSound(){
     const before=last
     last=f
     if(!before||before.planet!==f.planet)return
+    for(const p of f.pilots){
+      const q=before.pilots.find(o=>o.id===p.id)
+      if(!q||p.seat||q.seat)continue
+      const at=p.id===me.id?undefined:p
+      if(p.flare&&!q.flare)play('packbrake','vehicles',.83,1,at,130)
+      else if(p.jet&&!q.jet)play('packfire','vehicles',.86,1,at,125)
+      if(p.swim&&!q.swim)play('packwater','environment',.95,1,at,92)
+      else if(!p.jet&&q.flare)play('packstep','vehicles',.75,1,at,60)
+      else if(!p.jet&&q.jet)play('packbrake','vehicles',.37,1.35,at,92)
+    }
     for(const v of f.fleet){
       const q=before.fleet.find(o=>o.id===v.id)
       if(!q)continue
+      if(v.kind==='Kestrel'){
+        const at=v.id===me.seat?undefined:v
+        if(!!v.shield!==!!q.shield)play(v.shield?'fieldrise':'fielddrop','vehicles',.9,1,at,245)
+        if(powered(v)!==powered(q)){
+          play(powered(v)?'fanstart':'fanstop','vehicles',.95,.94,at,530)
+          if(!v.docked)play('rampdrive','vehicles',.58,powered(v)?1.13:.9,at,145)
+        }
+        if(v.orbit&&!q.orbit)play('boost','vehicles',.61,.77,at,340)
+      }
       if(q.carrier!==v.carrier||q.docked!==v.docked)
         play(v.carrier||v.docked?'skylock':'aperture','vehicles',.58,1,v,175)
       if(v.task?.kind!==q.task?.kind&&v.task)
@@ -106,7 +126,7 @@ export function crewSound(){
         bed('spill','environment',.67*spill.power,.87,spill.base,165,true,'falls')
       }
       bed('factory','environment',.56,.91,{x:25,y:10,z:0},155)
-      if(p.z>damZ&&p.z<shore(p.x))bed('river','environment',.52,1,{x:riverX(p.z),y:1,z:p.z},174)
+      if(p.z>damZ&&p.z<shore(p.x))bed('river','environment',v||pilot?.jet ? .22 : .37,1,{x:riverX(p.z),y:1,z:p.z},174)
       if(hydro){
         if(h.gate!==hydro.gate||h.lock.phase!==hydro.phase)play('gate','environment',.7,.85,dam,280)
         if(h.repair&&!hydro.repair)play('boom','environment',1,.7,dam,730)
@@ -117,7 +137,7 @@ export function crewSound(){
     }
   }
   function vehicle(v,m,me,w){
-    if(!v.driver&&!v.route?.calling)return
+    if(!v.driver&&!v.route?.calling&&v.kind!=='Kestrel')return
     const k=v.kind,a=m.walk,p=v.id===me.seat?undefined:m.pos
     const loop=(key,g,rate,range=210)=>bed(key,'vehicles',g,rate,p,range,true,v.id+key)
     if(k==='Sol'||k==='Nova'){
@@ -126,12 +146,16 @@ export function crewSound(){
     }
     if(k==='Base')return
     if(k==='Kestrel'){
-      if(v.air){
-        loop('hover',.48+.14*a,.87+.24*a,315)
-        const h=v.y-Math.max(w.water(v.x,v.z),w.bedAt(v.x,v.z))
-        if(h>=0&&h<24)loop(w.water(v.x,v.z)>w.bedAt(v.x,v.z)?'wake':'leaf',.3*(1-h/24),1.31,105)
-        if(v.cruise)loop('cruise',.52*a,1.08,405)
-      }
+      if(v.shield&&!v.task&&!v.docked)loop('fieldhold',.77,1.07,175)
+      if(!powered(v))return
+      const speed=Math.min(1,Math.max(Math.abs(v.velocity||0),m.speed||0)/145)
+      const spin=v.task||v.air?1:v.spool
+      const thrust=Math.min(1,v.task ? .82 : v.lifting ? spin : Math.abs(v.vertical||0)/24)
+      const h=Math.max(0,v.y-Math.max(w.water(v.x,v.z),w.bedAt(v.x,v.z)))
+      loop('fanhover',.4+.43*spin+.17*thrust,.72+.36*spin+.23*thrust+.25*speed,620)
+      loop('flyby',(.32+.46*speed+.24*thrust)*spin,.88+.37*speed+.16*thrust,780)
+      if(h<42)loop('vectorwash',(.36+.45*thrust)*(1-h/42)*spin,.77+.28*thrust,200)
+      if(v.cruise)loop('cruiserush',.43*speed+.37*(v.orbit||0),.91+.38*(v.orbit||0),520)
     }else{
       const cue=({Anchor:'boat',Bubble:'sub',Meridian:'fusion',ATV:'atv',Rail:'rail'})[k]||'fortress'
       loop(cue,.34+.23*a,.86+.31*a)
@@ -139,5 +163,10 @@ export function crewSound(){
       if(k==='ATV'||cue==='fortress'&&!v.air)loop(w.water(v.x,v.z)>v.y+.3?'floatdrive':'tread',.49*a,1.04)
     }
   }
-  return {reset,sample,scene,vehicle}
+  function pack(p,m,me){
+    const load=p.flare ? .92 : Math.min(1,(m.speed||0)/32+.18)
+    const at=p.id===me.id?undefined:m.pos
+    bed('packburn','vehicles',.87+.38*load,1.06+.42*load,at,135,!!at,'pack'+p.id)
+  }
+  return {reset,sample,scene,vehicle,pack}
 }

@@ -739,6 +739,146 @@
    ],
    "loop": false,
    "score": false
+  },
+  "packfire": {
+   "files": [
+    "fv-packfire-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "packburn": {
+   "files": [
+    "fv-packburn-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "packbrake": {
+   "files": [
+    "fv-packbrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fanstart": {
+   "files": [
+    "fv-fanstart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fanhover": {
+   "files": [
+    "fv-fanhover-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "flyby": {
+   "files": [
+    "fv-flyby-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "vectorwash": {
+   "files": [
+    "fv-vectorwash-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fanstop": {
+   "files": [
+    "fv-fanstop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rampdrive": {
+   "files": [
+    "fv-rampdrive-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fieldrise": {
+   "files": [
+    "fv-fieldrise-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fieldhold": {
+   "files": [
+    "fv-fieldhold-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fielddrop": {
+   "files": [
+    "fv-fielddrop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lampswitch": {
+   "files": [
+    "fv-lampswitch-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rainfall": {
+   "files": [
+    "fv-rainfall-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "iceburst": {
+   "files": [
+    "fv-iceburst-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "packwater": {
+   "files": [
+    "fv-packwater-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rockburst": {
+   "files": [
+    "fv-rockburst-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "packstep": {
+   "files": [
+    "fv-packstep-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cruiserush": {
+   "files": [
+    "fv-cruiserush-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "runshift": {
+   "files": [
+    "fv-runshift-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

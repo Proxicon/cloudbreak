@@ -14,7 +14,11 @@ export function weatherAudio(mixer:Pick<typeof sound,'play'|'bed'>){
   if(air.time<time)last=''
   time=air.time
   const attenuation=(1-T.MathUtils.smoothstep(eye.y,165,350))*(shelter?.26:1)
-  if(air.rain>.01)mixer.bed('rain','environment',.59*air.rain*attenuation,1,undefined,0,true,'rain')
+  if(air.rain>.01){
+  const level=(.2+.8*Math.sqrt(air.rain))*attenuation
+  mixer.bed('rain','environment',.45*level,1,undefined,0,true,'rain')
+  mixer.bed('rainfall','environment',.58*level,.88+.16*air.rain,undefined,0,true,'rainfall')
+ }
   const s=air.strike
   if(!s||last===s.id)return
   const delay=Math.hypot(s.distance,eye.y)/343

@@ -48,9 +48,10 @@ These rules apply to every new feature. Preserve the private family playground, 
 - Reuse the materials and helpers in src/forge.ts. Combine fixed pieces, instance repeats, keep moving pivots independent and simplify distant silhouettes in stages with hysteresis. Budget by projected size and distance. Release or reuse resources on scene changes. Keep nearby detail legible while reducing distant foliage, reflections and spray under pressure. Never change the saved preset, simulation or audio to recover frame time.
 - Review near, play and distant views in sun, shade and motion. Include contact shadows with the sky clock running and stopped. Moving subjects must refresh their shadows in the current frame. Keep Low shadow-free. Check all presets with WebGPU, ?renderer=compat and ?renderer=webgl. Record actual backend, timings and screenshots. Check for flicker, clipping, popping and accumulating resources.
 
-## Every audible feature needs sound
+## Sound is a release requirement
 
-- List starts, sustained motion, load, contact, stops and any deliberate silence. Match realistic cues in public/audio/phase-7/bank.json first. Use an existing clip when it convincingly fits. Fill missing sounds locally before calling the asset complete. The current bank contains 101 cues and 133 edited Ogg clips.
+- Every new audible action, vehicle, tool, effect or weather state must ship with newly generated local audio. Include start, sustained motion, load, contact and stop where applicable. Document intentional silence. Existing cues may supplement the new recordings.
+- Map each cue to the actual gameplay event and mixer channel. Verify the dedicated family client with a disposable pilot, including remote and unoccupied vehicles, and check solo where supported. A bank entry, file download or trigger log alone is insufficient. Listen to captured game output, check for masking and missing or stuck loops, and record the test in the PR. Hold the release until these checks pass.
 - In Windows PowerShell, run Stable Audio 3 Small SFX or Music through the local LiteRT CPU environment. Choose an unused take name, description, duration and seed. This is an example only.
 
 ```powershell
