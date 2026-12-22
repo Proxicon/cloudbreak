@@ -1,3 +1,4 @@
+import {flameNames} from './ignition.js'
 import {hourAt} from './sky-clock.js'
 import {stops} from './transit'
 import {mountMixer} from './mixer'
@@ -24,6 +25,14 @@ for(const key of Object.keys(settings)){
   }
 }
 sound.setVolume(settings.master);mix()
+for(const name of flameNames){
+  const label=({flame:'Natural',gas:'Gas blue',jet:'Plasma'})[name]??name[0].toUpperCase()+name.slice(1)
+  $('flame').add(new Option(label,name))
+}
+function repaint(){
+  send('appearance',{color:$('suit-colour').value,flame:$('flame').value})
+}
+$('suit-colour').onchange=$('flame').onchange=repaint
 let refocus=false
 const sky=$('sky-controls')
 function paintSky(){
@@ -48,6 +57,8 @@ sky.onclick=e=>{
 function panel(journal=false,weather=false){
   refocus=locked();suspend();releaseMouse()
   $('prefs').hidden=journal||weather
+  $('suit-colour').value=me.color
+  $('flame').value=me.flame??'auto'
   sky.hidden=!weather
   text('panel-label',weather?'Planet controls':'Home Fleet / Flight deck')
   paintSky()

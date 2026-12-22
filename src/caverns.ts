@@ -1,3 +1,4 @@
+import {grain,lithologies,sediment,stream as rockStream} from '../vendor/geolojs/geology.js'
 import {poolSurface,type Inlets} from './pool-surface'
 import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
@@ -5,6 +6,11 @@ import * as T from 'three'
 import {key,planet,type TerrainData} from './terrain-data'
 
 export type VoidCell=[number,number,number,number]
+const sectionsByPlanet=[
+  ['sandstone','gohrisch','limestone','granite'],['badland','sandstone','basalt'],
+  ['limestone','granite'],['granite','gohrisch','karst'],['basalt','granite'],
+  ['karst','limestone','sandstone'],['limestone','basalt']
+] as const
 const grid=(x:number)=>Math.floor(x/4)
 const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 // Empty 4 m cells, in ground-grid coordinates. The undisturbed height field
@@ -54,7 +60,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const below=cells.get(id-1)
     if(below)expose(below,id-1)
   }
-  const stone=new T.MeshStandardMaterial({color:0x756c60,vertexColors:true,roughness:.95,side:T.DoubleSide})
+  const stone=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.95,side:T.DoubleSide})
   stone.userData.surface=20
   // Keep independent 64 m rock sections. A new cell changes only its own
   // faces and those sharing a face, even at a negative section boundary.
@@ -308,7 +314,9 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     shell.geometry.dispose()
     shell.geometry=new T.BufferGeometry()
-    shell.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
+    const seed=get().seed??0
+    const rocks=sectionsByPlanet[planet(seed)]
+    const offset=rockStream(seed,'geology','beds')()*97
     // Bake overburden into vertex colour, shared across section edges.
     // Sun shadows may end inside a cavern. Rock cover still blocks daylight.
     const shades=new Float32Array(points.length),heights=new Map<number,number>()
@@ -317,11 +325,27 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const bed=heights.get(k)??get().height(x,z)
       heights.set(k,bed)
       const depth=Math.max(0,bed-points[i+1])
-      const shade=.32+.68*Math.exp(-depth/14)
-      shades[i]=shades[i+1]=shades[i+2]=shade
+      const y=points[i+1],h=sediment(x*.19,y*.19+offset,z*.19)
+      const band=Math.floor(h*.43)
+      const rock=rocks[(band%rocks.length+rocks.length)%rocks.length]
+      const rgb=lithologies[rock].color
+      const shade=(.48+.52*Math.exp(-depth/14))*grain(rock,x*.19,y*.19,z*.19)
+      for(let j=0;j<3;j++)shades[i+j]=shade*rgb[j]
     }
+    shell.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
     shell.geometry.setAttribute('color',new T.BufferAttribute(shades,3))
     shell.geometry.computeVertexNormals()
+    // Vary the shading normal within a bed. Do not move the faces used
+    // for aiming, narrow walkways or the watertight terrain lip.
+    const normals=shell.geometry.getAttribute('normal'),n=new T.Vector3()
+    for(let i=0;i<normals.count;i++){
+      n.fromBufferAttribute(normals,i)
+      const phase=points[3*i+1]*.76+offset
+      n.x+=.19*Math.sin(phase+points[3*i+2]*.68)
+      n.z+=.19*Math.sin(phase+points[3*i]*.71)
+      n.normalize()
+      normals.setXYZ(i,n.x,n.y,n.z)
+    }
     shell.visible=!!points.length
   }
   function carve(origin:T.Vector3,dir:T.Vector3,titan:boolean){
@@ -393,7 +417,9 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
-  return {stream,invalidate,receive,levels,transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
+  return {stream,invalidate,receive,levels,
+    passages:(gx:number,gz:number):ReadonlySet<number>|undefined=>columns.get(key(gx,gz)),
+    transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
     nearestSection(x:number,z:number,limit:number){
       for(const {list} of sections.values()){
         const [u,,v]=list[0]

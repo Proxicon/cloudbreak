@@ -283,7 +283,7 @@ export async function run(dir,port,origin,options={}){
             return
           }
           if(game.action(s.id,msg)){
-            if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll'].includes(msg.op))dirty=true
+            if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op))dirty=true
             else save()
             for(const other of clients.values())sendState(other)
           }

@@ -2,7 +2,7 @@
 struct Frame {
   vp: mat4x4f, light: mat4x4f, eye: vec4f, sun: vec4f, haze: vec4f, flags: vec4f,
   lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
-  beam:vec4f, axis:vec4f,
+  beam:vec4f, axis:vec4f, atmosphere:vec4f, cloudTint:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -249,7 +249,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     let wisp=fbm(coord*6.+vapour*.9);
     let cloud=smoothstep(.55,.763,vapour+.31*(wisp-.47)+.17*(fbm(coord*25.)-.55));
     var land=v.tint.rgb*light*(.77+.4*fbm(coord*13.));
-    if(f.flags.w==0.||f.flags.w==6.){land=mix(land,vec3f(.86,.95,1.)*light*(.53+wisp),cloud*.88);}
+    land=mix(land,f.cloudTint.rgb*light*(.53+wisp),cloud*min(.88,f.atmosphere.z*1.55));
     return vec4f(mix(land,vec3f(.12,.47,1.)*light,.042+.75*limb),alpha);
   }
   if(f.eye.y>=5750.&&kind!=6.&&kind!=9.&&p.y<1100.){discard;}
@@ -268,6 +268,21 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   // the scene haze when mixing into it to avoid a second, angular fog line.
   var seaHaze=0.;
   var rgb=base;
+  if(kind==23.){
+    let ripple=fbm(p.xz*.36+vec2f(.27,-.48)*p.y+vec2f(t*.049,-t*.035));
+    let flow=v.uv.xy+vec2f(t*.003,t*.001)+vec2f(.034,-.02)*ripple;
+    let molten=textureSampleLevel(albedo,linearSampler,flow,0.).rgb;
+    let coal=vec3f(.036,.012,.009)*ripple;
+    return vec4f(mix(coal+v.tint.rgb*molten*(.82+.44*ripple),f.haze.rgb,fog),1.);
+  }
+  if(kind==22.){
+    let u=v.uv.y;
+    let a=v.uv.x*6.283185;
+    let noise=fbm(vec2f(2.*cos(a)+u*4.,2.*sin(a)+u*8.-t*4.));
+    let rim=1.-smoothstep(.21,.93,u+.61*(noise-.5));
+    let chord=smoothstep(.02,.82,abs(dot(n,eye)));
+    return vec4f(base*(1.16+1.31*noise),alpha*rim*(.05+.95*chord)*(1.-fog));
+  }
   if(kind==14.){
     let a=v.uv.x;let b=v.uv.y;
     let q=vec2f((p.x+p.z)*1.85+.15*sin(11.*b+t),b*3.6-1.56*t);
@@ -293,17 +308,17 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     if(f.flags.z>0.){return vec4f(immerse(-eye,1500.,vec3f(0.)),1.);}
     let d=-eye;
     let projected=d.xz/(max(d.y,.0)+.145);
-    let coord=projected*1.45+vec2f(t*.003,0.);
+    let coord=projected*1.45+f.atmosphere.xy*.00062;
     let cloud=fbm(coord+fbm(coord*2.2)*.7);
     let feather=fbm(coord*6.1);
     let edge=fbm(coord*10.+feather*.86);
     let shadeCloud=fbm(coord*2.5+vec2f(.18,.23)+edge*.41);
     let billow=relief(coord*.17+.05*edge,1.2);
     let fringe=relief(coord*.48+.12*feather,1.).r;
-    let cover=smoothstep(.535,.702,cloud+.14*feather+.1*edge-.074+.091*(billow.r-.51)+.055*(fringe-.5))*smoothstep(.0,.13,d.y);
+    let cover=smoothstep(.535,.702,cloud+.31*(f.atmosphere.z-.42)+.14*feather+.1*edge-.074+.091*(billow.r-.51)+.055*(fringe-.5))*smoothstep(.0,.13,d.y);
     let light=clamp(.1+1.84*(cloud-.5)+.39*edge-1.08*(shadeCloud-.38)+.33*(billow.r-.55)+.19*(fringe-.5),.0,1.);
     let clouds=mix(vec3f(.158,.263,.394),vec3f(2.3,2.26,2.14),light)*(.016+day);
-    let sky=mix(air(d),clouds,cover);
+    let sky=mix(air(d),clouds*f.cloudTint.rgb,cover);
     let stars=smoothstep(.997,1.,hash(floor(projected*220.)))*(1.-day);
     let limb=abs(asin(clamp(d.y,-1.,1.))+f.globe.z);
     let glow=exp(-limb*(16.+40.*altitude))*altitude;
@@ -608,10 +623,19 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
       if(f.flags.w==0. && p.z< -2050. && kind==1.){
         base*=mix(vec3f(.3,.43,.37),vec3f(.82,.92,.69),smoothstep(.12,.8,far+small*.21));
       }
+      if(f.flags.w==4. && kind==1.){
+        base=mix(v.tint.rgb,rock*vec3f(.64,.36,.44),cliff)*(.64+.47*chips);
+      }
       if(f.flags.w==2.){
         // Frostfall cliffs expose cold rock and wind-packed snow, no moss.
         let snow=smoothstep(.43,.80,n.y+.33*(small-.5)+.22*(far-.5));
         base=mix(rock*vec3f(.53,.58,.72),vec3f(.78,.94,1.09)*(.73+.5*far),snow);
+      }
+      if(kind==20.){
+        // Preserve the mineral colour under the triplanar crags and moss.
+        let bedding=p.y-.085*p.x+.04*p.z+.24*small+.08*far;
+        let seam=smoothstep(.02,.2,abs(fract(bedding*1.24)-.5));
+        base=v.tint.rgb*(.52+.66*chips+.5*small)*(.78+.22*seam)+base*.14;
       }
       n=normalize(n+vec3f(grain-.5,small-.5,chips-.5)*(.23+cliff*.59)*(1.-smoothstep(12.,165.,dist)));
     }
@@ -642,7 +666,7 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
     // Diffuse wash from the carrier's luminous overhead panels.
     rgb+=base*vec3f(.91,1.12,1.29)*f.lens.w*(.72+.28*n.y);
     if(kind==20.){
-      let sky=smoothstep(.061,.175,v.tint.r);
+      let sky=smoothstep(.085,.23,max(v.tint.r,v.tint.b));
       rgb=mix(base*vec3f(.123,.146,.185),rgb,sky);
     }
     if(kind==11.||kind==12.){rgb+=base*sun*.35*pow(max(0.,dot(-eye,l)),2.)*lit;}

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 registerHooks({
  resolve(s,ctx,next){
-   if(ctx.parentURL?.endsWith('.ts')&&s.startsWith('.')&&!s.endsWith('.ts'))s+='.ts'
+   if(ctx.parentURL?.endsWith('.ts')&&s.startsWith('.')&&!/\.[jt]s$/.test(s))s+='.ts'
    return next(s,ctx)
  },
  load(url,ctx,next){

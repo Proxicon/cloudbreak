@@ -1,3 +1,5 @@
+import {weather} from './weather'
+import {exhaustColour} from './ignition.js'
 import {motionClock,recordPose,samplePose} from './crew-motion.js'
 import {volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
@@ -75,6 +77,7 @@ export async function createView(settings={},send,notify){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
+  const clouds=renderer.engine?null:weather(scene,false)
   const rubble=rockfall(scene,world,sound)
   const subView=dive(scene,world,renderer)
   const wind=slipstream(scene),lights=bayLighting(scene)
@@ -407,6 +410,7 @@ export async function createView(settings={},send,notify){
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
     world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind)
+    clouds?.(camera,dt,hour,low||quality<.85?6:12)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
@@ -449,7 +453,7 @@ export async function createView(settings={},send,notify){
         a.follow(dt,!!v.ramp,!!v.air,!!v.docked)
         const water=world.caves.level(v.x,v.y,v.z),bed=world.caves.floor(v.x,v.z,v.y)
         const lift=!v.docked&&(v.air||v.task)?(v.lifting?1:.78):0
-        a.hardware(camera,dt,t,lift,true,water>bed,Math.max(bed,water))
+        a.hardware(camera,dt,t,lift,true,water>bed,Math.max(bed,water),undefined,v.accent)
         if(lift)sound.bed('fusion','vehicles',.68*lift,.97,m.pos,550,true,'fusion'+v.id)
       }
       if(a.turret){
@@ -476,7 +480,7 @@ export async function createView(settings={},send,notify){
         a.shield.grid.rotation.y=t*.026
         const fly=!!v.task||v.air
         if(d<270){
-          a.wash(dt,fly,v.boost,v.task?85:v.velocity||0,v.lifting,undefined,0,false,d<80&&quality>.73?1:.32)
+          a.wash(dt,fly,v.boost,v.task?85:v.velocity||0,v.lifting,undefined,0,false,d<80&&quality>.73?1:.32,v.accent)
           if(fly&&d<strongest){strongest=d;wash=scene.userData.downwash}
         }else a.wash.hide()
         if(v.task)sound.bed('hover','vehicles',.42,.92,m.pos,240,true,v.id)
@@ -484,7 +488,7 @@ export async function createView(settings={},send,notify){
         for(const leg of a.legs)leg.visible=landed&&!v.afloat
       }
       a.update?.(d,t,m.walk,!!v.air&&!tow,v.tool||0,!!v.driver,d>120)
-      a.fire?.(!!v.air&&!tow,t)
+      a.fire?.(!!v.air&&!tow,t,v.accent)
       if(v.air&&a.fire)sound.bed('jet','vehicles',.45,1.16,m.pos,120,true,v.id+'pack')
       if(a.wheels)for(const o of a.wheels)o.rotation.x-=dt*12*m.walk
       a.show?.(pos,1,true,0,0,t)
@@ -511,13 +515,8 @@ export async function createView(settings={},send,notify){
       const m=moving.get(p.id),d=m.pos.distanceTo(pos)
       if(d>480)continue
       const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p)}})
-      if(p.jet){
-        const pack=get('jet'+p.id,()=>{const root=group(scene);return {root,fire:burners(root,.36,.88,.45,.31,true)}})
-        pack.root.position.copy(m.pos);pack.root.rotation.set(-.16-.32*m.lean,p.yaw,0,'YXZ')
-        pack.fire(true,t)
-      }
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
-      a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7)
+      a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7,p.color,exhaustColour(p.color,p.flame))
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
     for(const p of state.pilots)if(p.jet&&!p.seat)sound.bed('jet','vehicles',.26,1.37,point(p),90,true,p.id)

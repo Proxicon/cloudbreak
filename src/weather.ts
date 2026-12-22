@@ -31,12 +31,12 @@ function cloudField(){
  return m
 }
 export function weather(scene:T.Scene,modern:boolean){
- const cover=uniform(1),map=cloudField(),clock=uniform(0),samples=uniform(16),light=uniform(new T.Color()),shade=uniform(new T.Color())
+ const cover=uniform(1),map=cloudField(),clock=uniform(0),drift=uniform(0),samples=uniform(16),light=uniform(new T.Color()),shade=uniform(new T.Color())
  const opt={side:T.BackSide,transparent:true,depthWrite:false,fog:false}
  const mat=modern?new MeshBasicNodeMaterial({...opt,depthTest:false}):new T.ShaderMaterial({...opt,
- uniforms:{field:{value:map},clock,samples,light,shade,cover},
+ uniforms:{field:{value:map},clock,drift,samples,light,shade,cover},
  vertexShader:`varying vec3 ray;void main(){vec4 w=modelMatrix*vec4(position,1.);ray=w.xyz-cameraPosition;gl_Position=projectionMatrix*viewMatrix*w;}`,
- fragmentShader:`uniform highp sampler3D field;uniform float clock,samples,cover;uniform vec3 light,shade;varying vec3 ray;uniform mat4 projectionMatrix;
+ fragmentShader:`uniform highp sampler3D field;uniform float clock,drift,samples,cover;uniform vec3 light,shade;varying vec3 ray;uniform mat4 projectionMatrix;
  void main(){
  vec3 dir=normalize(ray);float a=(165.-cameraPosition.y)/(dir.y+.00001),b=(354.-cameraPosition.y)/(dir.y+.00001);
  float start=max(0.,min(a,b)),end=min(5400.,max(a,b));if(end<=start)discard;
@@ -45,7 +45,7 @@ export function weather(scene:T.Scene,modern:boolean){
  for(int i=0;i<36;i++){
   if(float(i)>=samples||alpha>.995)break;
   float t=start+(float(i)+jitter)*stepSize;vec3 p=cameraPosition+dir*t;
-  vec2 v=texture(field,vec3((p.x+clock)/2550.,(p.y-165.)/189.,p.z/2550.)).rg;
+  vec2 v=texture(field,vec3((p.x+clock)/2550.,(p.y-165.)/189.,(p.z+drift)/2550.)).rg;
   float q=(1.-exp(-v.x*stepSize*.028))*(1.-alpha)*(1.-smoothstep(3000.,5400.,t));
   alpha+=q;lit+=q*v.y;
  }
@@ -64,7 +64,7 @@ export function weather(scene:T.Scene,modern:boolean){
   const jitter=screenCoordinate.xy.dot(vec2(.06711056,.00583715)).fract().mul(52.9829189).fract()
   Loop({start:0,end:samples.toInt(),type:'int',condition:'<'},({i})=>{
    const t=start.add(i.toFloat().add(jitter).mul(step)),p=cameraPosition.add(dir.mul(t))
-   const v=texture3D(map,vec3(p.x.add(clock).div(2550),p.y.sub(165).div(189),p.z.div(2550))).level(float(0))
+   const v=texture3D(map,vec3(p.x.add(clock).div(2550),p.y.sub(165).div(189),p.z.add(drift).div(2550))).level(float(0))
    const q=v.x.mul(step).mul(-.028).exp().oneMinus().mul(alpha.oneMinus()).mul(t.smoothstep(3000,5400).oneMinus()).toVar()
    lit.addAssign(q.mul(v.y));alpha.addAssign(q)
   })
@@ -73,9 +73,10 @@ export function weather(scene:T.Scene,modern:boolean){
  const cloud=new T.Mesh(new T.BoxGeometry(2,2,2),mat)
  cloud.name='Cloudbank • 165–354 m';cloud.renderOrder=3;cloud.frustumCulled=false;scene.add(cloud)
  return (camera:T.Camera,dt:number,hour:number,steps:number)=>{
-  cover.value=1-T.MathUtils.smoothstep(camera.position.y,472,600);cloud.visible=cover.value>0;cloud.position.copy(camera.position);clock.value+=dt*3.3;samples.value=steps
+  const air=scene.userData.atmosphere
+  cover.value=(.33+.67*Math.min(1,(air?.cover??.42)*1.9))*(1-T.MathUtils.smoothstep(camera.position.y,472,600));cloud.visible=cover.value>0;cloud.position.copy(camera.position);clock.value=air?.x??clock.value+dt*3.3;drift.value=air?.z??0;samples.value=steps
   const sun=Math.sin((hour-6)*Math.PI/12),day=clamp((sun+.18)*2.4,.07,1)
-  light.value.set(0xffbd89).lerp(new T.Color(0xfffaf0),clamp(sun*2,0,1)).multiplyScalar(day*1.1)
+  light.value.set(0xffbd89).lerp(new T.Color(air?.tint??0xfffaf0),clamp(sun*2,0,1)).multiplyScalar(day*1.1)
   shade.value.set(0x677995).multiplyScalar(day)
  }
 }

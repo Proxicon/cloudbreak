@@ -5,7 +5,7 @@ import * as T from 'three'
 registerHooks({
  resolve(s,ctx,next){
    if(s==='three')return next(s,{...ctx,parentURL:import.meta.url})
-   if(ctx.parentURL?.endsWith('.ts')&&s.startsWith('.')&&!s.endsWith('.ts'))s+='.ts'
+   if(ctx.parentURL?.endsWith('.ts')&&s.startsWith('.')&&!/\.[jt]s$/.test(s))s+='.ts'
    return next(s,ctx)
  },
  load(url,ctx,next){

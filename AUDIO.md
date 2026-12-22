@@ -88,3 +88,7 @@ Planet wind scales the existing environment wind loop. Free fall adds a speed-dr
 Cross-planet Kestrel recall uses a positional **rift** on the departure world and **arrive** on the destination. One event per end plays in the vehicles group. Hover follows the descent, landing marks contact and the owner's scan confirms boarding range or the remaining walk.
 
 Family weapon feedback starts the existing combat voice at the local muzzle or bomb rack when input is sent. The server echoes the shooter and input sequence. A matching echo takes over the preview without a second launch sound. Nearby listeners hear the confirmed event. Falling ordnance, impacts, steam and explosions remain tied to server events. Repeat the two-pilot check in MULTIPLAYER.md with sound enabled and with combat muted.
+
+## Planet effects
+
+The suit pilot light and colour selector have no sustained sound. Jet ignition, flight load, lift, descent and cutoff follow the existing positional jet, hover and fortress loops. Contact and landing retain their movement cues. Inferno uses the existing fire bed for pools, spill and ash. Its local visual simulation adds no independent voices. The planet wind, grass and bird poses retain the existing environment and wildlife mix. No second upstream sound engine runs.

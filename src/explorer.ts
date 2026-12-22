@@ -1,9 +1,11 @@
+import {backpack} from './burner'
 import * as T from 'three'
 import {piece,group} from './models'
 import {Ti,Au,carbon,nickel,joint,windowBlue,line,panel,ring,oval,batch,layer} from './forge'
 const V=T.Vector3
 export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:number}){
- const paint=pilot?Number.parseInt(pilot.color.slice(1),16):Ti
+ // Reserve a paint slot so changing a suit never recolours shared fittings.
+ const paint=pilot?0x0102fe:Ti
  const body=group(scene),suit=group(body),head=group(suit)
  body.name='Scout • explorer'
  const white=paint,black=joint,orange=Au,blue=nickel,
@@ -75,12 +77,27 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
  const parts:T.Object3D[]=[],copies:T.Object3D[]=[]
  body.traverse(o=>{parts.push(o);o.castShadow=true})
  mirror.traverse(o=>{copies.push(o);if(o instanceof T.Mesh){o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.79;o.material.depthWrite=false;o.material.color.multiplyScalar(.56);o.renderOrder=2}})
+ const painted:T.Color[]=[],reflections:T.Color[]=[]
+ if(pilot)parts.forEach((o,i)=>{
+  if(!(o instanceof T.Mesh)||o.material.color.getHex()!==paint)return
+  o.material=o.material.clone()
+  painted.push(o.material.color)
+  reflections.push((copies[i] as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>).material.color)
+ })
+ const jets=pilot?backpack(suit):undefined
+ let current=''
  const up=new V(0,1,0),axis=new V()
  let clock=0
- return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false)=>{
+ return (dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame')=>{
   body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot;mirror.visible=false
   if(!onFoot&&!atv)return
   clock+=dt
+  if(color&&color!==current){
+   current=color
+   for(const c of painted)c.set(color)
+   for(const c of reflections)c.set(color).multiplyScalar(.56)
+  }
+  jets?.(dt,clock,flight,!swim&&!fall&&!atv&&(flight||!low),accent)
   body.position.copy(atv?atv.position:p);body.rotation.y=atv?atv.rotation.y:yaw+Math.PI
   if(onFoot&&!atv){
    // The swimmer's spine tilts forward. Keep the collar behind the eye

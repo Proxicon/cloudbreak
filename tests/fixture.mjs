@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
 import * as T from 'three'
 for(const file of fs.readdirSync('src').filter(f=>f.endsWith('.ts'))){
- let s=fs.readFileSync('src/'+file,'utf8').replace(/from '\.\/([^']+)'/g,"from './qa-$1.mjs'").replace("import './style.css';",'')
+ let s=fs.readFileSync('src/'+file,'utf8').replace(/from '\.\/([^']+)'/g,(_,name)=>name.endsWith('.js')?"from '../src/"+name+"'":"from './qa-"+name+".mjs'").replace("import './style.css';",'')
  if(file==='main.ts')s=s.replace('await getRenderer()','globalThis.mock').replace(/const saves=await createSaves.*\n/,'const saves={load:async()=>null,save:async()=>true};\n').replace('const dev = {','const dev = {drive,dismount,vehicles,fortressObj:fortress, effects, valley,fordRun,navigation,').replace('startGame().catch','await startGame().catch')
  fs.writeFileSync('tests/qa-'+file.replace('.ts','.mjs'),stripTypeScriptTypes(s,{mode:'transform'}))
 }

@@ -1,20 +1,17 @@
+import {burner} from './burner'
 import * as T from 'three'
 import {piece} from './models'
 import {biome,clamp,hash} from './terrain-data'
 import type {createWorld} from './world'
 const V=T.Vector3
 export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof createWorld>,hull=ship){
- const nozzle=new T.CylinderGeometry(.75,.87,.62,28),cone=new T.ConeGeometry(1,1,14)
- const jets:Array<{pos:T.Vector3,dir:T.Vector3,core:T.Mesh,shell:T.Mesh}>=[]
+ const nozzle=new T.CylinderGeometry(.75,.87,.62,28)
+ const jets:Array<{rear:boolean,fire:ReturnType<typeof burner>}>=[]
  for(const s of [-1,1]){
   for(const [x,y,z] of [[3,1.47,-4.8],[3,1.47,4.8],[9,3.55,2],[6,4,7.6]]){
-   const rear=x===6,pos=new V(x*s,y,z),dir=new V(0,rear?0:-1,rear?1:0)
+   const rear=x===6,pos=new V(x*s,y,z)
    if(!rear)piece(hull,0x25334a,pos.x,y,z,1,1,1,nozzle)
-   const flame=(color:number,opacity:number)=>{
-    const m=new T.Mesh(cone,new T.MeshBasicMaterial({color,transparent:true,opacity,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}))
-    hull.add(m);m.rotation.x=rear?Math.PI/2:Math.PI;return m
-   }
-   jets.push({pos,dir,core:flame(0xc4ffff,.96),shell:flame(0x218cff,.64)})
+   jets.push({rear,fire:burner(hull,pos.x,rear?y:y-.29,z,rear)})
   }
  }
  const make=(geo:T.BufferGeometry,color:number,opacity:number,n:number)=>{
@@ -28,7 +25,7 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
  const add=(obj:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,l:number)=>{
   o.position.set(x,y,z);o.scale.set(w,h,l);o.updateMatrix();obj.setMatrixAt(obj.count++,o.matrix)
  }
- const tick=(dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number)=>{
+ const tick=(dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number,accent='methane')=>{
   clock+=dt
   const p=ship.position,ground=world.heightAt(p.x,p.z),level=world.water(p.x,p.z),alt=p.y-Math.max(level,ground)
   const dx=clamp((p.x-last.x)/Math.max(dt,.001),-150,150)
@@ -37,12 +34,10 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
   last.copy(p)
   power=T.MathUtils.damp(power,lifting?1.15:moving?.56+Math.abs(climb)*.005:0,9,dt)
   exhaust=T.MathUtils.damp(exhaust,moving?.14+Math.min(1,Math.abs(velocity)/110)+(boost?.7:0):0,7,dt)
-  jets.forEach(({pos,dir,core,shell},i)=>{
-   const rear=!!dir.z,q=rear?exhaust:power,len=q*(rear?7:3.6)*(1+.058*Math.sin(32*clock+i))
-   for(const m of [core,shell]){
-    const l=m===core?len*.71:len,r=(rear?1.42:.81)*(m===core?.67:1)*Math.min(1,q*3)
-    m.visible=l>.07;m.position.copy(pos).addScaledVector(dir,l*.5);m.scale.set(r,l,r)
-   }
+  jets.forEach(({rear,fire},i)=>{
+   const q=rear?exhaust:power
+   const kind=!rear?'hall':alt>1700?'vacuum':boost?'afterburner':'methalox'
+   fire(kind,clock+i,(rear?1.32:.74)*Math.min(1,q*3),q*(rear?7:3.6),accent)
   })
   for(const obj of [dust,stones,waves])obj.count=0
   const pressure=power*clamp(1-alt/32,0,1)
@@ -100,6 +95,7 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
   for(const obj of [dust,stones,waves]){obj.visible=obj.count>0;obj.instanceMatrix.needsUpdate=true}
  }
  return Object.assign(tick,{hide(){
+   for(const port of jets)port.fire('hall',0,0,0)
    for(const obj of [dust,stones,waves])obj.visible=false
  }})
 }

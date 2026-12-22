@@ -1,9 +1,7 @@
 // Periodic materials for the landscape. R stores mineral height, GB its
 // derivatives and A stores the thin walls between neighbouring foam cells.
 // Generate once per device. No map downloads or allocations in the render loop.
-export function reliefMap(device){
- const N=512, h=new Float32Array(N*N), rgba=new Uint8Array(N*N*4)
- const mask=N-1, idx=(x,y)=>(x&mask)+N*(y&mask)
+function minerals(){
  function rand(x,y,s){
    let z=Math.imul(x,12582917)^Math.imul(y,8388617)^Math.imul(s,13527863)
    z=Math.imul(z^(z>>>16),0x45d9f3b)
@@ -28,6 +26,33 @@ export function reliefMap(device){
    }
    return Math.sqrt(next)-Math.sqrt(d)
  }
+ return {rand,field,seam}
+}
+
+// The same warped fracture field, with luminous cracks and nearly cold
+// crust. Generate lazily only for an Inferno visit.
+export function crust(N){
+ const {field,seam}=minerals(),data=new Uint8Array(N*N*4)
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  const u=x/N,v=y/N
+  const a=u+.058*field(u,v,8,2)+.011*field(u,v,32,4)
+  const b=v+.047*field(u,v,8,3)+.016*field(u,v,32,5)
+  const fine=field(a,b,64,6),inner=field(a,b,8,7)
+  const h=Math.max(0,seam(a,b,8)-.032*fine)
+  const heat=Math.min(1,.018+.031*fine+Math.exp(-h*(3+16*inner)))
+  const i=(x+y*N)*4
+  data[i]=255*heat
+  data[i+1]=255*heat*heat
+  data[i+2]=255*heat**3
+  data[i+3]=255
+ }
+ return data
+}
+
+export function reliefMap(device){
+ const {rand,field,seam}=minerals()
+ const N=512, h=new Float32Array(N*N), rgba=new Uint8Array(N*N*4)
+ const mask=N-1, idx=(x,y)=>(x&mask)+N*(y&mask)
  const byte=n=>Math.max(0,Math.min(255,Math.round(n*255)))
  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
    const u=x/N,v=y/N,i=idx(x,y)

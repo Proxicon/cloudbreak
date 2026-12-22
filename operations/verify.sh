@@ -6,6 +6,7 @@ node tests/flow.mjs
 node tests/field.mjs
 node tests/watery-breach.mjs
 node tests/transfer74.mjs
+node --test tests/planet-effects.test.mjs
 pnpm run test:family
 # The Woodpecker container owns the loopback namespace and its child processes.
 node runtime/server.mjs &

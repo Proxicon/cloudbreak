@@ -24,6 +24,18 @@ This is the playable Gelatin edition of Cloudbreak, a browser sandbox with a des
 - Gelatin uses the WateryJS Open Sea spectrum, transform and surface shader. Check the shoreline, breaking crests, deck and flight views and Frostfall calving in motion. Avoid repeated stripes, disconnected foam or floating ice meshes. Keep the vendored source pinned under `vendor/wateryjs/`. Record upstream revisions and any changes in `THIRD-PARTY-NOTICES.txt`, preserve licenses under `public/` and keep the lockfile in sync with the engine.
 - Aim for 40–60 FPS. Profile in real scenes. Lower distant rendering costs first and check for worker stalls and GPU allocations. Preserve player graphics choices, gameplay timing and sound.
 
+## Planet effects and upstream sources
+
+Cloudbreak uses small, pinned MIT source subsets. Consult the upstream README and source at the revision in THIRD-PARTY-NOTICES.txt. Refresh the imported files and their relative imports together, retain each LICENSE under vendor and public, and keep game adapters separate. No demo pages, extra renderer, runtime downloads or asset packs are needed.
+
+- [FireyJS](https://github.com/maxliebscher/FireyJS) supplies the palettes, propulsion presets, balloon valve and basalt thermal response. See vendor/fireyjs, src/ignition.js, src/burner.ts and src/magma.ts. Keep exhaust in local nozzle coordinates. Validate colour changes per pilot on the server. Match the active driver first and use the owner when unoccupied. Thermal flow is a local visual effect on Inferno. Keep it separate from swim, damage and persistent flood data.
+- [GeoloJS](https://github.com/maxliebscher/GeoloJS) provides lithologies, sediment, grain and seeded streams for the exposed sections in src/caverns.ts. Keep original coordinates shared across section boundaries. Run node tests/field.mjs for hit and lip alignment.
+- [AllWeatherJS](https://github.com/maxliebscher/AllWeatherJS) drives cloud cover, fog and drift from src/climate.ts. Keep the planet clock and wind controls authoritative. Check src/weather.ts and the frame uniforms in src/gelatin.js and src/meridian.wgsl together.
+- [WeedsJS](https://github.com/maxliebscher/WeedsJS) supplies grass ribbon attributes, index ranges and meadow profiles. Bake a shared tuft in src/growth.ts. Preserve clearing masks, wind and instancing in src/world.ts.
+- [animaJS](https://github.com/maxliebscher/animaJS) provides sampled swallow flight tracks for the existing birds. Bake shared wing poses in src/growth.ts and keep the flock and sound positions together.
+
+Run node --test tests/planet-effects.test.mjs alongside the family suite. Check idle and active flames, pilot colour replication, planetary transitions, open and sealed lava passages and both rendering paths.
+
 ## Private installs
 
 These rules apply to every new feature. Preserve the private family playground, its browser origin and preferences, and the original 5.2 option where installed. Use disposable browser profiles and read-only inputs for replays. The optional `public/classic/` archive and its WAVs stay local. A clean build hides the old player button.

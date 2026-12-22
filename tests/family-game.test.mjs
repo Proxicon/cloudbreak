@@ -20,6 +20,25 @@ function setup(n=3,atDeck=false){
   function step(n){for(let i=0;i<n;i++)game.step()}
   return {game,pilots,ship,step,act}
 }
+
+test('suit and exhaust are independent, replicated and saved per pilot',()=>{
+  const {game,act,ship,pilots:[p,observer]}=setup(2)
+  const tint=()=>game.frame(observer.id).fleet.find(v=>v.id===ship.id).accent
+  act(p,'appearance',{color:'#ffcc00',flame:'auto'})
+  assert.equal(tint(),'sodium')
+  act(p,'appearance',{color:'#ffcc00',flame:'gas'})
+  const seen=game.frame(observer.id).pilots.find(q=>q.id===p.id)
+  assert.equal(seen.color,'#ffcc00')
+  assert.equal(seen.flame,'gas')
+  assert.equal(tint(),'gas')
+  assert.equal(observer.color,'#73dacf')
+  assert.throws(()=>act(p,'appearance',{color:'#112233',flame:'constructor'}),/engine colour/)
+  assert.throws(()=>act(p,'appearance',{color:'blue',flame:'gas'}),/suit colour/)
+  const loaded=new Game(structuredClone(game.snapshot()))
+  assert.equal(loaded.s.players[p.id].flame,'gas')
+  assert.equal(loaded.s.players[p.id].color,'#ffcc00')
+})
+
 test('one permanent world, explicit creation, fail closed, profile and recovery',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'cloudbreak-save-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))

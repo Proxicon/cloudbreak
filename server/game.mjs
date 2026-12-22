@@ -1,3 +1,4 @@
+import {exhaustColour,flameNames} from '../src/ignition.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
 import {clearPath,landingFloor} from './clearance.mjs'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
@@ -369,6 +370,13 @@ export class Game {
       a.held=m.op==='hold'
       if(a.held&&v?.driver===id)hover(v)
       return false
+    }
+    if(m.op==='appearance'){
+      check(typeof m.color==='string'&&/^#[0-9a-f]{6}$/i.test(m.color),'Invalid suit colour')
+      check(m.flame==='auto'||flameNames.includes(m.flame),'Invalid engine colour')
+      p.color=m.color
+      p.flame=m.flame
+      return true
     }
     if(m.op==='sky'){
       check(m.planet===p.planet,'Planet changed')
@@ -815,11 +823,14 @@ export class Game {
   frame(id){
     const p=this.s.players[id],here=q=>q.planet===p.planet
     return {tick:this.s.tick,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
-      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,jet:q.jet,swim:q.swim,vy:q.vy}),
+      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,jet:q.jet,swim:q.swim,vy:q.vy}),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,
-      pickup:this.active.get(id).pickup,boardable:p.seat?[]:this.boarding(p),fleet:values(this.s.fleet).filter(here),items:this.items(p.planet),gallery:this.s.gallery,
+      pickup:this.active.get(id).pickup,boardable:p.seat?[]:this.boarding(p),fleet:values(this.s.fleet).filter(here).map(v=>{
+        const pilot=this.s.players[v.driver]??this.s.players[v.owner]
+        return pilot?{...v,accent:exhaustColour(pilot.color,pilot.flame)}:v
+      }),items:this.items(p.planet),gallery:this.s.gallery,
       shuttle:canRide(this.s.fleet.meridian,p),quad:!!behind(this,p,this.s.fleet[id+'-Kestrel']),
       dam:damAccess(p,this.s.fleet[p.seat],this.world(p.planet)),ramp:rampStation(this,p),
       burns:this.s.planets[p.planet].burns?.filter(r=>r.until>this.s.tick),

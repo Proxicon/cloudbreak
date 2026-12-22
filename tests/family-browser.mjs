@@ -12,7 +12,7 @@ const db=store(dir,{admin:await pinHash(password),world:firstWorld()});db.close(
 const server=await run(dir,port,origin,{dist})
 let browser
 const errors=[],pages=[]
-const updates=new Map(),salvos=new Map()
+const updates=new Map(),salvos=new Map(),otherSuit=new Map()
 async function received(page,check,label){
   const end=Date.now()+(process.env.CI?90000:15000)
   while(Date.now()<end){
@@ -58,6 +58,7 @@ try{
         const f=JSON.parse(payload)
         if(f.error)console.log('Rejected action',f.error)
         if(f.map)updates.set(page,f.map)
+        if(f.pilots)otherSuit.set(page,f.pilots.find(q=>q.name!==name))
         const pair=f.bombs?.filter(b=>b.family==='wingorb'&&b.source==='Kestrel')
         if(pair?.length===2)salvos.set(page,pair.map(b=>b.id))
       })
@@ -100,6 +101,12 @@ try{
   }
   if(!process.env.CI){
     const pilot=Object.values(server.game.s.players)[0]
+    await a.click('#preferences')
+    await a.locator('#suit-colour').fill('#ffdc34')
+    await a.selectOption('#flame','gas')
+    await until(()=>otherSuit.get(b)?.color==='#ffdc34'&&otherSuit.get(b)?.flame==='gas')
+    await snapshot(a,'appearance')
+    await a.click('#done')
     await a.keyboard.press('Tab')
     await a.locator('#options button').filter({hasText:'Recall'}).hover()
     await snapshot(a,'recall')

@@ -1,3 +1,4 @@
+import {burner} from './burner'
 import * as T from 'three'
 import {Au,Ti,carbon,joint,nickel,ice,windowBlue,panel,part,batch,layer,ring,sides} from './forge'
 import type {createFortress} from './fortress'
@@ -66,7 +67,7 @@ export function liftHardware(scene:T.Scene,fort:Fort){
  line(aisle,47,0,-47)
  line(aisle,0,-aisle-1,0)
  batch(room)
- const flare=falloff()
+ const ports:Array<ReturnType<typeof burner>>=[]
  const engines=layer(fort.root,'Retractable fusion bells')
  const jets=layer(fort.root,'Booster exhaust')
  for(const k of sides)for(const z of [-22,12,43]){
@@ -75,14 +76,7 @@ export function liftHardware(scene:T.Scene,fort:Fort){
   part(engines,nickel,geo,x,0,z)
   for(const [r,y] of [[8.4,.8],[7.45,2.9],[5,7]])ring(engines,Au,x,y,z,r).rotation.x=Math.PI/2
   part(engines,joint,new T.CylinderGeometry(5,5,.6,32),x,4,z)
-  for(const [r,len,c] of [[6.9,34,0x3bc7ff],[5.2,27,0xff913e],[3.8,21,0xfff8d6]]){
-   const m=new T.Mesh(new T.ConeGeometry(r,len,32,4,true),new T.MeshBasicMaterial({color:c,blending:T.AdditiveBlending,transparent:true,depthWrite:false,opacity:r>6?.34:.83,side:T.DoubleSide}))
-   m.position.set(x,-len/2,z);m.rotation.x=Math.PI;jets.add(m)
-  }
-  for(let j=0;j<5;j++){
-   const plume=new T.Sprite(new T.SpriteMaterial({map:flare,color:j<2?0x55ceff:0xff9a50,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.67}))
-   plume.position.set(x,-5-j*6,z);plume.scale.set(27-j*2,33,1);jets.add(plume)
-  }
+  ports.push(burner(jets,x,0,z))
  }
  batch(engines)
  const wash=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:falloff(true),color:0xdee5ea,transparent:true,opacity:.68,depthWrite:false,side:T.DoubleSide}),144)
@@ -96,7 +90,7 @@ export function liftHardware(scene:T.Scene,fort:Fort){
  }
  const obj=new T.Object3D()
  let life=0
- return (camera:T.PerspectiveCamera,dt:number,time:number,power:number,visible:boolean,water:boolean,surface:number,landing?:ReturnType<typeof landingSite>)=>{
+ return (camera:T.PerspectiveCamera,dt:number,time:number,power:number,visible:boolean,water:boolean,surface:number,landing?:ReturnType<typeof landingSite>,accent='methane')=>{
   const p=fort.root.position
   life=T.MathUtils.damp(life,power,5,dt)
   // Fully retracted bells sit behind the armoured underside.
@@ -104,7 +98,7 @@ export function liftHardware(scene:T.Scene,fort:Fort){
   engines.position.y=1.9-life*8.1
   jets.position.y=engines.position.y
   jets.visible=life>.04
-  jets.scale.y=Math.max(.02,life*(1+.07*Math.sin(time*32)))
+  if(jets.visible)ports.forEach((fire,i)=>fire(p.y>1700?'vacuum':'methalox',time+i,7,life*36,accent))
   mark.visible=!!landing&&visible
   if(landing){
    mark.position.set(p.x,landing.top+1.6,p.z);mark.rotation.y=fort.root.rotation.y;hologram.color.setHex(colours[landing.kind])

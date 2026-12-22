@@ -1,3 +1,5 @@
+import {ribbons,grassProfiles} from '../vendor/weedsjs/blades.js'
+import {flightGuide} from '../vendor/animajs/bird-flight-tracks.js'
 import * as T from 'three'
 import {MeshStandardNodeMaterial} from 'three/webgpu'
 import {attribute,positionLocal,uniform,vec3} from 'three/tsl'
@@ -80,12 +82,44 @@ export function stone(){
  g.computeVertexNormals()
  return g
 }
-export function swallow(){
+// WeedsJS stores blade coordinates in a shader-local frame. Bake the seven
+// ribbons once, retaining Cloudbreak's instancing, wind and clearing masks.
+export function meadowTuft(){
+ const {position,shape,index,full}=ribbons()
+ const spec=grassProfiles.meadow
+ for(let i=0;i<position.count;i++){
+  const u=position.getY(i),k=shape.getZ(i),dx=shape.getX(i),dz=shape.getY(i)
+  const stalk=shape.getW(i)>0
+  const width=position.getX(i)*spec.width*(stalk?1.1+1.9*Math.sin(u**4*Math.PI):4*(1-u)+.08)
+  const reach=.045*k+u*u*(stalk?.11:.48)
+  const h=spec.height*(stalk?2.75:1.84+spec.heightVariation*Math.cos(8*k))
+  position.setXYZ(i,reach*dx+width*dz,u*h,reach*dz-width*dx)
+ }
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.BufferAttribute(position.array.slice(0,3*(Math.max(...index.array.slice(0,full))+1)),3))
+ g.setIndex(new T.BufferAttribute(index.array.slice(0,full),1))
+ g.computeVertexNormals()
+ return g
+}
+
+// Sample animaJS shoulder and wrist tracks once per pose. Distant birds
+// share the pose library so a wingbeat never re-uploads vertices.
+export function swallowFlight(){
+ const sample=flightGuide('swallow')
+ return Array.from({length:24},(_,i)=>swallow(sample(i*Math.PI/12)!))
+}
+function swallow(pose:Float64Array){
  const g=new T.BufferGeometry()
  const points:number[]=[]
  for(const k of [-1,1]){
-  points.push(0,.01,-.63,k*.18,.04,.16,0,.09,.61,0,.03,.24,k*.7,.12,-.39,k*1.49,.01,.04,
-   0,0,-.26,k*.7,.12,-.39,0,.03,.24,0,.06,.53,k*.34,.16,.91,k*.08,.01,.14)
+  const [lift,sweep,pitch,flex,fold,twist]=pose
+  const arm=new T.Vector3(k*.65,0,0).applyEuler(new T.Euler(pitch,k*sweep,k*lift,'ZXY'))
+  const tip=new T.Vector3(k*.82,0,0).applyEuler(new T.Euler(pitch+twist,k*(sweep+fold),k*(lift+flex),'ZXY')).add(arm)
+  const wrist=[arm.x,arm.y-.17*pitch,arm.z-.33],elbow=[arm.x,arm.y+.13*pitch,arm.z+.15]
+  points.push(0,.01,-.63,k*.18,.04,.16,0,.09,.61,
+   0,0,-.26,...wrist,0,.03,.24,0,.03,.24,...wrist,...elbow,
+   ...wrist,tip.x,tip.y,tip.z,...elbow,
+   0,.06,.53,k*.34,.16,.91,k*.08,.01,.14)
  }
  g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.computeVertexNormals()
  return g

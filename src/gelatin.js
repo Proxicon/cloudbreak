@@ -26,7 +26,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(140)
+  const frame=new Float32Array(148)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
@@ -182,6 +182,7 @@ export async function createCinema(){
     canvas.style.width=width+'px';canvas.style.height=height+'px'
     engine.resize(canvas.width,canvas.height)
   }
+  const cloudTint=new T.Color()
   let sun,eye,rotation
   const collect=o=>{
     if(o.isDirectionalLight&&o.userData.sun)sun=o
@@ -284,6 +285,12 @@ export async function createCinema(){
     frame[126]=api.depth??Math.max(0,.6-eye.y)
     frame[127]=scene.userData.hangar??0
     frame[139]=scene.userData.windTime??api.time
+    const air=scene.userData.atmosphere
+    frame[140]=air?.x??api.time*4
+    frame[141]=air?.z??0
+    frame[142]=air?.cover??.42
+    frame[143]=air?.fog??0
+    cloudTint.setHex(air?.tint??0xffffff).toArray(frame,144)
     const beam=scene.userData.subBeam
     if(beam?.on){
       frame.set(beam.origin.toArray(),132);frame[135]=1

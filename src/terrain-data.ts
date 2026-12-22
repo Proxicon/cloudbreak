@@ -285,7 +285,7 @@ export function terrainMesh(data: TerrainData, cx: number, cz: number, step: num
         f = 0.82 + hash(Math.round(x), Math.round(z), data.seed) * 0.16;
       const p = planet(data.seed);
       const c = p
-        ? surfaceColor(p, y)
+        ? surfaceColor(p,p===4&&y<16&&data.raw(x,z)>=16?16:y)
         : region==='Sunrise Coast' || region==='Beacon Reservoir'?surfaceColor(6,y): green
           ? [0.24 + t * 0.3, 0.34 + t * 0.17, 0.16 + t * 0.18]
           : region === 'Riverlands'
