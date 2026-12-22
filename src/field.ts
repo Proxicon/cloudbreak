@@ -126,6 +126,8 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
  const wake=disturbance(),delta=new T.Vector2(),m=new T.Matrix4()
  const leaf=new T.MeshStandardMaterial({vertexColors:true,roughness:.79,side:T.DoubleSide})
  const mineral=new T.MeshStandardMaterial({vertexColors:true,roughness:.89})
+ mineral.userData.surface=25
+ leaf.userData.surface=26
  const stats=scene.userData.fieldStats={tiles:0,stems:0,blades:0,rocks:0,flowers:0}
  const wash:{id:number,x:number,z:number,power:number}[]=[]
  let clock=0,refresh=0
@@ -134,7 +136,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   if(!mesh){
    const grass=blades(kind)||kind==='stubble'
    const geo=grass?swath(kind):specimen(kind)
-   mesh=new T.InstancedMesh(geo,stone(kind)?mineral:leaf,grass?3950:512)
+   mesh=new T.InstancedMesh(geo,stone(kind)?mineral:leaf,grass?3950:768)
    mesh.name='Habitat · '+kind;mesh.count=0;mesh.receiveShadow=true;mesh.frustumCulled=false
    pools.set(kind,mesh);scene.add(mesh)
   }
@@ -168,15 +170,31 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    const add=(kind:Kind,size:number,tint=white,Y=y,ox=0,oz=0)=>{
     stems.push({x:x+ox,y:Y,z:z+oz,kind,size,yaw,dx,dz,tint})
    }
+   // Keep companion roots inside the same 4 m clearing and on the
+   // supporting triangle. Reserve channels through the denser banks.
+   function cluster(kind:Species,n:number,scale:number,tint=white,afloat=false,offset=0){
+    for(let k=offset;k<n+offset;k++){
+     const ox=k?(rand(206+k)-.5)*1.86:0,oz=k?(rand(236+k)-.5)*1.86:0
+     const a=u+ox*.25,b=v+oz*.25
+     if(a<=0||b<=0||a>=1||b>=1||(a+b<=1)!==lower)continue
+     const floor=y+dx*ox+dz*oz
+     if(afloat&&top-floor<.085)continue
+     if(!afloat&&depth<=0&&floor<top-.03)continue
+     add(kind,scale*(.78+.43*rand(198+k)),tint,afloat?top+.073:floor,ox,oz)
+     stems.at(-1)!.yaw+=k*2.4
+    }
+   }
    if(depth>.05){
     if(!id&&home&&area==='Beacon Reservoir'&&depth<4.2&&amount<.56&&patch>.35&&Math.abs(z+2048)>170){
-     add(rand(41)<.36?'whiteWaterLily':'duckweed',1.55,white,top+.045)
-    }else if((id===6||!id&&(!home||z>shore(x)))&&depth>1.4&&depth<68&&Math.abs(x-42)>85&&amount<.39){
+     cluster(rand(41)<.58?'whiteWaterLily':'duckweed',3,1.85,white,true)
+    }else if((id===6||!id&&(!home||z>shore(x)))&&depth>1.4&&depth<68&&Math.abs(x-42)>85&&amount<.64){
      const group=patch>.58?colonies.coralGarden:patch<.34?colonies.reef:colonies.lagoon
      const [name,,,scale]=group[Math.floor(rand(23)*group.length)]
-     add(name as Species,(scale as number)*(2+rand(9)*1.6))
+     const tint=new T.Color(1.48,1.26,1.32)
+     cluster(name as Species,2,(scale as number)*(2.4+rand(9)*1.6),tint)
+     if(depth<34&&rand(26)<.62)cluster(rand(12)<.79?'turtleGrass':'redOgo',3,1.27,tint,false,3)
      }else if(home&&area==='Riverlands'&&depth<1.09&&amount<.83&&Math.abs(x-riverX(z))>21&&Math.abs(Math.sin(z/260))>.32)
-      add(rand(20)<.65?'reeds':'cattail',1.23)
+      cluster(rand(20)<.65?'reeds':'cattail',5,1.23)
     continue
    }
    if(id===4&&y<16)continue
@@ -190,7 +208,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    }
    if(barren||!id&&area==='Sunrise Coast'&&home&&y<2.8)continue
    if(home&&depth> -2.4&&amount<.72&&(area==='Beacon Reservoir'||area==='Riverlands'&&Math.abs(Math.sin(z/260))>.3)){
-    add(rand(55)<.17?'floweringRush':rand(32)>.57?'cattail':'reeds',.78+.45*rand(20))
+    cluster(rand(55)<.26?'floweringRush':rand(32)>.57?'cattail':'reeds',4,.78+.45*rand(20))
     continue
    }
    // Follow broad contours with two worn wheel lines and a flowering verge.
@@ -201,13 +219,13 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    const tint=new T.Color(1,1,1)
    if(id===3)tint.setRGB(.53,1.14,6.7)
    else if(id===5)tint.setRGB(.66,1.12,1.22)
-   else tint.setRGB(1+dry*2.45+patch*.32,1+.28*dry+.19*patch,.76+dry*.54)
+   else tint.setRGB(.59+dry*1.92+patch*.51,.76+.16*dry+.22*patch,.57+dry*.42)
+   tint.multiplyScalar(.73+.33*rand(54)+.23*patch)
    add(style,spec.height*growth,tint)
    if((shade>.61||id===5||id===3)&&amount<.11+.17*patch)add('woodFern',.7+.9*rand(82),tint)
-   else if(amount<(path<5?.91:.085+smooth(.29,.81,patch)*.39)&&style!=='lawn'&&dry<.94){
+   else if(amount<(path<5?.91:.14+smooth(.28,.76,patch)*.46)&&style!=='lawn'&&dry<.94){
     const name=flowers[Math.floor(rand(15)*3)]
-    add(name,growth*1.22,white)
-    if(rand(87)<.43)add(name,growth*.97,white,y+.23*dx-.17*dz,.23,-.17)
+    cluster(name,path<5?5:3,growth*1.38)
    }
   }
   // Include tall reeds, bent tips and floating leaves above the bed.
@@ -273,7 +291,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     const dx=grass?p.dx:0,dz=grass?p.dz:0
     let vx=0,vz=0
     if(!rigid(kind)){
-     const marine=!grass&&(id===6||!id&&y<0)&&!['cattail','reeds','floweringRush'].includes(kind)
+     const marine=!grass&&(id===6||!id)&&y<0&&!['cattail','reeds','floweringRush'].includes(kind)
      const wave=Math.sin(x*.27+z*.135-clock*(marine?.77:2.35))
      const bend=(.13+.09*wave+.046*Math.sin(z*.94-clock*3.2))*(1+flow.gust)
      if(marine){vx=.24*wave;vz=.12}

@@ -108,6 +108,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   }
   grade(leafGeo,'#8d8994','#f3ffbd');
   leafMat.vertexColors=rockMat.vertexColors=true;
+  rockMat.userData.surface=25
   const dummy=new THREE.Object3D();
   const horizonGeometry=new THREE.PlaneGeometry(6144,6144,192,192);horizonGeometry.rotateX(-Math.PI/2);
   // Streaming removes triangles from the draw list. Compute lighting on the

@@ -16,14 +16,41 @@ function cloudField(){
    f+=lattice[((ix+i)&mask)+128*((iz+k)&mask)+16384*((iy+j)&31)]*(i?u:1-u)*(j?v:1-v)*(k?w:1-w)
   return f
  }
+ // Grow clusters of overlapping lobes. A gently sloping base and towers
+ // at different heights let a pilot recognise the same bank from either side.
+ const domes=new Float32Array(n*n*h)
+ function dome(u:number,v:number,d:number,w:number,bottom:number,top:number){
+  const centre=(top+bottom)/2,ry=(top-bottom)/2
+  for(let z=Math.floor(v-w);z<=v+w;z++)for(let x=Math.floor(u-d);x<=u+d;x++){
+   const r=1-((x-u)/d)**2-((z-v)/w)**2
+   if(r<=0)continue
+   for(let y=Math.max(1,Math.floor(bottom));y<Math.min(h-1,top);y++){
+    const j=(x&127)+n*(y+h*(z&127))
+    domes[j]=Math.max(domes[j],r-((y-centre)/ry)**2)
+   }
+  }
+ }
+ for(let i=0;i<64;i++){
+  const u=hash(i,71,413)*n,v=hash(i,13,826)*n
+  const span=4+hash(i,44,673)*7,base=1.5+6*hash(i,95,346)
+  for(let j=0;j<9;j++){
+   const r=span*(.21+.55*hash(i,j,873)),lift=6+17*hash(i,j,39)
+   dome(u+span*(hash(i,j,782)-.5)*2,v+span*(hash(i,j,349)-.5)*1.38,r,r*.86,base,base+lift)
+  }
+ }
  for(let z=0;z<n;z++)for(let x=0;x<n;x++){
   let shadow=0
   for(let y=h-1;y>=0;y--){
    let f=0
    for(let r=4;r<=64;r*=2)f+=noise(x*r/n,1+y*r/320,z*r/n,r)*Math.pow(4/r,.77)
    const i=4*(x+n*(y+h*z)),t=y/31
-   const d=clamp((f-1.11-Math.abs(t-.44)**2*2.3)*3,0,1)*clamp(Math.min(t,1-t)*10,0,1)
-   a[i]=d*255;a[i+1]=255*Math.exp(-shadow*.25);a[i+3]=255;shadow+=d
+   const shape=domes[i>>2],fray=noise(x*.5,y*.35,z*.5,64)-.5
+   const d=clamp(shape*1.8+.48*(f-1.24)+.41*fray-.16,0,1)*clamp(Math.min(t,1-t)*10,0,1)
+   a[i]=d*255
+   a[i+1]=255*clamp(Math.exp(-shadow*.182)*.87+.13*(1-shape),0,1)
+   a[i+2]=255*clamp(.5+fray*.85+.3*(f-1.14),0,1)
+   a[i+3]=255
+   shadow+=d
   }
  }
  const m=new T.Data3DTexture(a,n,h,n)
@@ -49,9 +76,9 @@ export function weather(scene:T.Scene,modern:boolean){
  for(int i=0;i<36;i++){
   if(float(i)>=samples||alpha>.995)break;
   float t=start+(float(i)+jitter)*stepSize;vec3 p=cameraPosition+dir*t;
-  vec2 v=texture(field,vec3((p.x+clock)/2550.,(p.y-165.)/189.,(p.z+drift)/2550.)).rg;
   float h=(p.y-165.)/189.;
-  float q=(1.-exp(-(v.x+storm*h*(1.-h)*1.38)*stepSize*.028))*(1.-alpha)*(1.-smoothstep(.57*reach,reach,t));
+  vec3 v=texture(field,vec3((p.x+clock+sin(clock*.02)*h*20.)/2550.,h,(p.z+drift)/2550.)).rgb;
+  float q=(1.-exp(-(v.x+storm*h*(1.-h)*(.28+1.43*v.b))*stepSize*.028))*(1.-alpha)*(1.-smoothstep(.57*reach,reach,t));
   alpha+=q;lit+=q*v.y*(1.-storm*(1.-h)*.81);
  }
  vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*dir*max(start,4.),1.);
@@ -72,9 +99,9 @@ export function weather(scene:T.Scene,modern:boolean){
   const jitter=screenCoordinate.xy.dot(vec2(.06711056,.00583715)).fract().mul(52.9829189).fract()
   Loop({start:0,end:samples.toInt(),type:'int',condition:'<'},({i})=>{
    const t=start.add(i.toFloat().add(jitter).mul(step)),p=cameraPosition.add(dir.mul(t))
-   const v=texture3D(map,vec3(p.x.add(clock).div(2550),p.y.sub(165).div(189),p.z.add(drift).div(2550))).level(float(0))
    const h=p.y.sub(165).div(189)
-   const q=v.x.add(storm.mul(h).mul(h.oneMinus()).mul(1.38)).mul(step).mul(-.028).exp().oneMinus().mul(alpha.oneMinus()).mul(t.div(reach).smoothstep(.57,1).oneMinus()).toVar()
+   const v=texture3D(map,vec3(p.x.add(clock.add(clock.mul(.02).sin().mul(h).mul(20))).div(2550),h,p.z.add(drift).div(2550))).level(float(0))
+   const q=v.x.add(storm.mul(h).mul(h.oneMinus()).mul(v.b.mul(1.43).add(.28))).mul(step).mul(-.028).exp().oneMinus().mul(alpha.oneMinus()).mul(t.div(reach).smoothstep(.57,1).oneMinus()).toVar()
    lit.addAssign(q.mul(v.y).mul(storm.mul(h.oneMinus()).mul(.81).oneMinus()));alpha.addAssign(q)
   })
   return vec4(mix(shade,light,lit.div(alpha.max(.001))),alpha.mul(cover.mul(storm.add(1)).min(1)))

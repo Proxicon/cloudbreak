@@ -273,12 +273,14 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     let pos=origin+dir*t;
     let h=(pos.y-165.)/189.;
     let xz=(pos.xz+wind)/2550.;
-    let v=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x,h,xz.y),0.).rg;
-    let detail=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x*2.73,.23+h*.52,xz.y*2.73),0.).r;
-    let mass=max(0.,v.x*(.68+.72*detail)+storm*(h*(1.-h)*(.44+detail*1.36)-.047));
+    let v=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x,h,xz.y),0.).rgb;
+    let billow=xz*2.73+wind*.00024;
+    let detail=textureSampleLevel(clouds3d,swellSampler,vec3f(billow.x,.19+h*.64,billow.y),0.).b;
+    let mass=max(0.,v.x*(.76+.8*detail)+storm*(h*(1.-h)*(.18+v.b+detail*.87)-.065));
     rainShade+=storm*mass/samples;
     let opacity=(1.-exp(-mass*stepSize*.029))*(1.-alpha)*(1.-smoothstep(reach*.57,reach,t));
-    lit+=opacity*v.y*(1.-storm*(1.-h)*.92)*(.86+.14*detail);
+    let glint=(1.-v.x)*smoothstep(.43,.81,detail);
+    lit+=opacity*(v.y*(.62+.64*detail)+glint*.28)*(1.-storm*(1.-h)*.92);
     alpha+=opacity;
   }
   let day=f.sun.w+.055;
@@ -287,7 +289,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   let top=mix(vec3f(1.74,1.86,2.),vec3f(2.7,1.13,.45),dusk)*f.cloudTint.rgb;
   let base=mix(vec3f(.20,.30,.48),vec3f(.12,.09,.21),dusk)*(1.-.65*storm);
   let light=lit/max(alpha,.001);
-  let colour=mix(base,top,clamp(light*(.94+edge*.55),0.,1.))*day*(1.-min(.43,rainShade*.82))+f.weather.z*.85;
+  let rim=dusk*smoothstep(-.08,.1,f.sun.y)*(1.-smoothstep(.72,.99,alpha));
+  let colour=mix(base,top,clamp(light*(.94+edge*.55),0.,1.))*day*(1.-min(.43,rainShade*.82))
+    +vec3f(1.6,.43,.094)*rim*(.18+edge)+f.weather.z*.85;
   return vec4f(colour,alpha*(.33+.67*coverage)*(1.-smoothstep(3250.,5750.,origin.y)));
 }
 @fragment fn fs_main(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
@@ -333,7 +337,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let volume=textureSampleLevel(clouds3d,swellSampler,vec3f(uv.x,.43,uv.y),0.);
       lit*=1.-.48*storm-.19*volume.r;
     }
-    if(kind==1.||kind==7.||kind==11.||kind==12.){
+    if(kind==1.||kind==7.||kind==11.||kind==12.||kind==25.||kind==26.){
       let wet=f.weather.w*(1.-smoothstep(320.,1280.,dist));
       base*=1.-wet*.26;
       rough=mix(rough,.31,wet);
@@ -729,11 +733,21 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       rough=.73;
     }
 
+    if(kind==25.){
+      let uv=(p.xz+vec2f(p.y*.56,p.y*.83));
+      let grain=relief(uv*.35,log2(max(1.,dist*.17)));
+      let chip=relief(uv*1.15,log2(max(1.,dist*.45)));
+      let stratum=abs(fract(p.y*2.7+p.x*.29+grain.r*.85+chip.r*.29)-.5);
+      let veins=.64+.36*smoothstep(.008,.065,stratum);
+      base*=veins*(.28+grain.r*.8+chip.r*.62);
+      n=normalize(n+vec3f(grain.g-.5,chip.b-.5,grain.b-.5)*.65);
+    }
     let diffuse=max(.0,dot(n,l));
     let amb=mix(vec3f(.107,.093,.088),vec3f(.32,.429,.57),.5+.5*n.y);
     let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));
     let refl=mix(vec3f(.036),base,metallic);
     rgb=base*(.042+amb*day+sun*diffuse*lit)*(1.-metallic*.56)+refl*(shine*sun*lit*(2.8-rough*2.)+metallic*air(reflect(-eye,n))*.52)+base*v.mat.w;
+    if(kind==26.&&f.flags.z>0.){rgb+=base*vec3f(1.1,.63,.58)*day;}
     // Diffuse wash from the carrier's luminous overhead panels.
     rgb+=base*vec3f(.91,1.12,1.29)*f.lens.w*(.72+.28*n.y);
     if(kind==20.){

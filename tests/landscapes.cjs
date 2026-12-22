@@ -23,7 +23,8 @@ fs.mkdirSync(out,{recursive:true})
    await page.waitForTimeout(process.env.MATRIX?540:1050)
    const s=await qa(()=>{
     const q=cloudbreakQA,s=q.state(),a=q.frames(true).sort((a,b)=>a-b)
-    return {mode:s.pacing.graphics,quality:s.quality,backend:s.backend,seed:s.seed,hour:s.hour,weather:q.weatherTime(),at:s.camera,scale:s.pixelRatio,fps:Math.round(1000*a.length/a.reduce((t,n)=>t+n,0)),p95:Math.round(a[Math.floor(.95*a.length)]),triangles:s.render.triangles,calls:s.render.drawCalls??s.render.calls,field:q.scene.userData.fieldStats,storm:q.scene.userData.atmosphere?.rain,drops:q.scene.getObjectByName('Rain')?.count,planet:q.trip.planet}
+    if(!a.length)throw Error("no rendered frames")
+    return {mode:s.pacing.graphics,quality:s.quality,backend:s.backend,seed:q.trip.planet?q.snapshot().expedition.visit?.seed:s.seed,hour:s.hour,weather:q.weatherTime(),at:s.camera,scale:s.pixelRatio,fps:Math.round(1000*a.length/a.reduce((t,n)=>t+n,0)),p95:Math.round(a[Math.floor(.95*a.length)]),triangles:s.render.triangles,calls:s.render.drawCalls??s.render.calls,field:q.scene.userData.fieldStats,storm:q.scene.userData.atmosphere?.rain,drops:q.scene.getObjectByName('Rain')?.count,planet:q.trip.planet}
    })
    console.log(name,JSON.stringify(s))
    assert.equal(s.quality,quality)
