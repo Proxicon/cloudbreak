@@ -340,6 +340,15 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const normals=shell.geometry.getAttribute('normal'),n=new T.Vector3()
     for(let i=0;i<normals.count;i++){
       n.fromBufferAttribute(normals,i)
+      // The weathered fringe is part of the actual wall, so removing the
+      // support also removes the colony without a separate decal or collider.
+      if((seed>=0||planet(seed)===5)&&Math.abs(n.y)<.83){
+        const x=points[3*i],y=points[3*i+1],z=points[3*i+2]
+        const depth=heights.get(x*640001+z)!-y
+        const cover=Math.max(0,Math.sin(x*.57+z*.29)+.66*Math.cos(y*.48+z*.75)-.29)
+        const weight=Math.min(.82,cover)*Math.max(0,1-depth/23)
+        if(weight>0)for(let j=0;j<3;j++)shades[i*3+j]=T.MathUtils.lerp(shades[i*3+j],[.042,.118,.017][j],weight)
+      }
       const phase=points[3*i+1]*.76+offset
       n.x+=.19*Math.sin(phase+points[3*i+2]*.68)
       n.z+=.19*Math.sin(phase+points[3*i]*.71)

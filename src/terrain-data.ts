@@ -242,6 +242,39 @@ export class TerrainData {
       }
   }
 }
+// A visual layer only. Never feed a new habitat back into raw(), since
+// legacy woodland contributes to the height of old saves.
+export function habitatAt(x:number,z:number,seed:number,y:number,region=biome(x,z)){
+  const id=planet(seed),R=radii[id],lon=x/R,lat=z/R
+  // Three sphere coordinates keep the climate continuous through both poles
+  // and the date line. Fine variation follows the same coordinates as the soil.
+  const ring=R*Math.cos(lat),u=ring*Math.sin(lon),v=R*Math.sin(lat),w=ring*Math.cos(lon)-R
+  const belt=noise((u+w*.61)/5560,(v-w*.34)/5560,seed+72)
+  const stand=noise((u-.57*w)/670,(v+w*.5)/670,seed+137)
+  const patch=noise((u+w*.37)/72,(v-w*.59)/72,seed+501)
+  const temperate=!id&&homeRegion(x,z)
+  const river=temperate?1-smooth(25,145,Math.abs(x-riverX(z))):0,woods=temperate?smooth(.38,.62,noise(x/550,z/550,718))*(1-river*.62):0
+  const wet=clamp(.03+.63*belt+.27*stand+.33*(patch-.5)-.001*y+(.36*river+(woods*.09+(id===5?.29:0))),0,1)
+  const dry=1-smooth(.19,.49,wet)
+  const shade=id===5?.74:Math.max(woods*.85,smooth(.52,.86,stand))
+  const style:'lawn'|'meadow'|'painterly'=wet<.23||patch>.6?'painterly':(stand<.105&&patch<.42||temperate&&Math.hypot(x,z)<550)?'lawn':'meadow'
+  return {patch,stand,belt,wet,dry,shade,style}
+}
+export function groundTint(x:number,z:number,seed:number,y:number,region:string,base:number[]){
+  const id=planet(seed)
+  if(!id&&homeRegion(x,z)&&(region==='Desert valley'||region==='Sunrise Coast'&&y<4||region==='Beacon Reservoir'&&y<22))return base
+  if(id===4&&y<16||id===6&&y<10||id===2&&y<2)return base
+  const {patch,belt,dry,shade}=habitatAt(x,z,seed,y,region)
+  const grain=.8+.28*patch+.16*belt
+  if(id===1||id===2||id===4)return [base[0]*grain,base[1]*(grain+.21*(belt-.5)),base[2]*(grain+.29*(patch-.5))]
+  const pale=.5*patch+.5*belt
+  if(id===3)return [.18+.19*pale,.08+.24*patch,.36+.24*belt]
+  const rut=!id&&region==='Grasslands'&&dry<.8&&y<43&&homeRegion(x,z)?Math.abs((z+33*Math.sin(x*.009)+144)%288)-144:99
+  const light=grain*(1-shade*.43)
+  if(Math.abs(rut)<3)return [.28*light,.18*light,.085*light]
+  return [(.064+.076*patch+.2*dry)*light,(.173+.127*pale+.025*dry)*light,(.037+.046*belt+.035*dry)*light]
+}
+
 export function surfaceColor(p: number, y: number) {
   const t = clamp(y / 120, 0, 1);
   if(p===6)return y< -100?[.06,.13,.25]:y< -28?[.11,.34,.38]:y< -4?[.38,.65,.52]:y<10?[.94,.74,.42]:[.13,.53,.29]
@@ -284,13 +317,14 @@ export function terrainMesh(data: TerrainData, cx: number, cz: number, step: num
       const t = clamp(y / 120, 0, 1),
         f = 0.82 + hash(Math.round(x), Math.round(z), data.seed) * 0.16;
       const p = planet(data.seed);
-      const c = p
+      const substrate = p
         ? surfaceColor(p,p===4&&y<16&&data.raw(x,z)>=16?16:y)
         : region==='Sunrise Coast' || region==='Beacon Reservoir'?surfaceColor(6,y): green
           ? [0.24 + t * 0.3, 0.34 + t * 0.17, 0.16 + t * 0.18]
           : region === 'Riverlands'
             ? [0.25, 0.3, 0.22]
             : [0.63 + t * 0.14, 0.4 + t * 0.19, 0.24 + t * 0.16];
+      const c=groundTint(x,z,data.seed,y,region,substrate)
       // Expose rock on slopes and charred earth where saved edits cut the surface.
       const rock = smooth(0.12, 0.64, 1 - 8 / length);
       const delta = data.edits[key(Math.floor(x / 128), Math.floor(z / 128))] ? data.raw(x, z) - y : 0;

@@ -1,4 +1,4 @@
-import {planet,surfaceColor,shore,type TerrainData} from './terrain-data'
+import {planet,surfaceColor,shore,groundTint,biome,type TerrainData} from './terrain-data'
 import {radii,homeRegion} from './globe'
 
 // Four by four roots per cube face. Adjacent faces agree exactly on the
@@ -27,7 +27,7 @@ export function patch(data:TerrainData,tile:number,n:number){
    const relief=Math.max(0,Math.min(1,y/240)),sand=Math.max(0,Math.min(1,1-y/26))
    const rgb=wet&&(id===2||!id&&Math.abs(z)>1.28*R)?[.62,.84,.94]:wet?[.008,.076+.104*Math.exp(y/52),.19+.13*Math.exp(y/46)]:
       id?surfaceColor(id,y):[.09+.24*relief+.16*sand,.27+.085*relief+.055*sand,.086+.14*relief+.04*sand]
-   colors.set(rgb,k)
+   colors.set(wet?rgb:groundTint(x,z,data.seed,y,biome(x,z),rgb),k)
  }
  // Fine edge vertices follow the chord of the retained coarse parent.
  const stride=n/24

@@ -32,7 +32,8 @@ export function distantCanopy(scene:T.Scene,modern:boolean) {
       const ridge=cz< -17&&cz> -35&&cx>5&&cx<18
       const grove=ridge||Math.abs(cz*128+64-shore(cx*128+64)+197)<510
       const spring=springs[cz*128+64> -2978?0:cz*128+64> -3608?1:2]
-      for(let i=0;i<(grove?78:20);i++){
+      let placed=0
+      for(let i=0;i<(grove?78:35);i++){
         // Use the same deterministic roots as the full size trees.
         const x=(cx+(grove?hash(i,cz,cx+2087):hash(i,cx,data.seed+cz)))*128
         const z=(cz+(grove?hash(cx,i,cz+767):hash(i+70,cz,data.seed+cx)))*128
@@ -43,8 +44,10 @@ export function distantCanopy(scene:T.Scene,modern:boolean) {
         const y=data.height(x,z)
         if(y<(ridge?23:grove?2.33:.7)||Math.abs(y-data.raw(x,z))>2)continue
         if(grove&&Math.abs(data.height(x+2,z)-y)+Math.abs(data.height(x,z-2)-y)>3.94)continue
+        if(!grove&&(Math.hypot(x,z)<290||placed++>=20))continue
         const v=hash(cx*128+i,cz,98),u=hash(cx,cz,i+924)
-        const h=grove?9+v*13:8+v*10,r=h*(grove?.47:.39)
+        const pine=!grove&&i%3!==0
+        const h=grove?9+v*13:(pine?12.5:11)*(.7+hash(i,82,data.seed)*.9),r=h*(pine?.295:.39)
         const start=pos.length/3
         function add(dx:number,dy:number,dz:number,shade:number){
           pos.push(x+dx,y+dy,z+dz)
@@ -52,15 +55,22 @@ export function distantCanopy(scene:T.Scene,modern:boolean) {
           roots.push(x,z);floor.push(grove?y:-y)
           colors.push((.027+.049*u)*shade,(.112+.094*u)*shade,(.055-.018*u)*shade)
         }
-        add(.16*r,h,.21*r,1.23)
-        add(0,-2,0,.23)
-        for(let j=0;j<5;j++){
-          const theta=j*1.25664+u*6.28
-          const size=r*(.75+.43*hash(i,j,cz))
-          add(size*Math.cos(theta),h*(.42+.18*hash(cx,i,j)),size*Math.sin(theta),.55+.29*hash(j,i,cz))
-          const m=start+2+j,n=start+2+(j+1)%5
-          indices.push(start,n,m,start+1,m,n)
+        // A shaded skirt and offset shoulders keep a crown rounded from
+        // overhead. Keep a dark trunk under the skirt instead of a second tip.
+        add(.09*r,h,.07*r,1.25)
+        add(0,.25*h,0,.28)
+        const slices=6
+        for(let j=0;j<slices;j++){
+          const theta=j*2*Math.PI/slices+u*6.28
+          const size=r*(.77+.36*hash(i,j,cz)),dx=size*Math.cos(theta),dz=size*Math.sin(theta)
+          const upper=pine?.46:.77
+          add(dx*upper,h*((pine?.67:.81)+.1*hash(cx,i,j)),dz*upper,.84+.32*hash(i,10,j))
+          add(dx,h*((pine?.31:.46)+.1*hash(i,21,j)),dz,.48+.29*hash(j,i,cz))
+          const m=start+2+j*2,n=start+2+(j+1)%slices*2
+          indices.push(start,n,m,m,n,n+1,m,n+1,m+1,start+1,m+1,n+1)
         }
+        add(-.11*r,-.16,0,.21);add(.11*r,-.16,0,.22);add(0,h*.48,.1*r,.27)
+        indices.push(start+14,start+15,start+16)
       }
     }
     if(!pos.length)return null

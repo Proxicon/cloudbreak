@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {specimen} from './field'
 import {leaves} from './grove'
 import {hash,key,planet,type TerrainData} from './terrain-data'
 
@@ -31,6 +32,13 @@ function outcrop(near:boolean){
 }
 export function frontier(){
  const forms=[outcrop(false),outcrop(true),leaves(true,false),leaves(true,true),leaves(false,true)]
+ const stoneTypes=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] as const
+ const formations=new Map<string,T.BufferGeometry>()
+ function formation(id:number){
+  const name=stoneTypes[id]
+  if(!formations.has(name))formations.set(name,specimen(name).scale(1,.86,1).translate(0,.29,0))
+  return formations.get(name)!
+ }
  const mineral=new T.MeshStandardMaterial({roughness:.83,vertexColors:true})
  const leaf=new T.MeshStandardMaterial({roughness:.88,vertexColors:true,side:T.DoubleSide})
  const dummy=new T.Object3D(),color=new T.Color()
@@ -50,9 +58,9 @@ export function frontier(){
   const random=(i:number,j:number)=>hash(i,j,seed)
   const woodland=id===5||!id||id===3
   for(let kind=0;kind<(near?3:2);kind++){
-   if(kind===1&&!woodland||kind===2&&(id===2||id===4))continue
+   if(kind===1&&!woodland||kind===2&&(id===1||id===2||id===4))continue
    const n=kind===0?10:kind===1?id===5?30:12:22
-   const geometry=forms[kind===2?4:2*kind+Number(near)]
+   const geometry=!kind&&near&&random(51,88)<.16?formation(id):forms[kind===2?4:2*kind+Number(near)]
    const mesh=new T.InstancedMesh(geometry,kind?leaf:mineral,n)
    const positions:Rock[]=[]
    const feature=random(51,88)<.16
@@ -61,14 +69,14 @@ export function frontier(){
     const x=cx*128+(spire?64+Math.cos(i*2.4)*i*4:random(i,kind+41)*124+2)
     const z=cz*128+(spire?64+Math.sin(i*2.4)*i*4:random(i,kind+13)*124+2)
     const y=data.height(x,z)
-    if((id===0||id===6)&&y<(id===6&&kind!==1?-85:1)||cleared.has(key(Math.floor(x/4),Math.floor(z/4)))||
+    if(id===2&&y<1||id===4&&y<16||(id===0||id===6)&&y<(id===6&&kind!==1?-85:1)||cleared.has(key(Math.floor(x/4),Math.floor(z/4)))||
        Math.abs(data.raw(x,z)-y)>2||Math.abs(data.height(x+3,z-2)-y)>3)continue
     const size=(.48+random(i,66)*.88)*(spire?5:kind===0?1.8:1)
     dummy.position.set(x,y-.15,z);dummy.rotation.set(.06*random(i,11),random(i,76)*6.28,0)
     dummy.scale.set(size,spire?size*(7-i*.86):kind===0?size*(.5+random(i,16)*1.8):size,size*.91)
     dummy.updateMatrix();mesh.setMatrixAt(positions.length,dummy.matrix)
     color.setHex(kind===0?strata[id]:id===3?0xee84ff:id===1?0xffad51:id===6?0x6bffe7:0xc9ff9a)
-    color.multiplyScalar(.77+random(i,43)*.59)
+    color.multiplyScalar((kind===0&&geometry!==forms[1]&&near?2.65:.77)+random(i,43)*.59)
     mesh.setColorAt(positions.length,color)
     positions.push({x,y,z,r:size,h:dummy.scale.y,visible:true})
    }
@@ -79,5 +87,5 @@ export function frontier(){
    mesh.computeBoundingSphere();group.add(mesh)
   }
  }
- return {populate,obstructs,unload:(id:string)=>ridges.delete(id),dispose(){ridges.clear();forms.forEach(f=>f.dispose());mineral.dispose();leaf.dispose()}}
+ return {populate,obstructs,unload:(id:string)=>ridges.delete(id),dispose(){ridges.clear();formations.forEach(g=>g.dispose());forms.forEach(f=>f.dispose());mineral.dispose();leaf.dispose()}}
 }
