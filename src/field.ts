@@ -226,7 +226,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   people.forEach(p=>{
    const above=p.y-data.height(p.x,p.z)
    if(above< -1||above>10)return
-   if(p.jet)wake.jet(p.id,p.x,p.z,clamp(1-above/10,0,1))
+   if(p.jet)wake.jet(p.id,p.x,p.z,clamp(1-above/10,0,1),true)
    else if(above<2.1)walkers.push(p)
   })
   wake.step(dt,walkers)
