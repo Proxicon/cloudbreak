@@ -186,10 +186,13 @@ function changeView(){
 function connect(id){
   const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play?v='+version)
   ws=socket;seq=0;frame=null
+  outstanding.length=0;lastInput=lastSync=-Infinity
   socket.onmessage=e=>{
     if(ws!==socket)return
     const f=JSON.parse(e.data)
     if(f.error)return notify(f.error)
+    while(outstanding.length&&outstanding[0]<=f.ack)outstanding.shift()
+    if(f.map&&f.editOffset===undefined)lastSync=-Infinity
     const p=f.pilots.find(q=>q.id===id),old=vehicle()
     const first=!frame,change=first||me.transit&&!p.transit||frame.planet!==f.planet||me.seat!==p.seat||old?.epoch!==f.fleet.find(v=>v.id===p.seat)?.epoch
     const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel')
@@ -267,8 +270,23 @@ function connect(id){
 }
 const keys=new Set()
 const vehicle=()=>me?.seat?frame?.fleet.find(x=>x.id===me.seat):null
+// Keep key edges responsive but avoid queuing a stream of stale poses when
+// the server is behind. controls() samples the current keys again every 50ms.
+const outstanding=[]
+let lastInput=-Infinity,lastSync=-Infinity
 function send(op,data={}){
   if(!frame||ws?.readyState!==1)return
+  const now=performance.now()
+  if(op==='input'){
+    if((outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<250)return
+    if(outstanding.length===5)outstanding.shift()
+    outstanding.push(seq+1)
+    lastInput=now
+  }
+  if(op==='sync'){
+    if(now-lastSync<1000)return
+    lastSync=now
+  }
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
   if(op==='fire'||op==='drop')view.predict(op,seq,vehicle(),yaw,pitch)
 }

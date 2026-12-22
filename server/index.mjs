@@ -202,6 +202,11 @@ export async function run(dir,port,origin,options={}){
   const wss=new WebSocketServer({noServer:true,maxPayload:2048,perMessageDeflate:false})
   function sendState(ws,force=false){
     if(ws.readyState!==1||ws.bufferedAmount>512000)return
+    if(ws.resync&&game.s.tick>=ws.nextSync)force=true
+    if(force){
+      ws.resync=false
+      ws.nextSync=game.s.tick+10
+    }
     const f=game.frame(ws.id),p=game.s.planets[f.planet]
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const reset=force||ws.planet!==p.id||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
@@ -256,15 +261,29 @@ export async function run(dir,port,origin,options={}){
       ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
       ws.on('error',()=>ws.terminate())
+      // Only the newest steering state is used on a fixed step. A stalled
+      // connection can deliver seconds of old poses together. Never let
+      // those spend the action allowance, or a sync loop rebuild maps per packet.
+      let until=0,packets=0,commands=0,syncs=0
       ws.on('message',buf=>{
         if(clients.get(s.id)!==ws||stopped)return
         if(s.until<=Date.now())return drop(s.id)
         try{
-          limit(s.id,65,1000)
+          const now=performance.now()
+          if(now>=until){until=now+1000;packets=commands=syncs=0}
+          if(++packets>512)return ws.close(1008,'Excess traffic')
           const msg=JSON.parse(buf)
-          if(msg.op==='sync')return sendState(ws,true)
+          if(msg.op==='sync'){
+            ws.resync=true
+            if(++syncs<=2)sendState(ws,true)
+            return
+          }
+          if(msg.op!=='input'&&msg.op!=='hold'&&msg.op!=='resume'&&++commands>45){
+            if(commands===46)ws.send(JSON.stringify({error:'Actions arriving too quickly. Release and try again.'}))
+            return
+          }
           if(game.action(s.id,msg)){
-            if(['fire','drop','arm','tool','lights','dig','sky'].includes(msg.op))dirty=true
+            if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll'].includes(msg.op))dirty=true
             else save()
             for(const other of clients.values())sendState(other)
           }

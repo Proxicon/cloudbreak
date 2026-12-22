@@ -93,6 +93,22 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   assert.equal(server.game.s.planets[0].changes.length,1)
   assert.equal(server.game.s.planets[0].buildings.length,1)
   assert.throws(()=>server.game.action(a.id,{op:'dig',seq:1}),/Old/)
+  // Simulate a socket delivering several seconds of samples together after
+  // a stall. The last steering sample and a jet toggle must still be usable.
+  for(const session of [a,b]){
+    const pilot=server.game.s.players[session.id]
+    pilot.y+=40
+    await act(session,10,'resume')
+    for(let seq=11;seq<112;seq++)session.ws.send(JSON.stringify({
+      op:'input',seq,move:-1,lift:0,strafe:0,yaw:0
+    }))
+    await act(session,112,'jet')
+    assert(pilot.jet)
+    const y=pilot.y
+    await act(session,113,'input',{move:0,lift:1,strafe:0,yaw:0})
+    assert(pilot.y>y)
+    await act(session,114,'hold')
+  }
   const revoked=once(c.ws,'close')
   await admin(a,{op:'revoke',id:c.deviceId})
   await revoked
@@ -104,7 +120,7 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   await end
   for(let i=0;i<50&&server.game.active.size!==1;i++)await delay(40)
   assert.equal(server.game.active.size,1)
-  assert.equal((await act(b,2,'sync')).queued,true)
+  assert.equal((await act(b,115,'sync')).queued,true)
   const last=once(b.ws,'close')
   b.ws.close()
   await last
