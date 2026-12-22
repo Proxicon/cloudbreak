@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 import {store} from '../server/storage.mjs'
 import {packCaves,unpackCaves} from '../server/cave-runs.mjs'
-import {hourAt,adjustSky,morning} from '../src/sky-clock.js'
+import {hourAt,adjustSky,morning,windTime} from '../src/sky-clock.js'
 
 test('clock crosses midnight continuously, spends 90 minutes in daylight and pauses without drift',()=>{
   const noon=adjustSky(morning,0,'hour',12)
@@ -20,6 +20,36 @@ test('clock crosses midnight continuously, spends 90 minutes in daylight and pau
   const live=adjustSky(slow,day*2,'paused',false)
   assert.equal(hourAt(live,day*2),frozen.hour)
   assert.ok(hourAt(live,day*2+100)>frozen.hour)
+})
+
+test('wind travel survives a late join, a stopped sun and changes in speed',()=>{
+  const stopped=adjustSky(morning,200,'wind',0)
+  assert.equal(windTime(stopped,500),10)
+  const dark=adjustSky(stopped,500,'hour',0)
+  const fast=adjustSky(dark,700,'wind',2)
+  assert.equal(windTime(fast,800),20)
+  assert.equal(windTime(structuredClone(fast),800),20)
+})
+
+test('manual flight samples the shared storm while the passenger and ground pilot remain steady',()=>{
+  const state=firstWorld(),game=new Game(state)
+  const players=['Alpha','Bravo','Delta'].map((name,i)=>game.create(name,'#88ccdd',i))
+  const ship=state.fleet[players[0].id+'-Kestrel']
+  Object.assign(ship,{x:660,z:-780,y:64,air:true})
+  for(const p of players){
+    game.connect(p.id);Object.assign(p,{x:660,z:-780,y:64})
+  }
+  const [pilot,guest,walker]=players
+  game.board(pilot,ship);game.board(guest,ship)
+  state.tick=3000
+  game.action(pilot.id,{op:'resume',seq:1,seat:ship.id,epoch:ship.epoch})
+  game.action(pilot.id,{op:'input',seq:2,move:0,lift:0,strafe:0,pitch:0,yaw:0,seat:ship.id,epoch:ship.epoch})
+  game.step()
+  const drift=Math.hypot(ship.x-660,ship.z+780)
+  assert.ok(drift>0&&drift<.12,JSON.stringify({drift}))
+  assert.equal(guest.seat,ship.id)
+  assert.ok(Math.hypot(walker.x-660,walker.z+780)<.00001)
+  assert.deepEqual(game.frame(pilot.id).sky,game.frame(guest.id).sky)
 })
 
 test('shared planet controls work from any seat, validate input and survive reload',()=>{

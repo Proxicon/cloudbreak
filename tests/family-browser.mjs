@@ -87,7 +87,7 @@ try{
     await page.click('#join')
     await page.waitForSelector('#hud:visible')
     await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.fps,null,{polling:500})
-    console.log('Pilot in Home',name)
+    console.log('Pilot in Home',name,await page.evaluate(()=>{const {backend,low}=window.crewReport();return {backend,low}}))
   }
   const [a,b]=pages
   await a.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Vesper'))

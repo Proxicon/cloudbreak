@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {openings,linkLava,advanceLava} from '../src/magma.ts'
+import {fronts,drift} from '../src/fronts.js'
 import {climate} from '../src/climate.ts'
 import {burner,backpack} from '../src/burner.ts'
 import * as T from 'three'
@@ -48,4 +49,41 @@ test('both pilot lights point down and throttle up while rear engines point aft'
   assert(tip(b).y< -1)
   burner(root,0,0,0,true)('afterburner',1,1,6,'gas')
   assert(tip(root.children[2]).z>5)
+})
+
+test('the same front is present across cameras, climates and a wrapped longitude',()=>{
+  const radius=333000/(2*Math.PI)
+  const sample=(x,t)=>fronts(2841,radius,x,-780,t)
+  const storm=sample(660,150)
+  assert.equal(storm.rain,1)
+  assert.equal(sample(660,0).rain,0)
+  assert.equal(sample(660,390).rain,0)
+  assert.equal(sample(4460,150).rain,0)
+  assert.equal(sample(660,180).near[0].key,storm.near[0].key)
+  assert.notEqual(sample(660,180).near[0].x,storm.near[0].x)
+  for(const x of [-166500,-2100,660,166499]){
+    const a=sample(x,150),b=sample(x+333000,150)
+    assert.ok(Math.abs(a.rain-b.rain)<1e-8)
+    assert.equal(a.near[0]?.key,b.near[0]?.key)
+  }
+  const model=climate(new T.Scene()),other=climate(new T.Scene())
+  model(2841,0,11,.1,1,0,660,-780,radius)
+  const a=model(2841,0,12,.1,1,150,660,-780,radius,false,150)
+  const b=other(2841,0,17.9,0,1,150,660,-780,radius,false,150)
+  for(const key of ['near','x','z','rain','wetness','flow'])assert.deepEqual(a[key],b[key])
+  assert.ok(model(2841,0,12,.1,1,10.3,660,-780,radius,false).flash>0)
+  assert.equal(model(2841,0,12,.1,1,10.3,660,-780,radius,true).flash,0)
+  for(const id of [1,2,3,4,5,6]){
+    const samples=Array.from({length:145},(_,i)=>fronts(-2000-id,radius,0,0,i*5))
+    const expected=id===2?'snow':id===1||id===4?'dust':'rain'
+    assert.ok(samples.some(s=>s[expected]>.01))
+    for(const k of ['snow','dust','rain'])if(k!==expected)assert.ok(samples.every(s=>!s[k]))
+  }
+})
+
+test('wind has gentle lateral authority in flight and none during touchdown or orbit',()=>{
+ const at=(above,y,wind=1)=>drift(2841,333000/(2*Math.PI),660,-780,150,wind,above,y)
+ for(const v of [at(5,40),at(900,910),at(50,85,0)])assert.deepEqual(v,{x:0,z:0})
+ const {x,z}=at(50,85)
+ assert.ok(Math.hypot(x,z)>.1&&Math.hypot(x,z)<2)
 })

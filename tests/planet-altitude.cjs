@@ -80,7 +80,7 @@ const quality=process.argv[3]||'balanced'
        return {at:t.ship.toArray(),mode:s.flight,maxDelta}
      },target)
      assert.ok(result.at[1]<=target&&target-result.at[1]<83&&result.mode==='hover',JSON.stringify(result))
-     if(target!==750)await capture(id,target)
+     await capture(id,target)
    }
    const landing=await qa(async()=>{
      const q=cloudbreakQA,t=q.trip,s=t.state

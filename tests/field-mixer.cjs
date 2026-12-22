@@ -33,6 +33,19 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
  await p.waitForFunction(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled,null,{timeout:60000})
  await p.click('#play');await wait(1600)
 
+ if(process.env.WEATHER_AUDIO){
+   await qa(()=>{const q=cloudbreakQA;q.jumpTo(662,16,-780);q.weatherTime(150);window.capture=true})
+   await wait(3100)
+   const loops=await qa(()=>cloudbreakQA.audioReport().loops)
+   await qa(()=>cloudbreakQA.weatherTime(15.6))
+   await wait(6400)
+   const result=await qa(()=>{window.capture=false;const a=cloudbreakQA.audioReport()
+     return {events:a.events.map(e=>e.key),failed:a.failed}})
+   console.log({loops,...result})
+   assert.ok(loops.includes('rain'))
+   assert.equal(result.events.filter(k=>k==='thunder').length,1)
+   assert.deepEqual(result.failed,[])
+ }else{
  await qa(()=>{const t=cloudbreakQA.trip;t.board();t.ship.set(2600,215,1300);t.state.pitch=-1.25;t.state.flight='hover';t.state.velocity=0})
  await wait(2000)
  await qa(()=>{window.capture=true;cloudbreakQA.trip.drop()})
@@ -80,12 +93,13 @@ const fs=require('node:fs'),assert=require('node:assert/strict'),{chromium}=requ
    assert.deepEqual(result.failed,[])
    assert(result.events.includes('debris')&&result.events.includes('blast'))
  }
+ }
  const {hz,samples}=await qa(()=>({hz:window.hz,samples:window.samples}))
  const n=samples.length*2,b=Buffer.alloc(44+n)
  b.write('RIFF');b.writeUInt32LE(n+36,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22)
  b.writeUInt32LE(hz,24);b.writeUInt32LE(hz*2,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(n,40)
  samples.forEach((v,i)=>b.writeInt16LE(v,44+2*i))
- fs.writeFileSync(process.env.WWQA+(process.env.ICE_AUDIO?'/ice.wav':'/field.wav'),b)
+ fs.writeFileSync(process.env.WWQA+(process.env.WEATHER_AUDIO?'/weather.wav':process.env.ICE_AUDIO?'/ice.wav':'/field.wav'),b)
  assert.ok(samples.length>hz*5&&samples.some(v=>Math.abs(v)>30))
  assert.deepEqual(errors,[])
  }finally{await browser.close()}
