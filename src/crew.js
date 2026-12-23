@@ -247,6 +247,7 @@ function connect(id){
       send('resume');text('notice','')
     }
     view.accept(f,p)
+    if(f.waterUpdate)send('waterAck',{update:f.waterUpdate})
     const v=vehicle()
     text('location',worlds[p.planet]+'  /  '+Math.round(p.y)+' m')
     text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(arsenal(v)?' · '+arsenal(v)[v.tool||0]:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))

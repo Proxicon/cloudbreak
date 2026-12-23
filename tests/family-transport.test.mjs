@@ -59,7 +59,10 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
     await post(s,'login',{id:s.id,pin,version})
     await blocked(open(s,'stale'))
     s.ws=open(s)
-    await once(s.ws,'message')
+    const [initial]=await once(s.ws,'message')
+    s.waterUpdate=JSON.parse(initial).waterUpdate
+    assert.equal(s.ws.extensions,'permessage-deflate')
+    assert.ok(s.waterUpdate>0)
     await blocked(open(s))
   }
   assert(status().saved>=200)
@@ -82,6 +85,34 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   const dig=await act(a,1,'dig')
   assert.equal(dig.editOffset,0)
   assert.equal(dig.map.changes.length,1)
+  assert.equal(dig.waterUpdate,undefined)
+  a.ws.send(JSON.stringify({op:'waterAck',update:a.waterUpdate+1}))
+  const stale=await act(a,2,'sync')
+  assert.ok(stale.map)
+  assert.equal(stale.waterUpdate,undefined)
+  const batches=[]
+  const recordWater=payload=>{
+    const f=JSON.parse(payload)
+    if(f.waterUpdate)batches.push(f)
+  }
+  a.ws.on('message',recordWater)
+  a.ws.send(JSON.stringify({op:'waterAck',update:a.waterUpdate}))
+  await act(a,3,'sync')
+  assert.equal(batches.length,1)
+  assert.ok(batches[0].waterUpdate>a.waterUpdate&&batches[0].flood)
+  const pilot=server.game.s.players[a.id],height=pilot.y
+  pilot.y=18000
+  a.ws.send(JSON.stringify({op:'waterAck',update:batches[0].waterUpdate}))
+  const orbit=await act(a,4,'sync')
+  assert.ok(orbit.map)
+  assert.equal(orbit.waterUpdate,undefined)
+  assert.equal(orbit.flood,undefined)
+  assert.equal(orbit.waterHeads,undefined)
+  pilot.y=height;pilot.vy=0
+  await act(a,5,'sync')
+  assert.equal(batches.length,2)
+  assert.ok(batches[1].flood)
+  a.ws.off('message',recordWater)
   const build=await act(b,1,'build')
   assert.equal(build.editOffset,1)
   assert.deepEqual(build.map.changes,[])
