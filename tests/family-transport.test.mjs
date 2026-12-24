@@ -124,18 +124,33 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   assert.equal(orbit.waterUpdate,undefined)
   assert.equal(orbit.flood,undefined)
   assert.equal(orbit.waterHeads,undefined)
+  // Descent can start on a regular pose before the throttled sync. Read
+  // successive small patches just like the browser, one receipt at a time.
+  async function expectPatch(wanted,excluded){
+    for(let i=0;i<64;i++){
+      const last=batches.at(-1)
+      const cells=last.flood?.cells??[]
+      assert.ok(!cells.includes(excluded))
+      if(cells.includes(wanted))return last.waterUpdate
+      const count=batches.length
+      a.ws.send(JSON.stringify({op:'waterAck',update:last.waterUpdate}))
+      while(batches.length===count)await once(a.ws,'message',{signal:AbortSignal.timeout(3000)})
+      assert.equal(batches.length,count+1)
+      assert.ok(batches.at(-1).waterUpdate>last.waterUpdate)
+    }
+    assert.fail('Nearby surface cell missing from streamed patches')
+  }
   pilot.y=height;pilot.vy=0
   await act(a,5,'sync')
   assert.equal(batches.length,2)
-  assert.ok(batches[1].flood.cells.includes(nearbyWater))
-  assert.ok(!batches[1].flood.cells.includes(distantWater))
+  const receipt=await expectPatch(nearbyWater,distantWater)
+  const count=batches.length
   const priorPosition={x:pilot.x,z:pilot.z}
   Object.assign(pilot,distantPosition)
-  a.ws.send(JSON.stringify({op:'waterAck',update:batches[1].waterUpdate}))
+  a.ws.send(JSON.stringify({op:'waterAck',update:receipt}))
   await act(a,6,'sync')
-  assert.equal(batches.length,3)
-  assert.ok(batches[2].flood.cells.includes(distantWater))
-  assert.ok(!batches[2].flood.cells.includes(nearbyWater))
+  assert.equal(batches.length,count+1)
+  await expectPatch(distantWater,nearbyWater)
   Object.assign(pilot,priorPosition)
   a.ws.off('message',recordWater)
   const build=await act(b,1,'build')

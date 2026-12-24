@@ -6,6 +6,8 @@ import {names} from './tracks'
 import {sound} from './audio'
 import {worlds} from './orbital'
 import {drawDial,drawSelection} from './crew-dial'
+import {receiveFleet} from './crew-fleet.js'
+import {receiveWater} from './crew-water.js'
 
 const $=id=>document.getElementById(id)
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value}
@@ -205,14 +207,17 @@ function changeView(){
 function connect(id){
   const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play?v='+version)
   ws=socket;seq=0;frame=null
+  const water=receiveWater()
   outstanding.length=0;lastInput=lastSync=-Infinity
   socket.onmessage=e=>{
     if(ws!==socket)return
     const f=JSON.parse(e.data)
     if(f.error)return notify(f.error)
+    if(!receiveFleet(f,frame))return send('sync')
     while(outstanding.length&&outstanding[0]<=f.ack)outstanding.shift()
     if(f.map&&f.editOffset===undefined)lastSync=-Infinity
     const p=f.pilots.find(q=>q.id===id),old=vehicle()
+    water(f,p)
     const first=!frame,change=first||me.transit&&!p.transit||frame.planet!==f.planet||me.seat!==p.seat||old?.epoch!==f.fleet.find(v=>v.id===p.seat)?.epoch
     const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel')
     const previousShip=frame?.fleet.find(q=>q.id===personal?.id)
@@ -299,11 +304,12 @@ const vehicle=()=>me?.seat?frame?.fleet.find(x=>x.id===me.seat):null
 // the server is behind. controls() samples the current keys again every 50ms.
 const outstanding=[]
 let lastInput=-Infinity,lastSync=-Infinity
-function send(op,data={}){
+function send(op,data={},edge=false){
   if(!frame||ws?.readyState!==1)return
   const now=performance.now()
   if(op==='input'){
-    if((outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<250)return
+    // A delayed acknowledgement must never swallow a key press or release.
+    if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<250)return
     if(outstanding.length===5)outstanding.shift()
     outstanding.push(seq+1)
     lastInput=now
@@ -383,7 +389,7 @@ function controls(edge=false){
   const shift=keys.has('ShiftLeft')||keys.has('ShiftRight')
   const boost=settings.alwaysRun&&(!v||v.kind==='Kestrel')?!shift:shift
   if(!edge&&v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
-  if(!v||v.driver===me.id&&!v.inLock)send('input',{move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost})
+  if(!v||v.driver===me.id&&!v.inLock)send('input',{move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost},edge)
   camera()
 }
 setInterval(controls,50)

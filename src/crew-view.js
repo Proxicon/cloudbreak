@@ -7,6 +7,7 @@ import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
 import {hourAt,windTime} from './sky-clock.js'
 import {unpackCaves} from '../server/cave-runs.mjs'
+import {expandColumns} from './crew-caves.js'
 import {rockfall} from './rockfall.js'
 import {stations,pod} from './skyrail.js'
 import {dive} from './dive.js'
@@ -206,7 +207,8 @@ export async function createView(settings={},send,notify){
         m.changes=map.changes.concat(m.changes)
       }
       cells.length=f.offset||0
-      const batch=f.caveRuns?unpackCaves(f.caveRuns):f.excavations||[]
+      const runs=f.caveColumns?expandColumns(f.caveColumns):f.caveRuns
+      const batch=runs?unpackCaves(runs):f.excavations||[]
       for(const c of batch)cells.push(c)
       if(changedWorld){
         hour=hourAt(f.sky,f.tick)
@@ -237,7 +239,7 @@ export async function createView(settings={},send,notify){
     if(f.waterHeads)world.caves.levels(cells,waterRuns,f.waterHeads)
     if(f.hydro&&hydro)Object.assign(hydro,f.hydro)
     if(f.ice)world.ice.sync(f.ice)
-    if(f.flood)world.receiveFlood(f.flood,f.spills)
+    if(f.flood)world.receiveFlood(f.flood,f.spills??world.spills())
     if(state&&state.planet!==f.planet)arrival=true
     if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&!(player.vy< -7)&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
     sea.journal=[...(player.journal||[])]

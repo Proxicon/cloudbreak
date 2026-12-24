@@ -1,4 +1,6 @@
-import {waterLink} from './water-link.mjs'
+import {waterStream} from './water-link.mjs'
+import {fleetLink} from '../src/crew-fleet.js'
+import {caveColumns} from '../src/crew-caves.js'
 import {waterJobs} from './water-jobs.mjs'
 import {packCaves,caveDelta} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
@@ -200,7 +202,7 @@ export async function run(dir,port,origin,options={}){
     }
   })
   const wss=new WebSocketServer({noServer:true,maxPayload:2048,perMessageDeflate:{
-    serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:8192,concurrencyLimit:2,
+    serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:512,concurrencyLimit:2,
     zlibDeflateOptions:{level:1}
   }})
   function sendState(ws,force=false){
@@ -213,6 +215,7 @@ export async function run(dir,port,origin,options={}){
     const f=game.frame(ws.id),p=game.s.planets[f.planet]
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const reset=force||ws.planet!==p.id||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    ws.fleet(f,reset)
     if(reset||ws.rev!==p.revision){
       const {flood,caves=[],streams,...map}=p
       const offset=reset?0:ws.caves||0
@@ -222,8 +225,12 @@ export async function run(dir,port,origin,options={}){
       }
       ws.edits=p.changes.length
       f.offset=offset
-      if(caves.length-offset>1024)f.caveRuns=packCaves(caves,offset)
-      else f.excavations=caves.slice(offset)
+      if(caves.length-offset>1024){
+        const runs=packCaves(caves,offset)
+        const columns=runs.length>5000&&caveColumns(runs)
+        if(columns)f.caveColumns=columns
+        else f.caveRuns=runs
+      }else f.excavations=caves.slice(offset)
       ws.caves=caves.length
       f.map=map
       ws.planet=p.id;ws.rev=p.revision
@@ -233,27 +240,17 @@ export async function run(dir,port,origin,options={}){
       if(p.ice.floes.length)f.ice=p.ice
     }
     if(reset){
-      ws.water=waterLink()
       ws.hydroTick=f.tick
-      ws.patch=null
+      ws.water=null
     }
     // The client hides ground detail above 6 km. Get a fresh patch on descent.
-    if(pilot.y>=6000)ws.patch=null
+    if(pilot.y>=6000)ws.water=null
     // Proxy and TCP buffers can hold water after the server's own buffer clears.
     // Wait for a browser receipt before queuing another bulk water update.
     else if(!ws.waterPending){
-      const patch=ws.patch,edits=p.changes.length
-      if(land.flow&&(!patch||patch.edits!==edits||f.tick-patch.tick>=40||Math.abs(pilot.x-patch.x)>640||Math.abs(pilot.z-patch.z)>640)){
-        ws.patch={x:pilot.x,z:pilot.z,tick:f.tick,edits}
-        // Joining and resyncing need the same visible water as regular play.
-        const packet=land.flow.nearby(pilot.x,pilot.z)
-        if(reset||packet.cells.length){
-          f.flood=packet
-          f.spills=land.spills
-        }
-      }
-      if(!reset)ws.water(f,land,pilot)
-      if(f.flood||f.waterHeads)f.waterUpdate=ws.waterPending=++ws.waterSerial
+      ws.water??=waterStream()
+      ws.water(f,land,pilot,reset)
+      if(f.flood||f.waterHeads||f.waterPart)f.waterUpdate=ws.waterPending=++ws.waterSerial
     }
     f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
     if(f.queued&&existsSync(flag('retrying')))f.retrying=true
@@ -266,6 +263,7 @@ export async function run(dir,port,origin,options={}){
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.waterSerial=ws.waterPending=0
+      ws.fleet=fleetLink()
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
