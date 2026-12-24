@@ -9,6 +9,7 @@ import {once} from 'node:events'
 import WebSocket from 'ws'
 import {run,firstWorld} from '../dist-server/index.mjs'
 import {token,pinHash,store} from '../server/storage.mjs'
+import {cell} from '../src/flow.ts'
 
 test('device permissions, live crew, drain, save and restart',{timeout:60000},async t=>{
   const dir=mkdtempSync(join(tmpdir(),'family-transport-'))
@@ -23,6 +24,8 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   db.close()
   let server=await run(dir,port,origin,{version})
   const sessions=[]
+  const flow=server.game.world(0).flow
+  let nearbyWater,distantWater,distantPosition
   t.after(async()=>{
     for(const s of sessions)s.ws?.terminate()
     await server?.close()
@@ -58,9 +61,22 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
     await post(s,'login',{id:s.id,pin,version:'stale'},400)
     await post(s,'login',{id:s.id,pin,version})
     await blocked(open(s,'stale'))
+    if(i===0){
+      const {x,z}=server.game.s.players[s.id]
+      distantPosition={x:x+3200,z}
+      nearbyWater=cell(x+160,z)
+      distantWater=cell(distantPosition.x+160,distantPosition.z)
+      flow.restore({version:1,ticks:0,sources:[],cells:[nearbyWater,3,distantWater,3]})
+    }
     s.ws=open(s)
-    const [initial]=await once(s.ws,'message')
-    s.waterUpdate=JSON.parse(initial).waterUpdate
+    const [message]=await once(s.ws,'message')
+    const initial=JSON.parse(message)
+    s.waterUpdate=initial.waterUpdate
+    if(i===0){
+      assert.ok(initial.flood.cells.includes(nearbyWater))
+      assert.ok(!initial.flood.cells.includes(distantWater))
+      assert.ok(flow.snapshot().cells.includes(distantWater))
+    }
     assert.equal(s.ws.extensions,'permessage-deflate')
     assert.ok(s.waterUpdate>0)
     await blocked(open(s))
@@ -111,7 +127,16 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   pilot.y=height;pilot.vy=0
   await act(a,5,'sync')
   assert.equal(batches.length,2)
-  assert.ok(batches[1].flood)
+  assert.ok(batches[1].flood.cells.includes(nearbyWater))
+  assert.ok(!batches[1].flood.cells.includes(distantWater))
+  const priorPosition={x:pilot.x,z:pilot.z}
+  Object.assign(pilot,distantPosition)
+  a.ws.send(JSON.stringify({op:'waterAck',update:batches[1].waterUpdate}))
+  await act(a,6,'sync')
+  assert.equal(batches.length,3)
+  assert.ok(batches[2].flood.cells.includes(distantWater))
+  assert.ok(!batches[2].flood.cells.includes(nearbyWater))
+  Object.assign(pilot,priorPosition)
   a.ws.off('message',recordWater)
   const build=await act(b,1,'build')
   assert.equal(build.editOffset,1)

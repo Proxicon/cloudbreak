@@ -245,7 +245,8 @@ export async function run(dir,port,origin,options={}){
       const patch=ws.patch,edits=p.changes.length
       if(land.flow&&(!patch||patch.edits!==edits||f.tick-patch.tick>=40||Math.abs(pilot.x-patch.x)>640||Math.abs(pilot.z-patch.z)>640)){
         ws.patch={x:pilot.x,z:pilot.z,tick:f.tick,edits}
-        const packet=reset?land.flow.snapshot():land.flow.nearby(pilot.x,pilot.z)
+        // Joining and resyncing need the same visible water as regular play.
+        const packet=land.flow.nearby(pilot.x,pilot.z)
         if(reset||packet.cells.length){
           f.flood=packet
           f.spills=land.spills

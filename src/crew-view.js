@@ -226,7 +226,7 @@ export async function createView(settings={},send,notify){
         if(hydro){sea.hydro=hydro;world.hydro(hydro)}
         const data=new TerrainData(m.seed,world.homeData())
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
-        world.restore({caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits,flood:f.flood})
+        world.restore({caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
       }
       world.baseworks.restore(m.modules||[],append)
       if(append&&batch.length)world.extendCaves(batch)
