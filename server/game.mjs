@@ -674,8 +674,12 @@ export class Game {
       // Test the hull after applying the surface current below.
     }else if(boat){
       const bottom=tunnel?.bottom??w.terrain.height(q.x,q.z)
-      if(water-bottom<1.5)return
-      const top=floor>bottom?Math.min(water,floor-5):w.surface(q.x,q.z,this.s.tick)
+      // A new open channel fills from below. Sample the keel column
+      // even while the bow is in a still-dry cell above its waterline.
+      const channel=tunnel&&roof===Infinity
+      const level=channel?w.passage(q.x,bottom+.1,q.z)?.water??water:water
+      if(level-bottom<1.5)return
+      const top=channel?level:floor>bottom?Math.min(water,floor-5):w.surface(q.x,q.z,this.s.tick)
       if(top-bottom<1.5)return
       if(v.kind==='Anchor'&&floor>bottom)return
       q.y=top
@@ -734,7 +738,13 @@ export class Game {
         Object.assign(q,pos(v))
         if(!climb||!divePath(w,v,q,climb,this.s.tick))return
       }
-    }else if(Number.isFinite(roof)&&!air)q.y=Math.min(q.y,roof-(v?9:2))
+    }else if(Number.isFinite(roof)&&!air){
+      // The ATV rides on the floor. Applying the tall vehicle roof clamp
+      // here pushes its wheels below a perfectly passable cutter floor.
+      if(v?.kind==='ATV'){
+        if(roof-floor<3)return
+      }else q.y=Math.min(q.y,roof-(v?9:2))
+    }
     if(!v&&underground){
       if(q.y<floor-.01||roof-floor<2)return
       if(q.y>=roof-2)p.vy=Math.min(0,p.vy||0)

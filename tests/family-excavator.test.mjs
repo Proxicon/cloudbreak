@@ -102,3 +102,39 @@ test('a suit can enlarge a walking tunnel without lowering its floor',()=>{
   assert.equal(land.solid(x,y+8,z-4),false)
   assert.equal(land.passage(x,y,z-4).bottom,floor)
 })
+
+test('the ATV drives under a five metre ceiling without sinking through the floor',()=>{
+  const {game,land,pilot,input}=simulation()
+  const atv=game.s.fleet[pilot.id+'-ATV']
+  Object.assign(atv,{x:1102,z:1154,y:95,yaw:0,carrier:null})
+  Object.assign(pilot,{x:atv.x,z:atv.z,y:atv.y})
+  land.terrain.height=(_,z)=>z>1144?95:153
+  land.water=()=>-10000
+  game.board(pilot,atv)
+  for(let i=0;i<90;i++){
+    input(0)
+    game.step()
+    assert.equal(atv.y,95)
+  }
+  assert.ok(atv.z<1120)
+  const passage=land.passage(atv.x,atv.y,atv.z)
+  assert.equal(passage.top-passage.bottom,5)
+})
+
+test('Anchor waits for its open cut to flood and follows the actual waterline',()=>{
+  const {game,land,pilot,input}=simulation()
+  const boat=Object.values(game.s.fleet).find(v=>v.kind==='Anchor'&&!v.owner)
+  Object.assign(boat,{x:1102,z:1154,y:.6,yaw:0})
+  Object.assign(pilot,{x:boat.x,z:boat.z,y:boat.y})
+  land.terrain.height=()=>11
+  game.board(pilot,boat)
+  const pose={kind:'Anchor',x:boat.x,y:boat.y,z:boat.z,dx:0,dz:-1,width:21,below:5,above:21,reach:28,slope:0}
+  assert.equal(land.excavate(pose),'cut')
+  input(0,1,false)
+  game.motion(null,boat,game.active.get(pilot.id))
+  assert.equal(boat.z,1154)
+  for(const cell of land.cells.values())if(cell[1]<0)cell[3]=-1
+  game.motion(null,boat,game.active.get(pilot.id))
+  assert.ok(boat.z<1154)
+  assert.equal(boat.y,-1)
+})
