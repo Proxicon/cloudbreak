@@ -137,4 +137,8 @@ test('Anchor waits for its open cut to flood and follows the actual waterline',(
   game.motion(null,boat,game.active.get(pilot.id))
   assert.ok(boat.z<1154)
   assert.equal(boat.y,-1)
+  const floor=land.passage(boat.x,boat.y,boat.z).bottom
+  land.excavate({...pose,y:-3.1,z:boat.z})
+  assert.equal(land.passage(boat.x,boat.y,boat.z).bottom,floor)
+  assert.ok(land.p.ramps.every(g=>g[3]>=floor))
 })

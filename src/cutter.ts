@@ -53,13 +53,22 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
   const {dx,dz,width,below,above,reach,slope}=p
   const gx=slope*dx,gz=slope*dz,span=Math.ceil((reach+width)/4)+1
   const ix=Math.floor(p.x/4),iz=Math.floor(p.z/4)
+  // When a channel is still filling, following the hull vertically would
+  // cut another five metres on every pass. Use the existing channel bed.
+  let datum=p.y-below
+  if(p.kind==='Anchor'){
+    for(let j=Math.floor(p.y/4);j>=Math.floor(datum/4);j--){
+      const id=cellId(ix,j,iz),g=ramps.get(id)
+      if(g&&!cells.has(id-1)){datum=Math.max(datum,g[3]);break}
+    }
+  }
   for(let i=ix-span;i<=ix+span;i++)for(let k=iz-span;k<=iz+span;k++){
     const x=i*4+2,z=k*4+2,u=x-p.x,v=z-p.z,d=u*dx+v*dz
     if(d< -width-2||d>reach+2||Math.abs(u*dz-v*dx)>width+2)continue
-    let floor=p.y-below+slope*d,existing:Grade|undefined
+    let floor=datum+slope*d,existing:Grade|undefined
     // Use the already-cut face as the datum when reversing a grade.
     // The operator can still be several metres behind this face.
-    if(width<=6){
+    if(width<=6||p.kind==='Anchor'){
       const stepX=Math.abs(dx)>Math.abs(dz)?Math.sign(dx):0
       const stepZ=stepX?0:Math.sign(dz)
       const prior=(a:number,b:number)=>{
