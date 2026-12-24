@@ -1,4 +1,5 @@
 import {parentPort,workerData} from 'node:worker_threads'
+import {gradeKey} from '../src/cutter.ts'
 import {network} from '../src/cave-water.ts'
 import {Land} from './land.mjs'
 import {pressurePool} from './pressure-pool.mjs'
@@ -19,6 +20,7 @@ async function advance(job){
   if(reset){cells.length=0;land.graph=undefined}
   if(updated){parts=updated;land.graph=undefined}
   if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
+  for(const g of job.ramps||[])land.ramps.set(gradeKey(g),g)
   if(runs)for(let n=0;n<runs.length;n+=5){
     for(let j=0;j<runs[n+4];j++){
       const row=[runs[n],runs[n+1]+j,runs[n+2],runs[n+3]]
@@ -34,7 +36,7 @@ async function advance(job){
   }
   if(pool)return pool.advance(job,land,cells,changed)
   if(cave){
-    land.graph??=network(cells,land.terrain,parts,i=>changed.add(i))
+    land.graph??=network(cells,land.terrain,parts,i=>changed.add(i),land.ramps)
     land.graph.tick((x,z)=>land.water(x,z),exchange)
   }
 }

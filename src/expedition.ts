@@ -818,7 +818,7 @@ export function expedition(
     if (code === 'Digit1') {
       s.laser = !s.laser;
       sound.play('servo','combat',.39,s.laser?1.39:.8);notify(s.laser ? 'Laser ready • click to fire' : 'Laser stowed');
-    } else if (code === 'Digit2') {
+    } else if (code === 'PlacePad') {
       if (s.pads.length === 2) {sound.play('menu','interface',.44,.56);notify('Both pads deployed • stand on one and press X');}
       else if (
         !flat(p.x, p.z, 2) ||
@@ -884,7 +884,7 @@ export function expedition(
         const water=(x:number,z:number)=>id===6||id===2?.6:id!==0?-10000:!homeRegion(x,z)?.6:world.homeLevel(x,z)
         if(g.caves?.length){
           const land=new TerrainData(g.seed,world.homeData());land.edits=g.edits
-          distantFlood(g.caves,land,.2,water,g.modules,id?undefined:world.exchange)
+          distantFlood(g.caves,land,.2,water,g.modules,id?undefined:world.exchange,g.ramps)
         }
         if(g.modules?.length)floodRooms(g.modules,(x,y,z)=>distantLevel(g.caves,x,y,z,water),undefined,(x,y,z,q)=>distantTransfer(g.caves,x,y,z,q)??(id?q:world.exchange(x,z,q)))
       }
@@ -954,7 +954,7 @@ export function expedition(
       const flying=s.ride==='ship',twin=s.weapon===2
       const origins=flying?[-1,1].map(k=>m.hull.localToWorld(new V(k*15.06,2.18,-3.18))):
         (twin?[-1,1]:[0]).map(k=>train.clone().add(new V(k*1.25,7,-2.6).applyAxisAngle(T.Object3D.DEFAULT_UP,s.view)))
-      plasma.send({family:flying?'wingorb':'railorb',origins,target:flying?ship.clone().add(new V(0,5,0)).addScaledVector(new V(0,0,-1).applyEuler(new T.Euler(s.pitch,s.view,0,'YXZ')),1500):plasma.aim(),
+      plasma.send({family:flying?'wingorb':'railorb',origins,target:plasma.aim(),
         speed:flying?930:415,size:flying?1.56:twin?1:1.8,radius:flying?43:[43,95,9][s.weapon],
         depth:!flying&&twin?4:28,spread:!flying&&twin,protected:protectedSite},.82)
       return
@@ -1129,7 +1129,8 @@ export function expedition(
         const rate=Math.atan2(Math.sin(turn),Math.cos(turn))/Math.max(dt,1/120);
         bank=clamp(rate*.3-(cruise?0:right*.16),-.41,.41);
         s.yaw = s.view;
-        const side = cruise ? 0 : right * 60;
+        s.velocity=clamp(s.velocity,-world.cutSpeed,world.cutSpeed)
+        const side = cruise ? 0 : right * Math.min(world.cutSpeed,60);
         const speedAlongSurface=s.velocity*(cruise?Math.cos(s.pitch):1)
         const east = side*Math.cos(s.yaw)-speedAlongSurface*Math.sin(s.yaw)
         const south = -side*Math.sin(s.yaw)-speedAlongSurface*Math.cos(s.yaw)
@@ -1139,10 +1140,24 @@ export function expedition(
         ship.x=at.x;ship.z=at.z
         s.view+=at.turn;s.yaw=s.view
         const climb=(cruise?s.velocity*Math.sin(s.pitch):0)+(down('Space')-Math.max(down('ControlLeft'),down('KeyQ')))*(boost?260:112)*orbitalGain
-        ship.y = clamp(ship.y+dt*climb,
-          Math.max(world.water(ship.x,ship.z)+5,h(ship.x, ship.z) + 5, overFort(ship,12)&&(!s.sky.fortBay||before.y>=FLOOR)?fortress.root.position.y+fortress.deck+5:-Infinity, !place && track(ship.x, ship.z).d < 60 ? 67 : -Infinity),
-          CEILING,
-        );
+        const room=world.caves.roof(ship.x,ship.y,ship.z)
+        const floor=world.caves.floor(ship.x,ship.z,ship.y)
+        const buried=Number.isFinite(room)||Number.isFinite(world.caves.roof(before.x,before.y,before.z))
+        const bed=Math.max(world.caves.level(ship.x,ship.y,ship.z)+5,floor+5,
+          overFort(ship,12)&&(!s.sky.fortBay||before.y>=FLOOR)?fortress.root.position.y+fortress.deck+5:-Infinity,
+          !place && track(ship.x, ship.z).d < 60 ? 67 : -Infinity)
+        ship.y=clamp(ship.y+dt*clamp(climb,-world.cutSpeed,world.cutSpeed),bed,Math.min(CEILING,room-9))
+        if(buried){
+          let blocked=room<bed+9||floor>before.y+3
+          for(let u=-18;u<=18&&!blocked;u+=3){
+            const l=Math.abs(u)<=6?9:3
+            for(let d=-l;d<=l;d+=3){
+              const x=ship.x+u*Math.cos(s.yaw)+d*Math.sin(s.yaw),z=ship.z-u*Math.sin(s.yaw)+d*Math.cos(s.yaw)
+              if(world.caves.floor(x,z,ship.y)>ship.y+1.8||world.caves.roof(x,ship.y,z)<ship.y+8){blocked=true;break}
+            }
+          }
+          if(blocked){ship.copy(before);s.velocity=0}
+        }
         ark.shipMove(before,!!down('KeyQ')||!!down('ControlLeft'))
       }
       p.copy(ship);
@@ -1222,7 +1237,7 @@ export function expedition(
         target.y+=reveal*22
       }
       if(riding)camera.lookAt(inside ? camera.position.clone().add(dir) : target.addScaledVector(dir, 18))
-      else camera.lookAt(ship.clone().add(new V(0,5,0)).addScaledVector(dir,1500))
+      else camera.lookAt(ship.clone().add(new V(0,5,0)).addScaledVector(dir,26000))
       if(!riding&&s.sky.route==='ship'&&!steady){
         const pull=T.MathUtils.smoothstep(ship.z,-1425,-1180)
         camera.position.x+=pull*28;camera.position.z+=pull*36

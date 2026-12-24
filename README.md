@@ -26,7 +26,7 @@ The initial install needs access to the package registry. All game assets and so
 ### First flight
 
 - Choose **Fly to the falls** or open the [practice flight with saving off](http://127.0.0.1:4173/?falls). Follow the rivers to Beacon Reservoir.
-- **Y** boards the ship. Fly with **WASD**, climb with **Space**, descend with **Q**, boost with **Shift**, change cruise mode with **F** and land with **L**.
+- **Y** boards the ship. Fly with **WASD**, climb with **Space**, descend with **Q**, boost with **Shift**, change cruise mode with **F** and land with **V**.
 - Hold the left mouse button to fire. A short right click drops ordnance. **B** selects surface or seabed detonation. Try opening a bank or breaking an ice front on Frostfall.
 - At 1,500 m, press **T** for the chart. **1** selects Home and **7** selects Ocean World. See the [fleet and fortress guide](MERIDIAN.md), [water and diving guide](WATERWORLD.md) and [audio guide](AUDIO.md).
 
@@ -94,6 +94,12 @@ On the game LAN, open [Home Fleet](https://game.example.invalid/). The dedicated
 Click once for mouse control. **Esc** releases the cursor. Start on foot facing the Home stairs. Tap **C** to switch views, hold **C** or press **H** to call the Kestrel. Use **E** to board or exit locally. Other players nearby can pick **Tab → Board** and choose your ship. **K** switches vehicle cameras.
 
 Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggles Kestrel cruise. Steer with the mouse, roll with **Z/C** above 18 m and land with **L**. Left click fires, right click drops a bomb and **B** toggles surface or seabed mode. **H** opens cargo. **X** picks up a highlighted vehicle. At 1,500 m, **M** docks with Meridian. Use **T** to travel.
+
+### Weapons and excavation in both editions
+
+With mouse control active, scroll through the highlighted equipment bar. **1–3** select the weapons shown for your seat. **4** selects the excavator. Hold the left button for a short charge, then move forward. Aim near level for a flat floor or tilt deliberately to grade a ramp. The cutter clears a rectangular passage sized to the operator and slows the vehicle near a working face. Release to stop. Choose a weapon again for normal explosive shots. In solo, press **1** again on foot to stow the laser.
+
+Use **Tab** for family actions, including **Navigation → Portal A/B**. Solo retains its own menu. Cutters cannot remove protected ground or bypass travel rules. A submarine still requires water, a boat needs a navigable channel and a train needs rails. Use **L** underwater to inspect the walls. Light fades with depth.
 
 See the [family controls and regression checklist](MULTIPLAYER.md) for the bays, diving, suits, fortress, Meridian, guards and saves.
 

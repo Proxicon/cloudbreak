@@ -1,8 +1,9 @@
+import {limit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
 export type Playground = {
-  version: 2 | 3 | 4 | 5 | 6;
+  version: 2 | 3 | 4 | 5 | 6 | 7;
   expedition?: import('./expedition').State;
   savedAt: number;
   weatherTime?: number;
@@ -27,9 +28,9 @@ export function valid(s: unknown): s is Playground {
   const point = (v: unknown) =>
     Array.isArray(v) &&
     v.length === 3 &&
-    v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < (a.version===6 || a.version===2 ? 300000 : 10000));
+    v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < (a.version>=6 || a.version===2 ? 300000 : 10000));
   if (
-    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6) ||
+    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7) ||
     !Number.isInteger(a.seed) ||
     (a.weatherTime!==undefined&&(!Number.isFinite(a.weatherTime)||a.weatherTime<0||a.weatherTime>1e10)) ||
     !Number.isFinite(a.hour) ||
@@ -110,7 +111,7 @@ export function valid(s: unknown): s is Playground {
       const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max
       const idx=(n:number,min:number,max:number)=>Number.isInteger(n)&&range(n,min,max)
       const place=e.visit?-e.visit.seed%10:0
-      if(a.version===6&&!validateSky(e.sky,place,e.dock,e.ride,point))return rejectField('orbital state')
+      if(a.version>=6&&!validateSky(e.sky,place,e.dock,e.ride,point))return rejectField('orbital state')
       if(!m||m.version!==1||m.generator!==6||m.water!==2||!idx(m.pilot,-1,4)||!idx(m.mode,0,2)||
          typeof m.afloat!=='boolean'||typeof m.cockpit!=='boolean'||(m.views!==undefined&&!idx(m.views,0,15))||m.afloat&&(e.flight!=='park'||e.dock!==-1)||
          m.pilot>=0&&(e.ride||e.carrier.rider>=0)||!Array.isArray(m.craft)||m.craft.length!==4||
@@ -129,7 +130,7 @@ export function valid(s: unknown): s is Playground {
            !Array.isArray(v.visited)||!v.visited.every(n=>idx(n,0,255))||!v.damage||typeof v.damage!=='object'||
            !valid({...a,version:2,world:v.ground,seed:v.ground.seed}))return rejectField('away terrain')
       }
-      if(a.version===6){
+      if(a.version>=6){
         const sky=e.sky
         if(sky.piloting&&(m.pilot>=0||e.carrier.rider>=0)||sky.dispatch&&!e.summon||
           sky.shipBay&&(m.afloat||e.flight!=='park')||sky.level&&(m.pilot>=0||e.ride||sky.piloting))return rejectField('dock or pilot')
@@ -180,6 +181,7 @@ export function valid(s: unknown): s is Playground {
       count: number;
       modules?:import("./habitat").Module[];
       ice?:import('./pack').IceState;
+      gradeVersion?:number;ramps?:import("./cutter").Grade[];
       caves?:import('./caverns').VoidCell[];
       flood?:import("./flow").Flood;
       edits: Record<string, Float32Array>;
@@ -205,7 +207,8 @@ export function valid(s: unknown): s is Playground {
       [world.ice.cuts,world.ice.floes,world.ice.waves].some((list,i)=>!Array.isArray(list)||list.length>100000||
         list.some(a=>!Array.isArray(a)||a.length!==(i===1?5:3)||!a.every(n=>Number.isFinite(n)&&Math.abs(n)<1e8)||a[2]<=0||a[2]>2048))))||
     (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||![m.x,m.y,m.z,m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>10||m.r<0||m.r>3||typeof m.open!=='boolean'||![0,100].includes(m.hp))))||
-    (world.caves!==undefined&&(!Array.isArray(world.caves)||world.caves.length>60000||world.caves.some(c=>!Array.isArray(c)||c.length!==4||!c.slice(0,3).every(n=>Number.isInteger(n)&&Math.abs(n)<80000)||!Number.isFinite(c[3]))))||
+    (world.gradeVersion!==undefined&&world.gradeVersion!==1)||(world.ramps!==undefined&&!validGrades(world.ramps))||
+    (world.caves!==undefined&&(!Array.isArray(world.caves)||world.caves.length>limit||world.caves.some(c=>!Array.isArray(c)||c.length!==4||!c.slice(0,3).every(n=>Number.isInteger(n)&&Math.abs(n)<80000)||!Number.isFinite(c[3]))))||
     world.seed !== a.seed ||
     !Number.isFinite(world.count) ||
     !world.edits ||

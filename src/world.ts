@@ -369,9 +369,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     flow.step(paused?0:simulation,time,centerX*128,centerZ*128,sunLevel,light||quality==='low');
     birds.forEach((b,i)=>{b.visible=!planet(data.seed)&&biome(centerX*128||0,centerZ*128||0)!=='Desert valley';b.position.set(centerX*128+Math.sin(time*.12+i)*140,55+Math.sin(time*.5+i)*8,centerZ*128+Math.cos(time*.12+i)*140);b.rotation.y=-time*.12-i;b.geometry=birdGeo[Math.floor((time*3.6+i*.32)%1*birdGeo.length)];b.rotation.z=-.23+.19*Math.sin(time*.42+i);});
   }
-  function rayHit(origin:THREE.Vector3,direction:THREE.Vector3){
+  function rayHit(origin:THREE.Vector3,direction:THREE.Vector3,range=1500){
     const at=(d:number)=>caves.solid(origin.x+direction.x*d,origin.y+direction.y*d,origin.z+direction.z*d)
-    for(let d=1;d<1500;d+=1){
+    for(let d=1;d<range;d+=1){
       if(!at(d))continue
       let a=d-1,b=d
       for(let n=0;n<7;n++){const m=(a+b)/2;if(!at(m))a=m;else b=m}
@@ -483,7 +483,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     const swell=body==='ocean'&&lid<level?amplitude(id,x,z)*crest(x,z,t):0
     return {planet:id,body,level,bed,swell,height:Math.min(ceiling,level+swell),current:motion.current(x,y,z),ceiling,lid}
   }
-  return {sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:wilds.obstructs,exchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);const changed=caves.carve(at,dir,titan);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:flow.push,air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z)),rayHit,update,tick,
+  return {cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:wilds.obstructs,exchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);const changed=caves.carve(at,dir,titan);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:flow.push,air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z)),rayHit,update,tick,
     settled:()=>!busy&&!result&&[...want.entries()].every(([k,v])=>!redraw.has(k)&&chunks.get(k)?.step===v.step),
     ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
     // A server edit already chose the seabed or the ice and advanced the water.
@@ -516,14 +516,22 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     original.refreshShadows();return {before,after:data.height(point.x,point.z)};},
     reset(seed:number){field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
-    snapshot:()=>({waterVersion:1,ice:ice.save(),modules:baseworks.save(),caves:caves.save(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
-    restore(saved:{ice?:IceState;modules?:Module[];caves?:VoidCell[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();baseworks.restore(saved.modules);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);caves.restore(saved.caves);edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN;rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]));refreshHorizon();},
+    snapshot:()=>({waterVersion:1,ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
+    restore(saved:{ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();baseworks.restore(saved.modules);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);caves.restore(saved.caves,saved.ramps);edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN;rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]));refreshHorizon();},
     crush(position:THREE.Vector3,yaw:number){const sin=Math.sin(yaw),cos=Math.cos(yaw);for(const c of chunks.values()){if(Math.hypot(c.cx*128+64-position.x,c.cz*128+64-position.z)>180)continue;c.group.traverse(o=>{if(!(o instanceof THREE.InstancedMesh))return;const positions=o.userData.positions as {x:number;z:number;visible:boolean}[];positions.forEach((p,i)=>{if(!p.visible)return;const dx=p.x-position.x,dz=p.z-position.z,x=dx*cos-dz*sin,z=dx*sin+dz*cos;if(x < -51.24||x>45.36||z < -37||z>57)return;cleared.add(key(Math.floor(p.x/4),Math.floor(p.z/4)));trees.invalidate(p.x,p.z);p.visible=false;dummy.position.set(p.x,-50,p.z);dummy.scale.setScalar(0);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix);o.instanceMatrix.needsUpdate=true;});});}},
     stats:()=>({water:flow.stats(),edits,regions:256,tiles:chunks.size,pending:Number(busy),editedChunks:Object.keys(data.edits).length,samples:[...chunks.values()].reduce((n,c)=>n+c.mesh.geometry.getAttribute('position').count,0)}),
     receiveFlood:flow.receive,
-    extendCaves(rows:VoidCell[]){
+    excavate(pose:import("./cutter").Pose){
+      const {rows,profiles,reason}=bare.excavate(pose)
+      if(reason||!rows.length)return reason
+      edits++
       lavaRevision++
-      const chunks=bare.receive(rows)
+      rebuild(bare.receive(rows,profiles),undefined,-1)
+      return 'cut'
+    },
+    extendCaves(rows:VoidCell[],profiles:import("./cutter").Grade[]=[]){
+      lavaRevision++
+      const chunks=bare.receive(rows,profiles)
       rebuild(chunks,undefined,-1)
     },
     pause(value:boolean){paused=value;},refreshShadows:original.refreshShadows,

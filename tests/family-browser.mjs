@@ -94,8 +94,8 @@ try{
   await b.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Atlas'))
   await snapshot(a,'deck')
   await a.bringToFront()
-  const until=async fn=>{
-    const end=Date.now()+10000
+  const until=async (fn,timeout=10000)=>{
+    const end=Date.now()+timeout
     while(!fn()&&Date.now()<end)await a.waitForTimeout(50)
     assert.ok(fn(),String(fn))
   }
@@ -165,6 +165,11 @@ try{
   await b.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Passenger'))
   await a.bringToFront()
   await a.mouse.wheel(0,112)
+  await a.waitForFunction(()=>document.querySelector('.equipment [aria-current=true] b')?.textContent==='Excavator')
+  assert.equal(await a.locator('#wheel').isVisible(),false)
+  await a.keyboard.press('1')
+  await a.waitForFunction(()=>document.querySelector('.equipment [aria-current=true] b')?.textContent==='Plasma')
+  await a.keyboard.press('Tab')
   await a.locator('#options button').filter({hasText:'Seabed'}).hover()
   await snapshot(a,'kestrel')
   await a.keyboard.press('Enter')
@@ -227,7 +232,8 @@ try{
     await a.keyboard.down('w')
     await until(()=>Math.hypot(ship.x-drop.x,ship.z-drop.z)>120)
     await a.keyboard.up('w')
-    await until(()=>server.game.s.bombs.length===0)
+    // A clear sky miss can now travel 26 km at 930 m/s.
+    await until(()=>server.game.s.bombs.length===0,36000)
     await a.waitForTimeout(250)
     await a.keyboard.press('l')
     await a.waitForFunction(()=>document.querySelector('#torch').getAttribute('aria-pressed')==='true')

@@ -1,3 +1,4 @@
+import {surface,type Grade} from './cutter'
 import {cellId} from './cave-water'
 import type {VoidCell} from './caverns'
 import type {TerrainData} from './terrain-data'
@@ -29,14 +30,16 @@ export function bore(land:TerrainData,cells:Map<number,VoidCell>,p:Point,dir:Poi
   return add
 }
 
-export function passage(cells:Map<number,VoidCell>,land:TerrainData,x:number,y:number,z:number){
+export function passage(cells:Map<number,VoidCell>,land:TerrainData,x:number,y:number,z:number,ramps?:Map<number,Grade>){
   const i=grid(x),k=grid(z),bed=land.height(x,z)
   let a=grid(Math.min(y+.001,bed-.001)),b=a
+  // A descending or ascending grade can put the feet just below a seam.
+  if(!cells.has(cellId(i,a,k))&&ramps?.has(cellId(i,a+1,k))&&y+.46>=(a+1)*4)a=b=a+1
   const c=cells.get(cellId(i,a,k))
   if(!c)return
   while(cells.has(cellId(i,a-1,k)))a--
   while(cells.has(cellId(i,b+1,k)))b++
   const open=(b+1)*4>=bed
   const water=c[3]
-  return {bottom:Math.min(a*4,bed),top:open?Infinity:(b+1)*4,water}
+  return {bottom:Math.min(surface(ramps?.get(cellId(i,a,k)),a,x,z),bed),top:open?Infinity:(b+1)*4,water}
 }

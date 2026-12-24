@@ -13,7 +13,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   const worker=new Worker(new URL('./hydrology.mjs',import.meta.url))
   const initial={id:p.id,seed:p.seed,changes:p.changes,streams:land.streams?.save(),flood:land.flow?.packet()}
   worker.postMessage({initial,lanes},initial.flood?[initial.flood.cells.buffer]:[])
-  let edits=p.changes.length,count=0,panels,busy=false
+  let edits=p.changes.length,grades=0,count=0,panels,busy=false
   const waiting=[]
   const queue=[]
   let running=0,completed=0,coalesced=0,lastProgress=Date.now(),started=0,batchMs=0
@@ -28,6 +28,10 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     if(edits<p.changes.length){
       job.edits=p.changes.slice(edits)
       edits=p.changes.length
+    }
+    if(grades<p.ramps?.length){
+      job.ramps=p.ramps.slice(grades)
+      grades=p.ramps.length
     }
     if(count<p.caves.length){
       job.runs=packCaves(p.caves,count,true)

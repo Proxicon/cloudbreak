@@ -24,7 +24,7 @@ function split(root:Playground){
   function ground(g:any,path:string[]){
     if(!g)return
     for(const tile of Object.keys(g.edits??{}))take(g.edits,tile,[...path,'edits',tile])
-    for(const field of ['caves','modules','cleared'])take(g,field,[...path,field],1024)
+    for(const field of ['caves','ramps','modules','cleared'])take(g,field,[...path,field],1024)
     if(g.ice)for(const field of ['cuts','floes','waves'])take(g.ice,field,[...path,'ice',field],256)
     if(g.flood)take(g.flood,'cells',[...path,'flood','cells'],8192)
   }

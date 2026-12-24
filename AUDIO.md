@@ -125,3 +125,15 @@ Family weapon feedback starts the existing combat voice at the local muzzle or b
 ## Planet effects
 
 The suit pilot light and colour selector have no sustained sound. Jet ignition, flight load, lift, descent and cutoff follow the existing positional jet, hover and fortress loops. Contact and landing retain their movement cues. Inferno uses the existing fire bed for pools, spill and ash. Its local visual simulation adds no independent voices. The planet wind, grass and bird poses retain the existing environment and wildlife mix. No second upstream sound engine runs.
+
+## Excavation and diving
+
+This bank uses original non-musical effects produced with OpenAI Sound, edited locally and shipped as ten Ogg files with the forge suffix. The masters and audition reports stay outside the build. The existing aircraft lift was retained after comparison.
+
+| Mixer | Trigger | Cues |
+| --- | --- | --- |
+| Combat | Engage the cutter, sustain the beam, encounter rock, release | cuton, cutbeam, cutstone, cutload, cutoff |
+| Vehicles | Begin changing depth, hold thrust, settle | trimvalve, trimpump, trimwash, trimstop |
+| Vehicles | Sustained jet thrust under the ignition transient | jet |
+
+The coil stays on across sections. Only rock contact adds load. Bubble uses two separate sustained beds so holding Q does not restart the valve. A parked or unoccupied submarine should have no trim drive. Distance attenuates other operators. Check the final mix in both clients by holding a cut through several sections, releasing, descending continuously and reversing. Repeat with a second listener. Verify that menus, loss of control and travel leave no stuck loop.

@@ -215,9 +215,15 @@ export async function run(dir,port,origin,options={}){
     const f=game.frame(ws.id),p=game.s.planets[f.planet]
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const reset=force||ws.planet!==p.id||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    // Ballistic paths do not turn in flight. Keep new shots at full rate,
+    // then stagger corrections at 5 Hz. Impacts are still sent immediately.
+    if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)
     ws.fleet(f,reset)
     if(reset||ws.rev!==p.revision){
-      const {flood,caves=[],streams,...map}=p
+      const {flood,caves=[],ramps=[],streams,...map}=p
+      const gradeOffset=reset?0:ws.grades||0
+      if(ramps.length>gradeOffset)map.ramps=ramps.slice(gradeOffset)
+      ws.grades=ramps.length
       const offset=reset?0:ws.caves||0
       if(!reset){
         f.editOffset=ws.edits

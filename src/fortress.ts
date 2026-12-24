@@ -3,7 +3,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createComplex} from './complex';
 import {deckFloor,rampFit} from './deck'
 import {LIMITS,riverX} from './terrain-data';
-type World={displace:(x:number,z:number,yaw:number,amount:number)=>void;water:(x:number,z:number)=>number;heightAt:(x:number,z:number)=>number;ready:(x:number,z:number)=>boolean};
+type World={cutSpeed:number;caves:ReturnType<typeof import("./world").createWorld>["caves"];displace:(x:number,z:number,yaw:number,amount:number)=>void;water:(x:number,z:number)=>number;heightAt:(x:number,z:number)=>number;ready:(x:number,z:number)=>boolean};
 import {metal,Ti,carbon,nickel,joint,Au,layer,range,ring,panel,line,batch} from './forge'
 
 export function createFortress(scene:THREE.Scene,world:World){
@@ -402,11 +402,12 @@ export function createFortress(scene:THREE.Scene,world:World){
     const waiting=rampOpen&&requesting&&!toggleRamp(occupants);
     const rampBusy=rampOpen||rampAngle>.009;
     const target=brake||rampBusy?0:forward*(forward<0?12:26)/(1+Math.max(0,world.water(root.position.x,root.position.z)-root.position.y)*.21);speed=THREE.MathUtils.damp(speed,target,brake?12:1.4,dt);
+    speed=Math.min(world.cutSpeed,Math.max(-world.cutSpeed,speed))
     if(rampBusy)speed=0;
     const turn=brake||rampBusy?0:steer*.32*dt*(Math.abs(speed)>1?Math.sign(speed):1);const yaw=root.rotation.y+turn,travel=speed*dt;
     const x=root.position.x-Math.sin(yaw)*travel,z=root.position.z-Math.cos(yaw)*travel;
     const samples=[[-54,-28],[49,-28],[-54,48],[49,48]].map(([a,b])=>[x+a*scaleX*Math.cos(yaw)+b*Math.sin(yaw),z-a*scaleX*Math.sin(yaw)+b*Math.cos(yaw)]);
-    const levels=samples.map(([a,b])=>Math.max(world.heightAt(a,b),world.water(a,b)-1.35));const low=Math.min(...levels),high=Math.max(...levels);
+    const levels=samples.map(([a,b])=>Math.max(world.caves.floor(a,b,root.position.y),world.caves.level(a,root.position.y,b)-1.35));const low=Math.min(...levels),high=Math.max(...levels);
     // Do not drive the mobile chassis through the original fixed complex.
     const homeBlocked=!away&&Math.abs(x)<125&&z>-105&&z<110;
     const previousX=root.position.x,previousZ=root.position.z,previousYaw=root.rotation.y;

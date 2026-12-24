@@ -219,7 +219,7 @@ fn rotorWash(p:vec3f)->f32{
 // Use one optical path for the sea, the sky beyond its mesh, and the
 // terrain. Scale WateryJS's short demo tank to a navigable diving range.
 fn diveWater()->vec4f{
-  return vec4f(vec3f(.012,.194,.30)*(.23+.77*f.sun.w),.19);
+  return vec4f(vec3f(.012,.194,.30)*(.23+.77*f.sun.w),mix(.035,.078,smoothstep(0.,85.,f.lens.z)));
 }
 fn immerse(ray:vec3f,leg:f32,rgb:vec3f)->vec3f{
   let colour=seaTransport(ray,leg,rgb,min(210.,f.lens.z)*.19,diveWater(),vec4f(f.sun.xyz,1.67));
@@ -236,7 +236,7 @@ fn immerse(ray:vec3f,leg:f32,rgb:vec3f)->vec3f{
     let cone=1.-smoothstep(.105,.44,r/max(1.,z));
     scatter+=cone*smoothstep(0.,3.,z)*exp(-.063*t)*stride;
   }
-  return colour+vec3f(.005,.013,.017)*scatter;
+  return colour+vec3f(.0015,.004,.005)*scatter;
 }
 fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
   let light=vec4f(1.,.89,.70,f.lens.y);
@@ -858,7 +858,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     let a=p.xz*1.24+fbm(p.zx*.56+t*.44)*2.5;
     let ray=pow(.5+.5*cos(a.x+sin(a.y*1.47+t)+t)*cos(a.y+sin(a.x+t*.39)),5.)*2.4;
     let ambient=exp(-min(200.,f.lens.z)*.014);
-    rgb*=vec3f(.42,.9,1.)*(.66+.42*ray)*ambient;
+    rgb*=mix(vec3f(1.),vec3f(.68,.94,1.)*(.81+.27*ray),smoothstep(0.,7.,f.lens.z))*ambient;
   }
   if(f.beam.w>0.&&dist<145.){
       let across=normalize(cross(f.axis.xyz,vec3f(0.,1.,0.)));

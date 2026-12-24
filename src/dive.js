@@ -1,5 +1,9 @@
 import * as T from 'three'
 
+export function visibility(depth){
+  return .0055+.0045*Math.min(1,depth/80)
+}
+
 // Both backends aim the same pair of lamps from the pressure hull. A third
 // person camera can be in air even when the boat has crossed the waterline.
 export function dive(scene,world,renderer){
@@ -42,7 +46,7 @@ export function dive(scene,world,renderer){
       if(dome)dome.visible=false
       haze.setRGB(.012,.181,.26).multiplyScalar(Math.exp(-Math.min(230,depth)*.014))
       scene.background=haze
-      scene.fog.color.copy(haze);scene.fog.density=.013+Math.min(.011,depth*.000065)
+      scene.fog.color.copy(haze);scene.fog.density=visibility(depth)
     }else if(diving){
       scene.background=background;diving=false
       if(dome)dome.visible=true

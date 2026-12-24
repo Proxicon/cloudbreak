@@ -336,7 +336,7 @@ export async function createCinema(){
       const pass=enc.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
       pass.setPipeline(shadow);draw(pass,shadowGroup,casters);pass.end();queue.submit([enc.finish()])
     }
-    if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:api.submerged?.35:day*.75+.23})
+    if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
     info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length;info.memory.geometries=cache.size
     engine.render(view,api.time)
   }

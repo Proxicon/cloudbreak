@@ -8,8 +8,9 @@ const {bed,play}=sound
 const powered=v=>!v.docked&&!!(v.task||v.air||v.spool)
 export function crewSound(){
   let last,hydro,walk=0,seat,spill,spillAt=0
+  const trim=new Map()
   const strides=new Map()
-  function reset(){last=hydro=seat=spill=undefined;spillAt=0;walk=0;strides.clear();sound.charge(0)}
+  function reset(){last=hydro=seat=spill=undefined;spillAt=0;walk=0;strides.clear();trim.clear();sound.charge(0)}
   // Measure travelled metres between authoritative poses. Step cadence
   // stays the same in a hidden cockpit, on a low preset or at high FPS.
   function sample(f,me){
@@ -17,7 +18,7 @@ export function crewSound(){
       const kind=f.fleet.find(v=>v.id===me.seat)?.kind
       const bank=({Sol:'mech servo jet boost titanorb flare',Nova:'mech servo jet boost titanorb flare',
         Anchor:'boat anchororb wake',Kestrel:'lift hover landing boost wingorb orbcast orbfall',
-        Bubble:'ballast scan wingorb',Rail:'horn brake clack railorb',ATV:'quad brake wingorb',
+        Bubble:'trimvalve trimpump trimwash trimstop scan wingorb',Rail:'horn brake clack railorb',ATV:'quad brake wingorb',
         Meridian:'ignite arrive rift skylock'})[kind]||(kind?'gate servo ignite fortorb whine brake':'steel grass jet')
       sound.warm((bank+' vaporhit earthhit blast orbrush').split(' '))
       if(last)play(kind==='ATV'?'quad':kind?'click':'brake','vehicles',.34)
@@ -59,7 +60,17 @@ export function crewSound(){
       if(Math.abs(q.route?.speed)>.25&&Math.abs(v.route?.speed)<.25||
          q.movingUntil>=before.tick&&v.movingUntil<f.tick)play('brake','vehicles',.49,.77,pos,170)
       if(v.lamps!==q.lamps)play('click','interface',.5,1,pos,28)
-      if(v.kind==='Bubble'&&Math.abs(v.y-q.y)>.15)play('ballast','vehicles',.36,v.y>q.y?1.1:.85,pos,95,1.9)
+      if(v.kind==='Bubble'){
+        const old=trim.get(v.id),speed=(v.y-q.y)*20/Math.max(1,f.tick-before.tick)
+        if(!v.driver||q.driver!==v.driver){trim.delete(v.id);continue}
+        if(Math.abs(speed)>1.2){
+          if(!old)play('trimvalve','vehicles',.42,speed<0?.94:1.08,pos,95)
+          trim.set(v.id,{tick:f.tick,rate:speed<0?.92:1.06})
+        }else if(old&&f.tick-old.tick>5){
+          trim.delete(v.id)
+          play('trimstop','vehicles',.32,1,pos,95)
+        }
+      }
       if(v.tool!==q.tool)play('servo','vehicles',.38,1.24,pos,90)
       if(v.air!==q.air&&q.air!=null)
         play(v.air?(v.kind==='Kestrel'?'lift':v.kind==='Sol'||v.kind==='Nova'?'boost':'ignite'):v.afloat?'skywash':v.kind==='Kestrel'?'landing':'mech','vehicles',.72,.86,pos,180)
@@ -159,6 +170,10 @@ export function crewSound(){
     }else{
       const cue=({Anchor:'boat',Bubble:'sub',Meridian:'fusion',ATV:'atv',Rail:'rail'})[k]||'fortress'
       loop(cue,.34+.23*a,.86+.31*a)
+      if(k==='Bubble'&&trim.has(v.id)){
+        loop('trimpump',.49,trim.get(v.id).rate,115)
+        loop('trimwash',.51,.96,86)
+      }
       if(k==='Bubble'&&Number.isFinite(w.caves.roof(v.x,v.y,v.z))&&w.caves.level(v.x,v.y,v.z)>v.y)
         loop('cavewash',.29+.25*a,.86+.29*a,85)
       if(k==='Anchor')loop('wake',.52*a,.82+.26*a)
@@ -168,7 +183,8 @@ export function crewSound(){
   function pack(p,m,me){
     const load=p.flare ? .92 : Math.min(1,(m.speed||0)/32+.18)
     const at=p.id===me.id?undefined:m.pos
-    bed('packburn','vehicles',.87+.38*load,1.06+.42*load,at,135,!!at,'pack'+p.id)
+    bed('jet','vehicles',.23+.1*load,.84+.13*load,at,115,!!at,'packwash'+p.id)
+    bed('packburn','vehicles',.71+.3*load,1.06+.42*load,at,135,!!at,'pack'+p.id)
   }
   return {reset,sample,scene,vehicle,pack}
 }

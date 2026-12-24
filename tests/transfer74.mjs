@@ -160,8 +160,21 @@ for(const extra of [{protected:()=>true},{},{spread:true},{arc:true,ignite:()=>b
 }
 assert.equal(edits,3);assert.equal(burns,2)
 fx.send({...v,target:new V(100,70,0)},.82)
-for(let n=0;n<100;n++)fx.step(.04,false,false)
+for(let n=0;n<760;n++)fx.step(.04,false,false)
 assert.equal(fx.report().flight.length,0);assert.equal(edits,3);assert.equal(fx.report().particles,0)
 fx.send(v,.82);world.seed=()=>2;fx.step(.04,false,false)
 assert.equal(fx.report().hits.length,0);assert.equal(fx.report().flight.length,0)
+// A held frame must not let the server echo restart either barrel.
+for(const [id,x] of [[201,-15],[202,15]]){
+ const origin=new V(x,160,0),preview=-id
+ fx.observe(preview,origin,new V(x,160,-36),v)
+ for(let n=0;n<8;n++)fx.step(.05,false,false)
+ const z=fx.report().paths.find(p=>p.id===preview).at[2]
+ assert(z< -285)
+ fx.observe(id,origin,new V(x,160,-180),v,undefined,preview)
+ fx.step(.05,false,false)
+ assert(fx.report().paths.find(p=>p.id===id).at[2]<=z)
+}
+assert.equal(fx.report().remote,2)
+fx.clear()
 console.log('First contact on a 204 m frame, dry ridge, raised flood, deep and 1 cm shallows, paired edits, protection, burn callbacks, expiry, world clear PASS')

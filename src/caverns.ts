@@ -1,5 +1,6 @@
 import {grain,lithologies,sediment,stream as rockStream} from '../vendor/geolojs/geology.js'
 import {poolSurface,type Inlets} from './pool-surface'
+import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,limit,type Grade,type Pose} from './cutter'
 import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
 import * as T from 'three'
@@ -16,6 +17,7 @@ const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 // Empty 4 m cells, in ground-grid coordinates. The undisturbed height field
 // is the implicit solid. Store water head only for excavated cells.
 export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[],authoritative=false,skin?:T.Material,inlets?:Inlets){
+  const ramps=grades()
   const cells=new Map<number,VoidCell>(), columns=new Map<string,Set<number>>()
   // Rebuild only affected 64 m water patches on a family delta.
   // A one-cell apron contributes to the shared corners of the next patch,
@@ -139,7 +141,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     let a=grid(Math.min(y+.45,h-.001))
     if(!col.has(a))return h
     while(col.has(a-1))a--
-    return Math.min(h,a*4)
+    return Math.min(h,rampSurface(ramps.get(cell(i,a,j)),a,x,z))
   }
   function roof(x:number,y:number,z:number){
     const i=grid(x),j=grid(z),col=columns.get(key(i,j))
@@ -187,7 +189,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!warming)return
     const panels=parts(),key=signature(panels)
     if(!graph||key!==last){
-      graph=network([],get(),panels);last=key
+      graph=network([],get(),panels,undefined,ramps);last=key
       warming=cells.values()
     }
     do{
@@ -201,7 +203,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   function connections(){
     prepareGraph()
     const list=parts(),key=signature(list)
-    if(!graph||key!==last){graph=network([...cells.values()],get(),list);last=key}
+    if(!graph||key!==last){graph=network([...cells.values()],get(),list,undefined,ramps);last=key}
     return graph
   }
   function flow(dt:number,exchange?:Exchange){
@@ -300,7 +302,9 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
           const h=(y+(b>0?1:0))*4
           if(h>=max)continue
           for(const tri of triangles){
-            const piece=clip(tri,p=>p.y-h).map(p=>new T.Vector3(p.x,h,p.z))
+            const g=b<0?ramps.get(cell(x,y,z)):undefined
+            const height=(p:T.Vector3)=>g?rampSurface(g,y,p.x,p.z):h
+            const piece=clip(tri,p=>p.y-height(p)).map(p=>new T.Vector3(p.x,height(p),p.z))
             emit(points,b>0?piece.reverse():piece)
           }
         }else{
@@ -364,7 +368,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const p=origin.clone().addScaledVector(dir,n)
       for(let a=-r;a<=r;a++)for(let d=-r;d<=r;d++)for(let b=titan?-1:0;b<=(titan?2:0);b++){
         const x=grid(p.x)+a,z=grid(p.z)+d,y=grid(p.y)+b
-        if(cells.has(cell(x,y,z))||cells.size>=60000)continue
+        if(cells.has(cell(x,y,z))||cells.size>=limit)continue
         const wx=x*4+2,wz=z*4+2
         if(y*4>=bed(x,z)||y*4<data.raw(wx,wz)-2112||data.protected(wx,wz))continue
         put([x,y,z,-10000],dirty)
@@ -375,9 +379,10 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     return changed
   }
   function solid(x:number,y:number,z:number){
-    return y<=get().height(x,z)&&(!cells.size||!cells.has(cell(grid(x),grid(y),grid(z))))
+    return y<=get().height(x,z)&&(!cells.size||solidAt(cells,ramps,x,y,z))
   }
-  function receive(rows:VoidCell[]){
+  function receive(rows:VoidCell[],profiles:Grade[]=[]){
+    for(const g of profiles)ramps.set(gradeKey(g),g)
     const touched=new Set<string>(),dirty=new Set<number>()
     const minima=new Map<number,number>()
     for(const c of rows){
@@ -427,6 +432,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
   return {stream,invalidate,receive,levels,
+    ramps:()=>[...ramps.values()],
+    excavate:(pose:Pose)=>sweepCut(get(),cells,pose,ramps),
     passages:(gx:number,gz:number):ReadonlySet<number>|undefined=>columns.get(key(gx,gz)),
     transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
     nearestSection(x:number,z:number,limit:number){
@@ -464,7 +471,9 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(graph&&!warming&&list.length===cells.size&&last===signature(parts()))
         stored.set(list,{graph,key:last,elapsed,count:list.length})
     },
-    restore(list:VoidCell[]=[]){
+    restore(list:VoidCell[]=[],profiles:Grade[]=[]){
+      ramps.clear()
+      for(const g of profiles)ramps.set(gradeKey(g),g)
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}
       for(const p of pools.values())p.pool?.dispose()
       pools.clear();dirtyPools.clear()
@@ -493,11 +502,11 @@ export function distantTransfer(list:VoidCell[]|undefined,x:number,y:number,z:nu
   return list?stored.get(list)?.graph.transfer(x,y,z,q):undefined
 }
 export function invalidateFlood(list?:VoidCell[]){if(list)stored.delete(list)}
-export function distantFlood(list:VoidCell[],data:TerrainData,dt:number,lake:(x:number,z:number)=>number,parts:Module[]=[],exchange?:Exchange){
+export function distantFlood(list:VoidCell[],data:TerrainData,dt:number,lake:(x:number,z:number)=>number,parts:Module[]=[],exchange?:Exchange,profiles?:Grade[]){
   const key=signature(parts)
   let cached=stored.get(list)
   if(!cached||cached.key!==key||cached.count!==list.length){
-    cached={graph:network(list,data,parts),key,count:list.length,elapsed:cached?.elapsed??0}
+    cached={graph:network(list,data,parts,undefined,grades(profiles)),key,count:list.length,elapsed:cached?.elapsed??0}
     stored.set(list,cached)
   }
   cached.elapsed+=dt

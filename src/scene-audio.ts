@@ -37,7 +37,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
   let descending=false,aboard=false,down=false,reverse=0,depthState=0,idle=0,pump=-1,lastTurn='',subTime=0,lastMotion=0,transit='',pumpSpeed=0,shade=0,roll=0
   const shower=weatherAudio(sound)
   const {play,bed}=sound
-  return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean)=>{
+  return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void)=>{
     const p=nav.player,n=trip.planet,s=trip.state,a=s.sea,d=a.hydro,id=a.pilot
     const home=n===0,ship=s.ride==='ship',rail=s.ride==='train',sub=id===1,boat=id===0
     const titan=id===2||id===3,quad=mode==='atv',heavy=mode==='fortress'
@@ -81,7 +81,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
       view=focus
       const launch=ship?'wingorb':rail?'railorb':heavy?'fortorb':titan?'titanorb':boat?'anchororb':''
       if(launch)sound.warm([launch,'orbrush','earthhit','vaporhit','blast'])
-      sound.warm((ship?'lift hover landing boost warp':rail?'rail clack horn brake pulse blast':heavy||mode==='cannon'?'whine blast pulse splash debris boom beam':titan?'mech servo jet pulse flare':sub?'ballast scan reward shield':quad?'atv quad':boat?'boat wake':'step grass paddle steel').split(' '))
+      sound.warm((ship?'lift hover landing boost warp':rail?'rail clack horn brake pulse blast':heavy||mode==='cannon'?'whine blast pulse splash debris boom beam':titan?'mech servo jet pulse flare':sub?'trimvalve trimpump trimwash trimstop scan reward shield':quad?'atv quad':boat?'boat wake':'step grass paddle steel').split(' '))
     }
     if(!orbit){
       shade+=((grass&&w.grows(x,z)?1:0)-shade)*Math.min(1,dt*2.6)
@@ -234,20 +234,25 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
       if(diving&&Number.isFinite(w.caves.roof(p.x,p.y,p.z)))bed('cavewash','vehicles',.29+.25*speed01,.86+.29*speed01)
       bed('sub','vehicles',.37+.24*speed01,.86+speed01*.29+thrustUp*.11)
       const direction=climb>1?1:climb< -1?-1:0
-      if(direction!==depthState&&direction)play('servo','vehicles',.22,direction>0?1.3:.85)
+      if(direction&&!depthState)play('trimvalve','vehicles',.42,direction>0?1.08:.94)
+      if(!direction&&depthState)play('trimstop','vehicles',.32)
+      if(direction){
+        bed('trimpump','vehicles',.49,direction>0?1.06:.92)
+        bed('trimwash','vehicles',.51,.96)
+      }
       depthState=direction
-      if((subTime-=dt)<0){play('servo','vehicles',.12,.58);subTime=10+Math.random()*9}
-      if(same&&diving!==dive)play('ballast','vehicles',.6,diving?.89:1.2)
       const find=trip.finds[15+ocean.life.target]
       if(ocean.life.target>=0&&find?.visible&&ocean.life.collect<0&&!ocean.life.scanning&&!ocean.life.held&&s.cargo.length<3)
         play('scan','interface',.19,1.28,undefined,110,.8+unit(find.position.distanceTo(p)/600)*3.2)
     }
+    if(!sub)depthState=0
     const airborne=titan&&p.y>Math.max(ground,home?fort.floorAt(x,z,p.y):-Infinity)+.55
     if(airborne||id===4)bed('jet','vehicles',(titan?.55:.32)+.14*thrustUp,(titan?.75:1.14)+thrustUp*.13+speed01*.07)
     if(titan&&same&&air!==airborne)play(airborne?'boost':stroke?'splash':'mech','vehicles',.74,.78)
     const held=ocean.life.held
     if(same&&assist&&!held)play('shield','interface',.41,1.3)
     sound.score(orbit?'orbit':themes[n],ship&&s.flight!=='park',diving,dt)
+    tools?.()
     sound.end()
     last=n;px=x;pz=z;py=p.y;pilot=id;ride=s.ride;atv=quad;grounded=nav.grounded;air=airborne
     boost=accelerating;wet=drowned;dive=diving;assist=held

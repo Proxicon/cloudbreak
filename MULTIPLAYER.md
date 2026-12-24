@@ -20,15 +20,17 @@
 - **E** from an airborne Kestrel or walking off the Meridian starts a skydive. **WASD** steers, **C** changes views and **J** can engage the jetpack. During fast falls the pack brakes, swivels you upright and hovers briefly before touchdown or splashdown. Hold **Space** to cancel the flare. Reduce flashes hides wind trails.
 
 - **Always run** starts on. Hold **Shift** to walk or slow the jetpack or Kestrel. Switch it off in **Options** to use Shift for running and boost.
-- Toggle the torch with **L**, the HUD or **Scroll → Utilities → Torch** on foot, in water, in the Kestrel or in a battle suit. The light stays under manual control. **V** lands the Kestrel or suit.
+- Toggle the torch with **L**, the HUD or **Tab → Utilities → Torch** on foot, in water, in the Kestrel or in a battle suit. The light stays under manual control. **V** lands the Kestrel or suit.
 - A parked Kestrel starts unshielded. The pilot can toggle the field with **Y**, its HUD button or **Utilities → Shield**. Powering up for flight drops the shield. On foot **Y** still requests rescue.
+
+- Scroll to change tools. Press **1–3** for the displayed weapons and **4** for excavation. Only the driver can operate vehicle tools. Hold left, wait for the charge, then advance. Aim level for a tunnel or tip up or down to grade the floor. Use **Tab** to open Actions.
 
 ## Regression checklist
 
 | Solo reference and issue | Multiplayer check |
 | --- | --- |
 | Local boarding and exits #8 | **E** exits an airborne Kestrel into free fall and a submerged Bubble into the water. Reconnect on that planet. Only **Y** or Return requests rescue. |
-| Movement and portals | Tap **C** for first or third person. **J** or double jump enables the pack. **Space/Q** climb or descend, including underwater. Place **1** and **2** on safe ground. Stand beside a linked ring and press **V** to cross. **X** removes that end. |
+| Movement and portals | Tap **C** for first or third person. **J** or double jump enables the pack. **Space/Q** climb or descend, including underwater. Place both endpoints from **Tab → Navigation** on safe ground. Stand beside a linked ring and press **V** to cross. **X** removes that end. |
 | Flight and visibility #9 | Check the approach and slowdown, cabin, exhaust, wing lift jets, grass, dust and spray. **L** on water extends floats. Descend below sea level in a wide dry excavation. Water, decks and ice still provide support. |
 | Bays and tractor #10 | Look for the ATV behind the ramp. **H** in the Kestrel opens Bays. Choose Deploy or Deploy & enter. Hover below 145 m over open water for Bubble or Anchor. For Sol and ATV use level ground or ice below 180 m. Break the ice first if needed. Hover within 25 m horizontally of an empty vehicle. **X** starts pickup or cancels an active beam. Driving alone, **C** calls your free Kestrel to retrieve you with the vehicle. |
 | Battle suit | **WASD** walks, **Space** lifts, **Q** descends and **V** lands. **1/2/3** select pulse, terrain cannon or short flame shot. Hold left to fire. |

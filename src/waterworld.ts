@@ -1,3 +1,4 @@
+import {visibility} from './dive.js'
 import {approachShip,counts,distanceXZ,loadCount,manifest,names,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
 import {outline,sweep,afloat,trail,crest,amplitude} from './swell'
 import {Ti,Au,carbon} from './forge'
@@ -411,6 +412,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    sound.play('menu','interface',.39);book=code;return true
   }
   if(book){
+   if(book==='Tab'&&code==='KeyP'){
+    closeBook()
+    if(mode==='explore'&&!state.ride&&id<0&&!state.sky.piloting)trip.key('PlacePad')
+    else notice('Step out to place a portal')
+    return true
+   }
    if(book==='Tab'&&/^Digit[1-9]$/.test(code)){
     closeBook()
     if(mode!=='explore'||state.ride==='train'||id>=0||a.hydro.lock.phase&&id!==-1){notice('Step out or Y to board the ship first');return true}
@@ -495,7 +502,14 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  }
  function fire(){
   const a=s(),id=a.pilot
-  if(![0,2,3].includes(id)||to||book||job)return
+  if(![0,1,2,3,4].includes(id)||to||book||job)return
+  if(id===1||id===4){
+    const origin=p.clone()
+    origin.y+=id===1?1.1:1.6
+    plasma.send({family:'wingorb',origins:[origin],target:plasma.aim(),speed:420,size:.64,radius:18,depth:11,
+      submerged:id===1&&origin.y<water(origin.x,origin.z)},.62)
+    return
+  }
   const boat=id===0,arc=!boat&&a.mode===2,heavy=!boat&&a.mode===1
   const target=plasma.aim()
   const origin=(x:number,y:number,z:number)=>machines[id].pose.localToWorld(new V(x,y,z))
@@ -617,6 +631,10 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    }
   }
   drive+=(speed-drive)*Math.min(1,dt*(id===0?3:8))
+  if(Number.isFinite(w.cutSpeed)){
+    drive=clamp(drive,-w.cutSpeed,w.cutSpeed)
+    side=clamp(side,-w.cutSpeed/16,w.cutSpeed/16)
+  }
   const drift=id<2&&!job&&!auto?w.motion.current(p.x,p.y,p.z):{u:0,v:0}
   const x=p.x+dt*(drift.u+side*16*Math.cos(yaw)-drive*Math.sin(yaw))
   const z=p.z+dt*drift.v-dt*(side*16*Math.sin(yaw)+drive*Math.cos(yaw))
@@ -786,7 +804,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const depth=waterAt(cp.x,cp.y,cp.z)-cp.y
   if(depth>0&&scene.fog instanceof T.FogExp2){
    const col=new T.Color(0x0c8e9c).lerp(new T.Color(0x061238),clamp(depth/112,.08,1))
-   scene.fog.color.copy(col);scene.fog.density=.018+clamp(depth/9000,0,.015);scene.background=col
+   scene.fog.color.copy(col);scene.fog.density=visibility(depth);scene.background=col
   }
   const height=p.y-floor(p.x,p.z,p.y)
   cabinParts(active&&inside&&!trip.menu,id===1,time,pilotView?drive:trip.state.velocity,id===1?depth:pilotView?height:p.y,pilotView?id:-1)
@@ -833,14 +851,14 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    el('book-content').innerHTML='<small>WATERWORLD &nbsp; / &nbsp; '+worlds[trip.planet]+'</small><h2 id="book-title">'+(marine?'Marine journal &nbsp; '+a.journal.length+' / 4':'Fleet • '+(trip.state.bravo?'Bravo':'Alpha'))+'</h2><section>'+(marine?journal.map(([name,fact,icon],i)=>'<article><b>'+(a.journal.includes(i)?icon:'?')+'</b><strong>'+(a.journal.includes(i)?name:'Undiscovered')+'</strong><span>'+(a.journal.includes(i)?fact:['Reservoir','Sunlit reef','Deep water','Ocean shallows'][i])+'</span></article>').join(''):fleetNames.map((name,i)=>{
     const v=a.craft[i]
     return '<article><b>'+(i+1)+'</b><strong>'+name+'</strong><span>'+(v.place===-1?'In ship':v.place===-2?'Fortress deck':worlds[v.place]+' • '+Math.round(v.x)+', '+Math.round(v.z))+'</span></article>'
-   }).join(''))+'</section><p>'+(marine?'Centre a fish from inside Bubble and press R.':'F Transfer crew to '+(trip.state.bravo?'Alpha':'Bravo')+'   •   1–4 Board or lift   •   5 Reservoir   •   6 Open sea   •   7 Island / Base   •   8 Deck   •   9 Home<br>ATV '+a.atvs.map((k,i)=>(i+1)+' '+(trip.state.carrier.slot===i&&trip.state.carrier.stowed?'In ship':worlds[k])).join(' &nbsp; / &nbsp; ')+'<br>'+(trip.state.bravo?'Alpha':'Bravo')+' • '+worlds[trip.state.reserve?.place??0]+' • '+(trip.state.reserve?.machines??[]).map((m,i)=>names[i?3:0]+' '+(m.place===-1?'in ship':m.place===-2?'on deck':worlds[m.place])).join(' / ')+(trip.state.reserve?.stowed!=null?' / ATV '+(trip.state.reserve.stowed+1)+' in ship':'')+'<br>Try Tab 1 to lift Anchor, Tab 5 for the dam, then H to sail.')+'</p><small>'+(marine?'N':'Tab')+' or Esc to close</small>'
+   }).join(''))+'</section><p>'+(marine?'Centre a fish from inside Bubble and press R.':'P Place portal   •   F Transfer crew to '+(trip.state.bravo?'Alpha':'Bravo')+'   •   1–4 Board or lift   •   5 Reservoir   •   6 Open sea   •   7 Island / Base   •   8 Deck   •   9 Home<br>ATV '+a.atvs.map((k,i)=>(i+1)+' '+(trip.state.carrier.slot===i&&trip.state.carrier.stowed?'In ship':worlds[k])).join(' &nbsp; / &nbsp; ')+'<br>'+(trip.state.bravo?'Alpha':'Bravo')+' • '+worlds[trip.state.reserve?.place??0]+' • '+(trip.state.reserve?.machines??[]).map((m,i)=>names[i?3:0]+' '+(m.place===-1?'in ship':m.place===-2?'on deck':worlds[m.place])).join(' / ')+(trip.state.reserve?.stowed!=null?' / ATV '+(trip.state.reserve.stowed+1)+' in ship':'')+'<br>Try Tab 1 to lift Anchor, Tab 5 for the dam, then H to sail.')+'</p><small>'+(marine?'N':'Tab')+' or Esc to close</small>'
   }
  }
  function surface(x:number,z:number,atY:number){
    const y=waterAt(x,atY,z)
    return y===.6&&(trip.planet===6||z>3200)?y+amplitude(trip.planet,x,z)*crest(x,z,time):y
  }
- return {get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&job.stage!=='approach'},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
+ return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&job.stage!=='approach'},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
   look(dx:number,dy:number){yaw-=dx;pitch=clamp(pitch-dy,-1.34,1.1)},
   pad(v:T.Vector3){return s().craft.some((o,i)=>o.place===trip.planet&&xy(i).distanceTo(v)<11)}
  }

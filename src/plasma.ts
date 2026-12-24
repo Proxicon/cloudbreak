@@ -9,17 +9,18 @@ const palette={orbcast:0x61f4ff,wingorb:0x20ffa5,railorb:0x308bff,fortorb:0xffad
 type Family=keyof typeof palette
 type Contact={point:T.Vector3,wet:boolean,ice?:boolean}
 type Volley={family:Family,origins:T.Vector3[],target:T.Vector3,speed:number,size:number,radius:number,depth:number,
-  spread?:boolean,arc?:boolean,power?:number,ignite?:(x:number,z:number)=>void,protected?:(point:T.Vector3)=>boolean}
+  submerged?:boolean,spread?:boolean,arc?:boolean,power?:number,ignite?:(x:number,z:number)=>void,protected?:(point:T.Vector3)=>boolean}
 type Orb={pos:T.Vector3,dir:T.Vector3,remaining:number,age:number,trail:number,volley:Volley}
 type Mist={p:T.Vector3,v:T.Vector3,age:number,ttl:number,r:number,c:number,drop:boolean}
 type Result=Contact & {family:Family}
 
 // Walk the whole interval, including the start when flood water has risen.
 // Refine a crossing against the *current* upper surface, never the bed alone.
-export function firstContact(world:Surface,a:T.Vector3,b:T.Vector3):Contact|null{
+export function firstContact(world:Surface,a:T.Vector3,b:T.Vector3,submerged=false):Contact|null{
  const n=Math.max(1,Math.ceil(a.distanceTo(b)/1.2)),p=new V()
  function solid(t:number){
   p.lerpVectors(a,b,t)
+  if(submerged)return world.caves?world.caves.solid(p.x,p.y,p.z):p.y<=world.heightAt(p.x,p.z)
   if(world.caves)return world.caves.solid(p.x,p.y,p.z)||p.y<=world.caves.level(p.x,p.y,p.z)
     return p.y<=world.heightAt(p.x,p.z)||p.y<=world.water(p.x,p.z)
  }
@@ -28,6 +29,7 @@ export function firstContact(world:Surface,a:T.Vector3,b:T.Vector3):Contact|null
   let lo=Math.max(0,(i-1)/n),hi=i/n
   for(let k=0;k<9;k++){const m=(lo+hi)*.5;if(solid(m))hi=m;else lo=m}
   p.lerpVectors(a,b,hi)
+  if(submerged)return {point:p,wet:false}
   const bed=world.heightAt(p.x,p.z),water=world.water(p.x,p.z)
   if(world.caves&&p.y<bed-.01)return {point:p,wet:p.y<=world.caves.level(p.x,p.y,p.z)}
     p.y=Math.max(bed,water)
@@ -51,10 +53,17 @@ export function falloff(smoke=false){
 
 export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera:T.PerspectiveCamera,
  burst:(at:T.Vector3,power:number)=>void,onLand:(p:T.Vector3,r:number,d:number)=>void){
- // A family client only animates confirmed flight segments. It never
- // raycasts against the world after the server has already opened a crater.
- const remote=new Map<number,{pos:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact,age:number,first:boolean}>()
+ // Only a confirmed contact may land. Remember completed IDs across
+ // overlapping event windows so a delayed snapshot cannot replay a launch.
+ const retired=new Set<number>()
+ function retire(id:number){
+   remote.delete(id)
+   retired.add(id)
+   if(retired.size>512)retired.delete(retired.values().next().value!)
+ }
+ const remote=new Map<number,{pos:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact,age:number,first:boolean,dir:T.Vector3}>()
  function observe(id:number,origin:T.Vector3,end:T.Vector3,v:Volley,hit?:Contact,preview?:number){
+   if(retired.has(id))return
    let shot=remote.get(id)
    if(!shot&&preview!==undefined){
      shot=remote.get(preview)
@@ -67,12 +76,19 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
      }
    }
    if(!shot){
-     if(remote.size>=44)remote.delete(remote.keys().next().value!)
-     shot={pos:origin,end,v,age:0,first:true}
+     if(remote.size>=44)retire(remote.keys().next().value!)
+     const dir=end.clone().sub(origin).normalize()
+     const pos=origin.distanceTo(end)>v.speed*.3||preview!==undefined?end.clone():origin.clone()
+     shot={pos,end,v,age:0,first:true,dir}
      remote.set(id,shot)
      if(preview===undefined)sound.play(v.arc?'flare':v.family,'combat',.81,v.arc?1.2:1,origin,620,.06)
    }
-   shot.age=0;shot.end=end;shot.hit=hit
+   if(!end.equals(origin))shot.dir.copy(end).sub(origin).normalize()
+   if(!hit&&shot.end!==end&&shot.pos.distanceTo(end)>v.speed*.32&&end.clone().sub(shot.pos).dot(shot.dir)>0)
+     shot.pos.copy(end).addScaledVector(shot.dir,-v.speed*.06)
+   shot.age=0
+   if(hit||end.clone().sub(shot.pos).dot(shot.dir)>=0)shot.end=end
+   shot.hit=hit
  }
  const dots:Orb[]=[],mist:Mist[]=[],hits:Result[]=[]
  const map=falloff(),ball=new T.SphereGeometry(1,16,12)
@@ -83,20 +99,20 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
  const shell=new T.InstancedMesh(ball,new T.MeshBasicMaterial({transparent:true,opacity:.82,depthWrite:false,toneMapped:false}),48)
  const light=new T.PointLight(0xffffff,0,45,1.45)
  const layers=[cores,shell,halos,veil]
- for(const layer of layers){layer.count=0;layer.frustumCulled=false;group.add(layer)}
+ for(const layer of layers){layer.count=0;layer.material.fog=layer===veil;layer.frustumCulled=false;group.add(layer)}
  group.add(light);halos.renderOrder=8;veil.renderOrder=5;shell.renderOrder=7
  const dummy=new T.Object3D(),tint=new T.Color()
  let dropReady=0,clock=0,next=0,seed=world.seed(),launches=0,landings=0,low=false,quiet=false
  let flash=0,flashTint=0,charge=0
  const flashPoint=new V(),charger=new V()
  function clear(){
-  remote.clear();dots.length=mist.length=hits.length=0;dropReady=next=clock=charge=flash=0;light.intensity=0
+  remote.clear();retired.clear();dots.length=mist.length=hits.length=0;dropReady=next=clock=charge=flash=0;light.intensity=0
   for(const mesh of layers)mesh.count=0
   sound.flight()
  }
- function aim(range=1500){
+ function aim(range=26000){
   const dir=camera.getWorldDirection(new V())
-  return world.rayHit(camera.position,dir)??camera.position.clone().addScaledVector(dir,range)
+  return world.rayHit(camera.position,dir,range)??camera.position.clone().addScaledVector(dir,range)
  }
  function send(v:Volley,interval:number){
   if(v.family==='orbcast'){
@@ -114,7 +130,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    if(v.spread)target.addScaledVector(new V(1,0,0).applyQuaternion(camera.quaternion),j?4:-4)
    const dir=target.sub(from).normalize()
    if(dir.lengthSq()<.01||dots.length>=46)continue
-   dots.push({pos:from.clone(),dir,remaining:v.family==='orbcast'?5200:v.arc?41:1560,age:v.arc?-j*.064:0,trail:0,volley:v})
+   dots.push({pos:from.clone(),dir,remaining:v.family==='orbcast'?5200:v.arc?41:26000,age:v.arc?-j*.064:0,trail:0,volley:v})
   }
  }
  function puff(p:T.Vector3,v:T.Vector3,r:number,c:number,ttl:number,drop=false){
@@ -178,6 +194,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
  }
  function draw(p:T.Vector3,r:number,c:number,fade=1){
   const i=cores.count
+  if(i>=48)return
   dummy.position.copy(p);dummy.quaternion.copy(camera.quaternion)
   const size=Math.max(r,camera.position.distanceTo(p)*.0032)*fade
   for(const [layer,scale] of [[cores,.65],[shell,1],[halos,8.6]] as const){
@@ -192,7 +209,16 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
   for(const mesh of layers)mesh.count=0
   let near:Orb|undefined,best=Infinity
   for(const [id,shot] of remote){
-   const {v,pos,end,hit}=shot
+   const {v,pos,hit}=shot
+   let end=shot.end
+   // A preview bridges a delayed echo, never a wall. Only the server
+   // may end the flight with an impact or change the terrain.
+   if(!hit&&shot.age<.55&&shot.dir.lengthSq()&&end.distanceTo(pos)<dt*v.speed){
+     const ahead=pos.clone().addScaledVector(shot.dir,dt*v.speed)
+     end=firstContact(world,pos,ahead,v.submerged)?.point??ahead
+     shot.end=end
+   }
+   if(hit&&end.clone().sub(pos).dot(shot.dir)<0)pos.copy(end)
    const distance=end.distanceTo(pos),travel=Math.min(distance,dt*v.speed,shot.first&&hit?distance*.55:Infinity)
    const stride=(v.arc?.82:Math.max(1,v.size*1.22))*(low?1.6:1)
    for(let k=0;k<travel;k+=stride){
@@ -202,11 +228,11 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    }
    if(distance)pos.lerp(end,travel/distance)
    if(!shot.first&&hit&&distance<=travel){
-     contact(hit,v);remote.delete(id);continue
+     contact(hit,v);retire(id);continue
    }
-   if((shot.age+=dt)>.32){remote.delete(id);continue}
+   if((shot.age+=dt)>1.1){retire(id);continue}
    shot.first=false
-   draw(pos,v.size*(1+.045*Math.sin(clock*59)),v.arc?0xff6825:palette[v.family])
+   draw(pos,v.size*(1+.045*Math.sin(clock*59)),v.arc?0xff6825:palette[v.family],Math.min(1,(1.1-shot.age)*4))
    const dist=camera.position.distanceToSquared(pos)
    if(dist<best){near={pos,volley:v} as Orb;best=dist}
   }
@@ -217,7 +243,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    if(o.age<0)continue
    const speed=v.family==='orbcast'?Math.min(690,28+o.age*102):v.speed
    const move=Math.min(o.remaining,speed*Math.min(dt,o.age)),end=o.pos.clone().addScaledVector(o.dir,move)
-   let hit=firstContact(world,o.pos,end)
+   let hit=firstContact(world,o.pos,end,v.submerged)
    if(hit&&launching&&o.pos.distanceToSquared(hit.point)>.09){
     // Let point-blank shots appear in flight even on a long first frame.
     end.lerpVectors(o.pos,hit.point,.52)
@@ -251,6 +277,8 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    dummy.scale.set(r,m.drop?r*2.4:r,1);dummy.updateMatrix()
    veil.setMatrixAt(veil.count,dummy.matrix);veil.setColorAt(veil.count++,tint.setHex(m.c))
   }
+  if(flash>0&&camera.position.distanceTo(flashPoint)>190)
+    draw(flashPoint,1.8,flashTint,(quiet?.75:1.65)*flash/.18)
   for(const mesh of layers)if(mesh.count){mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true}
   flash=Math.max(0,flash-dt)
   light.position.copy(flash?flashPoint:near?.pos??charger)
@@ -274,6 +302,6 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    puff(p,new V(5,3,1),r,p.y>3000?0xffbb73:0x93f4ff,.45+a*.36)
    if(!low&&a>.7)puff(p,new V(10,0,-2),r*1.4,0x94a2ab,1.7)
  },step,send,aim,clear,prepare,ready:()=>clock+.0001>=next,resetHold(){next=clock},charge(p:T.Vector3,n:number){charger.copy(p);charge=n},
-  report:()=>({launches,landings,remote:remote.size,flight:dots.map(o=>({family:o.volley.family,at:o.pos.toArray(),age:o.age})),hits,particles:mist.length})}
+  report:()=>({launches,landings,remote:remote.size,paths:[...remote].map(([id,q])=>({id,at:q.pos.toArray()})),flight:dots.map(o=>({family:o.volley.family,at:o.pos.toArray(),age:o.age})),hits,particles:mist.length})}
 }
 export type Plasma=ReturnType<typeof plasma>

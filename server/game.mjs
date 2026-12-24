@@ -25,6 +25,7 @@ const distance=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 const point=(x,z,planet=0,y=0)=>({x,z,planet,y,yaw:0})
 const maxSeats={Kestrel:5,Bubble:5,Sol:2,ATV:2,Meridian:5,Alpha:5,Bravo:5,Rail:5,Delta:5,Base:1,Anchor:5,Nova:2}
+import {cutterPose,head} from '../src/cutter.ts'
 const speed={Kestrel:62,Bubble:13,Sol:10,ATV:21,Meridian:80,Anchor:21,Nova:12}
 const aircraft=v=>v.kind==='Kestrel'||v.kind==='Meridian'
 const fortress=v=>['Alpha','Bravo','Delta'].includes(v.kind)
@@ -346,7 +347,7 @@ export class Game {
     const held=a.charge?.epoch===v?.epoch&&a.charge?clamp((this.s.tick-a.charge.tick)/40,0,1):0
     a.charge=null
     const start=this.s.bombs.length
-    volley(this.s,p,v,yaw,pitch,held)
+    volley(this.s,p,v,yaw,pitch,held,m.focus)
     for(let i=start;i<this.s.bombs.length;i++){
       const b=this.s.bombs[i]
       b.shooter=p.id;b.input=m.seq
@@ -367,10 +368,14 @@ export class Game {
       if(a.held||v&&v.driver!==id)return false
       a.until=s.tick+7
       a.cruiseUntil=s.tick+25
-      a.input={move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
+      if(!cut||!a.input?.cut||a.untilCut<s.tick||a.input.seat!==p.seat||a.input.planet!==p.planet)a.primed=s.tick+3
+      a.untilCut=a.until
+      if(cut)a.charge=null
+      a.input={cut,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
       return false
     }
-    if(!['fire','drop','arm','roll'].includes(m.op)){a.input=neutral;a.until=0}
+    if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0}
     if(m.op==='hold'||m.op==='resume'){
       a.charge=null
       a.held=m.op==='hold'
@@ -439,7 +444,7 @@ export class Game {
       const q=p.points?.[m.slot]
       check([0,1].includes(m.slot)&&q?.planet===p.planet&&this.safe(q,p),'Warp point unavailable')
       Object.assign(p,q,{vy:0,jet:false,flare:0,swim:false})
-    }else if(m.op==='fire')this.fire(p,v,m)
+    }else if(m.op==='fire'){if(!a.input?.cut||a.until<s.tick)this.fire(p,v,m)}
     else if(m.op==='board')this.board(p,at)
     else if(m.op==='exit'&&v){
       check(!v.task||v.driver!==id,'Wait for the manoeuvre to finish')
@@ -555,6 +560,25 @@ export class Game {
     this.s.recovery={vehicle:v.id,from:parent.id,tick:this.s.tick}
   }
   moveDeck(before,after,carried){moveDeck(this,before,after,carried)}
+  excavate(t,a,yaw){
+    const input=a?.input
+    if(!input?.cut||a.held||a.until<this.s.tick||t.planet!==input.planet||
+      (t.kind?(input.seat!==t.id||t.epoch!==input.epoch):input.seat!==null))return
+    const kind=t.kind||'Pilot',w=this.world(t.planet)
+    const pose=cutterPose(kind,t,yaw,input.pitch)
+    const ready=this.s.tick>=a.primed
+    if(!ready)a.contact=undefined
+    else if((this.s.tick-a.primed)%3===0){
+      const result=w.excavate(pose)
+      if(result==='cut')a.lastCut=this.s.tick
+      a.contact=result
+    }
+    const blocked=a.contact&&a.contact!=='cut'?a.contact:undefined
+    this.cutters.push({...pose,id:t.id,planet:t.planet,ready,contact:a.contact==='cut',blocked})
+    if(blocked)return 0
+    const ahead=w.terrain.height(t.x+pose.dx*pose.reach,t.z+pose.dz*pose.reach)
+    if(ahead>t.y-pose.below||this.s.tick-a.lastCut<8||w.passage(t.x,t.y,t.z))return ready?pose.speed:0
+  }
   motion(p,v,a){
     const t=v||p,w=this.world(t.planet),drive=a&&!a.held&&a.until>=this.s.tick?a.input:neutral
     const air=v&&aircraft(v),boat=['Anchor','Bubble'].includes(v?.kind)
@@ -597,6 +621,12 @@ export class Game {
           t.y-Math.max(w.terrain.height(t.x,t.z),w.water(t.x,t.z)),t.y)
         dx+=dt*cross.x;dz+=dt*cross.z
       }
+    }
+    const feed=this.excavate(t,a,yaw)
+    if(feed!==undefined){
+      const f=Math.min(1,feed*dt/Math.max(.001,Math.hypot(dx,dz,climb)))
+      dx*=f;dz*=f;climb*=f
+      if(v?.kind==='Kestrel'){v.velocity*=f;v.side*=f;v.vertical*=f}
     }
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
     const tunnel=w.passage(q.x,q.y,q.z)
@@ -643,7 +673,7 @@ export class Game {
       v.lightPitch=drive.pitch??v.lightPitch
       // Test the hull after applying the surface current below.
     }else if(boat){
-      const bottom=w.terrain.height(q.x,q.z)
+      const bottom=tunnel?.bottom??w.terrain.height(q.x,q.z)
       if(water-bottom<1.5)return
       const top=floor>bottom?Math.min(water,floor-5):w.surface(q.x,q.z,this.s.tick)
       if(top-bottom<1.5)return
@@ -764,7 +794,7 @@ export class Game {
           })
           return true
         }
-        if(i===n-1)return b.remaining<.001
+        if(i===n-1)return b.remaining<.001||b.y>22500
       }
       if(!b.planet&&distance(b,point(15,33))<=b.power+15)return true
     }else{
@@ -797,7 +827,9 @@ export class Game {
     this.events.push({...b,y:deep?ground:Math.max(floor,water),ice:!deep&&floor>ground,type:steam?'steam':deep?'depth':'impact',tick:this.s.tick})
     return true
   }
+  cutters=[]
   step(){
+    this.cutters=[]
     this.s.tick++
     let collected=false
     for(const w of this.land.values()){
@@ -807,7 +839,7 @@ export class Game {
     lockStep(this)
     for(const v of values(this.s.fleet)){
       if(v.carrier||v.lock||v.inLock||v.docked&&!v.task)continue
-      if(v.kind==='Rail'){railStep(this,v,this.active.get(v.driver));continue}
+      if(v.kind==='Rail'){this.excavate(v,this.active.get(v.driver),v.yaw);railStep(this,v,this.active.get(v.driver));continue}
       if(v.task){
         const before=pos(v)
         if(advance(this,v))collected=true
@@ -861,6 +893,6 @@ export class Game {
         const start=this.active.get(v.driver)?.charge
         return start&&start.epoch===v.epoch?[{id:v.id,start:start.tick}]:[]
       }),
-      events:this.events.filter(here),bombs:this.s.bombs.filter(q=>here(q)&&!(q.launch>this.s.tick))}
+      cutters:this.cutters.filter(here),events:this.events.filter(here),bombs:this.s.bombs.filter(q=>here(q)&&!(q.launch>this.s.tick))}
   }
 }

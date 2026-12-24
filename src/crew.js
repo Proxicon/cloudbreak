@@ -1,3 +1,6 @@
+import './tools.css'
+import {toolBar,cycle} from './tool-view.js'
+import {head} from './cutter'
 import {flameNames} from './ignition.js'
 import {hourAt} from './sky-clock.js'
 import {stops} from './transit'
@@ -194,6 +197,8 @@ $('entry').onsubmit=async e=>{
   }catch(err){showError(err);$('join').disabled=false}
 }
 let retry=0,yaw=0,pitch=-.24,callTimer
+const equipment=toolBar($('hud'))
+let digging=false,chosen=0
 let firstPerson=true,diveEyes=false,cabin=false,lastJump=-1000,shooting=false,nextShot=0
 function camera(){
   view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson)
@@ -241,7 +246,7 @@ function connect(id){
     }
     if(change){
       $('port').hidden=true;$('hud').hidden=false
-      shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
+      digging=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
       const gun=vehicle()
       if(arsenal(gun)===siegeWeapons){
         const flight=gun.kind!=='Base'&&p.entry&&Math.hypot(p.entry.x-34.44,p.entry.z+29)<6
@@ -288,7 +293,11 @@ function connect(id){
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':''
     text('contextHint',status)
     text('checkpoint',f.excavationFull?'Low server memory · Drilling paused':!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago')
-    text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab/Scroll Actions · Esc Cursor')
+    const cut=f.cutters?.find(c=>c.id===(v?.id||p.id))
+    const enabled=!p.transit&&!view.editor.enabled&&(!v||v.driver===p.id)
+    equipment(enabled?arsenal(v)||['Plasma']:[],digging?3:chosen,!!head(v?.kind||'Pilot'),
+      digging?(cut?.blocked||(cut?.ready?(cut.contact?'Cutting':'Seeking rock'):shooting?'Charging':'Hold left')):'Tab · Actions')
+    text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
   socket.onclose=()=>{
@@ -319,17 +328,32 @@ function send(op,data={},edge=false){
     lastSync=now
   }
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
-  if(op==='fire'||op==='drop')view.predict(op,seq,vehicle(),yaw,pitch)
+  if(op==='fire'||op==='drop')view.predict(op,seq,vehicle(),data.yaw??yaw,data.pitch??pitch,data.focus)
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
+function selectTool(i){
+  const v=vehicle()
+  if(me.transit||view.editor.enabled||v&&v.driver!==me.id)return
+  if(i===3?!head(v?.kind||'Pilot'):i>=(arsenal(v)?.length||1))return
+  shooting=false
+  digging=i===3
+  if(!digging){
+    chosen=i
+    if(arsenal(v))send('tool',{tool:i})
+  }else sound.warm(['cuton','cutbeam','cutoff','cutload','cutstone'])
+  controls(true)
+  equipment(arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?'Hold left':'Tab · Actions')
+}
 function shoot(){
-  send('fire',{yaw,pitch})
+  if(digging)return
+  send('fire',vehicle()?view.aim(yaw,pitch):{yaw,pitch})
   const v=vehicle()
   nextShot=performance.now()+(arsenal(v)===mechWeapons&&v.tool===2?485:v?845:385)
 }
-addEventListener('mouseup',e=>{if(e.button===0){
-    if(shooting&&charging(vehicle())&&locked()&&!suspended)shoot()
+addEventListener('mouseup',e=>{if(e.button===0||digging&&e.button===2){
+    if(shooting&&!digging&&charging(vehicle())&&locked()&&!suspended)shoot()
     shooting=false
+    if(digging)controls(true)
   }})
 $('upgradeExit').onclick=$('leave').onclick=async()=>{leaving=true;releaseMouse();ws?.close();try{await api('logout')}finally{location.reload()}}
 const clampPitch=p=>Math.max(-1.5,Math.min(1.5,p))
@@ -351,14 +375,14 @@ function bindMouse(canvas){
   canvas.addEventListener('mousedown',e=>{
     if(!frame||logbook.open||!$('wheel').hidden)return
     if(!locked()){
-      if(settings.drag){resume();if(e.button===2)shoot()}
+      if(settings.drag){resume();if(e.button===2){if(digging){shooting=true;controls(true)}else shoot()}}
       else if(e.button===0)captureMouse()
       return // the click to capture must never fire a weapon
     }
     const v=vehicle()
     if(v&&v.driver!==me.id)return
     if(!v&&view.editor.enabled){if(e.button===0)send('placeModule',view.editor.target);return}
-    if(e.button===0){shooting=true;charging(v)?send('charge'):shoot()}
+    if(e.button===0){shooting=true;digging?controls(true):charging(v)?send('charge'):shoot()}
     if(e.button===2&&v?.kind==='Kestrel')send('drop')
   })
   document.addEventListener('pointerlockchange',()=>{
@@ -389,7 +413,7 @@ function controls(edge=false){
   const shift=keys.has('ShiftLeft')||keys.has('ShiftRight')
   const boost=settings.alwaysRun&&(!v||v.kind==='Kestrel')?!shift:shift
   if(!edge&&v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
-  if(!v||v.driver===me.id&&!v.inLock)send('input',{move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost},edge)
+  if(!v||v.driver===me.id&&!v.inLock)send('input',{cut:digging&&shooting&&!view.editor.enabled,move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost},edge)
   camera()
 }
 setInterval(controls,50)
@@ -453,7 +477,7 @@ $('torch').onclick=toggleTorch
 $('field-switch').onclick=()=>send('shield')
 function menu(){
   const v=vehicle(),rescue=choose('Return','home','Return to your beacon or the Home fortress.','rescue',{},'Y · Rescue')
-  const plasma=choose('Plasma','plasma','Aim with the mouse. Left click to fire.','armPlasma',{},v?'1,500 m range':'300 m range')
+  const plasma=choose('Plasma','plasma','Aim with the mouse. Left click to fire.','armPlasma',{},v?'Line of sight':'300 m range')
   const utilities=sub('Utilities','beacon','Manual lights and protection.',()=>[
     choose('Torch','beacon','Switch the forward beam '+(settings.torch?'off':'on')+'.',toggleTorch,{},'L · '+(settings.torch?'On':'Off')),
     ...(v?.kind==='Kestrel'?[choose('Shield','surface','Switch the parked Kestrel field '+(v.shield?'off':'on')+'.','shield',{},'Y · '+(v.shield?'On':'Off'))]:[])])
@@ -469,7 +493,7 @@ function menu(){
     choose('Journal','journal','Fish, planets and collected relics.',browse,{},'N · '+me.discoveries.length+' found'),
     sub('Navigation','nav','Set a beacon or save two local warp points.',()=>[
       choose('Beacon','beacon','Set a rescue beacon. Select again beside it to remove it.','beacon'),
-      ...[0,1].map(slot=>choose('Portal '+('AB'[slot]),'mark','Place this end of the pair at your feet.','savePoint',{slot},(slot?'2':'1')+' · Place')),
+      ...[0,1].map(slot=>choose('Portal '+('AB'[slot]),'mark','Place this end of the pair at your feet.','savePoint',{slot},'Place')),
       choose('Cross','warp','Use the linked portal beside you.','portal',{},'V · Cross'),rescue,
       ...(frame.shuttle?[sub('Hangar pod','nav','Choose a pickup point.',shuttle)]:!me.planet?[choose('Call train','radio','Meet the empty train at the nearest track.','trainCall')]:[]),
       ...(frame.ramp?[ramp]:[]),
@@ -535,14 +559,19 @@ function selectAction(){
   if(a.op===browse)restoreMouse=false
   closeWheel()
   if(typeof a.op==='function')a.op()
-  else if(a.op==='armPlasma')notify('Plasma ready · Left click to fire')
+  else if(a.op==='armPlasma')selectTool(0)
+  else if(a.op==='tool')selectTool(a.data.tool)
   else send(a.op,a.data)
 }
 function roll(n){
   if($('wheel').hidden)openWheel()
   else{highlight(index+n);sound.play('click','interface',.32)}
 }
-addEventListener('wheel',e=>{if(frame&&!logbook.open){e.preventDefault();roll(Math.sign(e.deltaY))}},{passive:false})
+addEventListener('wheel',e=>{if(frame&&!logbook.open){e.preventDefault()
+    if(!$('wheel').hidden)return roll(Math.sign(e.deltaY))
+    if(!e.deltaY||view.editor.enabled)return
+    const v=vehicle()
+    selectTool(cycle(arsenal(v)?.length||1,digging?3:chosen,!!head(v?.kind||'Pilot'),e.deltaY))}},{passive:false})
 addEventListener('keydown',e=>{
   if(frame&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.code==='Backquote'||e.key==='~'||e.key==='`')){
     e.preventDefault()
@@ -579,7 +608,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyN')return browse()
   if(me.transit)return
   if(canIlluminate(v)&&e.code==='KeyL')return toggleTorch()
-  if(!v&&view.editor.key(e.code))return
+  if(!v&&view.editor.key(e.code)){shooting=false;controls(true);return}
   if(!v&&view.editor.enabled&&['KeyX','KeyZ'].includes(e.code))return send(e.code==='KeyZ'?'undoModule':'removeModule',view.editor.target)
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')
   if(!v&&e.code==='KeyB')send('useModule')
@@ -606,14 +635,14 @@ addEventListener('keydown',e=>{
       lastJump=performance.now()
     }
     if(e.code==='KeyJ')send('jet')
-    if(e.code==='Digit1'||e.code==='Digit2')send('savePoint',{slot:e.code==='Digit1'?0:1})
+    if(/^Digit[1-4]$/.test(e.code))selectTool(Number(e.code.slice(-1))-1)
     if(e.code==='KeyV')send('portal')
     if(e.code==='KeyX')send('removePoint')
   }
   if(!v&&e.code==='KeyY')send('rescue')
   if(!v&&e.code==='KeyP')frame.shuttle?openWheel(shuttle()):shoot()
   if(v?.driver===me.id){
-    if(arsenal(v)&&/^Digit[123]$/.test(e.code))send('tool',{tool:Number(e.code.slice(-1))-1})
+    if(/^Digit[1-4]$/.test(e.code))selectTool(Number(e.code.slice(-1))-1)
     if(e.code==='KeyF')v.kind==='Kestrel'?send('flight'):shoot()
     if(e.code==='KeyT'&&(v.docked||['Kestrel','Meridian'].includes(v.kind)))openWheel(travel())
     if(e.code==='KeyC'&&['Anchor','Bubble','Sol','Nova','ATV'].includes(v.kind))send('retrieve')

@@ -386,7 +386,7 @@
   },
   "jet": {
    "files": [
-    "jet-0.ogg"
+    "jet-forge.ogg"
    ],
    "loop": true,
    "score": false
@@ -920,6 +920,69 @@
     "sc-cavewash-0.ogg"
    ],
    "loop": true,
+   "score": false
+  },
+  "cuton": {
+   "files": [
+    "cuton-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cutbeam": {
+   "files": [
+    "cutbeam-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "cutoff": {
+   "files": [
+    "cutoff-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cutload": {
+   "files": [
+    "cutload-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "cutstone": {
+   "files": [
+    "cutstone-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "trimvalve": {
+   "files": [
+    "trimvalve-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "trimpump": {
+   "files": [
+    "trimpump-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "trimwash": {
+   "files": [
+    "trimwash-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "trimstop": {
+   "files": [
+    "trimstop-forge.ogg"
+   ],
+   "loop": false,
    "score": false
   }
  }

@@ -1,3 +1,4 @@
+import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
 import {weather} from './weather'
 import {exhaustColour} from './ignition.js'
@@ -89,17 +90,18 @@ export async function createView(settings={},send,notify){
   const audio=crewSound(),flames=flamePatches(scene)
   // Play the release at input time. Negative ids are local only, and
   // cannot create contacts. The server owns travel, cooldowns and damage.
+  const cutters=beams(scene,sound)
   const previews=new Set(),drops=new Set(),reticle=document.querySelector('.reticle')
   let nextPreview=0,feedback
-  function predict(op,seq,v,yaw,pitch){
+  function predict(op,seq,v,yaw,pitch,focus){
     // A delayed pose can still report the last cooldown after the next
     // input is due. Gate local feedback on elapsed time since our click.
     if(!me||me.transit||v&&v.driver!==me.id||performance.now()<nextPreview)return
     const s={tick:state.tick,bombs:[],nextId:0},p={...me}
     if(op==='fire'){
-      volley(s,p,v&&{...v},yaw,pitch,0)
+      volley(s,p,v&&{...v},yaw,pitch,0,focus)
       for(const b of s.bombs)if(b.launch===s.tick){
-        const dx=-Math.sin(b.yaw)*Math.cos(pitch),dy=Math.sin(pitch),dz=-Math.cos(b.yaw)*Math.cos(pitch)
+        const dx=-Math.sin(b.yaw)*Math.cos(b.pitch),dy=Math.sin(b.pitch),dz=-Math.cos(b.yaw)*Math.cos(b.pitch)
         let d=0
         while(d+1<=Math.min(36,b.velocity*.045)&&!world.caves.solid(b.x+dx*(d+1),b.y+dy*(d+1),b.z+dz*(d+1)))d++
         observe({...b,id:-seq*8-b.id,x:b.x+d*dx,y:b.y+d*dy,z:b.z+d*dz})
@@ -119,7 +121,7 @@ export async function createView(settings={},send,notify){
   function observe(b,hit=false){
     const origin=point(b.origin||b),end=point(b)
     const v={family:b.family||'wingorb',origins:[origin],target:end,speed:b.velocity,
-      size:b.size||.82,radius:b.power,depth:b.depth||0,arc:b.arc}
+      size:b.size||.82,submerged:b.source==="Bubble"&&origin.y<world.water(origin.x,origin.z),radius:b.power,depth:b.depth||0,arc:b.arc}
     bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:!!b.ice||b.planet===2}:undefined,
       predicted(b)?-8*b.input-(b.id-b.salvo):undefined)
   }
@@ -192,7 +194,7 @@ export async function createView(settings={},send,notify){
       a.tag.style.cssText='left:'+50*(1+v.x)+'%;top:'+50*(1-v.y)+'%;border-color:'+color
     }
   }
-  let arrival=false,aimAt=0,aimRange=160,aimSeat
+  let arrival=false,aimAt=0,aimRange=26000,aimSeat,aimOrigin
   function accept(f,player){
     if(f.map){
       const m=f.map
@@ -228,10 +230,10 @@ export async function createView(settings={},send,notify){
         if(hydro){sea.hydro=hydro;world.hydro(hydro)}
         const data=new TerrainData(m.seed,world.homeData())
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
-        world.restore({caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
+        world.restore({ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
       }
       world.baseworks.restore(m.modules||[],append)
-      if(append&&batch.length)world.extendCaves(batch)
+      if(append&&batch.length)world.extendCaves(batch,m.ramps)
       map=m
     }
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
@@ -318,10 +320,11 @@ export async function createView(settings={},send,notify){
     // Sample contact distance separately so looking around remains smooth.
     const up=new T.Vector3(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))
     const target=(muzzle)=>{
+      aimOrigin=muzzle.clone()
       if(aimSeat!==crew.id||now>=aimAt){
         aimSeat=crew.id;aimAt=now+90
         const hit=firstContact(world,muzzle,muzzle.clone().addScaledVector(direction,360))
-        aimRange=hit?hit.point.distanceTo(muzzle):600
+        aimRange=hit?hit.point.distanceTo(muzzle):26000
       }
       return muzzle.clone().addScaledVector(direction,aimRange)
     }
@@ -385,6 +388,7 @@ export async function createView(settings={},send,notify){
     const level=world.caves.level(camera.position.x,camera.position.y,camera.position.z),wet=level>camera.position.y
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
+    cutters(state.cutters||[],me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     const burning=(state.burns||[]).filter(b=>b.until>state.tick&&world.water(b.x,b.z)<=b.y)
     flames(burning,t,low,settings.flashes,pos)
@@ -435,7 +439,7 @@ export async function createView(settings={},send,notify){
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
-    if(scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)
+    if(!wet&&scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)
     for(const e of state.events)if(e.type==='recallRift'){
       get('rift'+e.ship+e.entering,()=>recallRift(scene)).show(e,t-e.tick*.05,settings.flashes)
     }
@@ -629,5 +633,13 @@ export async function createView(settings={},send,notify){
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
-  return {conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
+  return {aim(yaw,pitch){
+    if(!aimOrigin||aimSeat!==me.seat)return {yaw,pitch,focus:26000}
+    const ray=camera.getWorldDirection(new T.Vector3())
+    const target=world.rayHit(camera.position,ray,26000)
+    if(!target)return {yaw,pitch,focus:26000}
+    const delta=target.sub(aimOrigin)
+    if(delta.dot(ray)<1)return {yaw,pitch,focus:12}
+    return {yaw:Math.atan2(-delta.x,-delta.z),pitch:T.MathUtils.clamp(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)),-1.5,1.5),focus:delta.length()}
+  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
 }

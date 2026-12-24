@@ -22,7 +22,7 @@ function encode(world){
   for(const [id,p] of Object.entries(planets)){
     if(p.caves?.length>1024)planets[id]={...p,caves:{runs:packCaves(p.caves)}}
   }
-  return JSON.stringify({...world,planets})
+  return JSON.stringify({...world,planets,schema:Object.values(planets).some(p=>p.gradeVersion)?2:world.schema})
 }
 
 export function store(dir,initial){
@@ -47,8 +47,9 @@ export function store(dir,initial){
     const saved=db.prepare('SELECT * FROM world WHERE id=1').get()
     if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
     const state=JSON.parse(saved.data)
-    if(state.schema!==1||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+    if(![1,2].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
     for(const p of Object.values(state.planets)){
+      if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
       // Old saves store row arrays. A tagged, non-iterable value also
       // prevents a pre-upgrade server from silently loading empty caves.
       if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)

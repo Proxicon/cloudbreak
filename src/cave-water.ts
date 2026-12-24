@@ -27,7 +27,8 @@ function walls(parts:Module[]){
   return blocked
 }
 
-export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?:(i:number)=>void){
+export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?:(i:number)=>void,ramps?:Map<number,import('./cutter').Grade>){
+  const bases:number[]=[]
   const blocked=walls(parts),neighbors:number[][]=[]
   const index=new Map<number,number>(),outlets=new Set<number>()
   const beds:number[]=[],source:number[]=[]
@@ -38,14 +39,18 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   let candidates=new Uint32Array(Math.ceil(list.length/32))
   function mark(i:number){
     const c=list[i],mask=1<<(i&31)
-    if(c[3]>c[1]*4||source[i]>beds[i])candidates[i>>>5]|=mask
+    if(c[3]>bases[i]||source[i]>beds[i])candidates[i>>>5]|=mask
     else candidates[i>>>5]&=~mask
   }
   let settled=false, surfaceExchange:Exchange|undefined
   const tiles=new Map<string,number[]>()
   function connect(i:number){
     const [x,y,z]=list[i]
-    index.set(cellId(x,y,z),i)
+    const id=cellId(x,y,z)
+    index.set(id,i)
+    bases[i]=index.has(id-1)?y*4:Math.min((y+1)*4,ramps?.get(id)?.[3]??y*4)
+    const upper=index.get(id+1)
+    if(upper!==undefined)bases[upper]=(y+1)*4
     source[i]=dry
     neighbors.push([])
     const key=Math.floor(x/32)+','+Math.floor(z/32)
@@ -119,19 +124,19 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     for(let word=0;word<candidates.length;word++)for(let bits=candidates[word];bits;bits&=bits-1){
       const i=word*32+31-Math.clz32(bits&-bits)
       const h=list[i][3]
-      const empty=h<=list[i][1]*4
+      const empty=h<=bases[i]
       if(empty&&source[i]<=beds[i])continue
       if(parent[i]<0){parent[i]=i;active[count++]=i}
       if(empty)continue
       const front=h
       for(const j of neighbors[i]){
-        if(front<=list[j][1]*4+eps)continue
+        if(front<=bases[j]+eps)continue
         if(parent[j]<0){parent[j]=j;active[count++]=j}
         // A thin lip of water over a ledge cannot instantly equalize
         // the reservoirs on either side. Join fully submerged faces or
         // nearly level free surfaces. Route the remaining flow below.
         if(exchange&&list[j][1]===list[i][1]){
-          const floor=list[j][1]*4,other=list[j][3]
+          const floor=bases[j],other=list[j][3]
           const depth=Math.min(front,other)-floor
           if(depth<=eps||(depth<4&&Math.abs(front-other)>.08))continue
         }
@@ -161,7 +166,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       // At most four horizontal faces can feed a cell. Bound the debit
       // by the depth *above that face*, and the credit by its free space.
       for(let n=0;n<count;n++){
-        const i=active[n],a=root(i),floor=list[i][1]*4,h=list[i][3]
+        const i=active[n],a=root(i),floor=bases[i],h=list[i][3]
         if(h<=floor)continue
         for(const j of neighbors[i]){
           if(list[j][1]!==list[i][1]||parent[j]<0)continue
@@ -179,7 +184,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       let volume=0,head=dry,inlets=0,drain=Infinity,vents=0
       const levels=new Map<number,number>()
       for(const i of ids){
-        const [,y,,h]=list[i],floor=y*4
+        const [,y,,h]=list[i],floor=bases[i]
         volume+=Math.max(0,Math.min(4,h-floor))
         levels.set(floor,(levels.get(floor)??0)+1)
         if(source[i]>Math.max(beds[i],floor)){head=Math.max(head,source[i]);inlets++}
@@ -200,8 +205,8 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         const ceiling=inlets?capacity(head):0,minimum=vents?capacity(drain):Infinity
         for(const i of ids){
           if(!outlets.has(i))continue
-          const [x,y,z]=list[i],sill=Math.max(beds[i],y*4)
-          const inside=Math.max(list[i][3],y*4)
+          const [x,y,z]=list[i],sill=Math.max(beds[i],bases[i])
+          const inside=Math.max(list[i][3],bases[i])
           const diff=Math.max(sill,source[i])-Math.max(sill,inside)
           const q=source[i]>sill&&diff>eps&&volume<ceiling?
             Math.min(1.8,.36*(source[i]-inside),.48*diff,ceiling-volume):
@@ -224,7 +229,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       }
       if(surface!==dry&&head>surface&&pressurized)surface=Math.max(surface,Math.min(head,drain))
       for(const i of ids){
-        const c=list[i],next=surface>c[1]*4+eps?surface:dry
+        const c=list[i],next=surface>bases[i]+eps?surface:dry
         if(Math.abs(next-c[3])>eps){c[3]=next;mark(i);changed?.(i);settled=false}
       }
     }
@@ -235,7 +240,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   function transfer(x:number,y:number,z:number,request:number){
     const i=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
     if(i===undefined)return undefined
-    const c=list[i],base=c[1]*4
+    const c=list[i],base=bases[i]
     const volume=Math.min(4,Math.max(0,c[3]-base))*16
     const moved=Math.min(volume,Math.max(volume-64,request))
     if(moved){c[3]=volume===moved?dry:base+(volume-moved)/16;mark(i);changed?.(i);settled=false}
@@ -253,7 +258,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       for(const k of neighbors[j]){
         if(visited.has(k))continue
         visited.add(k)
-        const t=list[k],floor=t[1]*4,level=Math.max(t[3],floor)
+        const t=list[k],floor=bases[k],level=Math.max(t[3],floor)
         if(level<floor+4){
           const add=Math.min((floor+4-level)*16,total-request)
           t[3]=level+add/16;total-=add;mark(k);changed?.(k);settled=false

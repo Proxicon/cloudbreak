@@ -2,11 +2,11 @@ import {relative,fort,mech} from './operations.mjs'
 
 // Muzzle positions are in the vehicle's own frame. The pilot supplies aim
 // only. All barrels, charge time, limits, travel and contacts live here.
-export function volley(s,p,v,yaw,pitch,held){
+export function volley(s,p,v,yaw,pitch,held,focus=26000){
   const k=v?.kind,t=v||p,tool=v?.tool||0
   let origins=[relative(t,0,v?3:1.6,0)]
   let power=v?18:4,depth=power*.62,velocity=v?420:220,size=.64,family='wingorb'
-  let cooldown=v?12:7,remaining=v?1500:300,arc=false
+  let cooldown=v?12:7,remaining=v?26000:300,arc=false
   if(k==='Kestrel'){
     const spin=Math.min(1,(s.tick-(v.rollStart??-100)) / 21)
     const bank=(v.bank||0)+spin*spin*(3-2*spin)*Math.PI*2*(v.rollDirection||1)
@@ -21,7 +21,7 @@ export function volley(s,p,v,yaw,pitch,held){
     const heavy=tool===1
     origins=(arc?[1,1,1,1,1,1]:heavy?[1]:[-1,1]).map(n=>relative({...t,yaw},n*3.55,6.2,-3))
     family='titanorb';velocity=arc?64:heavy?255:360;size=arc?.42:heavy?1.38:.8
-    power=heavy?46:9;depth=heavy?28:5;remaining=arc?41:1500;cooldown=arc?9:16
+    power=heavy?46:9;depth=heavy?28:5;remaining=arc?41:26000;cooldown=arc?9:16
   }else if(k==='Anchor'){
     origins=[relative(t,0,3.19,-7.54)]
     family='anchororb';velocity=330;size=.84;power=12;depth=5
@@ -37,12 +37,20 @@ export function volley(s,p,v,yaw,pitch,held){
     depth=rail?twin?4:28:twin?4:30+held*(wide?130:50)
     cooldown=twin?16:8
   }
+  // Converge the actual barrels at the reticle. Focus only sets direction.
+  // The sweep remains authoritative even if cover blocks one wing.
+  const range=Number.isFinite(focus)?Math.max(12,Math.min(26000,focus)):26000
+  const centre=origins.reduce((c,o)=>({x:c.x+o.x/origins.length,y:c.y+o.y/origins.length,z:c.z+o.z/origins.length}),{x:0,y:0,z:0})
   const salvo=s.nextId
   for(const [i,origin] of origins.entries()){
     const launch=s.tick+(arc?Math.round(i*1.28):0)
     const angle=arc?(i-2.5)*.019:0
+    const x=centre.x-origin.x-range*Math.cos(pitch)*Math.sin(yaw)
+    const z=centre.z-origin.z-range*Math.cos(pitch)*Math.cos(yaw)
+    const y=centre.y-origin.y+range*Math.sin(pitch)
+    const twin=origins.length===2
     s.bombs.push({...origin,mode:'plasma',id:s.nextId++,salvo,power,depth,sub:false,
-      origin,launch,family,size,arc,source:k,tool,remaining,velocity,yaw:yaw+angle,pitch})
+      origin,launch,family,size,arc,source:k,tool,remaining,velocity,yaw:twin?Math.atan2(-x,-z):yaw+angle,pitch:twin?Math.atan2(y,Math.hypot(x,z)):pitch})
   }
   p.cooldown=s.tick+cooldown
 }

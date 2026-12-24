@@ -1,7 +1,8 @@
 import {getHeapStatistics} from 'node:v8'
+import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {Support} from './support.mjs'
 import {floodRooms} from '../src/modules.ts'
-import {bore,passage,voidKey} from '../src/excavation.ts'
+import {bore,passage} from '../src/excavation.ts'
 import {network,cellId} from '../src/cave-water.ts'
 import {riverX,lakeWidth} from '../src/terrain-data.ts'
 import {mountainFlow} from '../src/headwaters.ts'
@@ -28,6 +29,7 @@ export class Land {
     this.wetRevision=0
     this.wetRows=new Set()
     this.cells=new Map()
+    this.ramps=grades(record.ramps)
     this.support=new Support(this.terrain)
     this.falls=[]
     for(const c of record.caves||[]){
@@ -69,7 +71,7 @@ export class Land {
   cavesStep(){
     const p=this.p
     if(!this.solver&&this.waterTick%2===1&&this.cells.size){
-      this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.wetRows.add(i))
+      this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.wetRows.add(i),this.ramps)
       if(this.graph.tick((x,z)=>this.water(x,z),this.flow?.exchange??unlimited))this.wetRevision++
     }
   }
@@ -79,8 +81,22 @@ export class Land {
       this.p.streams=this.streams.save()
     }
   }
-  passage(x,y,z){if(this.cells.size)return passage(this.cells,this.terrain,x,y,z)}
-  solid(x,y,z){return y<=this.terrain.height(x,z)&&!this.cells.has(voidKey(x,y,z))}
+  passage(x,y,z){if(this.cells.size)return passage(this.cells,this.terrain,x,y,z,this.ramps)}
+  solid(x,y,z){return y<=this.terrain.height(x,z)&&solidAt(this.cells,this.ramps,x,y,z)}
+  excavate(pose){
+    const heap=getHeapStatistics()
+    if(heap.used_heap_size>heap.heap_size_limit*.65)return 'Excavation capacity reached'
+    const {rows,profiles,reason}=section(this.terrain,this.cells,pose,this.ramps)
+    if(reason||!rows.length)return reason
+    this.p.gradeVersion=1
+    for(const g of profiles){
+      this.ramps.set(gradeKey(g),g)
+      ;(this.p.ramps??=[]).push(g)
+    }
+    this.append(rows)
+    this.collapse(rows)
+    return 'cut'
+  }
   drill(b){
     const dir={x:-Math.cos(b.pitch)*Math.sin(b.yaw),y:Math.sin(b.pitch),z:-Math.cos(b.pitch)*Math.cos(b.yaw)}
     const add=bore(this.terrain,this.cells,b,dir,b.power)
