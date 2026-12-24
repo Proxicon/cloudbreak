@@ -3,7 +3,7 @@ import {weatherAudio} from './squall'
 import {weather} from './weather'
 import {exhaustColour} from './ignition.js'
 import {motionClock,recordPose,samplePose} from './crew-motion.js'
-import {volley} from '../server/weapons.mjs'
+import {kestrelMount,volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
 import {hourAt,windTime} from './sky-clock.js'
@@ -194,7 +194,7 @@ export async function createView(settings={},send,notify){
       a.tag.style.cssText='left:'+50*(1+v.x)+'%;top:'+50*(1-v.y)+'%;border-color:'+color
     }
   }
-  let arrival=false,aimAt=0,aimRange=26000,aimSeat,aimOrigin
+  let arrival=false,aimAt=0,aimRange=26000,rangeSeat,aimSeat,aimOrigin
   function accept(f,player){
     if(f.map){
       const m=f.map
@@ -319,10 +319,14 @@ export async function createView(settings={},send,notify){
     // Look over the vehicle along the same line as the server muzzles.
     // Sample contact distance separately so looking around remains smooth.
     const up=new T.Vector3(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))
+    // A range sample may be cached. A muzzle position must never survive
+    // a frame or a change of seat, particularly while flying in the cabin.
+    aimSeat=crew?.id
+    aimOrigin=undefined
     const target=(muzzle)=>{
       aimOrigin=muzzle.clone()
-      if(aimSeat!==crew.id||now>=aimAt){
-        aimSeat=crew.id;aimAt=now+90
+      if(rangeSeat!==crew.id||now>=aimAt){
+        rangeSeat=crew.id;aimAt=now+90
         const hit=firstContact(world,muzzle,muzzle.clone().addScaledVector(direction,360))
         aimRange=hit?hit.point.distanceTo(muzzle):26000
       }
@@ -380,6 +384,10 @@ export async function createView(settings={},send,notify){
       pivot.y+=ship?5:suit?5:crew?3:1.55
       const clear=constrainCamera(world.caves,pivot,camera.position)
       if(!clear&&inside)look.copy(camera.position).add(direction)
+    }
+    if(ship){
+      const mount=kestrelMount(crew,state.tick)
+      aimOrigin=pos.clone().add(point(mount).sub(point(crew)))
     }
     camera.lookAt(look);camera.updateMatrixWorld()
     panelView(inside&&!!crew&&!sight&&!ship,crew?.kind==='Bubble',t,crew?.velocity||0,pos.y,0)
@@ -631,15 +639,15 @@ export async function createView(settings={},send,notify){
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
-      frame:previous,tick:state?.tick,eye:camera.position.toArray(),position:moving.get(me?.id)?.pos.toArray()})
+      frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
   return {aim(yaw,pitch){
     if(!aimOrigin||aimSeat!==me.seat)return {yaw,pitch,focus:26000}
     const ray=camera.getWorldDirection(new T.Vector3())
     const target=world.rayHit(camera.position,ray,26000)
-    if(!target)return {yaw,pitch,focus:26000}
+    if(!target)return {yaw:Math.atan2(-ray.x,-ray.z),pitch:T.MathUtils.clamp(Math.asin(ray.y),-1.5,1.5),focus:26000}
     const delta=target.sub(aimOrigin)
     if(delta.dot(ray)<1)return {yaw,pitch,focus:12}
     return {yaw:Math.atan2(-delta.x,-delta.z),pitch:T.MathUtils.clamp(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)),-1.5,1.5),focus:delta.length()}
-  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){yaw=y;pitch=p;inside=first}}
+  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,canvas:renderer.domElement,camera(y,p,first){if(first!==inside)rangeSeat=undefined;yaw=y;pitch=p;inside=first}}
 }

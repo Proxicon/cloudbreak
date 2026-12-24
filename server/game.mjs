@@ -369,13 +369,17 @@ export class Game {
       a.until=s.tick+7
       a.cruiseUntil=s.tick+25
       const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
-      if(!cut||!a.input?.cut||a.untilCut<s.tick||a.input.seat!==p.seat||a.input.planet!==p.planet)a.primed=s.tick+3
+      const pressed=cut&&(!a.input?.cut||a.untilCut<s.tick||a.input.seat!==p.seat||
+        a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
       a.untilCut=a.until
       if(cut)a.charge=null
       a.input={cut,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      // A full click can arrive between consecutive 20 Hz steps. Keep
+      // exactly its leading edge for the next step, never a queued hold.
+      if(pressed)a.press={input:a.input,tick:s.tick+1}
       return false
     }
-    if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0}
+    if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0;a.press=undefined}
     if(m.op==='hold'||m.op==='resume'){
       a.charge=null
       a.held=m.op==='hold'
@@ -561,18 +565,25 @@ export class Game {
   }
   moveDeck(before,after,carried){moveDeck(this,before,after,carried)}
   excavate(t,a,yaw){
-    const input=a?.input
+    if(!a)return
+    const tap=a.press?.tick===this.s.tick?a.press.input:undefined
+    a.press=undefined
+    const input=a.input?.cut?a.input:tap
     if(!input?.cut||a.held||a.until<this.s.tick||t.planet!==input.planet||
       (t.kind?(input.seat!==t.id||t.epoch!==input.epoch):input.seat!==null))return
     const kind=t.kind||'Pilot',w=this.world(t.planet)
-    const pose=cutterPose(kind,t,yaw,input.pitch)
-    const ready=this.s.tick>=a.primed
-    if(!ready)a.contact=undefined
-    else if((this.s.tick-a.primed)%3===0){
+    const heading=tap&&!a.input.cut&&!fortress(t)&&kind!=='Rail'?tap.yaw:yaw
+    const pose=cutterPose(kind,t,heading,input.pitch)
+    // The first eligible step cuts immediately. Tapping, releasing or
+    // switching seats cannot bypass the three-step repeat interval.
+    if(tap)a.contact=undefined
+    if(this.s.tick>=(a.nextCut??0)){
+      a.nextCut=this.s.tick+3
       const result=w.excavate(pose)
       if(result==='cut')a.lastCut=this.s.tick
       a.contact=result
     }
+    const ready=a.contact!==undefined
     const blocked=a.contact&&a.contact!=='cut'?a.contact:undefined
     this.cutters.push({...pose,id:t.id,planet:t.planet,ready,contact:a.contact==='cut',blocked})
     if(blocked)return 0

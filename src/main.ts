@@ -194,7 +194,7 @@ async function startGame() {
   const waterAt=(x:number,y:number,z:number)=>habitat.waterLevel(x,y,z,valley.sampleWater(x,y,z).height)
   navigation.setModular((x,y,z,w,h)=>valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||habitat.blocked(x,y,z,w,h)||valley.ridge(x,y,z,w,h))
   navigation.setCeiling(valley.caves.roof)
-let drilling=false,cutTime=0,cutSeat='',nextCut=.15,contact='',coasting=0
+  let drilling=false,cutHeld=false,cutTime=0,cutSeat='',nextCut=0,contact='',coasting=0
   const equipment=toolBar(document.body),beamView=beams(scene,sound)
   let emitter:(Pose&{id:string,contact:boolean,ready:boolean,blocked:string})|undefined
   function rig(){
@@ -248,10 +248,11 @@ let drilling=false,cutTime=0,cutSeat='',nextCut=.15,contact='',coasting=0
       }
       const blocked=contact==='cut'?'':contact
       if(blocked||cutTime<coasting||valley.bedAt(pose.x+pose.dx*pose.reach,pose.z+pose.dz*pose.reach)>pose.y-pose.below)
-        valley.cutSpeed=blocked||cutTime<.15?0:pose.speed
-      emitter={...pose,id:'local',contact:contact==='cut',ready:cutTime>=.15,blocked}
+        valley.cutSpeed=blocked?0:pose.speed
+      emitter={...pose,id:'local',contact:contact==='cut',ready:true,blocked}
+      if(!cutHeld)cutSeat=''
     }else cutSeat=''
-    equipment(loadout(k),currentTool(k),true,drilling?(emitter?.blocked||(emitter?.ready?emitter.contact?'Cutting':'Seeking rock':cutSeat?'Charging':'Hold left')):currentTool(k)<0?'Hands free':'Scroll · Tools')
+    equipment(loadout(k),currentTool(k),true,drilling?(emitter?.blocked||(emitter?.ready?emitter.contact?'Cutting':'Seeking rock':cutSeat?'Charging':'Click or hold')):currentTool(k)<0?'Hands free':'Scroll · Tools')
   }
 let walkPitch = 0.039;
   let gunYaw = baseYaw;
@@ -880,7 +881,7 @@ let walkPitch = 0.039;
   }
 
   function cancelFire(){
-    cutSeat=''
+    cutHeld=false;cutSeat=''
     dropTap=false
     repeating='';heldFire=false;launchTime=-1;effects.charge(0);complex.setCharge(0)
     fortress.complex.setCharge(0);orbs.charge(pulseFrom,0)
@@ -1169,7 +1170,7 @@ let walkPitch = 0.039;
     dragMoved=false
   if(habitat.enabled&&mode==='explore'){habitat.place(player,notify);void saveGame();return}
   if(drilling&&rig()){
-    cutSeat=seat();cutTime=coasting=0;nextCut=.15;contact=''
+    cutSeat=seat();cutHeld=true;cutTime=coasting=nextCut=0;contact=''
     return
   }
   if(mode==='atv'){
@@ -1186,7 +1187,9 @@ let walkPitch = 0.039;
       dropTap=false;dragActive=false;dragMoved=false;return
     }
     if(event.button!==0)return
-    cutSeat=''
+    // Keep a quick click until its first simulation frame.
+    cutHeld=false
+    if(nextCut>0)cutSeat=''
     repeating=''
     if(heldFire&&(mode==='cannon'||mode==='fortress')&&launchTime>=0)launchPulse()
   })

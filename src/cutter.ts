@@ -5,7 +5,11 @@ import type {TerrainData} from './terrain-data'
 // A profile is tied to the lowest empty cell. When another tool cuts
 // underneath, the lower row wins without renumbering the water graph.
 export type Grade=[number,number,number,number,number,number]
-export const limit=360000
+// Solo saves materialise each row for IndexedDB and JSON import. Keep the
+// reader and writer in step. Family worlds have a packed SQLite checkpoint
+// and a separate live memory guard. A session can load millions of old rows.
+export const soloCellLimit=2_000_000
+const sweepBudget=18_000
 export const gradeKey=(g:Grade)=>cellId(g[0],g[1],g[2])
 export function grades(list:Grade[]=[]){
   const result=new Map<number,Grade>()
@@ -13,7 +17,7 @@ export function grades(list:Grade[]=[]){
   return result
 }
 export function validGrades(list:Grade[]){
-  return Array.isArray(list)&&list.length<=limit&&list.every(g=>Array.isArray(g)&&g.length===6&&
+  return Array.isArray(list)&&list.length<=soloCellLimit&&list.every(g=>Array.isArray(g)&&g.length===6&&
     g.slice(0,3).every(n=>Number.isInteger(n)&&Math.abs(n)<80000)&&g.every(Number.isFinite)&&
     g[3]>=g[1]*4&&g[3]<g[1]*4+4.86&&Math.hypot(g[4],g[5])<=.31)
 }
@@ -98,7 +102,7 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
       if([[0,0],[-2,-2],[2,-2],[-2,2],[2,2]].some(([a,b])=>land.protected(x+a,z+b))){reason='Protected terrain';break}
       if(j===low&&!cells.has(cellId(i,j-1,k)))profiles.push([i,j,k,floor,gx,gz])
       rows.push([i,j,k,-10000])
-      if(rows.length+cells.size>limit||rows.length>18000){reason='Excavation capacity reached';break}
+      if(rows.length>sweepBudget){reason='Section too large · Try a shallower cut';break}
     }
     if(reason)return {rows:[],profiles:[],reason}
   }

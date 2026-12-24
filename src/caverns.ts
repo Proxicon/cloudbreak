@@ -1,6 +1,6 @@
 import {grain,lithologies,sediment,stream as rockStream} from '../vendor/geolojs/geology.js'
 import {poolSurface,type Inlets} from './pool-surface'
-import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,limit,type Grade,type Pose} from './cutter'
+import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,soloCellLimit,type Grade,type Pose} from './cutter'
 import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
 import * as T from 'three'
@@ -368,7 +368,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const p=origin.clone().addScaledVector(dir,n)
       for(let a=-r;a<=r;a++)for(let d=-r;d<=r;d++)for(let b=titan?-1:0;b<=(titan?2:0);b++){
         const x=grid(p.x)+a,z=grid(p.z)+d,y=grid(p.y)+b
-        if(cells.has(cell(x,y,z))||cells.size>=limit)continue
+        if(cells.has(cell(x,y,z))||cells.size>=soloCellLimit)continue
         const wx=x*4+2,wz=z*4+2
         if(y*4>=bed(x,z)||y*4<data.raw(wx,wz)-2112||data.protected(wx,wz))continue
         put([x,y,z,-10000],dirty)
@@ -433,7 +433,11 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   return {stream,invalidate,receive,levels,
     ramps:()=>[...ramps.values()],
-    excavate:(pose:Pose)=>sweepCut(get(),cells,pose,ramps),
+    excavate(pose:Pose){
+      const cut=sweepCut(get(),cells,pose,ramps)
+      if(cells.size+cut.rows.length>soloCellLimit)return {rows:[],profiles:[],reason:'Solo save is full'}
+      return cut
+    },
     passages:(gx:number,gz:number):ReadonlySet<number>|undefined=>columns.get(key(gx,gz)),
     transfer:(x:number,y:number,z:number,q:number)=>cells.size?connections().transfer(x,y,z,q):undefined,solid,exit,floor,level,roof,carve,mesh,flow,
     nearestSection(x:number,z:number,limit:number){

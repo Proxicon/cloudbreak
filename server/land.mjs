@@ -83,9 +83,15 @@ export class Land {
   }
   passage(x,y,z){if(this.cells.size)return passage(this.cells,this.terrain,x,y,z,this.ramps)}
   solid(x,y,z){return y<=this.terrain.height(x,z)&&solidAt(this.cells,this.ramps,x,y,z)}
-  excavate(pose){
+  // Check current headroom for both tools. The number of historic cuts
+  // is not a useful estimate of how much heap a new section will need.
+  lowMemory(){
     const heap=getHeapStatistics()
-    if(heap.used_heap_size>heap.heap_size_limit*.65)return 'Excavation capacity reached'
+    this.full=heap.used_heap_size>heap.heap_size_limit*.65
+    return this.full
+  }
+  excavate(pose){
+    if(this.lowMemory())return 'Low server memory · Drilling paused'
     const {rows,profiles,reason}=section(this.terrain,this.cells,pose,this.ramps)
     if(reason||!rows.length)return reason
     this.p.gradeVersion=1
@@ -101,11 +107,7 @@ export class Land {
     const dir={x:-Math.cos(b.pitch)*Math.sin(b.yaw),y:Math.sin(b.pitch),z:-Math.cos(b.pitch)*Math.cos(b.yaw)}
     const add=bore(this.terrain,this.cells,b,dir,b.power)
     if(!add.length)return false
-    // Reserve heap for the water graph, support check and save. The old
-    // per-planet quota permanently stopped even tiny shots in healthy worlds.
-    const heap=getHeapStatistics()
-    this.full=heap.used_heap_size>heap.heap_size_limit*.65
-    if(this.full)return false
+    if(this.lowMemory())return false
     this.append(add)
     this.collapse(add)
     return true

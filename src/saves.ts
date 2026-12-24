@@ -1,4 +1,4 @@
-import {limit,validGrades} from './cutter'
+import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
@@ -208,7 +208,7 @@ export function valid(s: unknown): s is Playground {
         list.some(a=>!Array.isArray(a)||a.length!==(i===1?5:3)||!a.every(n=>Number.isFinite(n)&&Math.abs(n)<1e8)||a[2]<=0||a[2]>2048))))||
     (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||![m.x,m.y,m.z,m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>10||m.r<0||m.r>3||typeof m.open!=='boolean'||![0,100].includes(m.hp))))||
     (world.gradeVersion!==undefined&&world.gradeVersion!==1)||(world.ramps!==undefined&&!validGrades(world.ramps))||
-    (world.caves!==undefined&&(!Array.isArray(world.caves)||world.caves.length>limit||world.caves.some(c=>!Array.isArray(c)||c.length!==4||!c.slice(0,3).every(n=>Number.isInteger(n)&&Math.abs(n)<80000)||!Number.isFinite(c[3]))))||
+    (world.caves!==undefined&&(!Array.isArray(world.caves)||world.caves.length>soloCellLimit||world.caves.some(c=>!Array.isArray(c)||c.length!==4||!c.slice(0,3).every(n=>Number.isInteger(n)&&Math.abs(n)<80000)||!Number.isFinite(c[3]))))||
     world.seed !== a.seed ||
     !Number.isFinite(world.count) ||
     !world.edits ||

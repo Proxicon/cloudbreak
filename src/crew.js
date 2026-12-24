@@ -296,7 +296,7 @@ function connect(id){
     const cut=f.cutters?.find(c=>c.id===(v?.id||p.id))
     const enabled=!p.transit&&!view.editor.enabled&&(!v||v.driver===p.id)
     equipment(enabled?arsenal(v)||['Plasma']:[],digging?3:chosen,!!head(v?.kind||'Pilot'),
-      digging?(cut?.blocked||(cut?.ready?(cut.contact?'Cutting':'Seeking rock'):shooting?'Charging':'Hold left')):'Tab · Actions')
+      digging?(cut?.blocked||(cut?.ready?(cut.contact?'Cutting':'Seeking rock'):shooting?'Charging':'Click or hold')):'Tab · Actions')
     text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
@@ -342,7 +342,7 @@ function selectTool(i){
     if(arsenal(v))send('tool',{tool:i})
   }else sound.warm(['cuton','cutbeam','cutoff','cutload','cutstone'])
   controls(true)
-  equipment(arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?'Hold left':'Tab · Actions')
+  equipment(arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?'Click or hold':'Tab · Actions')
 }
 function shoot(){
   if(digging)return

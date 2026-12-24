@@ -2,19 +2,22 @@ import {relative,fort,mech} from './operations.mjs'
 
 // Muzzle positions are in the vehicle's own frame. The pilot supplies aim
 // only. All barrels, charge time, limits, travel and contacts live here.
+// x=0 is the midpoint between both emitters. The cockpit and chase
+// camera use the same physical mount, independent of the aim correction.
+export function kestrelMount(v,tick,x=0){
+  const spin=Math.max(0,Math.min(1,(tick-(v.rollStart??-100))/21))
+  const bank=(v.bank||0)+spin*spin*(3-2*spin)*Math.PI*2*(v.rollDirection||1)
+  const a=v.pitch||0
+  const u=x*Math.cos(bank)+1.82*Math.sin(bank),h=x*Math.sin(bank)-1.82*Math.cos(bank)
+  return relative(v,u,4+h*Math.cos(a)+3.18*Math.sin(a),h*Math.sin(a)-3.18*Math.cos(a))
+}
 export function volley(s,p,v,yaw,pitch,held,focus=26000){
   const k=v?.kind,t=v||p,tool=v?.tool||0
   let origins=[relative(t,0,v?3:1.6,0)]
   let power=v?18:4,depth=power*.62,velocity=v?420:220,size=.64,family='wingorb'
   let cooldown=v?12:7,remaining=v?26000:300,arc=false
   if(k==='Kestrel'){
-    const spin=Math.min(1,(s.tick-(v.rollStart??-100)) / 21)
-    const bank=(v.bank||0)+spin*spin*(3-2*spin)*Math.PI*2*(v.rollDirection||1)
-    const a=v.pitch||0
-    origins=[-15.06,15.06].map(x=>{
-      const u=x*Math.cos(bank)+1.82*Math.sin(bank),h=x*Math.sin(bank)-1.82*Math.cos(bank)
-      return relative({...t,yaw},u,4+h*Math.cos(a)+3.18*Math.sin(a),h*Math.sin(a)-3.18*Math.cos(a))
-    })
+    origins=[-15.06,15.06].map(x=>kestrelMount(v,s.tick,x))
     power=43;depth=28;velocity=930;size=1.56;cooldown=16
   }else if(mech(k)){
     arc=tool===2
@@ -39,7 +42,7 @@ export function volley(s,p,v,yaw,pitch,held,focus=26000){
   }
   // Converge the actual barrels at the reticle. Focus only sets direction.
   // The sweep remains authoritative even if cover blocks one wing.
-  const range=Number.isFinite(focus)?Math.max(12,Math.min(26000,focus)):26000
+  const range=Number.isFinite(focus)?Math.max(k==='Kestrel'?1:12,Math.min(26000,focus)):26000
   const centre=origins.reduce((c,o)=>({x:c.x+o.x/origins.length,y:c.y+o.y/origins.length,z:c.z+o.z/origins.length}),{x:0,y:0,z:0})
   const salvo=s.nextId
   for(const [i,origin] of origins.entries()){
