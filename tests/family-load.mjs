@@ -161,8 +161,10 @@ async function viewer(i,r,rtt){
      // before this packet can count as rendered.
      if(planet?local!==f.fluidUpdate:applied!==f.waterUpdate)return
      const reached=[]
-     if(planet)for(const [x,z,,ceiling,,depth] of f.fluids.lava[0]){
-      if(z===-1030&&ceiling===null&&depth>=.1&&x<=426&&x>=226&&(426-x)%40===0)reached.push((426-x)/40)
+     if(planet)for(const [x,z,low,ceiling,,depth] of f.fluids.lava[0]){
+      if(z!==-1030||depth<.1||x>426||x<226||(426-x)%40!==0)continue
+      const grade=12-(426-x)*.04
+      if(low<=grade&&(ceiling??Infinity)>grade)reached.push((426-x)/40)
      }
      if(!planet&&layout)for(let k=0;k<layout.length;k+=3)
       if(f.waterHeads[layout[k+2]]>=-11.9)for(let n=0;n<shafts.length;n++){

@@ -100,8 +100,12 @@ function stats(){
   const p=g.s.players[r.id],t=g.s.fleet[p.seat]??p
   return Math.round(Math.max(Math.abs(t.x-(p.planet?226:642)),Math.abs(t.z-(p.planet?-1030:3586))))
  })
- // An overlapping cut can replace the previous layer object.
- if(river)river=v.local.rock.layers.find(s=>s.x===226&&s.z===-1030&&s.high===Infinity)
+ // A regrade can replace a layer. Follow the original gauge elevation,
+ // including open cuts whose simulation columns stop at the 16 m datum.
+ if(river){
+  river=v.local.rock.layers.find(s=>s.x===226&&s.z===-1030&&s.low<=4&&s.high>4)
+  if(!river)throw Error('Lost the 200 m gauge')
+ }
  const data={at:Date.now(),range,tick:g.s.tick,water:solver?.completed??w.waterTick,cave:solver?.pressureSteps??Math.floor(w.waterTick/2),
   lava:v.local.tick,mem,pending:solver?.pending??0,arrivals,depth:river?.depth,u:river?.u,active:g.active.size,
   inputs:roster.map(r=>g.active.get(r.id)?.applied?.seq??0)}
