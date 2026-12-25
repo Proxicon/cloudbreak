@@ -68,11 +68,14 @@ function monitor(){
   if(volume>=.9*32640)filled=at
  }
 }
-let prior=-1,heat=-1,wetAt,heatAt,high=0,maxPending=0
+let prior=-1,heat=-1,wetAt,heatAt,high=0,maxPending=0,coldPending=0
 const step=g.step.bind(g),frame=g.frame.bind(g)
 function mark(){
  if(prior!==w.wetRevision){
-  prior=w.wetRevision;wetAt=Date.now()
+  prior=w.wetRevision
+  // Include waiting for the next game step, even when the hydrology
+  // worker published between poses.
+  wetAt=Math.max(begin??0,w.waterSample?.at??Date.now())
   if(begin){publications[0].push([prior,wetAt]);monitor()}
  }
  if(heat!==v.local.tick){
@@ -89,7 +92,9 @@ g.frame=id=>{
 }
 function stats(){
  const solver=w.solver?.stats(),mem=Math.round(process.memoryUsage().rss/1048576)
- high=Math.max(high,mem);maxPending=Math.max(maxPending,solver?.pending??0)
+ high=Math.max(high,mem)
+ if(begin)maxPending=Math.max(maxPending,solver?.pending??0)
+ else coldPending=Math.max(coldPending,solver?.pending??0)
  const arrivals=shafts.map(j=>water[j][3]>-11.9)
  const data={at:Date.now(),tick:g.s.tick,water:solver?.completed??w.waterTick,cave:solver?.pressureSteps??Math.floor(w.waterTick/2),
   lava:v.local.tick,mem,pending:solver?.pending??0,arrivals,depth:river?.depth,u:river?.u,active:g.active.size,
@@ -130,7 +135,7 @@ process.on('message',async msg=>{
  }else if(msg==='end'){
   const end=stats()
   steps.sort((a,b)=>a-b)
-  process.send({end,samples,publications,front,below,filled,volume,high,maxPending,stepP95:steps[Math.floor(.95*steps.length)],maxStep:steps.at(-1)})
+  process.send({end,samples,publications,front,below,filled,volume,high,maxPending,coldPending,stepP95:steps[Math.floor(.95*steps.length)],maxStep:steps.at(-1)})
  }else if(msg==='close'&&!closing){
   closing=true;clearInterval(interval)
   await server.close()

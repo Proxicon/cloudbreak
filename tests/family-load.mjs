@@ -52,7 +52,7 @@ async function bot(index,r,rtt){
   const ws=new WebSocket(origin.replace('http:','ws:')+'/play?v=local',{origin,headers:{cookie},localPort})
   s.ws=ws
   const water=receiveWater(),store=new PlanetFluids({},r.planet,44000)
-  let seq=0,last=0,prev
+  let seq=0,last=0,prev,firstPart
   const send=msg=>setTimeout(()=>{if(ws.readyState===1)ws.send(JSON.stringify(msg))},rtt/2)
   s.input=(t)=>{
    if(!prev||s.ws!==ws)return
@@ -73,6 +73,8 @@ async function bot(index,r,rtt){
    if(f.error){errors.push('server response '+index);return}
    const p=f.pilots.find(p=>p.id===r.id)
    if(!receiveFleet(f,prev)){errors.push('fleet base '+index);return}
+   if(f.waterPart&&f.waterIndex===0)firstPart=f.probe?.v
+   if(f.waterEnd&&f.probe)f.probe.v=firstPart
    const ack=water(f,p)
    if(!ack){errors.push('water base '+index);return}
    if(!prev)send({op:'resume',seq:++seq,protocol:2,seat:p.seat,epoch:f.fleet.find(v=>v.id===p.seat)?.epoch})
@@ -113,9 +115,14 @@ async function viewer(i,r,rtt){
     m.long.push([Math.round(entry.startTime+performance.timeOrigin-start),Math.round(entry.duration)])
   }).observe({type:'longtask',buffered:false})
   const Native=window.WebSocket
-  let active=false,prev,at,layout,partial=''
+  let active=false,prev,at,layout,partial='',applied=0,local=0
   window.WebSocket=class extends Native{
    send(data){
+    const msg=JSON.parse(data)
+    if(msg.op==='waterAck'){
+     if(msg.applied)applied=msg.applied
+     if(msg.local)local=msg.local
+    }
     setTimeout(()=>{if(this.readyState===1)super.send(data)},rtt/2)
    }
    set onmessage(fn){
@@ -137,6 +144,9 @@ async function viewer(i,r,rtt){
      if(prev)m.gaps.push(Date.now()-prev)
      prev=Date.now();m.bytes+=e.data.length
      if(planet?!f.fluids:!f.waterHeads)return
+     // The real client must accept the base and terrain dependency
+     // before this packet can count as rendered.
+     if(planet?local!==f.fluidUpdate:applied!==f.waterUpdate)return
      const reached=[]
      if(!planet&&layout)for(let k=0;k<layout.length;k+=3)
       if(f.waterHeads[layout[k+2]]>=-11.9)for(let n=0;n<shafts.length;n++){
@@ -232,7 +242,7 @@ try{
   viewers.push({...measure({...p,...data}),backend:data.backend,frames:report(data.frames),stalls:data.stalls,long:data.long,arrivals:data.arrivals,decoded:data.bytes,driver:data.driver})
  }
  for(const s of clients)viewers.push({...measure(s),wire:s.wire+s.ws._socket.bytesRead,inputs:s.inputs,resets:s.resets})
- const {high,maxPending,stepP95,maxStep,start,samples}=answers
+ const {high,maxPending,coldPending,stepP95,maxStep,start,samples}=answers
  const rates=[]
  for(let offset=0;offset+60000<=end.at-start.at;offset+=60000){
   const first=samples.find(s=>s.at>=start.at+offset)
@@ -241,7 +251,7 @@ try{
   rates.push({tick:(last.tick-first.tick)/seconds,water:(last.water-first.water)/seconds,cave:(last.cave-first.cave)/seconds,lava:(last.lava-first.lava)/seconds})
  }
  const {front,below,filled,volume}=answers
- const results={mode,count,duration,size,front,below,filled,volume,high,maxPending,stepP95,maxStep,start,end,viewers,samples,rates,errors:errors.slice(0,10)}
+ const results={mode,count,duration,size,front,below,filled,volume,high,maxPending,coldPending,stepP95,maxStep,start,end,viewers,samples,rates,errors:errors.slice(0,10)}
  if(process.env.WWQA)writeFileSync(join(process.env.WWQA,process.env.LOAD_LABEL+'.json'),JSON.stringify(results))
  console.log('ticks',end.tick-start.tick,'water',end.water-start.water,'cave',end.cave-start.cave,'step P95 ms',stepP95,'longest',maxStep,'peak MiB',high,'errors',errors.slice(0,3))
  for(const v of viewers)console.log(v.index,v.backend||'ws',v.rtt,'updates',v.updates,'delay',v.delay.p95,v.delay.max,'missing',v.missing,'arrival',v.arrivals?.at(-1))

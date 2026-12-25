@@ -69,3 +69,21 @@ Keep the pre-switch SQLite checkpoint and application together. Verify the world
 The family server reads schemas 1–3. New planetary fluids use schema 3. On opening an older world it creates a recovery copy using SQLite VACUUM INTO and renames it to `before-planet-fluids.sqlite` before admitting writers. The normal controller backup and pre-switch bundle remain the rollback pair. A copy made by the game is an extra recovery point. Avoid restoring it over later progress. Solo uses version 8 for planetary records and preserves `before-planet-fluids`.
 
 After building, run `node tests/family-coast.mjs` in an isolated checkout. It owns loopback port 4299 and a temporary database. The default two-minute run exercises three sockets, edited shores, delayed acknowledgements, a reconnect, travel, checkpoints and an empty interval. Set COAST_SECONDS to adjust the run. Compare raw fluid bytes per second with total compressed socket bytes, and watch p95 and p99 arrival gaps. Fluid updates have a separate receipt from cave and Home water. Delaying one should leave controls and the other channel moving.
+
+### Full crew and long channels
+
+After a clean build, run `node tests/family-load.mjs` from the checkout. It creates a disposable server on loopback port 4293, signs in 16 synthetic pilots and launches two independent Edge pages on Windows or Chromium pages on Linux. The remaining pilots use the same authenticated WebSocket, movement, tool, fleet and fluid protocols. One deliberately delays receipts and another disconnects and rejoins. No family data or public endpoint is needed.
+
+| Setting | Meaning |
+| --- | --- |
+| `WWQA`, `LOAD_LABEL` | Existing absolute evidence directory and a unique filename stem for JSON and captures |
+| `LOAD_WORLD` | `home`, `inferno` or `mixed` |
+| `LOAD_SIZE` | Set to 223 for 1,939,496 additional Home cave rows. Set to 22 for a smaller worker run. |
+| `LOAD_COUNT`, `LOAD_BROWSERS` | Total pilots from 3 through 16 and the number of rendered pilots within that total |
+| `LOAD_WARM`, `LOAD_SECONDS` | Warm-up and measured seconds. Use at least 608 measured seconds per planet and 1808 for the split soak. |
+| `LOAD_RTT` | Comma-separated round-trip delays in milliseconds, assigned cyclically. Rotate the first two values between runs. |
+| `LOAD_BRANCHES` | Set to 1 to allow other cutters to dig under the 200 m observation shaft. Check the number of deeper cells before comparing front times. |
+
+The Home fixture opens a five-cell mouth after warm-up. It measures depth in the original tunnel every 40 m and accounts for the inlet and shafts separately from the 90% fill volume. Inferno opens one graded trench from a natural reservoir. Check downstream velocity as well as depth. Compare each viewer individually. A browser records two animation callbacks after receiving an update as a presentation estimate. Verify the visible surface in captures as well. Socket clients measure receipt only. Report cold joins, deliberate reconnects, server and viewer hardware, and whether they shared one machine.
+
+For separate transport trials on Linux, set `WWQA`, then run `sh tests/family-wan.sh clean 65`, followed by the same command with `jitter` and `loss`. This requires Node 24, unprivileged user and network namespaces, iproute2 with seeded netem and kernel traffic control support. Each invocation creates a private loopback network, shapes 16 protocol clients at 10 Mbit/s down and 2 Mbit/s up, and adds 50, 100 or 150 ms round trips. Jitter adds up to 20 ms per direction. The loss trial drops 1% below WebSocket. Inspect the corresponding traffic-control counters. These runs exercise TCP recovery independently of the browser runs.
