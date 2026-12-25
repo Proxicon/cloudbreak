@@ -1,3 +1,4 @@
+import {receipts} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
 import {caveColumns} from '../src/crew-caves.js'
@@ -107,7 +108,7 @@ export async function run(dir,port,origin,options={}){
         }
       }
       if(copy.caves?.length){
-        const delta=caveDelta(copy.caves,sent.get(id)??0,w.wetRows)
+        const delta=caveDelta(copy.caves,sent.get(id)??0,w.unsavedHeads)
         sent.set(id,copy.caves.length)
         copy.caves=delta
         transfer.push(delta.runs.buffer,delta.heads.buffer)
@@ -232,7 +233,8 @@ export async function run(dir,port,origin,options={}){
     }
     const f=game.frame(ws.id),p=game.s.planets[f.planet]
     const land=game.world(p.id),pilot=game.s.players[ws.id]
-    const reset=force||ws.planet!==p.id||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    const travel=ws.planet!==p.id
+    const reset=force||travel||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
     // Ballistic paths do not turn in flight. Keep new shots at full rate,
     // then stagger corrections at 5 Hz. Impacts are still sent immediately.
     if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)
@@ -266,15 +268,23 @@ export async function run(dir,port,origin,options={}){
       f.map=map
       ws.planet=p.id;ws.rev=p.revision
     }
-    // Keep at most one neighbourhood update outstanding. A resync or
-    // planet change replaces the cache and supersedes the previous receipt.
-    if(reset||!ws.fluidPending&&(f.map||f.tick%6===0)){
-      if(reset){ws.liquid=null;ws.fluidPending=0}
+    // Keep the terrain and controls independent of each viewer's bulk
+    // credit. A map replacement supersedes partial data in both streams.
+    const high=pilot.y>=6000
+    if(reset||high!==ws.high){
+      if(ws.window||travel||high!==ws.high)ws.wet.clear()
+      ws.melt.clear()
+      ws.high=high;ws.liquid=null;ws.water=null;ws.liquidTick=-Infinity
+      f.streamReset=true
+    }
+    if(!high&&ws.melt.available(ws.window)&&(reset||!ws.liquid||ws.liquid.waiting.size&&ws.liquidTick!==f.tick||f.map||f.tick-ws.liquidTick>=(ws.window?2:6))){
+      ws.liquidTick=f.tick
       const origin=game.s.fleet[pilot.seat]??pilot
       const packet=nearby(land.local,ws,origin,reset,p.revision)
       if(packet){
         f.fluids=packet
-        f.fluidUpdate=ws.fluidPending=++ws.fluidSerial
+        f.fluidBase=ws.melt.base
+        f.fluidUpdate=ws.melt.send(JSON.stringify(packet).length)
       }
     }
     if((!f.map||f.caveOnly)&&f.tick-ws.hydroTick>=40){
@@ -282,19 +292,17 @@ export async function run(dir,port,origin,options={}){
       f.hydro=p.hydro
       if(p.ice.floes.length)f.ice=p.ice
     }
-    if(reset){
-      ws.hydroTick=f.tick
-      ws.water=null
-    }
-    // The client hides ground detail above 6 km. Get a fresh patch on descent.
-    if(pilot.y>=6000)ws.water=null
-    // Proxy and TCP buffers can hold water after the server's own buffer clears.
-    // Wait for a browser receipt before queuing another bulk water update.
-    else if(!ws.waterPending){
+    if(reset)ws.hydroTick=f.tick
+    if(!high&&ws.wet.available(ws.window)){
       ws.water??=waterStream()
-      ws.water(f,land,pilot,reset)
-      if(f.flood||f.waterHeads||f.waterPart)f.waterUpdate=ws.waterPending=++ws.waterSerial
+      ws.water(f,land,pilot,reset,ws.window)
+      if(f.flood||f.waterHeads||f.waterPart){
+        f.waterBase=ws.wet.base
+        const size=JSON.stringify([f.flood,f.spills,f.waterPart,f.waterHeads,f.waterRuns]).length
+        f.waterUpdate=ws.wet.send(size,!f.waterPart||!!f.waterEnd||!!f.flood)
+      }
     }
+    if(ws.window&&land.waterSample)f.waterSample=land.waterSample
     f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
     if(f.queued&&existsSync(flag('retrying')))f.retrying=true
     ws.send(JSON.stringify(f))
@@ -305,7 +313,7 @@ export async function run(dir,port,origin,options={}){
     if(blocked()||req.url!=='/play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
-      ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.waterSerial=ws.waterPending=ws.fluidSerial=ws.fluidPending=0
+      ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
@@ -323,9 +331,10 @@ export async function run(dir,port,origin,options={}){
           if(now>=until){until=now+1000;packets=commands=syncs=0}
           if(++packets>512)return ws.close(1008,'Excess traffic')
           const msg=JSON.parse(buf)
+          if(msg.protocol===2)ws.window=true
           if(msg.op==='waterAck'){
-            if(msg.update===ws.waterPending)ws.waterPending=0
-            if(msg.fluid===ws.fluidPending)ws.fluidPending=0
+            if(msg.update)ws.wet.ack(msg.update,msg.applied,ws.window)
+            if(msg.fluid)ws.melt.ack(msg.fluid,msg.local,ws.window)
             return
           }
           if(msg.op==='sync'){

@@ -17,11 +17,11 @@ function nearbySpills(edges,x,z){
 // accumulate, and crossing a wet/dry boundary always reaches the renderer.
 export function surfaceLink(){
   let patch,depths=new Map(),waiting=new Map(),pending=[],offset=0,hadSpills=false
-  return (f,land,pilot,reset)=>{
+  return (f,land,pilot,reset,fast=false)=>{
     if(!land.flow)return
     const {x,z}=pilot,edits=land.p.changes.length
     const moved=!patch||Math.abs(x-patch.x)>640||Math.abs(z-patch.z)>640
-    if(moved||edits!==patch.edits||f.tick-patch.tick>=40){
+    if(moved||edits!==patch.edits||f.tick-patch.tick>=(fast&&offset>=pending.length?4:40)){
       const {cells,ticks}=land.flow.nearby(x,z)
       const next=new Map(),rings=new Map(),queued=new Map()
       const changes=land.p.changes.slice(patch?.edits??edits)
@@ -60,7 +60,7 @@ export function surfaceLink(){
     // Small independent patches can be drawn immediately during descent.
     // Start with the closest cells within the 448 m spray margin. Bring the
     // remaining 1.6 km patch in behind movement, even on a flooded landing.
-    const limit=reset?Math.min(patch.nearby,8192):f.spills?.length?128:480
+    const limit=reset?Math.min(patch.nearby,fast?960:8192):f.spills?.length?128:480
     const cells=pending.slice(offset,offset+limit)
     for(let i=0;i<cells.length;i+=2){
       depths.set(cells[i],cells[i+1])
@@ -72,42 +72,65 @@ export function surfaceLink(){
   }
 }
 
-// Solver partitions discover rows in different orders. Sort the append-only
-// membership once per change, shared by all pilots, to recover contiguous runs.
-const sorted=new WeakMap()
-function ordered(land){
-  let rows=sorted.get(land.wetRows)
-  if(rows?.length!==land.wetRows.size){
-    rows=Uint32Array.from(land.wetRows).sort()
-    sorted.set(land.wetRows,rows)
+// Split the append-only journal into small blocks with spatial bounds.
+// Uniform heads in a block remain one run even for 16 different viewers.
+// A wet or dry change only invalidates the blocks containing those rows.
+const indices=new WeakMap()
+function pressureBlocks(land){
+  let cache=indices.get(land)
+  if(!cache){cache={blocks:[],revision:-1};indices.set(land,cache)}
+  if(cache.revision===land.wetRevision)return cache.blocks
+  cache.revision=land.wetRevision
+  const rows=land.p.caves
+  for(let b=0;b*1024<rows.length;b++){
+    if(cache.blocks[b]&&land.dirtyBlocks&&!land.dirtyBlocks.has(b))continue
+    const runs=[],end=Math.min(rows.length,(b+1)*1024)
+    let left=Infinity,right=-Infinity,near=Infinity,far=-Infinity
+    for(let i=b*1024;i<end;i++){
+      if(!(land.knownHeads?land.knownHeads[i]:land.wetRows.has(i)))continue
+      const [x,,z,h]=rows[i]
+      left=Math.min(left,x);right=Math.max(right,x)
+      near=Math.min(near,z);far=Math.max(far,z)
+      const n=runs.length
+      if(n&&runs[n-1]===h&&runs[n-3]+runs[n-2]===i)runs[n-2]++
+      else runs.push(i,1,h)
+    }
+    cache.blocks[b]={left,right,near,far,runs}
   }
-  return rows
+  land.dirtyBlocks?.clear()
+  return cache.blocks
 }
 
-// Water pressure is common to thousands of cells in a connected basin.
-// Send the membership once, then only the changing levels. A new layout
-// (including an empty one) atomically replaces the last on this socket.
 export function waterLink(){
   let revision=-1,x=Infinity,z=Infinity,tick=-Infinity
   let previous=[],levels=[]
   return (f,land,pilot)=>{
-    if(f.tick-tick<10||!land.wetRows.size)return
+    if(f.tick-tick<2||!land.wetRows.size)return
     if(revision===land.wetRevision&&Math.abs(pilot.x-x)<=256&&Math.abs(pilot.z-z)<=256)return
     revision=land.wetRevision;x=pilot.x;z=pilot.z;tick=f.tick
     const groups=new Map(),runs=[],heads=[]
-    for(const i of ordered(land)){
-      const row=land.p.caves[i]
-      if(Math.abs(4*row[0]-x)>1600||Math.abs(4*row[2]-z)>1600)continue
-      const h=row[3]
+    function add(i,count,h){
       let id=groups.get(h)
       if(id===undefined){id=heads.length;groups.set(h,id);heads.push(h)}
       const n=runs.length
-      if(n&&runs[n-1]===id&&runs[n-3]+runs[n-2]===i)runs[n-2]++
-      else runs.push(i,1,id)
+      if(n&&runs[n-1]===id&&runs[n-3]+runs[n-2]===i)runs[n-2]+=count
+      else runs.push(i,count,id)
+    }
+    for(const b of pressureBlocks(land)){
+      if(b.right*4<x-1600||b.left*4>x+1600||b.far*4<z-1600||b.near*4>z+1600)continue
+      const all=b.left*4>=x-1600&&b.right*4<=x+1600&&b.near*4>=z-1600&&b.far*4<=z+1600
+      for(let j=0;j<b.runs.length;j+=3){
+        const i=b.runs[j],n=b.runs[j+1],h=b.runs[j+2]
+        if(all)add(i,n,h)
+        else for(let k=i;k<i+n;k++){
+          const row=land.p.caves[k]
+          if(Math.abs(4*row[0]-x)<=1600&&Math.abs(4*row[2]-z)<=1600)add(k,1,h)
+        }
+      }
     }
     if(runs.length!==previous.length||runs.some((v,i)=>v!==previous[i])){
       f.waterRuns=previous=runs
-    }else if(heads.every((v,i)=>v===levels[i]))return
+    }else if(heads.length===levels.length&&heads.every((v,i)=>v===levels[i]))return
     f.waterHeads=levels=heads
   }
 }
@@ -117,14 +140,18 @@ export function waterLink(){
 // receipt-paced fragments of a complete, atomic cave pressure update.
 export const waterBudget=8192
 export function waterStream(){
-  const surface=surfaceLink(),caves=waterLink()
-  let pending='',preferCaves=false
+  const surface=surfaceLink()
+  let caves=waterLink()
+  let pending='',preferCaves=false,version=0,part=0,revision
   function pressure(frame,land,pilot){
     if(!pending){
       const data={tick:frame.tick}
       caves(data,land,pilot)
       if(!data.waterHeads)return
       delete data.tick
+      data.waterVersion=++version
+      data.waterRevision=revision=land.p.revision
+      part=0
       const encoded=JSON.stringify(data)
       if(encoded.length<=waterBudget){
         Object.assign(frame,data)
@@ -132,14 +159,18 @@ export function waterStream(){
       }
       pending=encoded
     }
+    frame.waterVersion=version;frame.waterIndex=part++;frame.waterRevision=revision
     frame.waterPart=pending.slice(0,waterBudget)
     pending=pending.slice(waterBudget)
     if(!pending)frame.waterEnd=true
   }
-  return (frame,land,pilot,reset)=>{
-    if(preferCaves&&!reset)pressure(frame,land,pilot)
-    if(!frame.waterPart&&!frame.waterHeads)surface(frame,land,pilot,reset)
-    if(!preferCaves&&!frame.flood&&!reset)pressure(frame,land,pilot)
+  return (frame,land,pilot,reset,fast=false)=>{
+    if(pending&&land.p.revision!==revision){
+      pending='';caves=waterLink();frame.waterDiscard=true
+    }
+    if((fast||preferCaves)&&!reset)pressure(frame,land,pilot)
+    if((!frame.waterPart&&!frame.waterHeads)||fast&&!frame.waterPart)surface(frame,land,pilot,reset,fast)
+    if(!fast&&!preferCaves&&!frame.flood&&!reset)pressure(frame,land,pilot)
     preferCaves=!!frame.flood
   }
 }

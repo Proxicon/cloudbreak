@@ -1,3 +1,4 @@
+import {HeadChanges} from './cave-runs.mjs'
 import {getHeapStatistics} from 'node:v8'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {Support} from './support.mjs'
@@ -42,6 +43,7 @@ export class Land {
     // its own pace. Track cells that have actually changed since startup.
     this.wetRevision=0
     this.wetRows=new Set()
+    this.unsavedHeads=new HeadChanges();this.dirtyBlocks=new Set()
     this.knownHeads=new Uint8Array(0)
     this.cells=new Map()
     this.ramps=grades(record.ramps)
@@ -97,6 +99,7 @@ export class Land {
     this.spills.length=Math.min(this.spills.length,1280)
   }
   noteHead(i){
+    this.dirtyBlocks.add(i>>>10);this.unsavedHeads.add(i)
     if(i>=this.knownHeads.length){
       const bits=new Uint8Array(Math.max(this.p.caves.length,this.knownHeads.length*2))
       bits.set(this.knownHeads);this.knownHeads=bits

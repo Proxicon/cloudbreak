@@ -35,7 +35,7 @@ function partition(rows,n){
 // Resolve the entire incoming footprint before choosing a solver. Leading
 // rows often arrive first when travelling north or west. Assigning those
 // rows to lane zero prematurely forced a full rebuild on the next row.
-export function extendOwners(owners,rows,offset){
+export function extendOwners(owners,rows,offset,assign=()=>0){
   const fresh=new Set()
   for(let i=offset;i<rows.length;i++){
     const k=column(rows[i])
@@ -53,9 +53,48 @@ export function extendOwners(owners,rows,offset){
       if(owner!==undefined&&owner!==near)return false
       owner=near
     }
-    for(const k of keys)owners.set(k,owner??0)
+    owner??=assign(keys)
+    for(const k of keys)owners.set(k,owner)
   }
   return true
+}
+
+// A new island should not default to the busiest lane. When a bridge
+// changes ownership, rebuild only the lanes that actually exchange rows.
+// Preserve journal order in each, including a newly inserted older row.
+export function distributor(lanes){
+  let owners,offset=0
+  const n=lanes.length
+  function distribute(rows){
+    const load=lanes.map(l=>l.ids.length)
+    function assign(keys){
+      const id=load.indexOf(Math.min(...load))
+      load[id]+=keys.length
+      return id
+    }
+    const reset=new Set()
+    if(!owners||!extendOwners(owners,rows,offset,assign)){
+      const next=partition(rows,n)
+      if(owners){
+        for(const [key,to] of next){
+          const from=owners.get(key)
+          if(from!==undefined&&from!==to){reset.add(from);reset.add(to)}
+        }
+      }else for(let i=0;i<n;i++)reset.add(i)
+      owners=next
+    }
+    const add=lanes.map(()=>[])
+    for(const i of reset)lanes[i].ids.length=0
+    for(let j=reset.size?0:offset;j<rows.length;j++){
+      const row=rows[j],lane=owners.get(column(row))
+      if(j<offset&&!reset.has(lane))continue
+      lanes[lane].ids.push(j)
+      add[lane].push(row)
+    }
+    offset=rows.length
+    return {owners,updates:add.map((batch,i)=>({reset:reset.has(i),runs:batch.length?packCaves(batch,0,true):undefined}))}
+  }
+  return distribute
 }
 
 export function pressurePool(initial,n){
@@ -64,25 +103,10 @@ export function pressurePool(initial,n){
     worker.postMessage({initial:{...initial,fluids:undefined}})
     return {worker,ids:[]}
   })
-  let owners,offset=0
-  function distribute(rows){
-    const reset=!owners||!extendOwners(owners,rows,offset)
-    if(reset){
-      owners=partition(rows,n)
-      offset=0
-      for(const lane of lanes)lane.ids.length=0
-    }
-    const add=lanes.map(()=>[])
-    for(;offset<rows.length;offset++){
-      const row=rows[offset],lane=owners.get(column(row))
-      lanes[lane].ids.push(offset)
-      add[lane].push(row)
-    }
-    return add.map(batch=>({reset,runs:batch.length?packCaves(batch,0,true):undefined}))
-  }
+  const distribute=distributor(lanes)
   return {
     async advance(job,land,rows,changed){
-      const updates=distribute(rows)
+      const {updates,owners}=distribute(rows)
       const surface=job.cave&&land.flow?land.flow.packet():undefined
       const shores=job.cave&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
       const replies=await Promise.all(lanes.map(async({worker},i)=>{

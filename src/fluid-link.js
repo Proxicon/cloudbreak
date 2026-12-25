@@ -51,27 +51,53 @@ export function nearby(store,ws,point,reset,revision){
  if(!store.water.size&&!store.rock.layers.length&&!ws.liquid)return
  const x=Math.round(point.x/96)*96,z=Math.round(point.z/96)*96
  reset=reset||!ws.liquid||ws.liquid.x!==x||ws.liquid.z!==z
- if(reset)ws.liquid={x,z,water:new Map(),lava:new Map()}
+ if(reset)ws.liquid={x,z,water:new Map(),lava:new Map(),waiting:new Map(),serial:0}
  const cache=ws.liquid,index=tiles(store)
  const water=[],gone=[],rock=[],removed=[]
+ // Priority is distance in 48 m bands, aged every two packets. Do not
+ // advance a viewer's baseline until that row is actually sent.
+ const buckets=new Map(),waiting=new Map(),present=new Set()
+ const serial=++cache.serial
+ function offer(id,c){
+  const since=cache.waiting.get(id)??serial
+  const band=Math.floor(Math.max(Math.abs(c.x-point.x),Math.abs(c.z-point.z))/48)
+  const rank=band-Math.floor((serial-since)/2)
+  if(!buckets.has(rank))buckets.set(rank,[])
+  buckets.get(rank).push(id,c)
+  waiting.set(id,since)
+ }
  // Include both the 48 m snap and the mesh's own hysteresis plus neighbours.
  visit(index.water,x,z,368,c=>{
   const id=key(c.x,c.z)
-  if(same(cache.water.get(id),c))return
-  const row=waterRow(c)
-  cache.water.set(id,row);water.push(row)
+  if(!same(cache.water.get(id),c))offer(id,c)
  })
  for(const id of cache.water.keys())if(!store.water.has(id)){
   gone.push(id);cache.water.delete(id)
  }
- const layers=new Map()
  visit(index.lava,x,z,480,c=>{
-  const row=lavaRow(c),id=layer(row),last=cache.lava.get(id)
-  if(!last||row.some((v,i)=>v!==last[i]))rock.push(row)
-  layers.set(id,row)
+  const id=c.x+' '+c.z+' '+c.low,last=cache.lava.get(id)
+  present.add(id)
+  if(!last||last[3]!== (c.high===Infinity?null:c.high)||last[4]!==+c.source||
+     last[5]!==c.depth||last[6]!==c.rock||last[7]!==c.heat||
+     last[8]!==display(c.u)||last[9]!==display(c.v))offer(id,c)
  })
- for(const id of cache.lava.keys())if(!layers.has(id))removed.push(id)
- cache.lava=layers
+ for(const id of cache.lava.keys())if(!present.has(id)){
+  removed.push(id);cache.lava.delete(id)
+ }
+ let budget=ws.melt?Math.min(32768,65536-ws.melt.bytes)-256:Infinity
+ for(const r of [...buckets.keys()].sort((a,b)=>a-b)){
+  const rows=buckets.get(r)
+  for(let i=0;i<rows.length&&budget>256;i+=2){
+   const id=rows[i],c=rows[i+1],molten=typeof id==='string'
+   const row=molten?lavaRow(c):waterRow(c)
+   budget-=JSON.stringify(row).length+1
+   if(molten){cache.lava.set(id,row);rock.push(row)}
+   else{cache.water.set(id,row);water.push(row)}
+   waiting.delete(id)
+  }
+  if(budget<=256)break
+ }
+ cache.waiting=waiting
  if(reset||water.length||gone.length||rock.length||removed.length)
   return {reset,revision,tick:store.tick,water:[water,gone],lava:[rock,removed]}
 }

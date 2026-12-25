@@ -113,7 +113,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     },
     get busy(){return busy},
     stats(){return {lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs,pressureSteps,processed,
-      oldestMs:Math.round(performance.now()-(busy?Math.min(started,through.queued):performance.now()))}},
+      oldestMs:busy?Math.round(performance.now()-through.queued):0}},
     idle(){return busy?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},
     async close(){
       await this.idle()

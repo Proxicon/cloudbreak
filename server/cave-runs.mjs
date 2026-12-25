@@ -35,6 +35,7 @@ export function unpackCaves(runs){
 // cross the thread boundary. SQLite still gets a complete world each time.
 export function caveDelta(rows,offset,wet){
   const runs=packCaves(rows,offset,true)
+  if(wet instanceof HeadChanges)return {offset,runs,heads:wet.pack(rows),ranges:true}
   const heads=new Float64Array(offset?wet.size*2:0)
   let n=0
   if(offset)for(const i of wet)if(i<offset){
@@ -44,10 +45,14 @@ export function caveDelta(rows,offset,wet){
   return {offset,runs,heads:heads.subarray(0,n)}
 }
 
-export function applyCaveDelta(rows,{offset,runs,heads}){
+export function applyCaveDelta(rows,{offset,runs,heads,ranges}){
   if(offset!==rows.length)throw Error('Checkpoint cave sequence mismatch')
   for(const row of unpackCaves(runs))rows.push(row)
-  for(let i=0;i<heads.length;i+=2)rows[heads[i]][3]=heads[i+1]
+  if(ranges)for(let i=0;i<heads.length;i+=3){
+    const end=heads[i]+heads[i+1]
+    for(let k=heads[i];k<end;k++)rows[k][3]=heads[i+2]
+  }
+  else for(let i=0;i<heads.length;i+=2)rows[heads[i]][3]=heads[i+1]
   return rows
 }
 
