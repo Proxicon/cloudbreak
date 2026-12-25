@@ -411,7 +411,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     shell.visible=!!points.length
   }
-  function carve(origin:T.Vector3,dir:T.Vector3,titan:boolean){
+  function carve(origin:T.Vector3,dir:T.Vector3,titan:boolean,opened?:(row:VoidCell)=>void){
     const changed=new Set<string>(),dirty=new Set<number>(),data=get()
     const r=titan?2:0
     for(let n=0;n<=(titan?19:7);n++){
@@ -422,6 +422,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         const wx=x*4+2,wz=z*4+2
         if(y*4>=bed(x,z)||y*4<data.raw(wx,wz)-2112||data.protected(wx,wz))continue
         put([x,y,z,-10000],dirty)
+        opened?.([x,y,z,-10000])
         mark(x,z,changed)
       }
     }

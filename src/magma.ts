@@ -3,7 +3,7 @@ import * as T from 'three'
 import {sampleThermalColor} from '../vendor/fireyjs/thermal.js'
 import type {TerrainData} from './terrain-data'
 
-// Inferno's existing ember plains are the reservoir. This visual solver
+// Inferno's existing ember plains are the reservoir. The local survey
 // uses the same 4 m intervals as the cave cut, never the swimming layer.
 const datum=16,reach=112,width=reach*2+1
 type Span={x:number,z:number,floor:number,roof:number,source:boolean,head:number,links:Span[]}
@@ -33,18 +33,6 @@ export function linkLava(a:Span[],b:Span[]){
   if(Math.min(u.roof,v.roof,datum)<=Math.max(u.floor,v.floor))continue
   u.links.push(v);v.links.push(u)
  }
-}
-
-// Advance one shared front per step. A full tunnel transmits pressure past
-// its roof but never displays liquid through a solid floor above it.
-export function advanceLava(spans:Span[],dt:number){
- const rising:Span[]=[]
- for(const s of spans){
-  if(s.head>=datum)continue
-  if(s.links.some(n=>n.head>s.head&&n.head>n.floor&&n.head>s.floor))rising.push(s)
- }
- for(const s of rising)s.head=Math.min(datum,s.head+dt*7)
- return rising
 }
 
 function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,prior:Map<number,Span[]>){
@@ -118,9 +106,9 @@ export function magma(scene:T.Scene){
   new T.MeshBasicMaterial({color:0x544447,transparent:true,opacity:.21,depthWrite:false}),32)
  smoke.name='Volcanic ash';smoke.frustumCulled=false
  scene.add(sheet,smoke);smoke.visible=sheet.visible=false
- let cx=Infinity,cz=Infinity,rev=-1,seed=0,elapsed=0,clock=0
+ let cx=Infinity,cz=Infinity,rev=-1,seed=0,clock=0
  let survey:ReturnType<typeof scan>|undefined
- let prior=new Map<number,Span[]>(),spans:Span[]=[],active:Span[]=[],settled=true
+ let prior=new Map<number,Span[]>(),spans:Span[]=[]
  const puff=new T.Object3D()
  const top=(s:Span)=>Math.min(s.head,s.roof-.05)
  function draw(){
@@ -139,21 +127,6 @@ export function magma(scene:T.Scene){
    c.push(ink[0],ink[1]*.22,ink[2]*.064)
    uv.push((x+.33*y)/23,(z+.78*y)/23)
   }
-  const heights=new Map<number,number>()
-  function corner(s:Span,x:number,z:number,h:number){
-   if(settled||Math.abs(s.x-x)!==2)return h
-   const id=x*160001+z
-   if(s.roof===Infinity&&heights.has(id))return heights.get(id)!
-   let sum=0,n=0
-   for(const i of [-2,2])for(const j of [-2,2]){
-    const k=(x+i-2)/4*160001+(z+j-2)/4
-    const v=prior.get(k)?.find(q=>q.head>q.floor&&q.roof>s.floor&&q.floor<s.roof)
-    if(v){sum+=top(v);n++}
-   }
-   const level=n?Math.min(s.roof-.05,sum/n):h
-   if(s.roof===Infinity)heights.set(id,level)
-   return level
-  }
   for(const s of spans){
    if(s.head<=s.floor)continue
    const h=top(s),{x,z}=s,hot=s.head<datum
@@ -162,9 +135,7 @@ export function magma(scene:T.Scene){
     const next=s.links.find(n=>n.x===x+4*dx&&n.z===z+4*dz&&n.floor<h&&n.roof>h-.1)
     const r=next?2:3.1
     const ax=x+dx*r-r*dz,az=z+dz*r+r*dx,bx=x+dx*r+r*dz,bz=z+dz*r-r*dx
-    // Share the lip of each spill, including both neighbouring corners.
-    // The downhill slope carries the texture continuously into the pool.
-    const a=corner(s,ax,az,h),b=corner(s,bx,bz,h)
+    const a=h,b=h
     vertex(x,h,z,hot);vertex(ax,a,az,hot);vertex(bx,b,bz,hot)
     if(!next||next.head>next.floor)continue
     const low=next.floor
@@ -188,10 +159,10 @@ export function magma(scene:T.Scene){
  }
  function reset(){
   lakes.visible=false;distant=undefined;lx=lz=Infinity
-  prior.clear();spans=[];active=[];survey=undefined;rev=-1;cx=Infinity
-  sheet.visible=smoke.visible=false;settled=true;elapsed=0
+  prior.clear();spans=[];survey=undefined;rev=-1;cx=Infinity
+  sheet.visible=smoke.visible=false
  }
- function step(data:TerrainData,cuts:Columns,x:number,z:number,revision:number,dt:number){
+ function step(data:TerrainData,cuts:Columns,x:number,z:number,revision:number,dt:number,rock:import("./basalt.js").Basalt){
   if(seed!==data.seed){reset();seed=data.seed}
   clock+=dt
   if(stone.map)stone.map.offset.set(.003*clock,.001*clock)
@@ -219,20 +190,17 @@ export function magma(scene:T.Scene){
     const result=survey.next()
     if(result.done){
      prior=result.value.cells;spans=result.value.spans;survey=undefined
-     settled=false;elapsed=.12;break
+     draw();break
     }
    }while(performance.now()-start<3.3)
   }
-  if(!settled&&(elapsed+=dt)>=.12){
-   active=advanceLava(spans,Math.min(.32,elapsed))
-   elapsed=0;settled=!active.length;draw()
-  }
+  const active=rock.layers.filter(s=>s.depth>.014&&Math.abs(x-s.x)<220&&Math.abs(z-s.z)<220)
   smoke.visible=active.length>0
   if(!smoke.visible)return
   smoke.count=Math.min(32,active.length*4)
   for(let i=0;i<smoke.count;i++){
    const s=active[(i*17)%active.length],age=(clock*.37+i*.618)%1
-   puff.position.set(s.x+age*6,top(s)+age*7,s.z+Math.sin(i*73+clock)*age*2)
+   puff.position.set(s.x+age*6,s.low+s.rock+s.depth+age*7,s.z+Math.sin(i*73+clock)*age*2)
    puff.scale.setScalar(2.15*Math.sin(age*Math.PI))
    puff.updateMatrix();smoke.setMatrixAt(i,puff.matrix)
   }
