@@ -102,10 +102,14 @@ export function createNavigation(
       && y + height > solid.minY + 0.02 && y + 0.27 < solid.maxY);
   }
 
-  function walk(dt: number, yaw: number, forward: number, right: number, fast: boolean) {
+  let footX=0,footZ=0
+  function walk(dt: number, yaw: number, forward: number, right: number, fast: boolean,grip=1) {
     const distance = dt * (fast ? 10.5 : 6.4) / Math.max(1, Math.hypot(forward, right));
-    const x = player.x + distance * (right * Math.cos(yaw) - forward * Math.sin(yaw));
-    const z = player.z - distance * (right * Math.sin(yaw) + forward * Math.cos(yaw));
+    const settle=grip===1?1:1-Math.exp(-dt*12*grip)
+    const step=distance/Math.max(dt,1e-6)
+    footX+=settle*(step*(right*Math.cos(yaw)-forward*Math.sin(yaw))-footX)
+    footZ+=settle*(-step*(right*Math.sin(yaw)+forward*Math.cos(yaw))-footZ)
+    const x=player.x+dt*footX,z=player.z+dt*footZ
     if (!blocked(x, player.y, player.z, radius, 1.7) && surface(x, player.z, player.y) <= player.y + 0.7) player.x = x;
     if (!blocked(player.x, player.y, z, radius, 1.7) && surface(player.x, z, player.y) <= player.y + 0.7) player.z = z;
     const floor = surface(player.x, player.z, player.y);
@@ -126,6 +130,7 @@ export function createNavigation(
   }
 
   function moveTo(location: THREE.Vector3) {
+    footX=footZ=0
     player.copy(location);
     verticalVelocity = 0;
     grounded = true;

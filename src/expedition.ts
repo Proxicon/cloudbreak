@@ -1,3 +1,6 @@
+import {moduleBlocked} from './modules'
+import {PlanetFluids} from './planet-fluids.js'
+import {amplitude,crest} from './swell'
 import {advanceIce,freshIce,iceTop,fracture} from './pack'
 import {province} from './frontier'
 import {floodRooms} from './habitat'
@@ -871,22 +874,42 @@ export function expedition(
     save()
   }
 
+  // Keep off-planet catchments live without allocating a renderer. The
+  // existing Home river continues in its own worker during travel.
+  const absent=new WeakMap<Ground,PlanetFluids>()
+  function remoteFlow(g:Ground,id:number){
+    let store=absent.get(g)
+    if(!store){
+      const land=new TerrainData(g.seed,world.homeData());land.edits=g.edits
+      store=new PlanetFluids(land,id,radii[id]);store.restore(g.fluids)
+      const ice=g.ice??freshIce()
+      store.lid=(x,z)=>iceTop(land,g.ice??ice,x,z)
+      store.shore=(x,z,t)=>amplitude(id,x,z)*crest(x,z,t,id)
+      store.wall=(a,b)=>!!g.modules?.length&&moduleBlocked(g.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
+      store.shelter=(x,y,z)=>g.modules?.some(m=>m.hp&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6&&m.y>y-.3)??false
+      store.obstructed=(x,z)=>s.sea.craft.some(c=>c.place===id&&Math.hypot(c.x-x,c.z-z)<15)||
+        !!g.modules?.some(m=>m.hp&&Math.abs(m.x-x)<8&&Math.abs(m.z-z)<8)
+      absent.set(g,store)
+    }
+    return store
+  }
   function falling(dt:number){
     s.floodClock+=dt
     while(s.floodClock>=.2-1e-8){
       s.floodClock=Math.max(0,s.floodClock-.2)
-      world.caves.flow(.2,place?undefined:world.exchange)
-      world.baseworks.flow(world.caves.level,(x,y,z,q)=>world.caves.transfer(x,y,z,q)??(place?q:world.exchange(x,z,q)))
+      world.caves.flow(.2,world.exchange)
+      world.baseworks.flow(world.caves.level,(x,y,z,q)=>world.caves.transfer(x,y,z,q)??world.exchange(x,z,q))
       for(const id of [0,1,2,3,4,5,6]){
         const g=id===0?base:s.sea.worlds[id]?.ground
         if(g?.ice&&id!==place)advanceIce(g.ice,.2)
-        if(!g||id===place||!g.caves?.length&&!g.modules?.length)continue
-        const water=(x:number,z:number)=>id===6||id===2?.6:id!==0?-10000:!homeRegion(x,z)?.6:world.homeLevel(x,z)
-        if(g.caves?.length){
-          const land=new TerrainData(g.seed,world.homeData());land.edits=g.edits
-          distantFlood(g.caves,land,.2,water,g.modules,id?undefined:world.exchange,g.ramps)
-        }
-        if(g.modules?.length)floodRooms(g.modules,(x,y,z)=>distantLevel(g.caves,x,y,z,water),undefined,(x,y,z,q)=>distantTransfer(g.caves,x,y,z,q)??(id?q:world.exchange(x,z,q)))
+        if(!g||id===place||!g.caves?.length&&!g.modules?.length&&!g.fluids)continue
+        const store=remoteFlow(g,id)
+        store.step(.2,world.weatherTime(),s.sea.worlds[id]?.hour??12)
+        const water=(x:number,z:number)=>store.owns(x,z)?store.level(x,z):id?-10000:world.homeLevel(x,z)
+        const exchange=(x:number,z:number,q:number,head?:number)=>store.owns(x,z)?store.exchange(x,z,q,head):id?0:world.homeExchange(x,z,q,head)
+        if(g.caves?.length)distantFlood(g.caves,store.land,.2,water,g.modules,exchange,g.ramps)
+        if(g.modules?.length)floodRooms(g.modules,(x,y,z)=>distantLevel(g.caves,x,y,z,water),undefined,(x,y,z,q)=>distantTransfer(g.caves,x,y,z,q)??exchange(x,z,q))
+        g.fluids=store.save()
       }
 
     }
@@ -907,7 +930,8 @@ export function expedition(
       if(data&&record)data.edits=record.edits
       const bed=data?data.height(x,z):world.bedAt(x,z)
       if(c.seed!==undefined&&c.seed!==(record?.seed??world.seed())){s.charges.splice(i,1);continue}
-      const lake=local?world.water(x,z):c.place===0&&homeRegion(x,z)?world.homeLevel(x,z):c.water
+      const store=record?remoteFlow(record,c.place):null
+      const lake=local?world.water(x,z):store?.owns(x,z)?store.level(x,z):c.place===0?world.homeLevel(x,z):-10000
       const lid=record&&data?iceTop(data,record.ice??freshIce(),x,z):world.ice.top(x,z)
       const frozen=lid>Math.max(lake,bed)
       const wet=lake>bed,target=c.deep?bed:Math.max(bed,lake,lid)
@@ -935,6 +959,10 @@ export function expedition(
         }else if(record&&frozen&&!c.deep)fracture(record.ice??=freshIce(),x,z,145)
         else if(record&&data&&(!wet||c.deep)&&data.deform(x,z,145,160).size){
           if(c.deep&&wet&&(c.place===2||!c.place&&Math.abs(z)>1.28*radii[0]))(record.ice??=freshIce()).waves.push([x,z,Math.max(.18,(lake-bed)/112)])
+          if(store){
+            store.patch(x,z,145)
+            record.fluids=store.save()
+          }
           invalidateFlood(record.caves)
           record.count++
           for(const m of record.modules??[])if(Math.hypot(m.x-x,m.y-target,m.z-z)<145)m.hp=0
@@ -1523,5 +1551,13 @@ export function expedition(
     finds,
     ship,
   };
+  world.protect((x,z,y,top)=>Math.hypot(ship.x-x,ship.z-z)<17&&ship.y>=y-7&&ship.y<top+10||
+    ark.here()&&fortress.overHull(x,z,3)||s.sea.craft.some(c=>c.place===place&&Math.hypot(c.x-x,c.z-z)<10&&c.y>=y-6&&c.y<top+5)||
+    parkedGround(x,z))
+  function parkedGround(x:number,z:number){
+    let occupied=false
+    api.groundVehicles((a,b)=>{if(Math.hypot(a-x,b-z)<5)occupied=true})
+    return occupied
+  }
   return api;
 }

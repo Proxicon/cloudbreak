@@ -121,13 +121,13 @@ export async function createCinema(){
       data.attrs[i]=a; data.stamp[i]=a?.version??-1
       if(a?.updateRanges?.length)a.clearUpdateRanges()
     }
-    if(at.uv&&(data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version)){
+    if(at.uv&&(data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version||data.snow!==at.snowDepth?.version||data.shore!==at.coast?.version)){
       const uv=new Float32Array(count*3)
       for(let i=0;i<count;i++){
-        uv[3*i]=at.uv.getX(i);uv[3*i+1]=at.uv.getY(i);uv[3*i+2]=at.seabed?.getX(i)??at.rootHeight?.getX(i)??at.foamFade?.getX(i)??1
+        uv[3*i]=at.uv.getX(i);uv[3*i+1]=at.uv.getY(i);uv[3*i+2]=at.seabed?.getX(i)??at.rootHeight?.getX(i)??at.foamFade?.getX(i)??at.snowDepth?.getX(i)??(at.coast?.getX(i)??1)
       }
       data.buffers[4]=upload(data.buffers[4],uv)
-      data.bed=at.seabed?.version;data.uv=at.uv;data.uvVersion=at.uv.version;data.fade=at.foamFade?.version
+      data.bed=at.seabed?.version;data.uv=at.uv;data.uvVersion=at.uv.version;data.shore=at.coast?.version;data.snow=at.snowDepth?.version;data.fade=at.foamFade?.version
     }
     return data
   }
@@ -286,7 +286,7 @@ export async function createCinema(){
     frame.set(view.viewProjReversedZ);frame.set(shadowVP.multiplyMatrices(lightCam.projectionMatrix,lightCam.matrixWorldInverse).elements,16)
     frame.set(eye.toArray(),32);frame[35]=api.time
     frame.set(axis.toArray(),36);frame[39]=day
-    frame.set((scene.fog?.color??unit).toArray(),40);frame[43]=(scene.fog?.density??0)*.86
+    frame.set((scene.fog?.color??unit).toArray(),40);frame[43]=(scene.fog?.density??0)*(api.world===2?1:.86)
     frame[44]=+api.shadowMap.enabled;frame[45]=api.detail;frame[46]=+api.submerged;frame[47]=api.world
     frame.fill(0,48)
     const subject=scene.userData.swimmer

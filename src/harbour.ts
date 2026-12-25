@@ -1,4 +1,4 @@
-import {crest,amplitude,breakers} from './swell'
+import {crest,amplitude} from './swell'
 import {Ti,carbon,Au,nickel,ring,line,panel,layer,range,batch} from './forge'
 import {sound} from './audio'
 import * as T from 'three'
@@ -176,23 +176,23 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
    }
   }
   if(!near)return
-  const native=scene.userData.nativeOcean
   const stride=cols+2*border+1
-  for(let i=0;i<op.count;i++)if(envelope[i]&&(!native||depthAt[i]<12)){
+  for(let i=0;i<op.count;i++)if(envelope[i]){
    const x=op.getX(i),z=op.getZ(i),a=envelope[i]
    const shallow=1-T.MathUtils.smoothstep(depthAt[i],1,8)
-   const shoal=shallow>0?shallow*breakers.incident(x,t):0
-   const y=crest(x,z,t)
-   const lift=T.MathUtils.smoothstep(depthAt[i],.1,1.3)*shallow
-   const dy=a*(y+shoal*(.37*Math.max(0,y)+.14)+lift*.38*Math.max(0,y))
-   op.setY(i,.6+dy)
+   // The crest used for collision is also the vertex height. Breaking
+   // detail belongs in foam and normals, never a second displacement.
+   const dy=a*crest(x,z,t,place)+w.motion.waveAt(x,z)
+   const c=w.fluids().lookup(x,z)
+   // Leave the cut open for the finite pool mesh, including a sealed dry pit.
+   op.setY(i,c&&!c.lid?Math.min(c.bed-.06,.6+dy):.6+dy)
    const surf=1-T.MathUtils.smoothstep(depthAt[i]+dy,.02,.55)
    const breaker=T.MathUtils.smoothstep(dy,.33,.83)*shallow
    const white=(surf+breaker)*(.68+.3*Math.sin(1.3*x+z*1.7+2*t))
    const tint=clamp(1+(.6-depthAt[i])/31,.05,.97)
    colour.setXYZ(i,.012+tint*.11+white,.12+tint*.38+white,.23+tint*.24+white)
   }
-  for(let i=stride+1;i<op.count-stride-1;i++)if(envelope[i]&&(!native||depthAt[i]<12)){
+  for(let i=stride+1;i<op.count-stride-1;i++)if(envelope[i]){
    const gx=(op.getY(i-1)-op.getY(i+1))/Math.max(.1,op.getX(i+1)-op.getX(i-1))
    const gz=(op.getY(i-stride)-op.getY(i+stride))/Math.max(.1,op.getZ(i+stride)-op.getZ(i-stride))
    on.setXYZ(i,gx,1,gz)
