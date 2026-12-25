@@ -8,6 +8,41 @@ const renderer=process.argv[2]||'native'
 assert.ok(GAME&&WWQA)
 fs.mkdirSync(WWQA,{recursive:true})
 
+// A downward ray used to place the illuminated rain layer in front of a
+// solid wall on direct WebGL. Check actual pixels just below the horizon.
+async function sealedRoom(page,contact){
+ await page.evaluate(()=>{
+  const q=cloudbreakQA,x=-876,y=60,z=1068
+  const reduce=document.querySelector('#reduce-flash')
+  reduce.checked=false
+  reduce.dispatchEvent(new Event('change'))
+  q.habitat.restore([0,2,1,1,1,4].map((k,i)=>({x,y,z,k,r:Math.max(0,i-2),hp:100,open:false})))
+  q.jumpTo(x,y+1,z)
+  q.frameView([x,y+2,z,x-5,y+2,z+2])
+ })
+ const wall=[]
+ for(const [label,time] of [['dark',contact-.16],['lit',contact+.02]]){
+  await page.evaluate(t=>window.weatherStamp=t,time)
+  await page.waitForFunction(t=>Math.abs(cloudbreakQA.scene.userData.atmosphere.time-t)<1e-5,time)
+  await page.waitForTimeout(label==='dark'?1200:250)
+  const state=await page.evaluate(()=>{
+   const q=cloudbreakQA,{atmosphere,discharge}=q.scene.userData
+   return [q.habitat.dry(-876,62,1068),atmosphere.flash>0,discharge.foot.w,discharge.channel.w,q.scene.getObjectByName('Rain').count]
+  })
+  assert.deepEqual(state,[true,label==='lit',0,0,0])
+  const png=await page.screenshot({path:path.join(WWQA,'webgl-room-'+label+'.png')})
+  wall.push(await page.evaluate(async data=>{
+   const img=await createImageBitmap(await (await fetch('data:image/png;base64,'+data)).blob())
+   const ctx=new OffscreenCanvas(60,32).getContext('2d')
+   ctx.drawImage(img,-810,-375)
+   img.close()
+   const pixels=ctx.getImageData(0,0,60,32).data
+   return pixels.reduce((sum,n,i)=>sum+(i%4===3?0:n),0)/(60*32*3)
+  },png.toString('base64')))
+ }
+ assert.ok(Math.abs(wall[0]-wall[1])<8,`rain flash crossed the sealed wall: ${wall}`)
+}
+
 async function check(browser,quality){
  const page=await browser.newPage({viewport:{width:1280,height:720}})
  const errors=[]
@@ -87,6 +122,7 @@ async function check(browser,quality){
    }
    console.log(prefix,rows.at(-5).gpu,rows.at(-5).segments)
   }
+  if(!BASELINE&&renderer==='webgl'&&quality==='balanced')await sealedRoom(page,contact)
   fs.writeFileSync(path.join(WWQA,renderer+'-'+quality+'.json'),JSON.stringify({rows,errors},null,2))
   assert.deepEqual(errors,[])
  }finally{await page.close()}

@@ -136,6 +136,9 @@ export function weather(scene:T.Scene,modern:boolean){
    glow+=q/(1.+dot(delta,delta));
   }
  }
+ // A ray pointing away from the deck has no cloud entry. Let the first
+ // visible veil or shower set its depth so the flash stays behind walls.
+ if(end<=start)start=reach;
  vec3 colour=mix(shade,light,clamp(lit/max(alpha,.001),0.,1.))*(1.-.6*shadow);
  colour+=vec3(.49,.67,1.)*glow*pulse.w;
  float veilT=(deck.x+deck.y*2.12-cameraPosition.y)/dy;
