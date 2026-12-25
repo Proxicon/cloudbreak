@@ -19,6 +19,7 @@ const duration=+(process.env.LOAD_SECONDS||600),browsers=+(process.env.LOAD_BROW
 const rtts=(process.env.LOAD_RTT||'50,100,150').split(',').map(Number)
 const origin='http://127.0.0.1:'+(process.env.FAMILY_PORT||4293)
 const size=+(process.env.LOAD_SIZE??22),warm=+(process.env.LOAD_WARM??12)
+const ports=Number(process.env.LOAD_CLIENT_PORT||0)
 assert(['home','mixed','inferno'].includes(mode)&&count>=3&&count<=16&&duration>=10)
 const dir=mkdtempSync(join(tmpdir(),'family-load-'))
 const child=fork(new URL('./family-load-server.mjs',import.meta.url),[dir,origin,mode,count,size],{execArgv:['--max-old-space-size=5760']})
@@ -47,7 +48,8 @@ async function bot(index,r,rtt){
  const s={index,planet:r.planet,rtt,samples:[],gaps:[],wire:0,inputs:0,resets:0}
  clients.push(s)
  async function connect(){
-  const ws=new WebSocket(origin.replace('http:','ws:')+'/play?v=local',{origin,headers:{cookie}})
+  const localPort=ports?ports+2*index+Number(!!s.ws):undefined
+  const ws=new WebSocket(origin.replace('http:','ws:')+'/play?v=local',{origin,headers:{cookie},localPort})
   s.ws=ws
   const water=receiveWater(),store=new PlanetFluids({},r.planet,44000)
   let seq=0,last=0,prev
@@ -171,6 +173,10 @@ try{
   }
  },50)
  await wait(warm*1000)
+ // Keep cold graph construction separate from normal-speed measurements.
+ for(let i=0;i<90&&(answers.stats?.pending>3||answers.stats?.active!==count);i++)await wait(1000)
+ assert.equal(answers.stats?.active,count)
+ assert(answers.stats.pending<=3,'worker failed to drain startup backlog')
  child.send('start')
  await until('begin')
  const begin=Date.now()
@@ -194,14 +200,18 @@ try{
  const viewers=[]
  function measure(s){
   const {index,planet,rtt,samples,gaps}=s
-  const expected=answers.publications[planet?1:0],times=[]
+  const expected=answers.publications[planet?1:0],times=[],byMinute=[]
   let missing=0,j=0
   for(const [version,when] of expected){
    while(j<samples.length&&samples[j][0]<version)j++
-   if(j<samples.length)times.push(samples[j][1]-when)
+   if(j<samples.length){
+    const ms=samples[j][1]-when
+    times.push(ms)
+    ;(byMinute[Math.floor((when-answers.begin)/60000)]??=[]).push(ms)
+   }
    else missing++
   }
-  return {index,planet,rtt,updates:samples.length,delay:report(times),missing,gaps:report(gaps)}
+  return {index,planet,rtt,updates:samples.length,delay:report(times),minutes:byMinute.map(report),missing,gaps:report(gaps)}
  }
  for(const p of pages){
   const data=await p.page.evaluate(()=>{const {driver,backend}=crewReport();return {...window.runStats,driver,backend}})

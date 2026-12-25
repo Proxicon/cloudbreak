@@ -226,12 +226,16 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     }
     if(settled)return false
     compact()
+    spent.clear()
     const moved=advance(exchange,true)
     // A moving front can cross two 4 m faces in one 200 ms interval.
     // The second transport pass cannot draw another inlet allowance.
     if(exchange&&moved){advance(exchange,false);settled=false}
     return moved
   }
+  // Both passes share the allowance at narrow lips. Check lateral
+  // clearance before carrying extra flow into a wider channel.
+  const spent=new Map<number,number>()
   function advance(exchange:Exchange|undefined,supply:boolean){
     // Only flooded cells, submerged mouths and their immediate frontier
     // participate. Dry rock galleries must not allocate one basin per cell.
@@ -294,7 +298,26 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         if(list[j][1]!==list[i][1]||parent[to]<0)continue
         const b=root(to),other=Math.max(bases[i],bases[j],list[j][3])
         if(a===b||other>=h||other>=bases[j]+4)continue
-        const q=Math.min(.65,(h-other)*.2,(bases[j]+4-other)*.2)
+        const face=Math.min(i,j)*list.length+Math.max(i,j)
+        const used=supply?0:spent.get(face)??0
+        const drained=used>0&&list[j][3]<=bases[j]
+        let q=Math.min(.65,(h-other)*.2,(bases[j]+4-other)*.2)
+        if(drained||used+q>.65){
+          // A second parallel, open lane can sustain a broad current.
+          // Never accelerate a single-cell lip, a wall or an isolated shaft.
+          const [x,y,z]=list[i],dx=list[j][0]-x,dz=list[j][2]-z
+          let broad=false
+          for(const dir of [-1,1]){
+            const u=index.get(cellId(x+dir*dz,y,z+dir*dx))
+            const v=index.get(cellId(x+dx+dir*dz,y,z+dz+dir*dx))
+            if(u!==undefined&&v!==undefined&&h>bases[u]&&h>bases[v]&&
+              neighbors[i].includes(u)&&neighbors[j].includes(v)&&neighbors[u].includes(v)){
+              broad=true;break
+            }
+          }
+          if(!broad)q=drained?0:.65-used
+        }
+        if(supply)spent.set(face,q)
         spill.set(a,(spill.get(a)??0)-q)
         spill.set(b,(spill.get(b)??0)+q)
       }
