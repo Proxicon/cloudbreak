@@ -40,7 +40,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   // Adjacent cells at one head form an exact pressure volume. Retain its
   // floor histogram and exterior faces while every member remains wet.
   // A lowered sill, pump or newly dry member releases just that volume.
-  type Basin={members:Uint32Array,levels:Map<number,number>,rim:number[],high:number}
+  type Basin={members:Uint32Array,levels:Map<number,number>,rim:number[],high:number,mouths:number[],rest:boolean,balanced?:number}
   const basins=new Map<number,Basin>()
   let owners=new Int32Array(list.length),loose=0
   const owner=(i:number)=>owners[i]?owners[i]-1:i
@@ -79,7 +79,9 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         for(const k of neighbors[j])if(owners[k]!==i+1){rim.push(j);break}
         if(j!==i)candidates[j>>>5]&=~(1<<(j&31))
       }
-      basins.set(i,{members,levels,rim,high})
+      const mouths=[]
+      for(const j of members)if(outlets.has(j))mouths.push(j)
+      basins.set(i,{members,levels,rim,high,mouths,rest:false})
     }
     for(let word=0;word<candidates.length;word++)for(let bits=candidates[word];bits;bits&=bits-1){
       const i=word*32+31-Math.clz32(bits&-bits)
@@ -93,6 +95,29 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     else candidates[i>>>5]&=~mask
   }
   let settled=false, surfaceExchange:Exchange|undefined
+  // Many vertical cells can intersect one surface column. Sample its
+  // level once. Keep individual openings for the actual volume exchange.
+  const sources=new Map<number,{x:number,z:number,head:number,ids:number[]}>()
+  function outlet(i:number,on:boolean){
+    const [x,,z]=list[i],k=x*160001+z
+    const was=outlets.has(i)
+    if(!on&&!was)return
+    let col=sources.get(k)
+    if(!col){col={x:x*4+2,z:z*4+2,head:NaN,ids:[]};sources.set(k,col)}
+    col.head=NaN
+    if(on===was)return
+    if(on){outlets.add(i);col.ids.push(i)}
+    else{
+      outlets.delete(i);col.ids.splice(col.ids.indexOf(i),1)
+      if(!col.ids.length)sources.delete(k)
+    }
+    const basin=basins.get(owner(i))
+    if(basin){
+      basin.rest=false;basin.balanced=undefined
+      if(on)basin.mouths.push(i)
+      else basin.mouths.splice(basin.mouths.indexOf(i),1)
+    }
+  }
   const tiles=new Map<string,number[]>()
   function connect(i:number){
     const [x,y,z]=list[i]
@@ -116,7 +141,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     heights.set(col,h)
     mark(i)
     if(list[i][3]>bases[i])loose++
-    if((y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))outlets.add(i)
+    outlet(i,(y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))
     for(let a=0;a<3;a++)for(let d=-1;d<=1;d+=2){
       const u=x+(a===0?d:0),v=y+(a===1?d:0),w=z+(a===2?d:0)
       const j=index.get(cellId(u,v,w))
@@ -149,8 +174,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       const h=beds[i]=heights.get(col)!
       source[i]=dry
       mark(i)
-      if((y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))outlets.add(i)
-      else outlets.delete(i)
+      outlet(i,(y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))
       settled=false
     }
   }
@@ -190,9 +214,15 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   // transmit pressure above its ceiling without storing extra liquid.
   function tick(lake:(x:number,z:number)=>number,exchange?:Exchange){
     surfaceExchange=exchange
-    for(const i of outlets){
-      const [x,,z]=list[i],h=lake(x*4+2,z*4+2)
-      if(source[i]!==h){source[i]=h;mark(i);settled=false}
+    for(const col of sources.values()){
+      const h=lake(col.x,col.z)
+      if(col.head===h)continue
+      col.head=h
+      for(const i of col.ids)if(source[i]!==h){
+        source[i]=h;mark(i);settled=false
+        const basin=basins.get(owner(i))
+        if(basin){basin.rest=false;basin.balanced=undefined}
+      }
     }
     if(settled)return false
     compact()
@@ -209,6 +239,8 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     let count=0
     for(let word=0;word<candidates.length;word++)for(let bits=candidates[word];bits;bits&=bits-1){
       const i=word*32+31-Math.clz32(bits&-bits)
+      const cached=basins.get(i)
+      if(cached?.rest&&!cached.rim.length)continue
       const h=list[i][3]
       const empty=h<=bases[i]
       if(empty&&source[i]<=beds[i])continue
@@ -275,17 +307,32 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     // Preserve the individual debits of finite surfaces even when many
     // submerged mouths feed a common pressure volume.
     const mouths=new Map<number,number[]>()
-    for(const i of outlets){
-      const k=owner(i)
-      if(parent[k]<0)continue
-      const id=root(k)
+    const balanced=new Map<number,number>()
+    for(let n=0;n<count;n++){
+      const i=active[n],basin=basins.get(i)
+      if(basin?!basin.mouths.length:!outlets.has(i))continue
+      const id=root(i)
+      if(basin){
+        // A flooded offshore pressure volume can expose hundreds of
+        // thousands of saturated faces. When every outside head already
+        // equals the inside, no debit is possible. Retain the boundary
+        // pressure until the sea, a sill or the common head changes.
+        const h=list[i][3]
+        if(basin.balanced!==h&&basin.mouths.every(j=>source[j]===h&&h>Math.max(beds[j],bases[j])))
+          basin.balanced=h
+        if(basin.balanced===h){
+          balanced.set(id,Math.max(h,balanced.get(id)??dry))
+          continue
+        }
+      }
       let rows=mouths.get(id)
       if(!rows)mouths.set(id,rows=[])
-      rows.push(i)
+      if(basin)for(const k of basin.mouths)rows.push(k)
+      else rows.push(i)
     }
     settled=true
     for(const [id,ids] of groups){
-      let volume=0,head=dry,inlets=0,drain=Infinity,vents=0
+      let volume=0,head=balanced.get(id)??dry,inlets=head>dry?1:0,drain=Infinity,vents=0
       const levels=new Map<number,number>()
       for(const i of ids){
         const h=list[i][3],basin=basins.get(i)
@@ -316,7 +363,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         // credit through a shallow mouth made whole pools flash dry.
         // A surface cell and a cave column each have 16 m² of storage.
         const ceiling=inlets?capacity(head):0,minimum=vents?capacity(drain):Infinity
-        if(supply)for(const i of mouths.get(id)!){
+        if(supply)for(const i of mouths.get(id)??[]){
           const [x,y,z]=list[i],sill=Math.max(beds[i],bases[i])
           const inside=Math.max(list[i][3],bases[i])
           const diff=Math.max(sill,source[i])-Math.max(sill,inside)
@@ -353,6 +400,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       for(const i of ids){
         const basin=basins.get(i)
         if(!basin){publish(i,surface);continue}
+        basin.rest=supply&&!basin.rim.length&&Math.abs(list[i][3]-surface)<=eps
         if(surface<=basin.high+eps){
           release(i)
           for(const j of basin.members)publish(j,surface)

@@ -53,6 +53,21 @@ test('a compact wet chamber releases across pumps, new openings and overlapping 
  close(waterVolume(rows),512*32-1)
 })
 
+test('stacked mouths sample once per column and wake when outside levels fall',()=>{
+ const cells=[]
+ for(let x=0;x<100;x++)for(let y=-3;y<0;y++)cells.push([x,y,0,.6])
+ const g=network(cells,{height:()=>-20},[])
+ let calls=0
+ const source=()=>{calls++;return .6}
+ for(let i=0;i<3;i++)g.tick(source,(x,z,q)=>q)
+ assert.equal(calls,300)
+ g.tick(()=>-2,(x,z,q)=>q)
+ assert(cells[0][3]<0)
+ const before=waterVolume(cells)
+ g.tick(()=>.6,(x,z,q)=>q)
+ assert(waterVolume(cells)>before)
+})
+
 test('worker ranges survive bit 31, repeated writes and dry transitions',()=>{
  const changes=new HeadChanges(),rows=Array.from({length:200},()=>[0,0,0,3])
  for(const i of [30,61,31,32,32])changes.add(i)
