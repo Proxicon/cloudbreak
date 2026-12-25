@@ -259,11 +259,16 @@ export async function run(dir,port,origin,options={}){
       f.map=map
       ws.planet=p.id;ws.rev=p.revision
     }
-    if(reset||f.map||f.tick%6===0){
-      if(reset)ws.liquid=null
+    // Keep at most one neighbourhood update outstanding. A resync or
+    // planet change replaces the cache and supersedes the previous receipt.
+    if(reset||!ws.fluidPending&&(f.map||f.tick%6===0)){
+      if(reset){ws.liquid=null;ws.fluidPending=0}
       const origin=game.s.fleet[pilot.seat]??pilot
       const packet=nearby(land.local,ws,origin,reset,p.revision)
-      if(packet)f.fluids=packet
+      if(packet){
+        f.fluids=packet
+        f.fluidUpdate=ws.fluidPending=++ws.fluidSerial
+      }
     }
     if((!f.map||f.caveOnly)&&f.tick-ws.hydroTick>=40){
       ws.hydroTick=f.tick
@@ -293,7 +298,7 @@ export async function run(dir,port,origin,options={}){
     if(blocked()||req.url!=='/play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
-      ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.waterSerial=ws.waterPending=0
+      ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.waterSerial=ws.waterPending=ws.fluidSerial=ws.fluidPending=0
       ws.fleet=fleetLink()
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
@@ -313,6 +318,7 @@ export async function run(dir,port,origin,options={}){
           const msg=JSON.parse(buf)
           if(msg.op==='waterAck'){
             if(msg.update===ws.waterPending)ws.waterPending=0
+            if(msg.fluid===ws.fluidPending)ws.fluidPending=0
             return
           }
           if(msg.op==='sync'){

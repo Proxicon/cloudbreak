@@ -208,3 +208,29 @@ test('the first family upgrade keeps the old database and persists graded therma
   assert.equal(backup.read().planets[4],undefined)
  }finally{backup.close()}
 })
+
+test('nearby views replace stale water, keep exact heads and avoid sending solver state',()=>{
+ const a=pond(),b=pond(),ws={},viewer={x:2,z:2}
+ const c=a.lookup(2,2)
+ c.h=.123456789;c.pack=.001234;c.wet=.87654;c.foam=.35923;c.u=.45678
+ const first=nearby(a,ws,viewer,true,7)
+ receiveNearby(b,first)
+ const preview=b.lookup(2,2)
+ assert.equal(preview.h,c.h);assert.equal(preview.pack,c.pack)
+ assert.equal(preview.wet,.877);assert.equal(preview.u,.457)
+ c.e=.5;c.s=3;c.u+=.0001
+ assert.equal(nearby(a,ws,viewer,false,7),undefined)
+ c.h+=.000001
+ const next=nearby(a,ws,viewer,false,7)
+ receiveNearby(b,next);receiveNearby(b,next)
+ assert.equal(b.lookup(2,2).h,c.h)
+ assert.equal(c.wet,.87654)
+ viewer.x=900
+ receiveNearby(b,nearby(a,ws,viewer,false,7))
+ assert.equal(b.water.size,0)
+ viewer.x=2
+ receiveNearby(b,nearby(a,ws,viewer,false,7))
+ a.water.clear()
+ receiveNearby(b,nearby(a,ws,viewer,false,7))
+ assert.equal(b.water.size,0)
+})

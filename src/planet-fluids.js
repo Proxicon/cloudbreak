@@ -3,7 +3,7 @@ import {swash} from './swash.js'
 import {Basalt} from './basalt.js'
 
 const centre=x=>4*Math.floor(x/4)+2
-const cell=(x,z)=>Math.floor(x/4)*200001+Math.floor(z/4)
+export const cell=(x,z)=>Math.floor(x/4)*200001+Math.floor(z/4)
 const neighbours=[[4,0],[-4,0],[0,4],[0,-4]]
 const home=(x,z)=>Math.abs(x)<=9216&&Math.abs(z)<=8448
 const limit=(v,a)=>Math.min(a,Math.max(-a,v))
