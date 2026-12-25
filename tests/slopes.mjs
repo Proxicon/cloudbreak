@@ -5,7 +5,12 @@ const { createFortress } = await import('./qa-fortress.mjs');
 const { createNavigation } = await import('./qa-navigation.mjs');
 let ground = () => 0;
 const heightAt = (x, z) => ground(z - 65);
-const f = createFortress(new T.Scene(), { heightAt, ready: () => true, water: () => -1000, displace() {} });
+let grip=1
+const dry=()=>-1000
+const f = createFortress(new T.Scene(), {
+  heightAt, ready: () => true, water: dry, displace() {}, grip:()=>grip, cutSpeed:Infinity,
+  caves:{floor:heightAt,level:dry,roof:()=>Infinity}
+});
 const nav = createNavigation(heightAt, f.floorAt, [], [], f.blocked);
 const frames = (n) => {
   while (n--) f.step(0.016, 0, 0, true, 0);
@@ -54,3 +59,15 @@ obstruction.x += 15;
 f.step(0.016, 0, 0, true, 0, users);
 assert(!f.rampLimited() && f.rampTip().z === 83);
 console.log('ATV obstruction and automatic extension PASS');
+function braking(traction){
+ f.recover()
+ grip=1
+ for(let i=0;i<90;i++)f.step(.05,1,0,false,0)
+ const start=f.root.position.z
+ grip=traction
+ for(let i=0;i<60;i++)f.step(.05,0,0,true,0)
+ return start-f.root.position.z
+}
+const dryStop=braking(1),snowStop=braking(.53)
+assert.ok(dryStop>0&&snowStop>dryStop)
+console.log('Fortress stopping distance in metres',{dryStop,snowStop})

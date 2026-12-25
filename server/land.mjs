@@ -1,7 +1,7 @@
 import {getHeapStatistics} from 'node:v8'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {Support} from './support.mjs'
-import {floodRooms} from '../src/modules.ts'
+import {floodRooms,moduleBlocked} from '../src/modules.ts'
 import {bore,passage} from '../src/excavation.ts'
 import {network,cellId} from '../src/cave-water.ts'
 import {riverX,lakeWidth} from '../src/terrain-data.ts'
@@ -11,10 +11,11 @@ import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
 import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
 import {basin,channelDepths} from '../src/flow.ts'
 import {newSea,route,level,breach} from '../src/tides.ts'
-import {homeRegion} from '../src/globe.ts'
-import {amplitude,crest} from '../src/swell.ts'
+import {PlanetFluids} from '../src/planet-fluids.js'
+import {hourAt} from '../src/sky-clock.js'
+import {radii,homeRegion} from '../src/globe.ts'
+import {amplitude,crest,homeSwell} from '../src/swell.ts'
 
-const unlimited=(_x,_z,volume)=>volume
 export function planet(id,seed){
   return {id,seed,changes:[],buildings:[],ice:freshIce(),revision:0,hydro:id===0?newSea().hydro:undefined}
 }
@@ -24,6 +25,15 @@ export class Land {
     this.p=record
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
     for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
+    this.local=new PlanetFluids(this.terrain,record.id,radii[record.id])
+    this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
+    this.iceNodes=record.id===2?new Map():undefined
+    this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z,undefined,this.iceNodes)
+    this.local.shelter=(x,y,z)=>record.modules?.some(m=>m.hp&&m.y>=y-.3&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6)
+    this.local.wall=(a,b)=>record.modules?.length&&moduleBlocked(record.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
+    if(record.fluids)this.local.restore(record.fluids)
+    else if(record.id===4)this.local.rock.cut(record.caves??[],record.ramps)
+    else for(const e of record.changes)if(this.local.owns(e.x,e.z))this.local.patch(e.x,e.z,e.radius,true)
     this.waterTick=0
     // Append-only cell indices let each socket consume water revisions at
     // its own pace. Track cells that have actually changed since startup.
@@ -41,31 +51,40 @@ export class Land {
     this.spills=[]
     if(record.id===0){
       this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
-      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4))
+      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell)
       if(record.flood)this.flow.restore(record.flood)
     }
   }
-  step(){
+  exchange=(x,z,q,head)=>this.local.owns(x,z)?this.local.exchange(x,z,q,head):this.flow?.exchange(x,z,q,head)??0
+  step(tick=this.waterTick*2,people=[]){
     const p=this.p
+    if((p.id===2||p.id===6)&&this.waterTick%10===0){
+      for(const actor of people)if(actor.planet===p.id&&actor.y<200)this.local.observe(actor.x,actor.z,tick/20)
+    }
+    if(p.id===4)this.local.obstructed=(x,z,y,top)=>people.some(a=>a.planet===4&&a.y+12>y&&a.y-2<top&&Math.hypot(a.x-x,a.z-z)<(a.kind?20:4))||
+      [...p.buildings,...p.modules??[]].some(b=>Math.abs(b.x-x)<8&&Math.abs(b.z-z)<8)
+    this.seconds=tick/20
+    this.local.step(.1,tick/20,hourAt(p.sky,tick),p.sky?.wind??1)
     if(p.ice.waves.length||p.ice.floes.length){
       const count=p.ice.waves.length
       advanceIce(p.ice,.1)
-      if(p.ice.waves.length!==count)p.revision++
+      if(p.ice.waves.length!==count){this.iceNodes?.clear();p.revision++}
     }
     if(this.flow){
       route(p.hydro,.1,this.streams.step)
       if(!this.solver)this.surfaceStep()
     }
-    if(p.modules?.length&&this.waterTick%2===0){
+    if(!this.solver&&p.modules?.length&&this.waterTick%2===0){
       const airlock=p.modules.some(m=>m.cycle)
-      if(floodRooms(p.modules,(x,y,z)=>this.passage(x,y,z)?.water??this.water(x,z))||airlock)p.revision++
+      if(floodRooms(p.modules,(x,y,z)=>this.passage(x,y,z)?.water??this.water(x,z),undefined,
+         (x,y,z,q)=>this.graph?.transfer(x,y,z,q)??this.exchange(x,z,q))||airlock)p.revision++
     }
     this.waterTick++
     this.solver?.step()
   }
   surfaceStep(){
     this.spills.length=0
-    this.flow.step(this.spills)
+    this.flow.step(this.spills,this.seconds)
     this.spills.length=Math.min(this.spills.length,1280)
   }
   // Keep both solvers at their original frequencies, on separate ticks.
@@ -73,17 +92,23 @@ export class Land {
     const p=this.p
     if(!this.solver&&this.waterTick%2===1&&this.cells.size){
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.wetRows.add(i),this.ramps)
-      if(this.graph.tick((x,z)=>this.water(x,z),this.flow?.exchange??unlimited))this.wetRevision++
+      if(this.graph.tick((x,z)=>this.water(x,z),this.exchange))this.wetRevision++
     }
   }
   snapshot(){
+    this.p.fluids=this.local.save()
     if(this.flow){
       this.p.flood=this.flow.snapshot()
       this.p.streams=this.streams.save()
     }
   }
-  passage(x,y,z){if(this.cells.size)return passage(this.cells,this.terrain,x,y,z,this.ramps)}
-  solid(x,y,z){return y<=this.terrain.height(x,z)&&solidAt(this.cells,this.ramps,x,y,z)}
+  passage(x,y,z){
+    if(!this.cells.size)return
+    const room=passage(this.cells,this.terrain,x,y,z,this.ramps)
+    if(room)room.bottom=Math.max(room.bottom,this.local.rock.floor(x,z,y))
+    return room
+  }
+  solid(x,y,z){return !!this.local.rock.solid(x,y,z)||y<=this.terrain.height(x,z)&&solidAt(this.cells,this.ramps,x,y,z)}
   // Check current headroom for both tools. The number of historic cuts
   // is not a useful estimate of how much heap a new section will need.
   lowMemory(){
@@ -93,6 +118,7 @@ export class Land {
   }
   excavate(pose){
     if(this.lowMemory())return 'Low server memory · Drilling paused'
+    if(this.local.rock.drill(pose,(x,y,z)=>this.solid(x,y,z))){this.p.revision++;return 'cut'}
     const {rows,profiles,reason}=section(this.terrain,this.cells,pose,this.ramps)
     if(reason||!rows.length&&!profiles.length)return reason
     this.p.gradeVersion=1
@@ -101,6 +127,7 @@ export class Land {
       this.graph?.regrade(gradeKey(g))
       ;(this.p.ramps??=[]).push(g)
     }
+    if(this.p.id===4)this.local.rock.cut(rows,profiles)
     this.append(rows)
     if(rows.length)this.collapse(rows)
     if(this.graph&&profiles.length&&this.wetRows.size)this.wetRevision++
@@ -108,9 +135,11 @@ export class Land {
   }
   drill(b){
     const dir={x:-Math.cos(b.pitch)*Math.sin(b.yaw),y:Math.sin(b.pitch),z:-Math.cos(b.pitch)*Math.cos(b.yaw)}
+    if(this.p.id===4&&this.local.rock.mine(b.x,b.y,b.z,b.power)){this.p.revision++;return true}
     const add=bore(this.terrain,this.cells,b,dir,b.power)
     if(!add.length)return false
     if(this.lowMemory())return false
+    if(this.p.id===4)this.local.rock.cut(add)
     this.append(add)
     this.collapse(add)
     return true
@@ -118,6 +147,7 @@ export class Land {
   collapse(add,impact){
     const {cells,falls}=this.support.loose(add,impact)
     if(!cells.length)return
+    if(this.p.id===4)this.local.rock.cut(cells)
     this.append(cells)
     if(add||impact){
       for(const f of falls){
@@ -137,19 +167,21 @@ export class Land {
     this.p.revision++
     this.appended++
   }
-  floor(x,z){return Math.max(this.terrain.height(x,z),iceTop(this.terrain,this.p.ice,x,z))}
+  ice(x,z){return iceTop(this.terrain,this.p.ice,x,z,(a,b)=>this.local.level(a,b))}
+  floor(x,z){return Math.max(this.terrain.height(x,z),this.ice(x,z),this.local.rock.floor(x,z))}
   water(x,z){
-    if(this.p.id)return [2,6].includes(this.p.id)?.6:-10000
-    if(!homeRegion(x,z))return .6
+    if(this.local.owns(x,z))return this.local.level(x,z)
+    if(this.p.id)return -10000
     return level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),this.streams.sample(x,z)))
   }
   surface(x,z,tick){
     const water=this.water(x,z)
-    return water===.6?water+amplitude(this.p.id,x,z)*crest(x,z,tick/20):water
+    return water===.6&&!this.local.lookup(x,z)?water+amplitude(this.p.id,x,z)*crest(x,z,tick/20,this.p.id):water
   }
   cut(x,z,radius){
     if(!Number.isFinite(iceTop(this.terrain,this.p.ice,x,z)))return false
     if(fracture(this.p.ice,x,z,radius)){
+      this.iceNodes?.clear()
       if(radius>=45)this.p.ice.waves.push([x+radius*.9,z,1.4])
       this.p.revision++
     }
@@ -171,6 +203,11 @@ export class Land {
   deform(x,z,radius,depth){
     const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
     const tiles=this.terrain.deform(x,z,radius,depth)
+    if(tiles.size){
+      this.iceNodes?.clear()
+      if(this.p.id===4)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)
+      if(this.local.owns(x,z)||this.p.id===4)this.local.patch(x,z,radius)
+    }
     this.graph?.refresh(tiles)
     this.streams?.edit(x,z,radius)
     if(this.flow&&homeRegion(x,z))this.flow.breach(x,z,radius,old)

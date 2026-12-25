@@ -32,7 +32,7 @@ export function channelDepths(x:number,z:number,r:number,vertex:(i:number,j:numb
           depths.push(cell(i*4,j*4),Math.max(0,.6-vertex(i,j)))
   return depths
 }
-export function basin(bed: (x: number, z: number) => number, source = natural) {
+export function basin(bed: (x: number, z: number) => number, source = natural, swell?:(x:number,z:number,t:number)=>number) {
   // Sparse outside the flooded area. Within it, adjacent slots replace millions
   // of Map lookups, terrain samples and river tests on every pair of passes.
   const slots = new Map<number,number>(), sources = new Set<number>()
@@ -95,9 +95,22 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
         if((source(a*4,b*4)||source===natural&&regional(a*4,b*4))&&(i===undefined||depth[i]<0))admitSource(k)
       }
   }
+  // Only the open sea boundary supplies wave energy. Cache one sample
+  // per mouth for all ten routing passes in this tick.
+  let clock=0
+  const boundary:number[]=[],sampled:number[]=[]
+  function seaLevel(i:number){
+    if(!swell||!coastalCell[i])return .6
+    if(sampled[i]!==ticks){
+      const k=keys[i]
+      boundary[i]=.6+swell(east(k),south(k),clock)
+      sampled[i]=ticks
+    }
+    return boundary[i]
+  }
   function offer(i:number,feed:boolean,spills?:number[],extra=false) {
     if(extra&&!coastalCell[i])return
-    const d=feed?1:depth[i],surface=feed ? .6 : floor[i]+d
+    const d=feed?1:depth[i],surface=feed ? seaLevel(i) : floor[i]+d
     const start=i*4
     if(neighbors[start]===-1)link(i)
     for(let n=start;n<start+4;n++){
@@ -105,7 +118,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
       if(j<0||extra&&!coastalCell[j])continue
       const dry=depth[j]<0,outlet=dry&&channels[j]
       if(outlet&&feed)continue
-      const downstream=outlet?Math.max(.6,floor[j]):floor[j]+(dry?0:depth[j])
+      const downstream=outlet?Math.max(seaLevel(j),floor[j]):floor[j]+(dry?0:depth[j])
       const head=surface-downstream
       if(head<=.00005)continue
       // WateryJS network free/drowned weir, in metres per 4 m cell.
@@ -132,7 +145,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
   function transfer(spills?:number[],extra=false) {
     for(const k of sources){
       const i=slot(k)
-      if(floor[i]<.6)offer(i,true,spills,extra)
+      if(floor[i]<seaLevel(i))offer(i,true,spills,extra)
     }
     const wet=extra?coastWater:water
     for(let n=0;n<wet.length;n++)offer(wet[n],false,spills,extra)
@@ -161,7 +174,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
   function replenish(){
     for(const k of sources){
       const i=slots.get(k)! // allocated by transfer
-      if(coastalCell[i]&&depth[i]<0&&floor[i]<.6&&regional(east(k),south(k))){
+      if(coastalCell[i]&&depth[i]<0&&floor[i]<seaLevel(i)&&regional(east(k),south(k))){
         route.push(i);hop[i]=1
       }
     }
@@ -170,7 +183,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     // new trench before it can transmit pressure, even far below sea level.
     // Rebuild from the current depths so a closed cut stops on the same tick.
     for(let n=0;n<route.length;n++){
-      const i=route[n],h=n<mouths ? .6 : Math.min(.6,floor[i]+depth[i])
+      const i=route[n],h=n<mouths ? seaLevel(i) : Math.min(.6,floor[i]+depth[i])
       if(neighbors[4*i]===-1)link(i)
       for(let a=4*i;a<4*i+4;a++){
         const j=neighbors[a]
@@ -230,8 +243,8 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     route.length=0
     supplied+=delivered;inflow+=16*delivered
   }
-  function step(spills?:number[]) {
-    ticks++
+  function step(spills?:number[],seconds?:number) {
+    ticks++;clock=seconds??ticks*.1
     // Five times real-time routing at the ocean rim, integrated in bounded
     // passes. Never speed up unrelated rivers in a mixed save.
     if(coastal)for(let i=0;i<8;i++)transfer(undefined,true)
@@ -312,7 +325,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural) {
     }
   }
   function restore(s:Flood) {
-    ticks=s.ticks;coastWater.length=0;inflow=s.inflow??0;outflow=s.outflow??0
+    ticks=s.ticks;sampled.length=boundary.length=0;coastWater.length=0;inflow=s.inflow??0;outflow=s.outflow??0
     supplied=0
     slots.clear();coastalCell.length=0;coastal=false
     sources.clear()

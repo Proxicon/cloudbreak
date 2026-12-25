@@ -12,7 +12,10 @@ const folder=path.resolve(process.env.WWQA||'planning/phase-7/evidence')
   await p.addInitScript(()=>{
    const set=Storage.prototype.setItem
    Storage.prototype.setItem=function(k,v){
-    if(k==='cloudbreak-mix-v1')throw new DOMException('storage disabled','QuotaExceededError')
+    if(k==='gelatin-mix-v1'){
+      window.blockedMix=true
+      throw new DOMException('storage disabled','QuotaExceededError')
+    }
     return set.call(this,k,v)
    }
   })
@@ -24,7 +27,9 @@ const folder=path.resolve(process.env.WWQA||'planning/phase-7/evidence')
   await ev(()=>{const q=cloudbreakQA;q.relocateFortress(660,196);q.aim(0,.73)})
   await wait(850)
   await p.mouse.down();await wait(620);await p.mouse.up()
-  await until(()=>!cloudbreakQA.orbs.report().flight.length)
+  // At partial charge the 26 km miss can take up to 127 simulation
+  // seconds. Wait for actual expiry even on a fast renderer.
+  await p.waitForFunction(()=>!cloudbreakQA.orbs.report().flight.length,null,{timeout:180000})
   const miss=await get()
   assert.equal(miss.events.filter(v=>v.key==='fortorb').length,1)
   assert(!miss.events.some(v=>['blast','debris','splash','earthhit','vaporhit'].includes(v.key)))
@@ -37,6 +42,7 @@ const folder=path.resolve(process.env.WWQA||'planning/phase-7/evidence')
   await p.click('#mixer summary')
   await p.focus('#mix-music');await key('Home')
   assert.equal((await get()).levels.music,0)
+  assert.equal(await ev(()=>window.blockedMix),true)
   await p.click('#reset-mix')
   assert.equal((await get()).levels.music,.65)
   await p.click('#resume')

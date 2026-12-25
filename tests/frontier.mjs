@@ -58,7 +58,9 @@ console.log('two-leaf interlock, save during cycle, dry interior passed')
 const pool=basin(()=>0)
 pool.restore({version:1,ticks:0,cells:[cell(8,0),2],sources:[]})
 const source=()=>pool.wet.get(cell(8,0))
-parts.at(-1).hp=0
+// This scenario starts with an empty closed airlock. The previous one
+// left an open outer leaf and a full chamber, which is a separate store.
+Object.assign(parts.at(-1),{hp:0,leaf:0,cycle:0,fill:0})
 for(let i=0;i<12;i++)floodRooms(parts,source,undefined,(x,y,z,q)=>pool.exchange(8,0,q))
 assert.ok(Math.abs(parts[0].fill*144+16*source()-32)<1e-6&&Math.abs(source()-.2)<1e-6)
 parts.at(-1).hp=100

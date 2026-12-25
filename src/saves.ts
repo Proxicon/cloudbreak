@@ -1,9 +1,10 @@
+import {validFluids} from './planet-fluids.js'
 import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
 export type Playground = {
-  version: 2 | 3 | 4 | 5 | 6 | 7;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8;
   expedition?: import('./expedition').State;
   savedAt: number;
   weatherTime?: number;
@@ -30,7 +31,7 @@ export function valid(s: unknown): s is Playground {
     v.length === 3 &&
     v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < (a.version>=6 || a.version===2 ? 300000 : 10000));
   if (
-    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7) ||
+    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7 && a.version !== 8) ||
     !Number.isInteger(a.seed) ||
     (a.weatherTime!==undefined&&(!Number.isFinite(a.weatherTime)||a.weatherTime<0||a.weatherTime>1e10)) ||
     !Number.isFinite(a.hour) ||
@@ -183,11 +184,13 @@ export function valid(s: unknown): s is Playground {
       ice?:import('./pack').IceState;
       gradeVersion?:number;ramps?:import("./cutter").Grade[];
       caves?:import('./caverns').VoidCell[];
+      fluids?:unknown;
       flood?:import("./flow").Flood;
       edits: Record<string, Float32Array>;
       cleared?: unknown;
     },
     fort = a.fortress as { position: number[]; yaw: number; ramp: boolean };
+  if(world.fluids!==undefined&&!validFluids(world.fluids))return rejectField('planetary fluids')
   if (
     world.flood !== undefined && (!world.flood || world.flood.version!==1 || !Number.isSafeInteger(world.flood.ticks) || world.flood.ticks<0 ||
     !Array.isArray(world.flood.sources)||!Array.isArray(world.flood.cells)||world.flood.cells.length%2||
@@ -326,6 +329,7 @@ export async function createSaves(status: (text: string) => void,practice=false)
   }
   return {
     async beforeWater(value:Playground){
+      if(value.version<=7&&!(value.world as {fluids?:unknown}).fluids)await writeOnce('before-planet-fluids',value)
       if(!(value.world as {waterVersion?:number}).waterVersion)await writeOnce('frontier-before-water',value)
     },
     async classic(){

@@ -1,4 +1,4 @@
-import {crest,amplitude,breakers} from './swell'
+import {crest,amplitude} from './swell'
 import {Ti,carbon,Au,nickel,ring,line,panel,layer,range,batch} from './forge'
 import {sound} from './audio'
 import * as T from 'three'
@@ -155,36 +155,57 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   })
  }
  const depthAt=new Float32Array(op.count),envelope=new Float32Array(op.count)
+ // Cut the sheet by triangle ownership. Sinking a whole triangle to
+ // its centre depth leaves upright slivers on a steep excavation wall.
+ const index=ocean.obj.geometry.index!,original=index.array.slice()
+ let owner:ReturnType<World['fluids']>|undefined,managed=-1,masked=false,iceRevision=-1
+ function cutPools(local:ReturnType<World['fluids']>){
+  if(owner===local&&managed===local.water.size&&iceRevision===local.lidsChanged)return
+  iceRevision=local.lidsChanged
+  owner=local;managed=local.water.size
+  if(!managed&&!masked)return
+  const dst=index.array
+  dst.set(original);masked=false
+  if(managed)for(let i=0;i<original.length;i+=3){
+   const a=original[i],b=original[i+1],c=original[i+2]
+   const x=(op.getX(a)+op.getX(b)+op.getX(c))/3,z=(op.getZ(a)+op.getZ(b)+op.getZ(c))/3
+   if(Math.abs(x-ox)>256||Math.abs(z-oz)>256)continue
+   const pool=local.lookup(x,z)
+   if(!pool||pool.lid)continue
+   dst[i+1]=dst[i+2]=a;masked=true
+  }
+  index.needsUpdate=true
+ }
  let ox=Infinity,oz=Infinity,coastRevision=-1
  function swell(p:T.Vector3,place:number,t:number){
   if(p.y>=6000){wide.obj.visible=home.visible=ocean.obj.visible=false;return}
   if(place!==0&&place!==6&&place!==2){wide.obj.visible=false;return}
   const offshore=(place===6||place===2)||Math.abs(p.x)>8150||Math.abs(p.z)>7300
-  wide.obj.visible=offshore&&p.y>(wide.obj.visible?75:98)
+  const local=w.fluids(),inspect=local.water.size>0&&p.y<360
+  wide.obj.visible=offshore&&!inspect&&p.y>(wide.obj.visible?75:98)
   ocean.obj.visible=!wide.obj.visible
   if(wide.obj.visible){distantOcean(p,place);return}
-  const near=p.y<(Number.isFinite(ox)?98:75)&&((place===6||place===2)||p.z>shore(p.x)-200||Math.abs(p.x)>8150||Math.abs(p.z)>7300)
+  const near=(inspect||p.y<(Number.isFinite(ox)?98:75))&&((place===6||place===2)||p.z>shore(p.x)-200||Math.abs(p.x)>8150||Math.abs(p.z)>7300)
   if(!near&&!Number.isFinite(ox)&&coastRevision===w.coastRevision())return
   if(!near||Math.abs(ox-p.x)>26||Math.abs(oz-p.z)>26||coastRevision!==w.coastRevision()){
    coastRevision=w.coastRevision()
    ox=near?Math.round(p.x/2)*2:Infinity
    oz=near?Math.round(p.z/2)*2:Infinity
-   seaGrid(place,near)
+   seaGrid(place,near);managed=-1
    for(let i=0;i<op.count;i++){
     const x=op.getX(i),z=op.getZ(i)
     envelope[i]=amplitude(place,x,z)*(1-T.MathUtils.smoothstep(Math.hypot(x-ox,z-oz),50,91))
    }
   }
+  cutPools(local)
   if(!near)return
-  const native=scene.userData.nativeOcean
   const stride=cols+2*border+1
-  for(let i=0;i<op.count;i++)if(envelope[i]&&(!native||depthAt[i]<12)){
+  for(let i=0;i<op.count;i++)if(envelope[i]){
    const x=op.getX(i),z=op.getZ(i),a=envelope[i]
    const shallow=1-T.MathUtils.smoothstep(depthAt[i],1,8)
-   const shoal=shallow>0?shallow*breakers.incident(x,t):0
-   const y=crest(x,z,t)
-   const lift=T.MathUtils.smoothstep(depthAt[i],.1,1.3)*shallow
-   const dy=a*(y+shoal*(.37*Math.max(0,y)+.14)+lift*.38*Math.max(0,y))
+   // The crest used for collision is also the vertex height. Breaking
+   // detail belongs in foam and normals, never a second displacement.
+   const dy=a*crest(x,z,t,place)+w.motion.waveAt(x,z)
    op.setY(i,.6+dy)
    const surf=1-T.MathUtils.smoothstep(depthAt[i]+dy,.02,.55)
    const breaker=T.MathUtils.smoothstep(dy,.33,.83)*shallow
@@ -192,7 +213,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
    const tint=clamp(1+(.6-depthAt[i])/31,.05,.97)
    colour.setXYZ(i,.012+tint*.11+white,.12+tint*.38+white,.23+tint*.24+white)
   }
-  for(let i=stride+1;i<op.count-stride-1;i++)if(envelope[i]&&(!native||depthAt[i]<12)){
+  for(let i=stride+1;i<op.count-stride-1;i++)if(envelope[i]){
    const gx=(op.getY(i-1)-op.getY(i+1))/Math.max(.1,op.getX(i+1)-op.getX(i-1))
    const gz=(op.getY(i-stride)-op.getY(i+stride))/Math.max(.1,op.getZ(i+stride)-op.getZ(i-stride))
    on.setXYZ(i,gx,1,gz)

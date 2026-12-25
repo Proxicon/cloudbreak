@@ -5,7 +5,7 @@ import {east,south} from './flow'
 
 type Pulse={x:number,z:number,y:number,age:number,power:number,blocked:Float32Array}
 export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:number)=>number,
- level:(x:number,z:number)=>number,edges:()=>ArrayLike<number>[],ceiling:(x:number,y:number,z:number)=>number){
+ level:(x:number,z:number)=>number,edges:()=>ArrayLike<number>[],ceiling:(x:number,y:number,z:number)=>number,store?:()=>import("./planet-fluids.js").PlanetFluids){
  const pulses:Pulse[]=[]
  const N=160,max=22
  const position=new T.BufferAttribute(new Float32Array(max*N*4*3),3)
@@ -27,6 +27,8 @@ export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:nu
   const id=planet(),top=level(x,z)
   let u=0,v=0
   if(top<y-.5||top<=bed(x,z)||Number.isFinite(ceiling(x,y,z)))return {u,v}
+  const local=store?.()
+  if(local?.owns(x,z))return local.current(x,z)
   if(id===2)return {u:.26,v:.15}
   if(id===6||!id&&z>shore(x)+15)return {u:.15,v:-.18}
   if(id)return {u,v}
@@ -45,6 +47,7 @@ export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:nu
   return {u,v}
  }
  function hit(x:number,y:number,z:number,power:number){
+  store?.().disturb(x,z,power)
   if(pulses.length>=max)pulses.shift()
   pulses.push({x,y,z,age:0,power:T.MathUtils.clamp(power,.28,7),blocked:new Float32Array(N)})
  }
@@ -73,7 +76,7 @@ export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:nu
     const a=j*Math.PI*2/N,dx=Math.cos(a),dz=Math.sin(a)
     const x=e.x+dx*r,z=e.z+dz*r,top=level(x,z)
     if(!e.blocked[j]&&(Math.abs(top-e.y)>3||bed(x,z)>top+.04||ceiling(x,top-1.2,z)<Infinity))e.blocked[j]=1
-    const height=top+(e.blocked[j]?0:amplitude(id,x,z)*crest(x,z,time))
+    const height=top+(e.blocked[j]||store?.().lookup(x,z)?0:amplitude(id,x,z)*crest(x,z,time,id))
     for(let l=0;l<2;l++)for(let k=0;k<2;k++){
      // Spent foam tears into short irregular streaks rather than
      // drawing a solid white hoop around every splash or impact.

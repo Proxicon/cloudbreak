@@ -907,7 +907,8 @@ let walkPitch = 0.039;
   function snapshot():Playground {reserve();syncBay();trip.state.carrier.rider=mode==="atv"&&vehicleSlot>=0?vehicleSlot:-1;const state=trip.snapshot()
     const graded=state.world.ramps?.length||state.expedition.visit?.ramps?.length||
       Object.values(state.expedition.sea.worlds).some(w=>w.ground?.ramps?.length)
-    return {version:graded?7:6,savedAt:Date.now(),weatherTime:valley.weatherTime(),seed,hour,...state,fortress:fortress.snapshot(),vehicles:vehicles.map(v=>({position:v.root.position.toArray(),yaw:v.root.rotation.y,attached:v.root.parent!==scene,deck:v.root.parent===deckParent})),building:builder.snapshot(),player:player.toArray(),look:[walkYaw,walkPitch]};}
+    const fluids=state.world.fluids||state.expedition.visit?.fluids||Object.values(state.expedition.sea.worlds).some(w=>w.ground?.fluids)
+    return {version:fluids?8:graded?7:6,savedAt:Date.now(),weatherTime:valley.weatherTime(),seed,hour,...state,fortress:fortress.snapshot(),vehicles:vehicles.map(v=>({position:v.root.position.toArray(),yaw:v.root.rotation.y,attached:v.root.parent!==scene,deck:v.root.parent===deckParent})),building:builder.snapshot(),player:player.toArray(),look:[walkYaw,walkPitch]};}
   let savingReset=false
   trip.regenerate=async(id:number)=>{
     if(savingReset||practice||id===0||trip.planet===id)return false
@@ -1327,9 +1328,10 @@ let walkPitch = 0.039;
     const root = vehicle.root;
     const depth=valley.water(root.position.x,root.position.z)-root.position.y
     if(depth>1.5){speed=0;player.copy(root.position);return}
+    const grip=valley.grip(root.position.x,root.position.y,root.position.z)
     const maxSpeed = (forward < 0 ? 9.7 : 24)/(1+Math.max(0,depth)*1.7);
-    speed = THREE.MathUtils.damp(speed, pressed.has('Space') ? 0 : forward * maxSpeed, pressed.has('Space') ? 12 : 3, dt);
-    root.rotation.y -= steer * Math.min(Math.abs(speed) / 3, 1) * Math.sign(speed) * dt * 1.67;
+    speed = THREE.MathUtils.damp(speed, pressed.has('Space') ? 0 : forward * maxSpeed, (pressed.has('Space') ? 12 : 3)*grip, dt);
+    root.rotation.y -= steer * Math.min(Math.abs(speed) / 3, 1) * Math.sign(speed) * dt * 1.67*grip;
     speed=THREE.MathUtils.clamp(speed,-valley.cutSpeed,valley.cutSpeed)
     const travel = speed * dt;
     const c=trip.state.carrier,old=trip.local(root.position)
@@ -1603,7 +1605,7 @@ let walkPitch = 0.039;
         if(y<player.y+1.5&&!navigation.blocked(x,y,z,.36,1.7)){
           navigation.moveTo(followPosition.set(x,y,z))
         }
-      }else navigation.walk(dt,walkYaw,forward,right,fast)
+      }else navigation.walk(dt,walkYaw,forward,right,fast,valley.grip(player.x,player.y,player.z))
       } else if (mode === 'atv') {
         drive(dt, forward, right);
         if(!trip.away&&vehicleSlot>=0)fordRun.update(dt,player,notify);
@@ -1747,14 +1749,14 @@ let walkPitch = 0.039;
   })
   introSettings.disabled = false;
   renderer.setAnimationLoop(frame);
-  function graphicsLost(){paused=true;cancelFire();effects.audioSuspend();valley.pause(true);void saveGame();renderer.setAnimationLoop(null);const panel=element('render-error');panel.hidden=false;panel.textContent='Graphics paused after a device reset. Your latest checkpoint is retained. ';const reload=document.createElement('button');reload.textContent='Reopen in compatibility mode';reload.onclick=()=>{location.search='?renderer=webgl';};panel.append(reload);}
+  function graphicsLost(){if(!element('render-error').hidden)return;paused=true;if(document.pointerLockElement===canvas)document.exitPointerLock();cancelFire();effects.audioSuspend();valley.pause(true);void saveGame();renderer.setAnimationLoop(null);const panel=element('render-error');panel.hidden=false;panel.textContent='Graphics paused after a device reset. Your latest checkpoint is retained. ';const reload=document.createElement('button');reload.textContent='Reopen in compatibility mode';reload.onclick=()=>{location.search='?renderer=webgl';};panel.append(reload);}
   canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();graphicsLost();});
   if(gel)void gel.engine.device.lost.then(graphicsLost);else if(renderer instanceof WebGPURenderer)renderer.onDeviceLost=graphicsLost;
   window.addEventListener('pagehide',()=>{if(started)void saveGame();cancelFire();effects.audioSuspend();valley.pause(true);renderer.setAnimationLoop(null);});
   window.addEventListener('pageshow',event=>{if(event.persisted){lastFrame=performance.now();paused=true;renderer.setAnimationLoop(frame);if(started)openMenu();}});
 
   if (query.has('qa')) {
-    const dev = {weatherTime:valley.weatherTime,waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>{debugView=v;if(v)valley.prepare(v[0],v[2])},streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
+    const dev = {fluids:valley.fluids,weatherTime:valley.weatherTime,waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>{debugView=v;if(v)valley.prepare(v[0],v[2])},streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
       state: () => ({
         seed, mode, hour, paused, started, renderCount, adapter:adapterInfo?{description:adapterInfo.description,vendor:adapterInfo.vendor,architecture:adapterInfo.architecture}:null, fortress:fortress.snapshot(),world:valley.stats(), pointerLocked: document.pointerLockElement === canvas,
         vehicleSlot, speed, yaw: mode === 'cannon' ? gunYaw : walkYaw, pitch: mode === 'cannon' ? gunPitch : walkPitch,

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {openings,linkLava,advanceLava} from '../src/magma.ts'
+import {Basalt} from '../src/basalt.js'
 import {column,weatherChart} from '../src/regions.js'
 import {fronts,drift} from '../src/fronts.js'
 import {climate} from '../src/climate.ts'
@@ -8,22 +8,21 @@ import {burner,backpack} from '../src/burner.ts'
 import * as T from 'three'
 
 test('Inferno reservoirs spill through a submerged passage without flooding the rock above',()=>{
-  const vent=openings(0,0,5,5)
-  const passage=openings(4,0,38,38,new Set([-1,0,1]))
-  const next=openings(8,0,34,34,new Set([0,1,2,3,4,5,6,7,8]))
-  const isolated=openings(12,0,30,30,new Set([-4,-3,-2]))
-  const all=[...vent,...passage,...next,...isolated]
-  const perched=openings(0,0,9,9)
-  linkLava(perched,passage)
-  assert.equal(perched[0].links.length,0,'a high sill must block the vent')
-  linkLava(vent,passage);linkLava(passage,next);linkLava(next,isolated)
-  assert.equal(passage[0].roof,8)
-  assert.equal(advanceLava(all,.1).length,1)
-  assert.equal(next[0].head,0)
-  for(let i=0;i<80;i++)advanceLava(all,.1)
-  assert.equal(next[0].head,16)
-  assert.equal(isolated[0].head,-16)
-  assert.equal(advanceLava(all,.1).length,0)
+  const rock=new Basalt({raw:()=>38,height:()=>38})
+  rock.add(2,2,5,Infinity,true)
+  const passage=rock.add(6,2,-4,8)
+  const next=rock.add(10,2,0,Infinity)
+  const isolated=rock.add(14,2,-16,-4)
+  const perched=rock.add(6,6,9,Infinity,true)
+  assert.equal(perched.links.length,0,'a high sill must block the vent')
+  rock.step(.1)
+  assert.ok(passage.depth>0)
+  assert.equal(next.depth,0)
+  for(let i=0;i<600;i++)rock.step(.1)
+  assert.ok(next.rock+next.depth>0,'the first chamber spilled into its neighbour')
+  assert.ok(passage.low+passage.depth+passage.rock<=8.00001)
+  assert.equal(isolated.depth+isolated.rock,0)
+  assert.ok(Math.abs(rock.injected-16*(next.rock+next.depth+passage.depth+passage.rock))<1e-7)
 })
 
 test('planet climates respond to wind and keep distinct cloud cover',()=>{

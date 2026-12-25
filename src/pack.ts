@@ -40,7 +40,7 @@ function node(data:TerrainData,cuts:Cut[],x:number,z:number):Node{
  // The shelf terminates against the real coast. Keep the ice front high
  // on its seaward side and taper it under ground where it meets rock.
  const bed=data.vertex(x/4,z/4)
- d=Math.min(d,(.6-bed)*2)
+ d=Math.min(d,(.6-Math.max(bed,data.raw(x,z)))*2)
  for(const [a,b,r] of cuts){
   if(Math.abs(x-a)<=r+160&&Math.abs(z-b)<=r+160)d=Math.min(d,Math.hypot(a-x,b-z)-r)
  }
@@ -56,12 +56,20 @@ function face(a:Node,b:Node,c:Node,u:number,v:number){
  return a.y+(b.y-a.y)*u+(c.y-a.y)*v
 }
 // At contact distances the triangles here are exactly those clipped by meshTile.
-export function iceTop(data:TerrainData,state:IceState,x:number,z:number){
+export function iceTop(data:TerrainData,state:IceState,x:number,z:number,water?:(x:number,z:number)=>number,nodes?:Map<number,Node>){
  if(!packZone(planet(data.seed),z))return -Infinity
- for(const f of state.floes)if((f[0]-x)**2+(f[1]-z)**2<f[2]**2)return 1.4+.14*Math.sin(f[3]*2)
+ for(const f of state.floes)if((f[0]-x)**2+(f[1]-z)**2<f[2]**2)return (water?.(f[0],f[1])??.6)+.8+.14*Math.sin(f[3]*2)
  const a=Math.floor(x/cell)*cell,b=Math.floor(z/cell)*cell
  const u=(x-a)/cell,v=(z-b)/cell
- const sample=(x:number,z:number)=>node(data,state.cuts,x,z)
+ // Neighbouring snow cells share fixed shelf vertices. Always resolve
+ // moving floes above, even with a warm shelf cache.
+ const sample=(x:number,z:number)=>{
+  if(!nodes)return node(data,state.cuts,x,z)
+  const key=x*1000000+z
+  let value=nodes.get(key)
+  if(!value){value=node(data,state.cuts,x,z);nodes.set(key,value)}
+  return value
+ }
  const l=sample(a+cell,b),r=sample(a,b+cell)
  return u+v<=1?face(sample(a,b),l,r,u,v):face(sample(a+cell,b+cell),r,l,1-u,1-v)
 }
@@ -161,7 +169,7 @@ export function advanceIce(state:IceState,dt:number,splash?:(x:number,z:number,r
    if(age<.68&&f[3]>=.68)splash?.(f[0],f[1],f[2])
  }
 }
-export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:number,r:number)=>void){
+export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:number,r:number)=>void,water?:(x:number,z:number)=>number){
  let state=freshIce(),cx=Infinity,cz=Infinity
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.36,side:T.DoubleSide})
  const ice=new T.Group(),cache=new Map<string,{mesh:T.Mesh,step:number,edges:number}>()
@@ -269,7 +277,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
   }
   cx=Infinity;stream(a,b)
  }
- const top=(x:number,z:number)=>iceTop(get(),state,x,z)
+ const top=(x:number,z:number)=>iceTop(get(),state,x,z,water)
  function calve(x:number,z:number,r:number){
   if(r<13)return
   // Detach pillars only where the previous lid actually reached above
@@ -349,7 +357,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
    for(const [x,z,r,t,a] of state.floes){
      if(Math.abs(x-cx*tile)>1100||Math.abs(z-cz*tile)>1100||count===352)continue
      const response=edgeResponse(t+1.1,{force:1.5})
-     pose.position.set(x,-.55+Math.sin(t*2)*.14+Math.exp(-t*2)*r*(1-response.drop*16),z)
+     pose.position.set(x,(water?.(x,z)??.6)-1.15+Math.sin(t*2)*.14+Math.exp(-t*2)*r*(1-response.drop*16),z)
      pose.rotation.set(.09*Math.sin(t+a),a,response.pitch*3+.07*Math.sin(t))
      pose.scale.set(r,1.98,r*.94);pose.updateMatrix();shards.setMatrixAt(count++,pose.matrix)
    }
@@ -374,7 +382,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
    state.waves=[] // Only the server commits delayed pressure fractures.
    for(const [x,z,r] of added)invalidate(x,z,r)
  }
- return {stream,tick,cut,top,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
+ return {coat(fn:(g:T.BufferGeometry)=>void){for(const c of cache.values())if(c.step===cell&&c.mesh.visible)fn(c.mesh.geometry)},stream,tick,cut,top,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
    pressure(x:number,z:number,depth:number){if(packZone(planet(get().seed),z))state.waves.push([x,z,Math.max(.18,depth/112)])},
    save:()=>state.cuts.length||state.waves.length?structuredClone(state):undefined,
    restore(v?:IceState){clear();state=v?structuredClone(v):freshIce()},

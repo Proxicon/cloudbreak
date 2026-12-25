@@ -15,16 +15,21 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   worker.postMessage({initial,lanes},initial.flood?[initial.flood.cells.buffer]:[])
   let edits=p.changes.length,grades=0,count=0,panels,busy=false
   const waiting=[]
-  const queue=[]
+  const queue=[],wakes=[]
   let running=0,completed=0,coalesced=0,lastProgress=Date.now(),started=0,batchMs=0
   // Keep a short burst of full-fidelity history. Once full, leave new
   // terrain and append-only cells on the authoritative world until space
   // opens. One deferred sample captures every edit since the last job.
-  let deferred=false,deferredCave=false
+  let deferred=false,deferredCave=false,epoch=0
+  // Only user changes invalidate the pending chamber simulation. A reply
+  // to a prior door command must not open a newly closed door.
+  const panelKey=()=>signature(p.modules||[])+';'+(p.modules||[]).filter(m=>m.k===6).map(m=>[m.cycle,m.leaf].join()).join('|')
   function capture(){
-    const key=signature(p.modules||[])
-    const job={hydro:structuredClone(p.hydro),cave:deferredCave||land.waterTick%2===1}
-    if(key!==panels){job.parts=structuredClone(p.modules||[]);panels=key}
+    const key=panelKey()
+    const job={seconds:land.seconds,hydro:structuredClone(p.hydro),cave:deferredCave||land.waterTick%2===1}
+    if(wakes.length)job.wakes=wakes.splice(0)
+    if(key!==panels){job.parts=structuredClone(p.modules||[]);panels=key;epoch++}
+    job.epoch=epoch
     if(edits<p.changes.length){
       job.edits=p.changes.slice(edits)
       edits=p.changes.length
@@ -48,7 +53,15 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     started=performance.now()
     worker.postMessage({jobs},jobs.filter(j=>j.runs).map(j=>j.runs.buffer))
   }
-  worker.on('message',({heads,flood,spills})=>{
+  worker.on('message',({heads,flood,spills,rooms,roomEpoch})=>{
+    if(rooms&&roomEpoch===epoch&&panels===panelKey()){
+      let dirty=false
+      for(let i=0;i<rooms.length;i++)for(const field of ['fill','cycle','leaf']){
+        if(p.modules[i][field]!==rooms[i][field]){p.modules[i][field]=rooms[i][field];dirty=true}
+      }
+      panels=panelKey()
+      if(dirty)p.revision++
+    }
     if(flood){
       land.flow.receive(flood)
       land.spills=spills
@@ -71,6 +84,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   worker.on('error',error=>{throw error})
   land.graph=undefined
   return {
+    wake(...args){wakes.push(args)},
     get busy(){return busy},
     stats(){return {lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs}},
     idle(){return busy?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},

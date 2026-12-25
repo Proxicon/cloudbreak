@@ -991,6 +991,41 @@
    ],
    "loop": false,
    "score": false
+  },
+  "powder": {
+   "files": [
+    "geo-powder.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "runnel": {
+   "files": [
+    "geo-runnel.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "washback": {
+   "files": [
+    "geo-washback.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "magmaflow": {
+   "files": [
+    "geo-magmaflow.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "basaltset": {
+   "files": [
+    "geo-basaltset.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

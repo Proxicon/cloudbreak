@@ -54,7 +54,12 @@ export function floodRooms(list:Module[],sample:(x:number,y:number,z:number)=>nu
     const room=rooms.get(label(m.x+a*(end>0?12:0),m.y,m.z+b*(end>0?12:0)))
     const level=room?.fill??Math.min(6,Math.max(0,sample(m.x+dist*a,m.y+.5,m.z+dist*b)-m.y))
     const fill=m.fill??0
-    m.fill=fill+(level-fill)/Math.abs(m.cycle||1)
+    const request=36*(level-fill)/Math.abs(m.cycle||1)
+    if(room){
+      const amount=Math.max(-36*fill,Math.min(144*(room.fill??0),request))
+      room.fill=(room.fill??0)-amount/144
+      m.fill=fill+amount/36
+    }else m.fill=fill+(transfer?.(m.x+dist*a,m.y+.5,m.z+dist*b,request)??request)/36
     if(fill!==m.fill)changed=true
     if(m.cycle){
       m.cycle-=end

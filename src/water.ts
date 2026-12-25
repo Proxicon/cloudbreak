@@ -1,3 +1,4 @@
+import {homeSwell} from './swell'
 import {channelDepths} from './flow'
 import { whitewater } from './whitewater';
 import * as T from 'three';
@@ -28,7 +29,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
   }
   let home: TerrainData;
   let local: ReturnType<typeof basin> | undefined;
-  let waiting = 0;
+  let waiting = 0, editRevision = 0;
 
   // A save can reach disk between the terrain edit and the worker's reply.
   // Reactivate only river contacts. Never seed a pool beyond a dry ridge.
@@ -78,7 +79,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
     busy = false;
     waiting = 0;
     state = reconnect(snapshot());
-    local = basin((x, z) => home.vertex(x / 4, z / 4));
+    local = basin((x, z) => home.vertex(x / 4, z / 4),undefined,homeSwell);
     local.restore(state);
     rebuild();
   }
@@ -148,11 +149,14 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
           busy = false;
           waiting = 0;
         }
+        // A step can finish after a shore was cut. Only the packet
+        // containing every issued cut can replace the visible surface.
+        if(data.revision!==editRevision)return
         packet = data.flood;
         spills = data.spills ?? [];
         rebuild();
       };
-      w.postMessage({ type: 'start', seed: home.seed, home: home.home, edits: home.edits, flood: state });
+      w.postMessage({ type: 'start', revision:editRevision, seed: home.seed, home: home.home, edits: home.edits, flood: state });
     } catch {
       fallback();
     }
@@ -170,7 +174,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
       packet = local.packet();
       spills = [];
       rebuild();
-    } else worker?.postMessage({ type: 'edit', x, z, r, edits, previous });
+    } else worker?.postMessage({ type: 'edit', revision:++editRevision, x, z, r, edits, previous });
   }
   function rebuild() {
     surface.receive((packet??state).cells);
@@ -191,13 +195,13 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
         elapsed -= steps * 0.1;
         if (local) {
           spills = [];
-          for (let i = 0; i < steps; i++) local.step(i === steps - 1 ? spills : undefined);
+          for (let i = 0; i < steps; i++) local.step(i === steps - 1 ? spills : undefined,time-(steps-i-1)*.1);
           packet = local.packet();
           rebuild();
         } else if (worker) {
           busy = true;
           waiting = 0;
-          worker.postMessage({ steps });
+          worker.postMessage({ steps,time });
         }
       }
     }

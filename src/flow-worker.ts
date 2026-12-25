@@ -1,13 +1,15 @@
+import {homeSwell} from './swell'
 import { basin } from './flow';
 import { TerrainData } from './terrain-data';
-let data: TerrainData;
-const flow = basin((x, z) => data.vertex(x / 4, z / 4));
+let data: TerrainData, revision=0;
+const flow = basin((x, z) => data.vertex(x / 4, z / 4),undefined,homeSwell);
 function send(stepped: boolean, spills: number[] = []) {
   const flood = flow.packet();
   const edges = new Float64Array(spills);
-  self.postMessage({ flood, stepped, spills: edges }, { transfer: [flood.cells.buffer, edges.buffer] });
+  self.postMessage({ flood, stepped, revision, spills: edges }, { transfer: [flood.cells.buffer, edges.buffer] });
 }
 self.onmessage = ({ data: m }) => {
+  if(m.revision!==undefined)revision=m.revision
   if (m.type === 'start') {
     data = new TerrainData(m.seed, m.home);
     data.edits = m.edits;
@@ -20,7 +22,7 @@ self.onmessage = ({ data: m }) => {
     send(false);
   } else {
     const spills: number[] = [];
-    for (let n = 0; n < m.steps; n++) flow.step(n === m.steps - 1 ? spills : undefined);
+    for (let n = 0; n < m.steps; n++) flow.step(n === m.steps - 1 ? spills : undefined,m.time===undefined?undefined:m.time-(m.steps-n-1)*.1);
     send(true, spills);
   }
 };

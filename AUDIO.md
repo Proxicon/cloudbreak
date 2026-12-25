@@ -139,3 +139,17 @@ This bank uses original non-musical effects produced with OpenAI Sound, edited l
 | Vehicles | Sustained jet thrust under the ignition transient | jet |
 
 The coil stays on across sections. A fresh fracture adds a sharp crack and starts the crossfaded piston and pulverised stone loop. The last contact trails off into a short shale fall, including when the operator releases mid-cut. The two new Sound recordings supply these three edits. Air alone gets no stone effects. Bubble uses two separate sustained beds so holding Q does not restart the valve. A parked or unoccupied submarine should have no trim drive. Distance attenuates other operators. Check the final mix in both clients by holding a cut through several sections, releasing, descending continuously and reversing. Repeat with a second listener. Verify that menus, loss of control and travel leave no stuck loop.
+
+## Frostfall, swash and Inferno
+
+Both solo and crew mixers use the Environment channel and the listener's current planet. The five new clips were generated on the local Stable Audio workstation, auditioned and staged separately. The runtime contains the edited Ogg takes and bank entries. Prompts, durations and seeds stay in the local alternate catalogue.
+
+| Key | Trigger | End |
+| --- | --- | --- |
+| `powder` | A footstep on fresh cover replaces the ordinary walking cue at 1.55 m | One shot |
+| `runnel` | Nearby shallow meltwater is moving | Stops on stagnation, departure or drying |
+| `washback` | Breaking foam or the exposed shallow shore | Falls away offshore or underwater |
+| `magmaflow` | Nearby molten channel with pitch following heat | Stops when the flow cools or leaves range |
+| `basaltset` | The tracked molten surface hardens at the listener | One shot |
+
+Deposition, gradual grip changes, subsurface bookkeeping and motionless basalt are silent. Existing ice fracture, digging, engines and sea beds continue separately. Solo and family playback captured both flow and solidification with music muted. Also check near and distant mixes, moving and parked vehicles, pause, mute, travel and reload with normal settings. Use disposable accounts and listen to actual game output before release.

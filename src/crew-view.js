@@ -4,12 +4,14 @@ import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
 import {weather} from './weather'
 import {exhaustColour} from './ignition.js'
+import {afloat} from './swell'
 import {motionClock,recordPose,samplePose} from './crew-motion.js'
 import {kestrelMount,volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
 import {hourAt,windTime} from './sky-clock.js'
 import {unpackCaves} from '../server/cave-runs.mjs'
+import {receiveNearby} from './fluid-link.js'
 import {expandColumns} from './crew-caves.js'
 import {rockfall} from './rockfall.js'
 import {stations,pod} from './skyrail.js'
@@ -238,6 +240,11 @@ export async function createView(settings={},send,notify){
       if(append&&(batch.length||m.ramps?.length))world.extendCaves(batch,m.ramps)
       if(!f.caveOnly)map=m
     }
+    if(f.fluids){
+      if(f.fluids.revision!==(f.map?.revision??map?.revision)){send('sync');return}
+      receiveNearby(world.fluids(),f.fluids)
+    }
+    if(f.caveOnly&&map)map.revision=f.map.revision
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
     if(f.waterRuns)waterRuns=f.waterRuns
     if(f.waterHeads)world.caves.levels(cells,waterRuns,f.waterHeads)
@@ -270,7 +277,7 @@ export async function createView(settings={},send,notify){
       moving.set(q.id,recordPose(moving.get(q.id),q,seat,f.tick,f.cutters?.some(c=>c.contact&&c.id===(seat||q).id)))
     }
     for(const id of moving.keys())if(!present.has(id))moving.delete(id)
-    audio.sample(f,player)
+    audio.sample(f,player,world.fluids())
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
@@ -394,7 +401,8 @@ export async function createView(settings={},send,notify){
     panelView(inside&&!!crew&&!sight&&!ship,crew?.kind==='Bubble',t,crew?.velocity||0,pos.y,0)
     kestrelView(inside&&ship,ship?moving.get(crew.id).speed:0,pos.y)
     renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
-    const level=world.caves.level(camera.position.x,camera.position.y,camera.position.z),wet=level>camera.position.y
+    const {x:cx,y:cy,z:cz}=camera.position
+    const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
     cutters(state.cutters||[],me.seat||me.id,settings.flashes,low,moving)
@@ -517,6 +525,11 @@ export async function createView(settings={},send,notify){
         }else a.wash.hide()
         a.ramp.rotation.x=T.MathUtils.damp(a.ramp.rotation.x,landed?.135:-Math.PI/2,9,dt)
         for(const leg of a.legs)leg.visible=(landed||!!v.spool&&!v.air)&&!v.afloat
+      }
+      if(v.kind==='Anchor'||v.kind==='Bubble'){
+        const p=m.pos
+        afloat(a.pose,p,m.yaw,Number(v.kind==='Bubble'),state.planet,t,dt,world.water(p.x,p.z),
+          !!tow||!!v.docked||!!v.carrier,undefined,(x,z)=>world.sampleWater(x,p.y,z,t).height,true)
       }
       a.update?.(d,t,m.walk,!!v.air&&!tow,v.tool||0,!!v.driver,d>120)
       a.fire?.(!!v.air&&!tow,t,v.accent)

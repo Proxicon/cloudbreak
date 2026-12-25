@@ -1,6 +1,6 @@
 import {visibility} from './dive.js'
 import {approachShip,counts,distanceXZ,loadCount,manifest,names,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
-import {outline,sweep,afloat,trail,crest,amplitude} from './swell'
+import {outline,sweep,afloat,trail} from './swell'
 import {Ti,Au,carbon} from './forge'
 import {sound} from './audio'
 import * as T from 'three'
@@ -31,7 +31,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  fx.frustumCulled=false;scene.add(fx)
  const dummy=new T.Object3D(),colour=new T.Color()
  const s=()=>trip.state.sea, water=w.water,h=w.heightAt,ship=trip.ship
- const wake=trail(scene,water,h)
+ const wake=trail(scene,water,h,w.motion.current,(x,z)=>surface(x,z,water(x,z)))
  const full=()=>loadCount(trip.state)>=3
  const passengerModel=group(scene)
  piece(passengerModel,carbon,0,.7,0,.6,1.35,.42)
@@ -630,7 +630,9 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(p.distanceTo(goal)<9){auto=0;speed=drive=0;sound.play('menu','interface',.43,1.28);notice('Treasure within reach • E')}
    }
   }
-  drive+=(speed-drive)*Math.min(1,dt*(id===0?3:8))
+  const grip=id>=2&&!air?w.grip(p.x,p.y,p.z):1
+  side*=grip
+  drive+=(speed-drive)*Math.min(1,dt*(id===0?3:8)*grip)
   if(Number.isFinite(w.cutSpeed)){
     drive=clamp(drive,-w.cutSpeed,w.cutSpeed)
     side=clamp(side,-w.cutSpeed/16,w.cutSpeed/16)
@@ -674,7 +676,14 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(Math.abs(drive)>.45&&time>warning){notice('Clearance low • reverse or C to recover');warning=time+3}
    }
   }
-  if(!fail&&!obstacle(x,y,z,id)){p.set(x,y,z)}
+  if(!fail&&!obstacle(x,y,z,id)){
+   if(id<2&&Math.abs(drive)>.02&&p.y>=surface-3){
+    const travel=Math.abs(drive)*dt
+    if(w.fluids().owns(p.x,p.z))w.fluids().disturb(p.x,p.z,travel)
+    else if(!trip.planet)w.displace(p.x,p.z,yaw,travel*.04)
+   }
+   p.set(x,y,z)
+  }
   else{
    drive=0
    const vertical=clamp(p.y+rise*dt*18,ground+(id===1?2.37:0),id===1?surface:315)
@@ -698,7 +707,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const a=s(),d=a.hydro,state=trip.state
   if(previous!==a)reset()
   if(book||trip.menu)waterDt=dt=0
-  time+=waterDt
+  time=w.weatherTime()
   dock.step(a,trip.planet,dt,waterDt)
   if(a.afloat&&ark.local()){
    const q=ship.clone()
@@ -741,7 +750,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    const v=a.craft[i]
    root.visible=here(i)&&!(inside&&id===1&&i===1)
    const q=xy(i),d=q.distanceTo(p)
-   if(i<2)afloat(visual,q,v.yaw,i,trip.planet,time,dt,water(q.x,q.z),v.place<0||!!to&&to.id===i||a.hydro.lock.pilot===i,w.motion.waveAt)
+   if(i<2)afloat(visual,q,v.yaw,i,trip.planet,time,dt,water(q.x,q.z),v.place<0||!!to&&to.id===i||a.hydro.lock.pilot===i,undefined,(x,z)=>surface(x,z,q.y))
    if(!root.visible&&to?.id!==i)return
    if(d>1800){root.visible=false;return}
    root.position.copy(q);root.rotation.set(0,v.place===-2?fort.root.rotation.y:v.yaw,0)
@@ -856,7 +865,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  }
  function surface(x:number,z:number,atY:number){
    const y=waterAt(x,atY,z)
-   return y===.6&&(trip.planet===6||z>3200)?y+amplitude(trip.planet,x,z)*crest(x,z,time):y
+   return y===.6?w.sampleWater(x,atY,z,time).height:y
  }
  return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&job.stage!=='approach'},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
   look(dx:number,dy:number){yaw-=dx;pitch=clamp(pitch-dy,-1.34,1.1)},

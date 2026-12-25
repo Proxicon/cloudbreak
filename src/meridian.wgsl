@@ -70,17 +70,6 @@ fn projectGround(p:vec3f,kind:f32)->vec3f{
   return mix(p,vec3f(xy.x,ground.y,xy.y),amount);
 }
 const span=vec4f(1./264.,1./31.,1./5.75,1.08);
-// Undisplaced labels stay attached to each crest, including its horizontal chop.
-fn offshoreOffset(label:vec2f,dist:f32)->vec3f{
-  let size=f32(textureDimensions(tiles).x);
-  let pitch=max(.19,dist*f.lens.x);
-  let a=seaCoord(label,span.x,vec2f(0.),size);
-  let b=seaCoord(label,span.y,vec2f(0.),size);
-  let c=seaCoord(label,span.z,vec2f(0.),size);
-  return seaTile(a,0,seaLod(pitch,span.x,size),tiles,swellSampler).xyz+
-         seaTile(b,1,seaLod(pitch,span.y,size),tiles,swellSampler).xyz+
-         seaTile(c,2,seaLod(pitch,span.z,size),tiles,swellSampler).xyz;
-}
 fn shorePhase(p:vec2f,t:f32)->f32{
   let shore=3710.+180.*sin(p.x/480.)+80.*sin(p.x/127.);
   return (p.y-.87*shore)*.259+p.x*.017+1.63*t+1.12*sin(.051*p.x+.011*p.y-.18*t)+.46*sin(.097*p.x-.023*p.y+.29*t);
@@ -100,24 +89,8 @@ fn impact(p:vec2f)->f32{
   var uv=v.uv;
   if(v.material.x==4.){
     uv=vec3f(p.xz,uv.z);
-    if(textureDimensions(tiles).x>1u&&p.y> -4.){
-      let d=distance(p.xz,f.eye.xz);
-      let near=(1.-smoothstep(53.,92.,d))*(1.-smoothstep(64.,96.,f.eye.y));
-      let scale=smoothstep(2.,12.,.6-uv.z)*near;
-      if(f.flags.w==0.&&p.z>3200.&&near>0.&&uv.z> -8.){
-        // Compress the shoreward face of the crest, with a wider, slower
-        // backwash. Give the lip a forward throw just before it collapses.
-        let phase=shorePhase(uv.xy,f.eye.w);
-        let shoal=smoothstep(.18,1.42,.6-uv.z)*(1.-smoothstep(3.,8.,.6-uv.z));
-        let curl=smoothstep(.49,1.,sin(phase));
-        p.z+=near*shoal*(2.28*cos(phase)-1.13*curl);
-        p.y+=near*shoal*curl*.37;
-      }
-      if(scale>0.){
-        p=mix(p,vec3f(p.x,.6,p.z)+offshoreOffset(p.xz,d),scale);
-        p.y+=impact(uv.xy)*scale;
-      }
-    }
+    // The shared surface already includes swell and impact displacement.
+    // Open Sea spectral tiles still supply short-wave normals and light.
   }
   if(v.material.x==8.){uv.z=v.pos.y;}
   var clip=f.vp*vec4f(projectGround(p,v.material.x),1.);
@@ -715,6 +688,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let melt=smoothstep(.51,.73,drift+.19*(snow.r-.5));
       let sheet=mix(base*(.85+.31*snow.r),vec3f(.056,.52,.79),.26*fiss*melt+.57*melt);
       base=mix(sheet,mix(clear,salt,edge)*( .46+.65*chalk)*(1.-.54*fracture),cliff);
+      if(f.flags.w==2.&&v.uv.z<1.){
+        base=mix(base,vec3f(.91,1.,1.09)*(.9+.19*snow.r),clamp(v.uv.z,0.,1.));
+      }
       let detail=mix(snow,grain,cliff);
       n=normalize(n+vec3f(detail.g-.5,detail.r-.5,detail.b-.5)*(.08+.78*cliff));
       rough=mix(.52,.24,cliff);
@@ -788,10 +764,13 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
           let prev=surge-lag;
           recent=max(recent,.81+.48*sin(prev-.49)-.091*cos(prev*2.)-.071*lag);
         }
-        let wet=beach*(1.-smoothstep(recent+.03,recent+.41,p.y+.16*detail.r));
+        // A negative channel marks measured wetness in a finite coastal
+        // cell. An intact bank must hide the procedural run-up behind it.
+        let managed=v.uv.z<0.;
+        let wet=select(beach*(1.-smoothstep(recent+.03,recent+.41,p.y+.16*detail.r)),clamp(-v.uv.z-1.,0.,1.),managed);
         rough=mix(rough,.14,wet);
         base*=1.-.36*wet;
-        let run=beach*(1.-smoothstep(swash-.06,swash+.057,p.y));
+        let run=select(beach*(1.-smoothstep(swash-.06,swash+.057,p.y)),0.,managed);
         let left=relief(p.xz*.36+vec2f(0.,t*.12)+.045*small,log2(max(1.,dist*.38)));
         let trace=1.-smoothstep(.0,.12,abs(p.y-swash+.035));
         let bubbles=clamp(.06+left.a*.43+detail.a*.39+2.16*(left.r-.51)+.46*trace+.34*(small-.44),0.,1.);
@@ -809,6 +788,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
         // Frostfall cliffs expose cold rock and wind-packed snow, no moss.
         let snow=smoothstep(.43,.80,n.y+.33*(small-.5)+.22*(far-.5));
         base=mix(rock*vec3f(.53,.58,.72),vec3f(.78,.94,1.09)*(.73+.5*far),snow);
+        if(kind==1.&&v.uv.z<1.){
+          base=mix(base,vec3f(.91,1.,1.09)*(.91+.15*small),clamp(v.uv.z,0.,1.));
+        }
       }
       if(kind==20.){
         // Preserve the mineral colour under the triplanar crags and moss.
@@ -891,7 +873,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   if(f.flags.z>0.){
     rgb=immerse(-eye,dist,rgb);
   }else{
-    var mist=select(fog,1.-exp(-dist*.00053),f.flags.w==2.);
+    // Frostfall uses the same exponential squared density as Three's FogExp2.
+    let depth=dist*f.haze.w;
+    var mist=select(fog,1.-exp(-depth*depth),f.flags.w==2.);
     if(f.flags.w==0. && f.eye.y<870. && (p.z>2800.||p.z< -2180.)){
       let range=1.-exp(-max(0.,dist-18.)*.00046);
       mist=max(mist,range*(1.-smoothstep(180.,650.,f.eye.y))*.94);
