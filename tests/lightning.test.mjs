@@ -97,6 +97,24 @@ test('one storm event survives movement, late join and separate thunder delay',(
  assert.deepEqual(events,['thunder','farpeal','thunder','farpeal'])
 })
 
+test('two real arrivals 70 ms apart both reach the mixer in a sealed room',()=>{
+ const ear=new T.Vector3(-876,62,1068),events=[]
+ const sky=climate(new T.Scene()),last=new Map()
+ let now=0
+ const hear=weatherAudio({bed(){},play(key,bus,volume,rate,point,range,limit=.09){
+  // Mirror the shared cue cooldown in audio.ts.
+  if(now-(last.get(key)??-100)<limit)return
+  last.set(key,now)
+  events.push([key,Math.round(point.distance)])
+ }})
+ for(const t of [10.33,10.40,10.47,10.49,10.6,10.78,11.12]){
+  now=t
+  const air=sky(2841,0,21.5,0,1,t,ear.x,ear.z,radius,false,t)
+  hear(air,ear,true)
+ }
+ assert.deepEqual(events,[['thunder',3396],['farpeal',3396],['thunder',29]])
+})
+
 test('late join, dropped frames and a stopped sun converge on the same channel',()=>{
  const camera=new T.Vector3(-900,55,87)
  function render(times,hour){

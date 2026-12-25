@@ -38,8 +38,10 @@ export function weatherAudio(mixer:Pick<typeof sound,'play'|'bed'>){
    if(s.age<delay)continue
    heard.set(s.id,time+11)
    if(s.age-delay<.5&&eye.y<(air.top??860)+450){
-    mixer.play('thunder','environment',shelter?.46:.82,1,s,4700,.5)
-    if(s.distance>1200)mixer.play('farpeal','environment',shelter?.38:.74,.94,s,5600,.5)
+    // The event ID already prevents repeats. A per-cue cooldown would
+    // let a distant echo mute a different, closer arrival just behind it.
+    mixer.play('thunder','environment',shelter?.46:.82,1,s,4700,0)
+    if(s.distance>1200)mixer.play('farpeal','environment',shelter?.38:.74,.94,s,5600,0)
    }
   }
  }
