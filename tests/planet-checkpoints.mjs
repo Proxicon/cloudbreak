@@ -37,3 +37,29 @@ assert.equal(q.fluids().rock.layers[0].rock,0)
 assert.equal(q.fluids().rock.mined,16)
 assert.equal(q.checkpointIssue(q.snapshot()),'')
 console.log('Active and away fluid records survived travel, thaw, excavation and two restores')
+
+// Ocean World's arrival shelf is high, level and completely landlocked.
+t.travel(6)
+q.jumpTo(6,30,42)
+q.damage(6,42,19,24)
+assert.ok(q.bedAt(6,42)<0)
+assert.ok(q.tideWater(6,42)<q.bedAt(6,42))
+q.ocean.render(.05,true,true,true)
+let surface
+q.scene.traverse(o=>{
+ if(o.userData.sea&&o.visible&&o.geometry.attributes.position.count>40000)surface=o.geometry
+})
+assert.ok(surface)
+const p=surface.attributes.position,indices=surface.index.array
+let dry=0,wet=0
+for(let i=0;i<indices.length;i+=3){
+ const a=indices[i],b=indices[i+1],c=indices[i+2]
+ const x=(p.getX(a)+p.getX(b)+p.getX(c))/3,z=(p.getZ(a)+p.getZ(b)+p.getZ(c))/3
+ if(Math.hypot(x-6,z-42)<10){
+  assert.equal(a,b)
+  assert.equal(a,c)
+  dry++
+ }else if(a!==b)wet++
+}
+assert.ok(dry>4&&wet>100)
+console.log('The ocean mesh leaves the entire dry centre open',dry,wet)

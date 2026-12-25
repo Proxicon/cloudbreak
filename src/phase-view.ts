@@ -5,7 +5,7 @@ import {sampleThermalColor} from '../vendor/fireyjs/thermal.js'
 // Keep the authoritative deposits separate from the existing distant sea
 // and lava fields. One reusable buffer per material, independent of tile count.
 export function phaseView(scene:T.Scene){
- function layer(name:string,material:T.Material){
+ function layer<M extends T.Material>(name:string,material:M){
   const mesh=new T.Mesh(new T.BufferGeometry(),material)
   mesh.name=name;mesh.visible=false;mesh.frustumCulled=false;mesh.receiveShadow=true
   scene.add(mesh)
@@ -31,10 +31,11 @@ export function phaseView(scene:T.Scene){
   function face(x:number,z:number,y:number,bottom:number,r:number,g:number,b:number,corner?:(x:number,z:number)=>number){
    for(const [u,v] of [[1,0],[0,1],[-1,0],[0,-1]]){
     const a=x+2*(u+v),c=z+2*(v-u),d=x+2*(u-v),e=z+2*(v+u)
-    point(x,y,z,r,g,b);point(d,corner?.(d,e)??y,e,r*.9,g*.9,b*.9);point(a,corner?.(a,c)??y,c,r*.9,g*.9,b*.9)
+    const h=corner?.(a,c)??y,k=corner?.(d,e)??y
+    point(x,y,z,r,g,b);point(d,k,e,r*.9,g*.9,b*.9);point(a,h,c,r*.9,g*.9,b*.9)
     if(bottom>=y)continue
-    point(a,y,c,r,g,b);point(d,y,e,r,g,b);point(a,bottom,c,.036,.029,.028)
-    point(d,y,e,r,g,b);point(d,bottom,e,.036,.029,.028);point(a,bottom,c,.036,.029,.028)
+    point(a,h,c,r,g,b);point(d,k,e,r,g,b);point(a,bottom,c,.036,.029,.028)
+    point(d,k,e,r,g,b);point(d,bottom,e,.036,.029,.028);point(a,bottom,c,.036,.029,.028)
    }
   }
   function finish(){
@@ -48,12 +49,16 @@ export function phaseView(scene:T.Scene){
  }
  const stone=layer('Cooled basalt',new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide}))
  stone.mesh.castShadow=true
+ stone.mesh.material.userData.surface=20
  const liquid=layer('Molten channels',new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
  liquid.mesh.material.userData.surface=23
  const pools=layer('Runoff and trapped pools',new T.MeshStandardMaterial({vertexColors:true,roughness:.17,side:T.DoubleSide}))
  let prior:PlanetFluids|undefined,version=-1,cx=0,cz=0
  const ink=[0,0,0]
- function update(state:PlanetFluids,x:number,z:number){
+ function update(state:PlanetFluids,x:number,z:number,crust:T.Texture|null){
+  if(crust&&liquid.mesh.material.map!==crust){
+   liquid.mesh.material.map=crust;liquid.mesh.material.needsUpdate=true
+  }
   const revision=state.revision+state.rock.revision
   if(state===prior&&revision===version&&Math.abs(cx-x)<48&&Math.abs(cz-z)<48)return
   prior=state;version=revision;cx=x;cz=z
@@ -61,11 +66,23 @@ export function phaseView(scene:T.Scene){
   stone.start(rock.length*36);liquid.start(rock.length*12)
   for(const s of rock){
    const y=s.low+s.rock
-   if(s.rock>0)stone.face(s.x,s.z,y,s.low,.156,.112,.099)
-   if(s.depth>.0001){
+   // Preserve the centre and the collision lip. The edge contracts
+   // slightly as it cools. Keep the crust below any remaining melt.
+   const edge=(a:number,b:number)=>y-Math.min(s.rock*.25,.075)*(1+.55*Math.sin(a*2.13+b*3.47))
+   if(s.rock>0)stone.face(s.x,s.z,y,s.low,.058,.041,.054,edge)
+   if(s.depth>(s.rock?.003:.0001)){
     sampleThermalColor('basalt',s.heat,0,ink)
     const top=Math.min(s.high-.012,y+s.depth)
-    liquid.face(s.x,s.z,top,top,ink[0],ink[1]*.32,ink[2]*.14)
+    // A film over cooling basalt reveals the dark crust underneath.
+    const glow=s.rock?.05+.95*T.MathUtils.smoothstep(s.depth,.004,.11):1
+    liquid.face(s.x,s.z,top,top,glow*ink[0],glow*ink[1]*.22,glow*ink[2]*.064,(a,b)=>{
+     let sum=top,n=1
+     for(const other of s.links){
+      if(Math.abs(other.x-a)>2||Math.abs(other.z-b)>2||!other.source&&!other.depth)continue
+      sum+=other.source?16:other.low+other.rock+other.depth;n++
+     }
+     return T.MathUtils.clamp(sum/n,Math.max(y,top-.18),Math.min(top+.18,s.high-.01))
+    })
    }
   }
   stone.finish();liquid.finish()

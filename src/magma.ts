@@ -206,7 +206,7 @@ export function magma(scene:T.Scene){
   }
   smoke.instanceMatrix.needsUpdate=true
  }
- return {step,reset,dispose(){
+ return {step,reset,crust:()=>stone.map,dispose(){
   scene.remove(lakes);lakes.geometry.dispose()
   scene.remove(sheet,smoke);sheet.geometry.dispose();stone.map?.dispose();stone.dispose()
   smoke.geometry.dispose();smoke.material.dispose();smoke.dispose()

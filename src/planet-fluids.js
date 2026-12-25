@@ -45,7 +45,7 @@ export class PlanetFluids {
  constructor(land,id,radius){
   this.land=land;this.id=id;this.radius=radius
   this.half=Math.round(Math.PI*radius/4)*4;this.pole=Math.round(this.half/8)*4
-  this.rock=new Basalt(land);this.flowing=false
+  this.rock=new Basalt(land);this.flowing=false;this.lidsChanged=0
   this.water=new Map();this.tick=0;this.remainder=0;this.revision=0
   this.input=0;this.output=0;this.precipitation=0
   this.lid=(x,z)=>-Infinity;this.shelter=(x,y,z)=>false
@@ -154,7 +154,7 @@ export class PlanetFluids {
    if(c.lid&&!(top>.6)){
     this.output+=(c.pack+c.h)*16;c.pack=c.h=0;c.bed=this.land.height(x,z);c.lid=false
     if(c.bed<.6){c.h=.6-c.bed;this.input+=c.h*16}
-    this.dirty=true
+    this.dirty=true;this.lidsChanged++
    }
    if(!c.lid&&c.bed<=.6&&c.h>.02){this.thaw(c,c.pack);continue}
    const a=Math.floor(x/64)*64+32,b=Math.floor(z/64)*64+32,key=cell(a,b)
@@ -283,7 +283,9 @@ export class PlanetFluids {
   if(!validFluids(v))throw Error('Invalid planetary fluid record')
   this.tick=v.tick;this.remainder=v.remainder;this.input=v.input;this.output=v.output
   this.precipitation=v.precipitation;this.rock.injected=v.injected;this.rock.mined=v.mined
-  this.rock.restore(v.lava);this.water.clear()
+  this.rock.restore(v.lava)
+  if(this.id===2&&v.water.some(r=>!!r[9]!==!!this.lookup(r[0],r[1])?.lid))this.lidsChanged++
+  this.water.clear()
   for(const [x,z,bed,h,pack,wet,foam,e,s,lid,sea,north,west,u,vz] of v.water)
    this.water.set(cell(x,z),{x,z,bed,h,pack,wet,foam,e,s,lid:!!lid,sea:!!sea,north,west,u,v:vz})
   this.flowing=true;this.dirty=true;this.revision++
