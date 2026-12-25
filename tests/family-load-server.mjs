@@ -96,7 +96,11 @@ function stats(){
  if(begin)maxPending=Math.max(maxPending,solver?.pending??0)
  else coldPending=Math.max(coldPending,solver?.pending??0)
  const arrivals=shafts.map(j=>water[j][3]>-11.9)
- const data={at:Date.now(),tick:g.s.tick,water:solver?.completed??w.waterTick,cave:solver?.pressureSteps??Math.floor(w.waterTick/2),
+ const range=roster.map(r=>{
+  const p=g.s.players[r.id],t=g.s.fleet[p.seat]??p
+  return Math.round(Math.max(Math.abs(t.x-(p.planet?226:642)),Math.abs(t.z-(p.planet?-1030:3586))))
+ })
+ const data={at:Date.now(),range,tick:g.s.tick,water:solver?.completed??w.waterTick,cave:solver?.pressureSteps??Math.floor(w.waterTick/2),
   lava:v.local.tick,mem,pending:solver?.pending??0,arrivals,depth:river?.depth,u:river?.u,active:g.active.size,
   inputs:roster.map(r=>g.active.get(r.id)?.applied?.seq??0)}
  if(begin)samples.push(data)

@@ -62,8 +62,20 @@ async function bot(index,r,rtt){
     return
    }
    const cycle=(t+index*7)%160
-   send({op:'input',seq:++seq,move:cycle<40?.4:cycle<80?-.4:0,strafe:cycle>=80?(cycle<120?.4:-.4):0,lift:0,
-    yaw:r.planet?Math.PI*.5:Math.PI,pitch:-.45,boost:false,cut:!vehicle&&t%180<14&&index%3===1,seat:p.seat,epoch:vehicle?.epoch})
+   const yaw=r.planet?Math.PI*.5:Math.PI
+   let move=cycle<40?.4:cycle<80?-.4:0,strafe=cycle>=80?(cycle<120?.4:-.4):0,lift=0
+   if(vehicle){
+    // Fly around the changing area using ordinary controls. Wind takes
+    // an open-loop pattern out of the local replication radius over time.
+    const phase=t/135+index,clamp=n=>Math.max(-1,Math.min(1,n))
+    const x=(r.planet?320:682)+120*Math.cos(phase)-vehicle.x
+    const z=(r.planet?-1030:3686)+105*Math.sin(phase)-vehicle.z
+    move=clamp((-Math.sin(yaw)*x-Math.cos(yaw)*z)/50)
+    strafe=clamp((Math.cos(yaw)*x-Math.sin(yaw)*z)/50)
+    lift=clamp((180-vehicle.y)/30)
+   }
+   send({op:'input',seq:++seq,move,strafe,lift,yaw,pitch:-.45,boost:false,
+    cut:!vehicle&&t%180<14&&index%3===1,seat:p.seat,epoch:vehicle?.epoch})
    s.inputs++
   }
   ws.on('error',()=>errors.push('socket '+index))
@@ -257,6 +269,10 @@ try{
  for(const v of viewers)console.log(v.index,v.backend||'ws',v.rtt,'updates',v.updates,'delay',v.delay.p95,v.delay.max,'missing',v.missing,'arrival',v.arrivals?.at(-1))
  assert.equal(errors.length,0)
  assert.equal(end.active,count)
+ for(let i=0;i<count;i++){
+  const distance=Math.max(...samples.map(s=>s.range[i]))
+  assert(distance<=(roster[i].planet?430:1300),'pilot '+i+' left the observation area at '+distance+' m')
+ }
  assert(viewers.every(v=>v.updates&&v.delay.p95<=250&&!v.missing))
  assert(end.tick-start.tick>=duration*19.8)
  for(const rate of rates){
