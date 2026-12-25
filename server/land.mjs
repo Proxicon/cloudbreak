@@ -33,13 +33,16 @@ export class Land {
     this.local.shelter=(x,y,z)=>record.modules?.some(m=>m.hp&&m.y>=y-.3&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6)
     this.local.wall=(a,b)=>record.modules?.length&&moduleBlocked(record.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
     if(record.fluids)this.local.restore(record.fluids)
-    else if(record.id===4)this.local.rock.cut(record.caves??[],record.ramps)
-    else if(!mirror)for(const e of record.changes)if(this.local.owns(e.x,e.z))this.local.patch(e.x,e.z,e.radius,true)
+    if(record.id===4){
+      this.local.rock.cut(record.fluids?[]:record.caves??[],record.ramps)
+      if(!record.fluids)for(const e of record.changes)this.local.patch(e.x,e.z,e.radius,true)
+    }else if(!record.fluids&&!mirror)for(const e of record.changes)if(this.local.owns(e.x,e.z))this.local.patch(e.x,e.z,e.radius,true)
     this.waterTick=0
     // Append-only cell indices let each socket consume water revisions at
     // its own pace. Track cells that have actually changed since startup.
     this.wetRevision=0
     this.wetRows=new Set()
+    this.knownHeads=new Uint8Array(0)
     this.cells=new Map()
     this.ramps=grades(record.ramps)
     this.support=new Support(this.terrain)
@@ -66,7 +69,7 @@ export class Land {
         else this.local.observe(actor.x,actor.z,tick/20)
       }
     }
-    if(p.id===4)this.local.obstructed=(x,z,y,top)=>people.some(a=>a.planet===4&&a.y+12>y&&a.y-2<top&&Math.hypot(a.x-x,a.z-z)<(a.kind?20:4))||
+    if(p.id===4)this.local.occupied=(x,z,y,top)=>people.some(a=>a.planet===4&&a.y+12>y&&a.y-2<top&&Math.hypot(a.x-x,a.z-z)<(a.kind?20:4))||
       [...p.buildings,...p.modules??[]].some(b=>Math.abs(b.x-x)<8&&Math.abs(b.z-z)<8)
     this.seconds=tick/20
     if(!this.solver)this.local.step(.1,tick/20,hourAt(p.sky,tick),p.sky?.wind??1)
@@ -93,6 +96,16 @@ export class Land {
     this.flow.step(this.spills,this.seconds)
     this.spills.length=Math.min(this.spills.length,1280)
   }
+  noteHead(i){
+    if(i>=this.knownHeads.length){
+      const bits=new Uint8Array(Math.max(this.p.caves.length,this.knownHeads.length*2))
+      bits.set(this.knownHeads);this.knownHeads=bits
+    }
+    if(!this.knownHeads[i]){
+      this.knownHeads[i]=1
+      this.wetRows.add(i)
+    }
+  }
   // Keep both solvers at their original frequencies, on separate ticks.
   cavesStep(){
     const p=this.p
@@ -100,7 +113,7 @@ export class Land {
       // Dry tunnels on planets without an ocean have no source
       // until a room, a pump or an existing water head needs the graph.
       if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.wetRows.size&&!p.modules?.length)return
-      this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.wetRows.add(i),this.ramps)
+      this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.noteHead(i),this.ramps)
       if(this.graph.tick((x,z)=>this.water(x,z),this.exchange))this.wetRevision++
     }
   }

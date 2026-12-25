@@ -98,10 +98,14 @@ export function pressurePool(initial,n){
           const q=transfers[i+2]
           if(land.exchange(transfers[i],transfers[i+1],q)!==q)throw Error('Inconsistent water transfer')
         }
-        for(let i=0;i<heads.length;i+=2){
-          const id=lanes[lane].ids[heads[i]]
-          rows[id][3]=heads[i+1]
-          changed.add(id)
+        const ids=lanes[lane].ids
+        for(let i=0;i<heads.length;i+=3){
+          const end=heads[i]+heads[i+1],h=heads[i+2]
+          for(let j=heads[i];j<end;j++){
+            const id=ids[j]
+            rows[id][3]=h
+            changed.add(id)
+          }
         }
       }
     },

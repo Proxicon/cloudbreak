@@ -361,7 +361,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         observed=Math.floor(seconds)
         local.observe(observer.x,observer.z,seconds)
       }
-      if(id===4)local.obstructed=(x,z,y,top)=>Math.hypot(x-observer.x,z-observer.z)<8&&observer.y>=y-12&&observer.y<top+3||
+      if(id===4)local.occupied=(x,z,y,top)=>Math.hypot(x-observer.x,z-observer.z)<8&&observer.y>=y-12&&observer.y<top+3||
         parked(x,z,y,top)||baseworks.blocked(x,y,z,2,Math.max(.1,top-y))
       local.step(simulation,seconds,hour,wind)
     }
@@ -587,13 +587,13 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     restore(saved:{fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
       local=localState();coating=observed=-1
       local.restore(saved.fluids)
-      if(!authoritative&&!saved.fluids&&planet(data.seed)===4)local.rock.cut(saved.caves??[],saved.ramps)
-      if(!authoritative&&!saved.fluids&&[0,2,6].includes(planet(data.seed))){
+      if(!authoritative&&planet(data.seed)===4)local.rock.cut(saved.fluids?[]:saved.caves??[],saved.ramps)
+      if(!authoritative&&!saved.fluids&&[0,2,4,6].includes(planet(data.seed))){
         for(const [key,tile] of Object.entries(data.edits)){
           const [a,b]=key.split(',').map(Number)
           for(let i=0;i<tile.length;i++)if(Number.isFinite(tile[i])){
             const x=a*128+(i%32)*4,z=b*128+(i>>5)*4
-            if(local.owns(x,z))local.patch(x,z,2,true)
+            if(local.owns(x,z)||local.id===4)local.patch(x,z,2,true)
           }
         }
       }

@@ -50,6 +50,7 @@ export class PlanetFluids {
   this.input=0;this.output=0;this.precipitation=0
   this.lid=(x,z)=>-Infinity;this.shelter=(x,y,z)=>false
   this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false
+  this.occupied=(x,z,y,top)=>this.obstructed(x,z,y,top)
   this.shore=(x,z,t)=>0
   this.solver=new Swash()
   this.edges=[];this.all=[];this.dirty=false;this.climate=new Map();this.interval=-1
@@ -225,7 +226,7 @@ export class PlanetFluids {
   this.remainder+=dt
   while(this.remainder>=.1-1e-9){
    this.remainder=Math.max(0,this.remainder-.1);this.tick++
-   this.rock.step(.1,this.obstructed,this.wall)
+   this.rock.step(.1,this.obstructed,this.wall,this.occupied)
    if(!this.water.size)continue
    const now=time-this.remainder
    if(this.id===2&&this.tick%10===0)this.weather(now,hour,wind)

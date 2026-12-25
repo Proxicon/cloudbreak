@@ -50,3 +50,37 @@ export function applyCaveDelta(rows,{offset,runs,heads}){
   for(let i=0;i<heads.length;i+=2)rows[heads[i]][3]=heads[i+1]
   return rows
 }
+
+// Record dirty indices once per publication, even during substeps. A common
+// head on a million cells should cross a worker boundary in a handful of
+// ranges, without allocating a million JS Set entries per batch.
+export class HeadChanges {
+  bits=new Uint32Array(0)
+  first=Infinity
+  last=-1
+  add(i){
+    const word=i>>>5
+    if(word>=this.bits.length){
+      const bits=new Uint32Array(Math.max(64,word+1,this.bits.length*2))
+      bits.set(this.bits);this.bits=bits
+    }
+    this.bits[word]|=1<<(i&31)
+    if(word<this.first)this.first=word
+    if(word>this.last)this.last=word
+  }
+  pack(rows){
+    const out=[]
+    let end=-1,head=0
+    for(let w=this.first;w<=this.last;w++){
+      for(let bits=this.bits[w];bits;bits&=bits-1){
+        const i=w*32+31-Math.clz32(bits&-bits),h=rows[i][3]
+        if(i===end&&h===head)out[out.length-2]++
+        else out.push(i,1,h)
+        head=h;end=i+1
+      }
+      this.bits[w]=0
+    }
+    this.first=Infinity;this.last=-1
+    return Float64Array.from(out)
+  }
+}
