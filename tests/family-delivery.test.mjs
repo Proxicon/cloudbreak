@@ -89,6 +89,28 @@ test('partial layout, wrong base and missing part recover on a new map',()=>{
  assert.equal(r(end,p),false)
 })
 
+test('remote thermal detail leaves the mineable floor and checkpoint exact',()=>{
+ const a=new PlanetFluids({},4,44000),b=new PlanetFluids({},4,44000)
+ const ws={window:true},eye={x:2,z:2}
+ const c=a.rock.add(2,2,5.01573,12,false,1.123478,.046713827,.605964)
+ const before=structuredClone(a.rock.rows())
+ const frame=()=>nearby(a,ws,eye,false,7)
+ receiveNearby(b,JSON.parse(JSON.stringify(frame())))
+ const s=b.rock.layers[0]
+ assert.equal(s.low,c.low);assert.equal(s.rock,c.rock)
+ assert.equal(s.depth,1.1235);assert.equal(s.heat,.606)
+ assert.deepEqual(a.rock.rows(),before)
+ c.depth+=.000001;c.heat+=.000001
+ assert.equal(frame(),undefined)
+ c.rock+=.000001
+ receiveNearby(b,frame())
+ assert.equal(s.rock,c.rock)
+ c.depth=0;c.heat=0
+ receiveNearby(b,frame())
+ assert.equal(s.depth,0);assert.equal(s.heat,0)
+ assert.equal(a.rock.rows()[0].length,8)
+})
+
 test('the far edge survives a snapped origin and velocity-only changes preserve links and saved rows',()=>{
  const a=new PlanetFluids({},4,44000),b=new PlanetFluids({},4,44000),ws={}
  const s=a.rock.add(402,2,5,12,false,1)

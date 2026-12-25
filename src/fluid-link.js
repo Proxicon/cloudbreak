@@ -44,8 +44,12 @@ function visit(map,x,z,distance,send){
   if(cells)for(const c of cells)if(Math.abs(c.x-x)<distance&&Math.abs(c.z-z)<distance)send(c)
  }
 }
+// The liquid surface and colour are drawn from the remote view. Use
+// 0.1 mm and 0.01% increments there, keeping solid collision geometry,
+// reservoir geometry and the server's simulation/checkpoint exact.
+const surface=v=>Math.round(v*10000)/10000
 function lavaRow(c){
- return [c.x,c.z,c.low,c.high===Infinity?null:c.high,+c.source,c.depth,c.rock,c.heat,display(c.u),display(c.v)]
+ return [c.x,c.z,c.low,c.high===Infinity?null:c.high,+c.source,surface(c.depth),c.rock,surface(c.heat),display(c.u),display(c.v)]
 }
 export function nearby(store,ws,point,reset,revision){
  if(!store.water.size&&!store.rock.layers.length&&!ws.liquid)return
@@ -78,7 +82,7 @@ export function nearby(store,ws,point,reset,revision){
   const id=c.x+' '+c.z+' '+c.low,last=cache.lava.get(id)
   present.add(id)
   if(!last||last[3]!== (c.high===Infinity?null:c.high)||last[4]!==+c.source||
-     last[5]!==c.depth||last[6]!==c.rock||last[7]!==c.heat||
+     last[5]!==surface(c.depth)||last[6]!==c.rock||last[7]!==surface(c.heat)||
      last[8]!==display(c.u)||last[9]!==display(c.v))offer(id,c)
  })
  for(const id of cache.lava.keys())if(!present.has(id)){

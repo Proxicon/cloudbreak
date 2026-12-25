@@ -75,7 +75,8 @@ async function bot(index,r,rtt){
     lift=clamp((180-vehicle.y)/30)
    }
    send({op:'input',seq:++seq,move,strafe,lift,yaw,pitch:-.45,boost:false,
-    cut:!vehicle&&t%180<14&&index%3===1,seat:p.seat,epoch:vehicle?.epoch})
+    // Preserve the two observation shafts in bot-only runs too.
+    cut:!vehicle&&index>=2&&t%180<14&&index%3===1,seat:p.seat,epoch:vehicle?.epoch})
    s.inputs++
   }
   ws.on('error',()=>errors.push('socket '+index))
@@ -160,6 +161,9 @@ async function viewer(i,r,rtt){
      // before this packet can count as rendered.
      if(planet?local!==f.fluidUpdate:applied!==f.waterUpdate)return
      const reached=[]
+     if(planet)for(const [x,z,,ceiling,,depth] of f.fluids.lava[0]){
+      if(z===-1030&&ceiling===null&&depth>=.1&&x<=426&&x>=226&&(426-x)%40===0)reached.push((426-x)/40)
+     }
      if(!planet&&layout)for(let k=0;k<layout.length;k+=3)
       if(f.waterHeads[layout[k+2]]>=-11.9)for(let n=0;n<shafts.length;n++){
        if(shafts[n]>=layout[k]&&shafts[n]<layout[k]+layout[k+1])reached.push(n)
@@ -292,6 +296,8 @@ try{
  if(mode!=='home'&&duration>=300){
   const i=samples.findIndex(s=>s.depth>=.1)
   assert(i>=0&&samples[i].at-start.at<=120000)
+  for(const v of viewers)if(v.backend&&v.planet)
+   assert(v.arrivals[5]>0&&v.arrivals[5]<=120000,'200 m trench '+v.arrivals[5]+' ms')
   assert(samples.slice(i).filter(s=>s.at-samples[i].at<=180000).every(s=>s.u<0))
  }
  assert(high<8192&&end.pending<=4)

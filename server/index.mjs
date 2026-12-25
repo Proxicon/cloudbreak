@@ -221,8 +221,10 @@ export async function run(dir,port,origin,options={}){
     }
   })
   const wss=new WebSocketServer({noServer:true,maxPayload:2048,perMessageDeflate:{
-    serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:512,concurrencyLimit:2,
-    zlibDeflateOptions:{level:1}
+    // Keep a private dictionary for this pilot's repeated world frames.
+    // Login, session credentials and device cookies stay on the HTTP path.
+    serverNoContextTakeover:false,clientNoContextTakeover:true,concurrencyLimit:2,
+    zlibDeflateOptions:{level:3}
   }})
   function sendState(ws,force=false){
     if(ws.readyState!==1||ws.bufferedAmount>512000)return
