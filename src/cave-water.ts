@@ -94,6 +94,22 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       settled=false
     }
   }
+  // A shallower slice within a previously opened cell can move its
+  // floor without adding a graph node. Keep water volume unchanged.
+  function regrade(id:number){
+    const i=index.get(id)
+    if(i===undefined||index.has(id-1))return
+    const c=list[i],y=c[1]
+    const base=Math.min((y+1)*4,ramps?.get(id)?.[3]??y*4)
+    if(base===bases[i])return
+    if(c[3]>bases[i]){
+      c[3]+=base-bases[i]
+      changed?.(i)
+    }
+    bases[i]=base
+    mark(i)
+    settled=false
+  }
   function append(c:VoidCell){
     const i=list.push(c)-1
     if(i>=parent.length){
@@ -269,7 +285,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     }
     return total
   }
-  return {transfer,refresh,tick,neighbors,outlets,append,at:(x:number,y:number,z:number)=>{
+  return {transfer,refresh,regrade,tick,neighbors,outlets,append,at:(x:number,y:number,z:number)=>{
     const i=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
     return i===undefined?undefined:list[i][3]
   }}

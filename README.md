@@ -97,7 +97,7 @@ Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggle
 
 ### Weapons and excavation in both editions
 
-With mouse control active, scroll through the highlighted equipment bar. **1–3** select the weapons shown for your seat. **4** selects the excavator. Click once to cut a section or hold the left button and move forward to keep cutting. Aim near level for a flat floor or tilt deliberately to grade a ramp. The cutter clears a rectangular passage sized to the operator and slows the vehicle near a working face. Release to stop. Choose a weapon again for normal explosive shots. In solo, press **1** again on foot to stow the laser.
+With mouse control active, scroll through the highlighted equipment bar. **1–3** select the weapons shown for your seat. **4** selects the excavator. Aim the crosshair at nearby rock, including the floor or ceiling of an existing tunnel. Click for one cut or hold and sweep the beam. You can stand still, look straight down to dig a shaft, or aim gently down and walk to carve a ramp. The Kestrel opens a wide tunnel. Step out and use the smaller hand cutter for a walkway. Vehicle speed is regulated near a working face. Release to stop. Choose a weapon again for normal explosive shots. In solo, press **1** again on foot to stow the laser.
 
 Use **Tab** for family actions, including **Navigation → Portal A/B**. Solo retains its own menu. Cutters cannot remove protected ground or bypass travel rules. A submarine still requires water, a boat needs a navigable channel and a train needs rails. Use **L** underwater to inspect the walls. Light fades with depth.
 

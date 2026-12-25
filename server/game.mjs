@@ -366,14 +366,20 @@ export class Game {
     if(m.op==='input'){
       check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
       if(a.held||v&&v.driver!==id)return false
+      const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
+      if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
       a.until=s.tick+7
       a.cruiseUntil=s.tick+25
-      const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
       const pressed=cut&&(!a.input?.cut||a.untilCut<s.tick||a.input.seat!==p.seat||
         a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
       a.untilCut=a.until
       if(cut)a.charge=null
       a.input={cut,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      // Camera parallax can change the firing angle without turning the hull.
+      if(cut&&m.cutYaw!==undefined){
+        a.input.cutYaw=m.cutYaw%(2*Math.PI)
+        a.input.cutPitch=clamp(m.cutPitch,-Math.PI/2,Math.PI/2)
+      }
       // A full click can arrive between consecutive 20 Hz steps. Keep
       // exactly its leading edge for the next step, never a queued hold.
       if(pressed)a.press={input:a.input,tick:s.tick+1}
@@ -564,7 +570,7 @@ export class Game {
     this.s.recovery={vehicle:v.id,from:parent.id,tick:this.s.tick}
   }
   moveDeck(before,after,carried){moveDeck(this,before,after,carried)}
-  excavate(t,a,yaw){
+  excavate(t,a){
     if(!a)return
     const tap=a.press?.tick===this.s.tick?a.press.input:undefined
     a.press=undefined
@@ -572,8 +578,7 @@ export class Game {
     if(!input?.cut||a.held||a.until<this.s.tick||t.planet!==input.planet||
       (t.kind?(input.seat!==t.id||t.epoch!==input.epoch):input.seat!==null))return
     const kind=t.kind||'Pilot',w=this.world(t.planet)
-    const heading=tap&&!a.input.cut&&!fortress(t)&&kind!=='Rail'?tap.yaw:yaw
-    const pose=cutterPose(kind,t,heading,input.pitch)
+    const pose=cutterPose(kind,t,input.cutYaw??input.yaw,input.cutPitch??input.pitch)
     // The first eligible step cuts immediately. Tapping, releasing or
     // switching seats cannot bypass the three-step repeat interval.
     if(tap)a.contact=undefined
@@ -633,7 +638,7 @@ export class Game {
         dx+=dt*cross.x;dz+=dt*cross.z
       }
     }
-    const feed=this.excavate(t,a,yaw)
+    const feed=this.excavate(t,a)
     if(feed!==undefined){
       const f=Math.min(1,feed*dt/Math.max(.001,Math.hypot(dx,dz,climb)))
       dx*=f;dz*=f;climb*=f
@@ -860,7 +865,7 @@ export class Game {
     lockStep(this)
     for(const v of values(this.s.fleet)){
       if(v.carrier||v.lock||v.inLock||v.docked&&!v.task)continue
-      if(v.kind==='Rail'){this.excavate(v,this.active.get(v.driver),v.yaw);railStep(this,v,this.active.get(v.driver));continue}
+      if(v.kind==='Rail'){this.excavate(v,this.active.get(v.driver));railStep(this,v,this.active.get(v.driver));continue}
       if(v.task){
         const before=pos(v)
         if(advance(this,v))collected=true

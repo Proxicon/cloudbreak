@@ -20,7 +20,11 @@ async function advance(job){
   if(reset){cells.length=0;land.graph=undefined}
   if(updated){parts=updated;land.graph=undefined}
   if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
-  for(const g of job.ramps||[])land.ramps.set(gradeKey(g),g)
+  for(const g of job.ramps||[]){
+    const id=gradeKey(g)
+    land.ramps.set(id,g)
+    land.graph?.regrade(id)
+  }
   if(runs)for(let n=0;n<runs.length;n+=5){
     for(let j=0;j<runs[n+4];j++){
       const row=[runs[n],runs[n+1]+j,runs[n+2],runs[n+3]]

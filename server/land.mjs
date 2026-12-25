@@ -94,14 +94,16 @@ export class Land {
   excavate(pose){
     if(this.lowMemory())return 'Low server memory · Drilling paused'
     const {rows,profiles,reason}=section(this.terrain,this.cells,pose,this.ramps)
-    if(reason||!rows.length)return reason
+    if(reason||!rows.length&&!profiles.length)return reason
     this.p.gradeVersion=1
     for(const g of profiles){
       this.ramps.set(gradeKey(g),g)
+      this.graph?.regrade(gradeKey(g))
       ;(this.p.ramps??=[]).push(g)
     }
     this.append(rows)
-    this.collapse(rows)
+    if(rows.length)this.collapse(rows)
+    if(this.graph&&profiles.length&&this.wetRows.size)this.wetRevision++
     return 'cut'
   }
   drill(b){

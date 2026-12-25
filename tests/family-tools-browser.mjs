@@ -6,7 +6,7 @@ import {mkdtempSync,mkdirSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {chromium} from 'playwright'
-import {Game,firstWorld,run} from '../dist-server/index.mjs'
+import {Game,firstWorld,run,cutterPose} from '../dist-server/index.mjs'
 import {pinHash,store,token} from '../server/storage.mjs'
 
 const dir=mkdtempSync(join(tmpdir(),'ford-equipment-'))
@@ -86,6 +86,27 @@ try{
   await page.keyboard.up('w')
   await page.mouse.up()
   await until(()=>!game.cutters.length,'walking release')
+  // Return on foot to a Kestrel-sized chamber. A shallow click may
+  // revise just the floor profile, with no additional cave rows.
+  const site={x:410,y:38,z:-130}
+  for(let i=0;i<2;i++)w.excavate(cutterPose('Kestrel',{...site,y:site.y+6},0,0))
+  Object.assign(p,site,{vy:0,jet:false})
+  await page.waitForFunction(()=>Math.abs(crewReport().position[0]-410)<.01)
+  const sight=await page.evaluate(()=>{const {eye,ray}=crewReport();return {eye,ray}})
+  const distance=(site.y-sight.eye[1])/sight.ray[1]
+  assert.ok(distance>2&&distance<24)
+  const foot=sight.eye.map((v,i)=>v+sight.ray[i]*distance)
+  const level=()=>w.passage(foot[0],site.y,foot[2]).bottom
+  assert.equal(level(),site.y)
+  await page.mouse.down()
+  await until(()=>level()<site.y-.1,'hand cut at reticle')
+  await snap('walkway-cut')
+  await page.mouse.up()
+  await until(()=>!game.cutters.length,'hand release')
+  await page.waitForFunction(n=>crewReport().cells===n,w.cells.size)
+  await snap('walkway')
+  assert.equal(w.passage(foot[0]+8,site.y,foot[2]).bottom,site.y)
+  console.log('Kestrel floor before and after the hand cut',site.y,level())
   Object.assign(sub,{x:768,z:354,y:-.3,yaw:0,carrier:null})
   Object.assign(p,{x:sub.x,y:sub.y,z:sub.z})
   game.board(p,sub)

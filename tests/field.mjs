@@ -36,6 +36,11 @@ for(const streamed of [false,true]){
   assert.equal(ray(-1,2,1,1,0),1,'step wall at a negative section edge')
   assert.equal(ray(-1,4.25,1,1,0),1,'grade reaches the band above')
   assert.equal(ray(-1,4.25,3,1,0),5,'upper part of the grade is still passable')
+  // A hand cut into a large vehicle floor can change only the profile.
+  cave.receive([],[[0,0,0,2,0,-.25]])
+  for(let i=0;i<6;i++)cave.stream(0,0)
+  assert.equal(ray(1,6,1,0,-1),3.75,'revised floor remeshed without a new cell')
+  assert.equal(cave.solid(1,3,1),false)
   heights.height=x=>1+x/2
   load([[0,0,0,-10000]],[[0,0,0,2,0,0]])
   const mask=new Uint32Array(6*1152).fill(1)
@@ -45,6 +50,16 @@ for(const streamed of [false,true]){
   assert.equal(ray(3,6,1,0,-1),4,'excavated slope meets its floor')
 }
 console.log('closed ramp walls and terrain lips in solo and streamed geometry')
+{
+  const {network,cellId}=await import('../src/cave-water.ts')
+  const id=cellId(0,0,0),rows=[[0,0,0,3]],changed=[]
+  const profiles=new Map([[id,[0,0,0,2,0,0]]])
+  const graph=network(rows,{height:()=>12},[],i=>changed.push(i),profiles)
+  profiles.set(id,[0,0,0,1,0,.1])
+  graph.regrade(id)
+  assert.deepEqual(changed,[0])
+  assert.equal(rows[0][3],2,'lowering a wet floor conserves the metre of water above it')
+}
 const {habitat}=await import('../src/habitat.ts')
 const {hullContact}=await import('../src/launch.ts')
 const land=new TerrainData(2841,new Float32Array(289*265))

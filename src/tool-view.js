@@ -132,7 +132,7 @@ export function beams(scene,sound,caves,camera){
   const ion=new T.MeshBasicMaterial({color:0x52edff,toneMapped:false})
   const hot=new T.MeshBasicMaterial({color:0xffdb91,toneMapped:false})
   const up=new T.Vector3(0,1,0),delta=new T.Vector3(),start=new T.Vector3(),end=new T.Vector3()
-  const debris=fragments(scene,camera)
+  const debris=fragments(scene,camera),viewRay=new T.Vector3()
   function lance(){
     const line=new T.Group()
     line.add(new T.Mesh(geometry,core),new T.Mesh(geometry,glow),new T.Mesh(geometry,ion))
@@ -184,8 +184,19 @@ export function beams(scene,sound,caves,camera){
       const h=hand?1.23:p.above*.38,d=p.reach
       const pulse=reduced?.4:.5+.5*Math.sin(74*t)
       const radius=Math.min(.086,.014+p.width*.003)*(loaded?.85+.38*pulse:.55)
-      if(loaded)end.copy(fx.hit)
-      else end.set(q.x+p.dx*d,q.y+h+p.slope*d,q.z+p.dz*d)
+      // Debris and audio can ring out, but the beam must leave the old
+      // impact as soon as the operator moves the sight.
+      let onFace=!!(p.contact&&p.strike)
+      if(id===local){
+        // Track the current frame even between network pulses. Leave
+        // dust at the confirmed strike when sweeping off that surface.
+        camera.getWorldDirection(viewRay)
+        delta.subVectors(fx.hit,camera.position)
+        onFace=onFace&&delta.dot(viewRay)>.998*delta.length()
+        const ahead=delta.set(q.x,q.y+p.eye,q.z).sub(camera.position).dot(viewRay)
+        end.copy(camera.position).addScaledVector(viewRay,Math.max(1,ahead+d))
+      }else end.set(q.x+p.dx*p.flat*d,q.y+p.eye+p.dy*d,q.z+p.dz*p.flat*d)
+      if(onFace)end.copy(fx.hit)
       const spread=hand?.34:Math.min(9,p.width*.5)
       const nose=hand?.38:p.width*.62
       for(let i=0;i<2;i++){
@@ -203,7 +214,7 @@ export function beams(scene,sound,caves,camera){
         bolt.position.y=(t*11)%1-.5
         bolt.scale.set(2.1,.077,2.1)
       }
-      fx.corona.visible=fx.focus.visible=loaded
+      fx.corona.visible=fx.focus.visible=loaded&&onFace
       fx.corona.position.copy(end)
       fx.corona.scale.setScalar(radius*(48+15*pulse))
       fx.focus.position.copy(end)

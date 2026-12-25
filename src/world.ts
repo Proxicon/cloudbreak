@@ -545,7 +545,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     receiveFlood:flow.receive,
     excavate(pose:import("./cutter").Pose){
       const {rows,profiles,reason}=bare.excavate(pose)
-      if(reason||!rows.length)return reason
+      if(reason||!rows.length&&!profiles.length)return reason
       edits++
       lavaRevision++
       const openings=new Set<string>()

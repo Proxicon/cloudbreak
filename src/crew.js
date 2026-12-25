@@ -415,7 +415,9 @@ function controls(edge=false){
   const shift=keys.has('ShiftLeft')||keys.has('ShiftRight')
   const boost=settings.alwaysRun&&(!v||v.kind==='Kestrel')?!shift:shift
   if(!edge&&v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
-  if(!v||v.driver===me.id&&!v.inLock)send('input',{cut:digging&&shooting&&!view.editor.enabled,move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost},edge)
+  const cut=digging&&shooting&&!view.editor.enabled
+  const aim=cut?view.cutDirection(v?.kind||'Pilot'):undefined
+  if(!v||v.driver===me.id&&!v.inLock)send('input',{cut,...aim,move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost},edge)
   camera()
 }
 setInterval(controls,50)

@@ -1,5 +1,6 @@
+import {cutAim} from './cutter-sight'
 import {toolBar,cycle,beams} from './tool-view.js'
-import {cutterPose,head,type Pose} from './cutter'
+import {cutterPose,head,eyes,type Pose} from './cutter'
 import {fleet as deckMachines} from './fleet'
 import {evacuate} from './regenerate'
 import {compatibilityFlight} from './projection'
@@ -161,7 +162,7 @@ async function startGame() {
   const builder = createBuilding(scene, valley.heightAt);
   const homeObjects=scene.children.slice(homeStart);
   const navigation = createNavigation(
-    (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y)), (x,z,y)=>{
+    (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y),valley.ice.top(x,z)), (x,z,y)=>{
       const rail=track(x,z)
       const station=x>=-128&&x<=-88&&z>=124&&z<=144
       const deck=station?Math.min(3,(z-124)*.3):rail.d<6&&Math.abs(x)<8705&&Math.abs(z)<7937?rail.y:-Infinity
@@ -195,6 +196,8 @@ async function startGame() {
   navigation.setModular((x,y,z,w,h)=>valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||habitat.blocked(x,y,z,w,h)||valley.ridge(x,y,z,w,h))
   navigation.setCeiling(valley.caves.roof)
   let drilling=false,cutHeld=false,cutTime=0,cutSeat='',nextCut=0,contact='',coasting=0
+  let toolYaw=0,toolPitch=0,toolCamera=''
+  let strike:Pose['strike']
   const equipment=toolBar(document.body),beamView=beams(scene,sound,valley.caves,camera)
   let emitter:(Pose&{id:string,contact:boolean,ready:boolean,blocked:string})|undefined
   function rig(){
@@ -218,6 +221,7 @@ async function startGame() {
     cancelFire()
     const wasCutting=drilling
     drilling=i===3
+    toolCamera=''
     if(drilling)sound.warm(['cuton','cutbeam','cutload','cutstone','cutfall','cutoff'])
     else if(k==='Alpha')weapon=i
     else if(k==='Rail')trip.state.weapon=i
@@ -226,7 +230,7 @@ async function startGame() {
     sound.play('servo','interface',.32)
   }
   function updateTool(dt:number){
-    const k=rig(),s=trip.state
+    const k=rig()
     valley.cutSpeed=Infinity
     emitter=undefined
     if(!started||paused||!k||trip.menu||ocean.holding||trip.warping||trip.wild.held){
@@ -236,20 +240,19 @@ async function startGame() {
     }
     if(cutSeat&&cutSeat===seat()&&drilling&&head(k)){
       cutTime+=dt
-      const ray=camera.getWorldDirection(new THREE.Vector3())
-      const yaw=k==='Alpha'?fortress.root.rotation.y:k==='ATV'?vehicles[vehicleSlot].root.rotation.y+Math.PI:
-        k==='Kestrel'?s.view:s.sea.pilot>=0?ocean.aim.yaw:Math.atan2(-ray.x,-ray.z)
-      const pitch=k==='Kestrel'?s.pitch:s.sea.pilot>=0?ocean.aim.pitch:Math.asin(ray.y)
-      const pose=cutterPose(k,k==='Alpha'?fortress.root.position:player,yaw,pitch)
+      const at=k==='Alpha'?fortress.root.position:k==='ATV'?vehicles[vehicleSlot].root.position:player
+      const {cutYaw,cutPitch}=cutAim(camera,valley,k,at)
+      const pose:Pose=cutterPose(k,at,cutYaw,cutPitch)
       if(cutTime>=nextCut){
         nextCut=cutTime+.15
         contact=valley.excavate(pose)
+        strike=pose.strike
         if(contact==='cut')coasting=cutTime+.5
       }
       const blocked=contact==='cut'?'':contact
       if(blocked||cutTime<coasting||valley.bedAt(pose.x+pose.dx*pose.reach,pose.z+pose.dz*pose.reach)>pose.y-pose.below)
         valley.cutSpeed=blocked?0:pose.speed
-      emitter={...pose,id:'local',contact:contact==='cut',ready:true,blocked}
+      emitter={...pose,strike,id:'local',contact:contact==='cut',ready:true,blocked}
       if(!cutHeld)cutSeat=''
     }else cutSeat=''
     const cutting=emitter?.contact||coasting>0&&cutTime<coasting+(k==='Pilot' ? .22 : 0)
@@ -301,7 +304,7 @@ let walkPitch = 0.039;
     syncWorldStatus()
   })
   const trip=expedition(scene,camera,valley,player,homeObjects,navigation.moveTo,notify,()=>void saveGame(),p=>effects.burst(p,.45),v=>navigation.blocked(v.x,v.y,v.z,2,3),fortress,
-    at=>ocean.pad(at)||vehicles.some(v=>v.root.visible&&v.root.getWorldPosition(new THREE.Vector3()).distanceTo(at)<12),orbs,(q):boolean=>!trip.away&&builder.floorAt(q.x,q.z,q.y+30)>q.y+.4||
+    at=>ocean.pad(at)||vehicles.some(v=>v.root.visible&&v.root.getWorldPosition(new THREE.Vector3()).distanceTo(at)<12),orbs,(q):boolean=>!trip.away&&Math.max(valley.heightAt(q.x,q.z),builder.floorAt(q.x,q.z,q.y+30))>q.y+.4||
      vehicles.some((v,i)=>v.root.parent===scene&&v.root.visible&&!(trip.state.carrier.stowed&&trip.state.carrier.slot===i)&&v.root.position.distanceToSquared(q)<93));
   const ocean=waterworld(scene,camera,valley,trip,player,fortress,navigation.moveTo,notify,()=>void saveGame(),effects.burst,navigation.blocked,orbs)
   const ark=trip.ark
@@ -958,6 +961,11 @@ let walkPitch = 0.039;
     if(trip.state.sea.pilot>=0){ocean.look(dx*gain,dy*gain);return}
     if(trip.state.sky.piloting){ark.look(dx*gain,dy*gain);return}
     if(trip.state.ride){trip.look(dx*gain,dy*gain);return}
+    if(drilling&&(mode==='atv'||mode==='fortress')){
+      toolYaw-=dx*gain
+      toolPitch=THREE.MathUtils.clamp(toolPitch-dy*gain,-1.55,1.55)
+      return
+    }
     if (mode === 'cannon'||mode==='fortress') {
       gunYaw -= dx * gain;
       gunPitch = THREE.MathUtils.clamp(gunPitch - dy * gain, -0.45, 0.75);
@@ -1369,7 +1377,23 @@ let walkPitch = 0.039;
   }
 
   function updateCamera(dt: number) {
-    if (mode === 'atv') {
+    // The ATV normally has a fixed chase view and fortress guns have
+    // mechanical stops. Give the cutter its own orbit in both seats.
+    if(drilling&&(mode==='atv'||mode==='fortress')){
+      const bike=mode==='atv',root=bike?vehicles[vehicleSlot].root:fortress.root
+      if(toolCamera!==seat()){
+        toolCamera=seat()
+        toolYaw=bike?root.rotation.y+Math.PI:gunYaw
+        toolPitch=bike?-.28:gunPitch
+      }
+      const ray=new THREE.Vector3(0,0,-1).applyEuler(new THREE.Euler(toolPitch,toolYaw,0,'YXZ'))
+      focus.copy(root.position)
+      focus.y+=eyes[bike?'ATV':'Alpha']
+      camera.position.copy(focus).addScaledVector(ray,bike?-7:-125)
+      camera.position.y+=bike?2:35
+      camera.lookAt(focus.addScaledVector(ray,bike?8:60))
+    }else if (mode === 'atv') {
+      toolCamera=''
       const root = vehicles[vehicleSlot].root;
       focus.set(root.position.x, root.position.y + 1.2, root.position.z);
       followPosition.set(root.position.x - Math.sin(root.rotation.y) * 6.8, root.position.y + 4.1, root.position.z - Math.cos(root.rotation.y) * 6.8);

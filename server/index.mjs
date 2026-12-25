@@ -14,6 +14,7 @@ import {WebSocketServer} from 'ws'
 import {store,token,digest,pinHash,check} from './storage.mjs'
 import {Game,firstWorld} from './game.mjs'
 export {Game,firstWorld,waterJobs}
+export {cutterPose} from '../src/cutter.ts'
 
 const insist=(ok,msg='Request rejected')=>{if(!ok)throw Error(msg)}
 const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.png':'image/png','.ogg':'audio/ogg','.json':'application/json','.webp':'image/webp','.svg':'image/svg+xml','.jpg':'image/jpeg','.wasm':'application/wasm','.woff2':'font/woff2'}
@@ -223,7 +224,7 @@ export async function run(dir,port,origin,options={}){
       const {flood,caves=[],ramps=[],streams,...full}=p
       // Skip unrelated map and building work only if every revision since
       // this socket's last delivery was an append. Mixed changes stay atomic.
-      const delta=!reset&&ws.caves<caves.length&&ws.edits===p.changes.length&&
+      const delta=!reset&&(ws.caves<caves.length||ws.grades<ramps.length)&&ws.edits===p.changes.length&&
         p.revision-ws.rev===land.appended-ws.appended
       const map=delta?{seed:p.seed,revision:p.revision}:full
       if(delta)f.caveOnly=true

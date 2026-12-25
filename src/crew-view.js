@@ -1,3 +1,5 @@
+import {eyes,head} from './cutter'
+import {cutAim} from './cutter-sight'
 import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
 import {weather} from './weather'
@@ -233,7 +235,7 @@ export async function createView(settings={},send,notify){
         world.restore({ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
       }
       if(!f.caveOnly)world.baseworks.restore(m.modules||[],append)
-      if(append&&batch.length)world.extendCaves(batch,m.ramps)
+      if(append&&(batch.length||m.ramps?.length))world.extendCaves(batch,m.ramps)
       if(!f.caveOnly)map=m
     }
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
@@ -360,9 +362,8 @@ export async function createView(settings={},send,notify){
       camera.position.copy(pos).addScaledVector(direction,-6)
       camera.position.y+=3
     }else if(inside){
-      const eye={Kestrel:6.5,Sol:9,Nova:9,Anchor:4.8,Bubble:1.1,ATV:2.3,Meridian:115,Alpha:34,Bravo:34,Delta:34,Rail:7}
       camera.position.copy(pos)
-      camera.position.y+=eye[crew?.kind]??1.73
+      camera.position.y+=crew?.kind==='Meridian'?115:eyes[crew?.kind]??eyes.Pilot
       if(ship)camera.position.addScaledVector(direction,12)
       look.copy(camera.position).add(direction)
     }
@@ -641,7 +642,10 @@ export async function createView(settings={},send,notify){
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
-  return {aim(yaw,pitch){
+  return {cutDirection(kind){
+    const pos=moving.get(me?.id)?.pos
+    return pos&&head(kind)?cutAim(camera,world,kind,pos):undefined
+  },aim(yaw,pitch){
     if(!aimOrigin||aimSeat!==me.seat)return {yaw,pitch,focus:26000}
     const ray=camera.getWorldDirection(new T.Vector3())
     const target=world.rayHit(camera.position,ray,26000)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {Game,firstWorld} from '../dist-server/index.mjs'
+import {Game,firstWorld,cutterPose} from '../dist-server/index.mjs'
 import {store} from '../server/storage.mjs'
 import {kestrelMount,volley} from '../server/weapons.mjs'
 
@@ -20,11 +20,13 @@ function simulation(){
 }
 
 test('held cutter walks a level tunnel, a descent and a climb through a real save',()=>{
-  const {game,land,pilot,input}=simulation()
+  const {game,land,pilot,act}=simulation()
   const samples=[]
   for(let i=0;i<280;i++){
-    input(i<70?-.24:i<160?-.7:i<230?.72:0)
-    const z=pilot.z
+    // Point the rising cut into fresh rock at the end of the descent.
+    // A beam cannot fill the descending passage already cut ahead.
+    act('input',{pitch:i<70?0:i<160?-.34:i<230?.35:0,yaw:i>=160?Math.PI/2:0,move:1,cut:true,strafe:0,lift:0})
+    const {x,z}=pilot
     game.step()
     if(i===0){
       assert.ok(land.cells.size>0,'the first step must cut')
@@ -33,12 +35,12 @@ test('held cutter walks a level tunnel, a descent and a climb through a real sav
       assert.ok(land.p.caves.some(c=>strike.every((v,j)=>Math.floor(v/4)===c[j])),
         'impact anchored to a freshly removed cell')
     }
-    if(i>3)assert.ok(z-pilot.z>.24,'stopped at step '+i)
+    if(i>3)assert.ok(Math.hypot(x-pilot.x,z-pilot.z)>.24,'stopped at step '+i)
     if(i>6)samples.push([pilot.x,pilot.y,pilot.z,land.passage(pilot.x,pilot.y,pilot.z)?.bottom])
   }
   assert.equal(samples[50][1],-204)
-  assert.ok(samples[189][1]< -209)
-  assert.ok(pilot.y>samples[189][1]+3)
+  assert.ok(samples[148][1]< -209)
+  assert.ok(pilot.y>samples[148][1]+3)
   assert.equal(game.s.bombs.length,0)
   const folder=mkdtempSync(join(tmpdir(),'ford-grade-'))
   try{
@@ -46,12 +48,79 @@ test('held cutter walks a level tunnel, a descent and a climb through a real sav
     const copy=db.read()
     db.close()
     const restored=new Game(copy).world(0)
-    assert.deepEqual(restored.p.ramps,JSON.parse(JSON.stringify(land.p.ramps)))
+    assert.deepEqual(restored.p.ramps,JSON.parse(JSON.stringify([...land.ramps.values()])))
     for(const [x,y,z,floor] of samples){
       assert.equal(restored.passage(x,y,z)?.bottom,floor)
       assert.equal(restored.solid(x,y+1.6,z),false)
     }
   }finally{rmSync(folder,{recursive:true,force:true})}
+})
+
+test('a stationary hand cutter recuts a Kestrel floor directly under a shallow reticle',()=>{
+  const {game,land,pilot,act}=simulation()
+  const x=pilot.x,z=pilot.z,y=pilot.y=-201
+  const drill=()=>land.excavate(cutterPose('Kestrel',{x,y:y+6,z},0,0))
+  assert.equal(drill(),'cut')
+  assert.equal(drill(),'cut')
+  assert.equal(drill(),'','stop when the next face is out of range')
+  const base=d=>land.passage(x,y,z-d).bottom
+  const pitch=-.11,d=1.73/Math.tan(-pitch)
+  const count=land.cells.size,revision=land.p.revision
+  assert.equal(base(d),y)
+  const tap=cut=>act('input',{yaw:0,pitch,move:0,strafe:0,lift:0,cut})
+  tap(true);tap(false);game.step()
+  const {strike,contact}=game.cutters[0]
+  assert.ok(contact)
+  assert.ok(Math.hypot(strike[0]-x,strike[1]-y,strike[2]-z+d)<.002)
+  assert.ok(base(d)<y-.25)
+  assert.equal(base(0),y)
+  assert.equal(land.passage(x+8,y,z-d).bottom,y)
+  assert.equal(count,land.cells.size,'a partial slice needs no new cells')
+  assert.ok(land.p.revision>revision)
+  const lowered=base(d)
+  const restored=new Game(structuredClone(game.s)).world(0)
+  assert.equal(restored.passage(x,y,z-d).bottom,lowered)
+  assert.equal(restored.solid(x,y-.1,z-d),false)
+  for(let i=0;i<100;i++){
+    act('input',{yaw:0,pitch:-.24,move:1,strafe:0,lift:0,cut:true})
+    game.step()
+  }
+  assert.ok(pilot.z<z-23&&pilot.y<y-4,'walk down the new hand-cut path')
+})
+
+test('every seat cuts on the actual pitch and bearing, including vertical and sky misses',()=>{
+  const {land}=simulation()
+  land.terrain.height=()=>32
+  land.terrain.protected=()=>false
+  const kinds=['Pilot','ATV','Sol','Nova','Kestrel','Bubble','Rail','Anchor','Alpha','Bravo','Delta']
+  for(const [n,kind] of kinds.entries()){
+    const at={x:1102+n*180,y:33,z:354},yaw=1.32
+    const sky=cutterPose(kind,at,yaw,.08)
+    assert.equal(land.excavate(sky),'')
+    assert.equal(sky.strike,undefined)
+    const pitch=n%2?-.93:-Math.PI/2
+    const beam=cutterPose(kind,at,yaw,pitch)
+    assert.equal(land.excavate(beam),'cut',kind)
+    const d=(1+beam.eye)/Math.tan(-pitch)
+    const x=at.x-d*Math.sin(yaw),z=at.z-d*Math.cos(yaw)
+    assert.ok(Math.hypot(beam.strike[0]-x,beam.strike[1]-32,beam.strike[2]-z)<.002,kind)
+    assert.ok(!land.solid(x,31.9,z),kind)
+  }
+})
+
+test('a held beam can turn from the floor to the ceiling without moving or trusting a client position',()=>{
+  const {game,land,pilot,act}=simulation()
+  const {x,y,z}=pilot
+  land.excavate(cutterPose('Kestrel',{x,y:y+2,z},0,0))
+  const aim=cutPitch=>act('input',{yaw:0,pitch:0,cutYaw:Math.PI/2,cutPitch,x:0,y:200,z:0,move:0,strafe:0,lift:0,cut:true})
+  assert.throws(()=>aim(Infinity),/Invalid beam direction/)
+  aim(-.9);game.step()
+  const floor=game.cutters[0].strike
+  assert.ok(floor[0]<x-3&&floor[1]<y&&Math.abs(floor[2]-z)<.001)
+  for(let i=0;i<3;i++){aim(Math.PI/2);game.step()}
+  const roof=game.cutters[0].strike
+  assert.ok(roof[1]>y+12&&Math.abs(roof[0]-x)<.001)
+  assert.equal(land.solid(x,roof[1]+1,z),false)
 })
 
 test('released, expired and held inputs stop the cutter and preserve protected ground',()=>{
@@ -186,7 +255,7 @@ test('a suit can enlarge a walking tunnel without lowering its floor',()=>{
   const {x,y,z}=pilot
   assert.equal(land.solid(x,y+8,z-4),true)
   const floor=land.passage(x,y,z-4).bottom
-  assert.equal(land.excavate({kind:'Sol',x,y,z,dx:0,dz:-1,width:5,below:0,above:11,reach:12,slope:0}),'cut')
+  assert.equal(land.excavate(cutterPose('Sol',{x,y,z},0,0)),'cut')
   assert.equal(land.solid(x,y+8,z-4),false)
   assert.equal(land.passage(x,y,z-4).bottom,floor)
 })
@@ -216,7 +285,7 @@ test('Anchor waits for its open cut to flood and follows the actual waterline',(
   Object.assign(pilot,{x:boat.x,z:boat.z,y:boat.y})
   land.terrain.height=()=>11
   game.board(pilot,boat)
-  const pose={kind:'Anchor',x:boat.x,y:boat.y,z:boat.z,dx:0,dz:-1,width:21,below:5,above:21,reach:28,slope:0}
+  const pose=cutterPose('Anchor',boat,0,0)
   assert.equal(land.excavate(pose),'cut')
   input(0,1,false)
   game.motion(null,boat,game.active.get(pilot.id))

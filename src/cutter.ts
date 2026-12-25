@@ -19,7 +19,7 @@ export function grades(list:Grade[]=[]){
 export function validGrades(list:Grade[]){
   return Array.isArray(list)&&list.length<=soloCellLimit&&list.every(g=>Array.isArray(g)&&g.length===6&&
     g.slice(0,3).every(n=>Number.isInteger(n)&&Math.abs(n)<80000)&&g.every(Number.isFinite)&&
-    g[3]>=g[1]*4&&g[3]<g[1]*4+4.86&&Math.hypot(g[4],g[5])<=.31)
+    g[3]>=g[1]*4&&g[3]<g[1]*4+6&&Math.hypot(g[4],g[5])<=.700001)
 }
 export function surface(g:Grade|undefined,y:number,x:number,z:number){
   return g?g[3]+(x-4*g[0]-2)*g[4]+(z-4*g[2]-2)*g[5]:y*4
@@ -44,20 +44,80 @@ const sizes:Record<string,number[]>={
 }
 export function head(kind:string){return sizes[kind]}
 type Point={x:number,y:number,z:number}
+// Eye heights are measured from the authoritative actor, not the emitter.
+// Chase cameras converge on the reticle by sending angles only.
+export const eyes:Record<string,number>={Pilot:1.73,Kestrel:6.5,Sol:9,Nova:9,Anchor:4.8,Bubble:1.1,ATV:2.3,Alpha:34,Bravo:34,Delta:34,Rail:7}
+export const cutRange=(kind:string)=>Math.max(24,sizes[kind][0]+20)
 export function cutterPose(kind:string,p:Point,yaw:number,pitch:number){
   const [width,below,above,speed]=sizes[kind]
-  const slope=kind==='Anchor'||kind==='Rail'?0:Math.sign(pitch)*Math.min(.3,Math.max(0,Math.abs(pitch)-.30)*.7)
-  const reach=width+7
-  return {kind,x:p.x,y:p.y,z:p.z,dx:-Math.sin(yaw),dz:-Math.cos(yaw),width,below,above,speed,reach,slope}
+  return {kind,x:p.x,y:p.y,z:p.z,dx:-Math.sin(yaw),dz:-Math.cos(yaw),
+    flat:Math.cos(pitch),dy:Math.sin(pitch),eye:eyes[kind],width,below,above,speed,reach:cutRange(kind)}
 }
 export type Pose=ReturnType<typeof cutterPose>&{strike?:[number,number,number]}
+
+// Resolve the first solid surface, including previously sculpted floors.
+// Use the same solid test as movement. Nothing within the beam's width is
+// eligible until the centre ray actually meets rock.
+function contact(land:TerrainData,cells:Map<number,VoidCell>,ramps:Map<number,Grade>,p:Pose){
+  const at=(t:number)=>{
+    const x=p.x+p.dx*p.flat*t,y=p.y+p.eye+p.dy*t,z=p.z+p.dz*p.flat*t
+    return y<=land.height(x,z)&&solidAt(cells,ramps,x,y,z)
+  }
+  for(let d=0;d<=p.reach;d+=.25){
+    if(!at(d))continue
+    let lo=Math.max(0,d-.25),hi=d
+    for(let i=0;i<10;i++){
+      const mid=(lo+hi)*.5
+      if(at(mid))hi=mid
+      else lo=mid
+    }
+    return hi
+  }
+}
+
 export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps:Map<number,Grade>){
   const rows:VoidCell[]=[],profiles:Grade[]=[]
   let reason=''
-  const {dx,dz,width,below,above,reach,slope}=p
-  const gx=slope*dx,gz=slope*dz,span=Math.ceil((reach+width)/4)+1
-  // Terrain consists of two linear triangles per column. Adjacent columns
-  // share corners, and an interior sample can never exceed their maximum.
+  p.strike=undefined
+  const hit=contact(land,cells,ramps,p)
+  if(hit===undefined)return {rows,profiles,reason}
+  const {dx,dz,width,below,above,flat,dy,eye}=p
+  const origin=p.y+eye
+  p.strike=[p.x+dx*flat*hit,origin+dy*hit,p.z+dz*flat*hit]
+  // Intersect each column with a short box in the beam's own frame.
+  // Its near and far planes turn with the sight, even for a vertical shaft.
+  // Leave space for the trailing wing when the first hit is closer
+  // than a hull length. A vertical cut only extends into the target.
+  const near=hit-width*flat
+  // A horizontal Kestrel cut needs the original 28 m clearance beyond
+  // contact so its nose clears a sloping lip as the beam exits into air.
+  const far=hit+Math.max(6,width*.55,p.kind==='Kestrel'?(width+7)*flat:0)
+  const half=2*(Math.abs(dx)+Math.abs(dz))
+  // Ease into a walkway where the beam meets the floor. A grazing
+  // shot should remove a shallow slice, not leave an eye-high step.
+  const depth=p.kind==='Pilot'&&dy<0?
+    Math.min(eye,Math.max(eye+dy*hit,.35+2.5*Math.abs(dy))):eye+below
+  const lower=depth*Math.max(flat,Math.abs(dy))
+  let channel=-Infinity
+  // An Anchor floating down into a filling canal should not deepen it
+  // repeatedly on horizontal passes. Downward shots always cut the bed.
+  if(p.kind==='Anchor'&&dy>=0){
+    const i=Math.floor(p.x/4),k=Math.floor(p.z/4)
+    for(let j=Math.floor(p.y/4);j>=Math.floor((p.y-below)/4);j--){
+      const id=cellId(i,j,k),g=ramps.get(id)
+      if(g&&!cells.has(id-1)){channel=g[3];break}
+    }
+  }
+  const upper=Math.max(above-eye,1)
+  const startD=flat*near-Math.max(dy*upper,-dy*lower)
+  const endD=flat*far-Math.min(dy*upper,-dy*lower)
+  const mid=(startD+endD)*.5
+  const span=Math.ceil((width+(endD-startD)*.5+half)/4)+1
+  const ix=Math.floor((p.x+dx*mid)/4),iz=Math.floor((p.z+dz*mid)/4)
+  // A floor profile can span two adjacent 4 m bands. Steeper cuts still
+  // follow the full ray, with each column clipped to its own band pair.
+  const tangent=dy/Math.max(flat,1e-8)
+  const grade=Math.max(-.7,Math.min(.7,tangent))
   const heights=new Map<number,number>()
   function corner(i:number,k:number){
     const id=i*160001+k
@@ -68,67 +128,58 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
     }
     return h
   }
-  let nearest=Infinity
-  p.strike=undefined
-  const ix=Math.floor(p.x/4),iz=Math.floor(p.z/4)
-  // When a channel is still filling, following the hull vertically would
-  // cut another five metres on every pass. Use the existing channel bed.
-  let datum=p.y-below
-  if(p.kind==='Anchor'){
-    for(let j=Math.floor(p.y/4);j>=Math.floor(datum/4);j--){
-      const id=cellId(ix,j,iz),g=ramps.get(id)
-      if(g&&!cells.has(id-1)){datum=Math.max(datum,g[3]);break}
-    }
-  }
   footprint:for(let i=ix-span;i<=ix+span;i++)for(let k=iz-span;k<=iz+span;k++){
     const x=i*4+2,z=k*4+2,u=x-p.x,v=z-p.z,d=u*dx+v*dz
-    if(d< -width-2||d>reach+2||Math.abs(u*dz-v*dx)>width+2)continue
-    let floor=datum+slope*d,existing:Grade|undefined
-    // Use the already-cut face as the datum when reversing a grade.
-    // The operator can still be several metres behind this face.
-    if(width<=6||p.kind==='Anchor'){
-      const stepX=Math.abs(dx)>Math.abs(dz)?Math.sign(dx):0
-      const stepZ=stepX?0:Math.sign(dz)
-      const prior=(a:number,b:number)=>{
-        const base=Math.floor(floor/4)
-        for(let n=base+2;n>=base-2;n--){
-          const id=cellId(a,n,b),g=ramps.get(id)
-          if(g&&!cells.has(id-1)&&Math.abs(g[3]-floor)<7)return g
-        }
+    if(d+half<startD||d-half>endD||Math.abs(u*dz-v*dx)>width+half)continue
+    // Project the lower and upper faces onto this column. Near vertical,
+    // the end caps determine depth and the side planes determine width.
+    const along=flat*d
+    const bottomCap=dy<0?(far-along+half*flat)/dy:dy>0?(near-along-half*flat)/dy:-Infinity
+    const topCap=dy<0?(near-along-half*flat)/dy:dy>0?(far-along+half*flat)/dy:Infinity
+    const sideFloor=(dy*d-lower)/Math.max(flat,1e-8)
+    const skirt=half*Math.max(0,Math.abs(tangent)-Math.abs(grade))
+    let floor=Math.max(channel,origin+Math.max(bottomCap,sideFloor-skirt))
+    const top=origin+Math.min(topCap,(dy*d+upper)/Math.max(flat,1e-8)+half*Math.abs(tangent))
+    const slope=bottomCap>=sideFloor-skirt?0:grade
+    if(floor-half*Math.abs(slope)>=top)continue
+    let gx=slope*dx,gz=slope*dz
+    let low=Math.floor((floor-half*Math.abs(slope))/4)
+    // Where a new ramp crosses an old floor, lower only. Never put
+    // material back into an existing chamber or lock to its previous height.
+    const prior=ramps.get(cellId(i,low,k))??ramps.get(cellId(i,low+1,k))
+    if(prior&&!cells.has(gradeKey(prior)-1)){
+      const spread=2*(Math.abs(gx-prior[4])+Math.abs(gz-prior[5]))
+      const beforeFace=dy>=0&&d<flat*hit&&(i!==Math.floor(p.strike[0]/4)||k!==Math.floor(p.strike[2]/4))
+      if(floor-spread>=prior[3]-.001||beforeFace){
+        floor=prior[3];gx=prior[4];gz=prior[5]
+      }else if(floor+spread>prior[3]){
+        // Interpolate the lower endpoints of the crossing planes.
+        // The chord stays below both surfaces at every corner.
+        const weight=(prior[3]+spread-floor)/(2*spread)
+        floor=prior[3]-spread*weight
+        gx=prior[4]+weight*(gx-prior[4])
+        gz=prior[5]+weight*(gz-prior[5])
       }
-      existing=prior(i,k)
-      // A taller suit can extend the ceiling without lowering a walking ramp.
-      if(existing)floor=existing[3]
-      else if(d>0){
-        const face=prior(i-stepX,k-stepZ)
-        if(face)floor=surface(face,face[1],x-stepX*2,z-stepZ*2)+2*(stepX*gx+stepZ*gz)
-      }
+      low=Math.floor((floor-2*(Math.abs(gx)+Math.abs(gz)))/4)
     }
-    const low=existing?.[1]??Math.floor((floor-2*(Math.abs(gx)+Math.abs(gz)))/4),top=p.kind==='Anchor'?Infinity:floor+above+below
-    // Most of a moving Kestrel's footprint is already empty.
     const first=cellId(i,low,k)
+    const old=ramps.get(first)
+    const replace=cells.has(first)&&!cells.has(first-1)&&old&&floor<old[3]-.001
     let start=low
     while(start*4<top&&cells.has(first+start-low))start++
-    if(start*4>=top)continue
+    if(!replace&&start*4>=top)continue
     const high=Math.max(corner(i,k),corner(i+1,k),corner(i,k+1),corner(i+1,k+1))
     if(high<=floor-2*(Math.abs(gx)+Math.abs(gz)))continue
     const last=Math.ceil(Math.min(high,top)/4)-1
-    // Keep an existing floor on re-entry. Never backfill an old chamber.
-    if(start>last||start===low&&cells.has(first+1)&&d<width+2)continue
-    if(start*4<land.raw(x,z)-2112||Math.max(Math.abs(i),Math.abs(start),Math.abs(last),Math.abs(k))>=80000){reason='World limit';break footprint}
-    if([[0,0],[-2,-2],[2,-2],[-2,2],[2,2]].some(([a,b])=>land.protected(x+a,z+b))){reason='Protected terrain';break footprint}
+    if(!replace&&start>last)continue
+    if(low*4<land.raw(x,z)-2112||Math.max(Math.abs(i),Math.abs(low),Math.abs(last),Math.abs(k))>=80000){reason='World limit';break}
+    if([[0,0],[-2,-2],[2,-2],[-2,2],[2,2]].some(([a,b])=>land.protected(x+a,z+b))){reason='Protected terrain';break}
+    if(replace||start===low&&!cells.has(first-1))profiles.push([i,low,k,floor,gx,gz])
     for(let j=start;j<=last;j++){
       if(j>start&&cells.has(first+j-low))continue
-      // Anchor the fracture to newly removed rock near the cutting axis.
-      const target=floor+below+(p.kind==='Pilot'?1.23:above*.38)
-      const y=Math.min(high-.05,Math.max(j*4+.1,Math.min(j*4+3.9,target)))
-      const distance=(d-reach)**2+(u*dz-v*dx)**2+(target-y)**2
-      if(distance<nearest){nearest=distance;p.strike=[x,y,z]}
-      if(j===low&&!cells.has(cellId(i,j-1,k)))profiles.push([i,j,k,floor,gx,gz])
       rows.push([i,j,k,-10000])
-      if(rows.length>sweepBudget){reason='Section too large · Try a shallower cut';break}
+      if(rows.length>sweepBudget){reason='Section too large';break footprint}
     }
-    if(reason)break footprint
   }
   if(reason){p.strike=undefined;return {rows:[],profiles:[],reason}}
   return {rows,profiles,reason}

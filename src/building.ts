@@ -338,7 +338,9 @@ export function createBuilding(scene: THREE.Scene, heightAt: (x: number, z: numb
   }
 
   function floorAt(x: number, z: number, currentY: number) {
-    let surface = heightAt(x, z);
+    // Navigation already resolves the ground at the actor's elevation.
+    // Adding the uncut hillside here would eject walkers from tunnels.
+    let surface = -Infinity;
     for (const item of placed) {
       const heading = item.quarter * Math.PI / 2;
       const sin = Math.sin(heading);

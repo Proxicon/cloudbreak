@@ -432,8 +432,20 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     return y<=get().height(x,z)&&(!cells.size||solidAt(cells,ramps,x,y,z))
   }
   function receive(rows:VoidCell[],profiles:Grade[]=[],openings?:Set<string>){
-    for(const g of profiles)ramps.set(gradeKey(g),g)
     const touched=new Set<string>(),dirty=new Set<number>()
+    for(const g of profiles){
+      const id=gradeKey(g)
+      ramps.set(id,g)
+      if(!cells.has(id))continue
+      graph?.regrade(id)
+      const [x,y,z]=g,owner=columns.get(key(x,z))?.values().next().value
+      if(owner!==undefined)dirty.add(section(x,owner,z))
+      for(let h=y;h<=y+1;h++){
+        dirty.add(section(x,h,z))
+        for(const [a,,d] of directions)dirty.add(section(x+a,h,z+d))
+      }
+      waterDirty=true
+    }
     const minima=new Map<number,number>()
     for(const c of rows){
       put(c,dirty)

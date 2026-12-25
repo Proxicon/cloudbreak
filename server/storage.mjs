@@ -21,6 +21,13 @@ function encode(world){
   const planets={...world.planets}
   for(const [id,p] of Object.entries(planets)){
     if(p.caves?.length>1024)planets[id]={...p,caves:{runs:packCaves(p.caves)}}
+    // Sockets consume an ordered stream of floor revisions. Checkpoints
+    // need only the final surface of each cell, just like solo snapshots.
+    if(p.ramps?.length){
+      const latest=new Map()
+      for(const g of p.ramps)latest.set((g[0]*160001+g[2])*160001+g[1],g)
+      if(latest.size<p.ramps.length)planets[id]={...planets[id],ramps:[...latest.values()]}
+    }
   }
   return JSON.stringify({...world,planets,schema:Object.values(planets).some(p=>p.gradeVersion)?2:world.schema})
 }

@@ -23,7 +23,7 @@
 - Toggle the torch with **L**, the HUD or **Tab → Utilities → Torch** on foot, in water, in the Kestrel or in a battle suit. The light stays under manual control. **V** lands the Kestrel or suit.
 - A parked Kestrel starts unshielded. The pilot can toggle the field with **Y**, its HUD button or **Utilities → Shield**. Powering up for flight drops the shield. On foot **Y** still requests rescue.
 
-- Scroll to change tools. Press **1–3** for the displayed weapons and **4** for excavation. Only the driver can operate vehicle tools. Click once for one section or hold left and advance to keep cutting. Aim level for a tunnel or tip up or down to grade the floor. Use **Tab** to open Actions.
+- Scroll to change tools. Press **1–3** for the displayed weapons and **4** for excavation. Only the driver can operate vehicle tools. Click to cut the first nearby surface under the crosshair. Hold left and aim freely to keep cutting, even while stationary. Cut into an existing floor with the hand tool to make a narrow walkway. Use **Tab** to open Actions.
 
 ## Regression checklist
 
