@@ -27,7 +27,7 @@ const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 const point=(x,z,planet=0,y=0)=>({x,z,planet,y,yaw:0})
 const maxSeats={Kestrel:5,Bubble:5,Sol:2,ATV:2,Meridian:5,Alpha:5,Bravo:5,Rail:5,Delta:5,Base:1,Anchor:5,Nova:2}
 import {cutterPose,head} from '../src/cutter.ts'
-const speed={Kestrel:62,Bubble:13,Sol:10,ATV:21,Meridian:80,Anchor:21,Nova:12}
+import {displacement} from '../src/drive.js'
 const aircraft=v=>v.kind==='Kestrel'||v.kind==='Meridian'
 const fortress=v=>['Alpha','Bravo','Delta'].includes(v.kind)
 const craft=(id,kind,location,owner=null)=>({id,kind,...location,owner,driver:null,claimAt:0,carrier:null,items:[],mode:'surface',epoch:0})
@@ -375,7 +375,7 @@ export class Game {
         a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
       a.untilCut=a.until
       if(cut)a.charge=null
-      a.input={cut,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      a.input={seq:m.seq,press:cut?(pressed?m.seq:a.input.press):undefined,cut,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
       // Camera parallax can change the firing angle without turning the hull.
       if(cut&&m.cutYaw!==undefined){
         a.input.cutYaw=m.cutYaw%(2*Math.PI)
@@ -386,7 +386,7 @@ export class Game {
       if(pressed)a.press={input:a.input,tick:s.tick+1}
       return false
     }
-    if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0;a.press=undefined}
+    if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0;a.press=undefined;a.applied=undefined;a.lastCutter=undefined}
     if(m.op==='hold'||m.op==='resume'){
       a.charge=null
       a.held=m.op==='hold'
@@ -586,12 +586,18 @@ export class Game {
     if(this.s.tick>=(a.nextCut??0)){
       a.nextCut=this.s.tick+3
       const result=w.excavate(pose)
-      if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike}
+      if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike;a.strikeRevision=w.p.revision}
       a.contact=result
     }
     const ready=a.contact!==undefined
     const blocked=a.contact&&a.contact!=='cut'?a.contact:undefined
-    this.cutters.push({...pose,id:t.id,planet:t.planet,ready,contact:a.contact==='cut',strike:a.contact==='cut'?a.strike:undefined,blocked})
+    const cutter={...pose,id:t.id,epoch:t.epoch,planet:t.planet,ready,press:input.press,
+      contact:a.contact==='cut',strike:a.contact==='cut'?a.strike:undefined,blocked}
+    if(cutter.contact){
+      cutter.hitTick=a.lastCut;cutter.revision=a.strikeRevision
+      if(a.lastCut===this.s.tick)a.lastCutter=cutter
+    }
+    this.cutters.push(cutter)
     if(blocked)return 0
     const ahead=w.terrain.height(t.x+pose.dx*pose.reach,t.z+pose.dz*pose.reach)
     if(ahead>t.y-pose.below||this.s.tick-a.lastCut<8||w.passage(t.x,t.y,t.z))return ready?pose.speed:0
@@ -600,6 +606,10 @@ export class Game {
     const t=v||p,w=this.world(t.planet),drive=a&&!a.held&&a.until>=this.s.tick?a.input:neutral
     const air=v&&aircraft(v),boat=['Anchor','Bubble'].includes(v?.kind)
     if(!v&&p.stun>this.s.tick)return
+    if(drive!==neutral&&drive.seq!==undefined){
+      if(drive.seat!==(v?.id??null)||drive.epoch!==v?.epoch||drive.planet!==t.planet)return
+      a.applied={seq:drive.seq,tick:this.s.tick}
+    }
     if(v?.kind==='Base'){v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation;return}
     const steering=v&&fortress(v)
     if(steering&&(drive.move||drive.strafe||drive.lift)){
@@ -610,12 +620,10 @@ export class Game {
       }
       v.movingUntil=this.s.tick+4
     }
-    const yaw=v?.kind==='Meridian'?v.yaw:steering?v.yaw-drive.strafe*.04:drive.yaw??t.yaw,c=Math.cos(yaw),sn=Math.sin(yaw)
     // Every mobile fortress, including a converted Rail, uses the same drivetrain.
     const drag=v?.kind==='ATV'?1+1.7*Math.max(0,w.water(t.x,t.z)-t.y):1
-    const dt=.05,rate=dt*(steering?9:v?speed[v.kind]:p.jet?(drive.boost?26:20):p.vy< -7?15:5)/drag*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
-    let dx=rate*(c*drive.strafe-sn*drive.move),dz=-rate*(sn*drive.strafe+c*drive.move),climb=drive.lift*rate
-    if(steering){dx=-rate*sn*drive.move;dz=-rate*c*drive.move}
+    const dt=.05
+    let {yaw,c,sn,dx,dz,climb}=displacement(t,drive,steering,drag)
     if(v?.kind==='Kestrel'){
       // F is a mode switch, independent of the 350 ms steering lease.
       // Brief gaps fly level without boost. Park on a longer stall, then
@@ -926,7 +934,10 @@ export class Game {
   }
   frame(id){
     const p=this.s.players[id],here=q=>q.planet===p.planet
-    return {tick:this.s.tick,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
+    const a=this.active.get(id),hit=a.lastCutter
+    const confirmed=hit&&this.s.tick-hit.hitTick<=5&&hit.planet===p.planet&&hit.id===(p.seat??p.id)&&
+      hit.epoch===this.s.fleet[p.seat]?.epoch?hit:undefined
+    return {tick:this.s.tick,applied:a.applied,confirmed,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
       pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],

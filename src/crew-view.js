@@ -1,4 +1,5 @@
-import {eyes,head} from './cutter'
+import {eyes,head,cutterPose} from './cutter'
+import {localDrive} from './crew-drive.js'
 import {cutAim} from './cutter-sight'
 import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
@@ -94,6 +95,24 @@ export async function createView(settings={},send,notify){
   const audio=crewSound(),flames=flamePatches(scene)
   // Play the release at input time. Negative ids are local only, and
   // cannot create contacts. The server owns travel, cooldowns and damage.
+  const driver=localDrive()
+  // A preview never cuts its own route. Check the leading footprint
+  // against the last accepted terrain, molten deposits and module walls.
+  function space(x,y,z,t){
+    const rock=world.fluids().rock
+    const w=t.kind==='Kestrel'?12:t.kind==='ATV'?2:t.kind?head(t.kind)?.[0]??4:.32
+    const h=t.kind==='Kestrel'?9:t.kind?head(t.kind)?.[2]??4:1.8
+    if(world.baseworks.blocked(x,y,z,w,h)||rock.solid(x,y+.05,z))return false
+    if(t.kind==='Kestrel'&&(!t.air||t.orbit||y<world.water(x,z)+3))return false
+    if(t.kind==='ATV'&&world.water(x,z)>y+.2)return false
+    if(!t.kind&&!t.swim&&world.water(x,z)>y+.7)return false
+    for(const [u,v] of [[0,0],[w,0],[-w,0],[0,w],[0,-w]]){
+      const a=x+u,b=z+v
+      if(world.caves.solid(a,y+.25,b)||world.caves.roof(a,y,b)<y+h)return false
+    }
+    return true
+  }
+  const pose=(kind,t,yaw,pitch)=>head(kind)&&cutterPose(kind,t,yaw,pitch)
   const cutters=beams(scene,sound,world.caves,camera)
   const previews=new Set(),drops=new Set(),reticle=document.querySelector('.reticle')
   let nextPreview=0,feedback
@@ -207,8 +226,7 @@ export async function createView(settings={},send,notify){
       const changedWorld=!map||map.seed!==m.seed||!state||f.tick<state.tick||cells.length>f.offset
       if(append){
         if(changedWorld||map.changes.length!==f.editOffset||cells.length!==f.offset){
-          send('sync')
-          return
+          return false
         }
         m.changes=f.caveOnly?map.changes:map.changes.concat(m.changes)
       }
@@ -241,13 +259,20 @@ export async function createView(settings={},send,notify){
       if(!f.caveOnly)map=m
     }
     if(f.fluids){
-      if(f.fluids.revision!==(f.map?.revision??map?.revision)){send('sync');return}
+      if(f.fluids.revision!==(f.map?.revision??map?.revision))return false
       receiveNearby(world.fluids(),f.fluids)
     }
     if(f.caveOnly&&map)map.revision=f.map.revision
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
+    if(f.streamReset||f.waterDiscard)waterRuns=[]
     if(f.waterRuns)waterRuns=f.waterRuns
-    if(f.waterHeads)world.caves.levels(cells,waterRuns,f.waterHeads)
+    if(f.waterHeads){
+      if(f.waterRevision!==undefined&&f.waterRevision!==map?.revision)return false
+      if(f.waterHeads.length&&!waterRuns.length||waterRuns.length%3)return false
+      for(let i=0;i<waterRuns.length;i+=3)
+        if(waterRuns[i]+waterRuns[i+1]>cells.length||waterRuns[i+2]>=f.waterHeads.length)return false
+      world.caves.levels(cells,waterRuns,f.waterHeads)
+    }
     if(f.hydro&&hydro)Object.assign(hydro,f.hydro)
     if(f.ice)world.ice.sync(f.ice)
     if(f.flood)world.receiveFlood(f.flood,f.spills??world.spills())
@@ -269,6 +294,7 @@ export async function createView(settings={},send,notify){
         spray({x:p.x,y,z:p.z,type:'splash',power:14},true)
       }
     }
+    driver.observe(f,player,f.fleet.find(v=>v.id===player.seat))
     state=f;me=player
     const present=new Set()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
@@ -295,6 +321,7 @@ export async function createView(settings={},send,notify){
       world.motion.hit(e.x,e.y,e.z,e.power*.12)
       spray(e,wet)
     }
+    return true
   }
   function spray(e,wet){
       for(let i=0;i<Math.min(28,e.power);i++){
@@ -315,6 +342,7 @@ export async function createView(settings={},send,notify){
     display(state,me,map)
     const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
     for(const [id,m] of moving)samplePose(m,time,dt,id===me.id||id===me.seat?world.caves:null)
+    const beamsNow=driver.draw(now,dt,state,me,crew,moving,space,pose)
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
@@ -405,7 +433,7 @@ export async function createView(settings={},send,notify){
     const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
-    cutters(state.cutters||[],me.seat||me.id,settings.flashes,low,moving)
+    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     const burning=(state.burns||[]).filter(b=>b.until>state.tick&&world.water(b.x,b.z)<=b.y)
     flames(burning,t,low,settings.flashes,pos)
@@ -652,10 +680,10 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
-    window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+    window.crewReport=()=>({driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
-  return {cutDirection(kind){
+  return {driver,cutDirection(kind){
     const pos=moving.get(me?.id)?.pos
     return pos&&head(kind)?cutAim(camera,world,kind,pos):undefined
   },aim(yaw,pitch){

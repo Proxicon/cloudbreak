@@ -159,7 +159,7 @@ export function beams(scene,sound,caves,camera){
         scene.add(group)
         fx={group,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at}
         active.set(id,fx)
-        sound.play('cuton','combat',.32,1,at,105)
+        if(!p.echo)sound.play('cuton','combat',.32,1,at,105)
       }
       fx.at=at
       const gain=p.width>10?.88:1
