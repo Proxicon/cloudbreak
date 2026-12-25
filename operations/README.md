@@ -82,6 +82,7 @@ After a clean build, run `node tests/family-load.mjs` from the checkout. It crea
 | `LOAD_COUNT`, `LOAD_BROWSERS` | Total pilots from 3 through 16 and the number of rendered pilots within that total |
 | `LOAD_WARM`, `LOAD_SECONDS` | Warm-up and measured seconds. Use at least 608 measured seconds per planet and 1808 for the split soak. |
 | `LOAD_RTT` | Comma-separated round-trip delays in milliseconds, assigned cyclically. Rotate the first two values between runs. |
+| `LOAD_PIT` | Use 1 for a blind pit beyond the Inferno gauge. The default 12 rows allow outflow during the extended run. |
 | `LOAD_BRANCHES` | Set to 1 to allow other cutters to dig under the 200 m observation shaft. Check the number of deeper cells before comparing front times. |
 
 The Home fixture opens a five-cell mouth after warm-up. It measures depth in the original tunnel every 40 m and accounts for the inlet and shafts separately from the 90% fill volume. Inferno opens one graded trench from a natural reservoir. Check downstream velocity as well as depth. Compare each viewer individually. A browser records two animation callbacks after receiving an update as a presentation estimate. Verify the visible surface in captures as well. Socket clients measure receipt only. Report cold joins, deliberate reconnects, server and viewer hardware, and whether they shared one machine.

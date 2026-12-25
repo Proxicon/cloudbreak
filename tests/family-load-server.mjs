@@ -115,9 +115,11 @@ process.on('message',async msg=>{
   if(mode!=='home'){
    // A real reservoir below 16 m on this seed. Cut away the roof and
    // grade the bottom with the same rows used by the cutter.
-   const rows=[],grades=[]
-   for(let i=1;i<=51;i++)for(let k=-1;k<=1;k++){
-    const x=426-4*i,z=-1030+4*k,low=i===51?-80:12-.16*i
+   // The single-row blind pit fills in about four minutes. The long
+   // outlet has room to accept the flow throughout the mixed soak.
+   const rows=[],grades=[],pit=process.env.LOAD_PIT==='1'?1:12
+   for(let i=1;i<=50+pit;i++)for(let k=-1;k<=1;k++){
+    const x=426-4*i,z=-1030+4*k,low=i>50?-80:12-.16*i
     const a=Math.floor(x/4),b=Math.floor(z/4),j=Math.floor(low/4)
     const grade=[a,j,b,low,.04,0]
     v.ramps.set(cellId(a,j,b),grade);grades.push(grade)
@@ -128,6 +130,8 @@ process.on('message',async msg=>{
    v.local.rock.cut(rows,grades);v.append(rows)
    river=v.local.rock.layers.find(s=>s.x===226&&s.z===-1030)
    if(!river||!validFluids(v.local.save()))throw Error('Invalid trench fixture')
+   if(v.local.rock.layers.some(s=>s.source&&s.x<426&&Math.abs(s.z+1030)<=8))
+    throw Error('Secondary source in trench')
    const p=g.s.players[roster.find(a=>a.planet).id]
    Object.assign(p,{x:230,z:-1030,y:4.4,vy:0,jet:false,swim:false})
   }

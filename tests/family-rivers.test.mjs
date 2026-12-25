@@ -135,3 +135,18 @@ test('a regrade without new cells opens a real link and a fork shares its source
  close(volume(fork),fork.injected)
  assert(a.u>0&&b.v>0)
 })
+
+test('a supplied hot channel keeps moving for 15 minutes with room for outflow',()=>{
+ const r=new Basalt(rock)
+ let centre,bank
+ for(let i=0;i<=62;i++)for(let k=-1;k<=1;k++){
+  const s=r.add(i*4+2,k*4+2,i>50?-80:12-.16*i,Infinity,i===0)
+  if(i===50){if(!k)centre=s;else bank=s}
+ }
+ for(let i=1;i<=9000;i++){
+  r.step(.1)
+  if(i>=300)assert(centre.u>0&&centre.depth>.09,'interrupted at '+i/10+' s')
+ }
+ assert(bank.rock>0&&centre.heat>.56)
+ close(volume(r),r.injected)
+})
