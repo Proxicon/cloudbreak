@@ -3,7 +3,7 @@ import * as T from 'three'
 import { cell, channel, east, natural, regional, south, stride } from './flow'
 import { shore, smooth, type TerrainData } from './terrain-data'
 
-type Point = { k:number, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, pool?:number, bottom?:number, inlet?:boolean }
+type Point = { k:number, river:boolean, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, pool?:number, bottom?:number, inlet?:boolean }
 const side=32, width=side+1, capacity=width*width
 const deep=new T.Color('#125369'), shallow=new T.Color('#55afaa')
 
@@ -210,7 +210,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
     let p=points.get(k)
     if(!p){
       const x=east(k),z=south(k),y=base(x,z)
-      p={k,floor:land.vertex(x/4,z/4),base:y,y,linked:false,drawn:y}
+      p={k,river:natural(x,z),floor:land.vertex(x/4,z/4),base:y,y,linked:false,drawn:y}
       points.set(k,p)
     }
     return p
@@ -223,7 +223,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       // complete solver step. Its thin moving skin must clear the rock
       // instead of fighting it for depth at every triangle. Fade into the
       // bank by distance to the channel, independent of the grid diagonal.
-      if(p.linked&&p.y-p.floor<.16&&p.y>=p.floor&&natural(east(p.k),south(p.k))){
+      if(p.linked&&p.y-p.floor<.16&&p.y>=p.floor&&p.river){
         p.film??=T.MathUtils.clamp((26-Math.abs(east(p.k)-channel(south(p.k))))*.048,-.14,.14)
         const k=p.k
         const left=level(k-1),right=level(k+1),up=level(k-stride),down=level(k+stride)
@@ -312,7 +312,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       const k=cells[n],d=cells[n+1]
       let p=ordered[n/2]
       if(!p||p.k!==k)p=ordered[n/2]=sample(k)
-      const y=(d>.003 || natural(east(k),south(k))) ? p.floor+d : p.base
+      const y=(d>.003 || p.river) ? p.floor+d : p.base
       if(y!==-1000&&!p.linked){
         add(k);add(k-1);add(k-stride);add(k-stride-1)
         p.linked=true

@@ -460,7 +460,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       const target=want.get(key(c.cx,c.cz))
       if(!target)continue
       if(caves.detailed(c.cx,c.cz))target.step=4
-      if(authoritative||distantHit)redraw.add(key(c.cx,c.cz))
+      if(authoritative||distantHit||impact&&radius>=80&&Math.max(Math.abs(c.cx-centerX),Math.abs(c.cz-centerZ))>1)redraw.add(key(c.cx,c.cz))
       else{
         redraw.delete(key(c.cx,c.cz))
         install({...terrainMesh(data,c.cx,c.cz,target.step),...target,generation})
@@ -556,7 +556,10 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       }
       if(!fromServer&&!planet(data.seed)&&Math.abs(point.z-damZ)<radius+12&&Math.abs(point.x-damX)<115+radius)breach(hyd,Math.min(210,2*Math.sqrt(Math.max(0,radius**2-Math.max(0,Math.abs(point.z-damZ)-12)**2))));const before=data.height(point.x,point.z);const remote=planet(data.seed)||!homeRegion(point.x,point.z);const previous=remote||fromServer?[]:flow.before(point.x,point.z,radius);const touched=data.deform(point.x,point.z,radius,depth);const half=Math.PI*radii[planet(data.seed)]
     const seam=Math.abs(point.x)+radius+4>=half||Math.abs(point.z)+radius+4>=half/2
-    rebuild(touched,seam?undefined:point,radius);if(touched.size){spill=undefined;edits++;
+    rebuild(touched,seam?undefined:point,radius);if(touched.size){
+    if(seam)spill=undefined
+    else if(!remote)spill?.edit(point.x,point.z,radius)
+    edits++;
     ice.invalidate(point.x,point.z,radius);
     if(!fromServer&&remote){
       if(planet(data.seed)===4)local.rock.mine(point.x,point.y,point.z,radius)

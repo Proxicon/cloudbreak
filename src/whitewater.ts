@@ -80,18 +80,34 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
   waterfall.material.userData.surface=5;waterfall.frustumCulled=false;waterfall.visible=false
   waterfall.material.forceSinglePass=true
   group.add(sheet,drops,waterfall);
-  let active: number[] = [];
+  const active:number[]=[],scores=new Float64Array(cap),order=new Uint32Array(cap)
   function refresh(edges: ArrayLike<number>, cx: number, cz: number) {
-    const order: number[] = [];
-    for (let i = 0; i < edges.length; i += 4) {
-      const k = edges[i];
-      if (Math.abs(east(k) - cx) < 430 && Math.abs(south(k) - cz) < 430) order.push(i);
+    let n=0
+    // Keep the same strongest 88 edges and stable tie order as a full sort.
+    // Each candidate needs just one distance calculation, even in a breach.
+    for(let i=0;i<edges.length;i+=4){
+      const x=east(edges[i])-cx,z=south(edges[i])-cz
+      if(Math.abs(x)>=430||Math.abs(z)>=430)continue
+      const score=edges[i+2]*edges[i+3]/(500+x*x+z*z)
+      if(n===cap&&score<=scores[cap-1])continue
+      let lo=0,hi=n
+      while(lo<hi){
+        const mid=(lo+hi)>>1
+        if(scores[mid]<score)hi=mid
+        else lo=mid+1
+      }
+      if(n<cap)n++
+      if(lo+1<n){
+        scores.copyWithin(lo+1,lo,n-1)
+        order.copyWithin(lo+1,lo,n-1)
+      }
+      scores[lo]=score;order[lo]=i
     }
-    const score = (i: number) =>
-      (edges[i + 2] * edges[i + 3]) / (500 + (east(edges[i]) - cx) ** 2 + (south(edges[i]) - cz) ** 2);
-    active = [];
-    for (const i of order.sort((a, b) => score(b) - score(a)).slice(0, cap))
-      active.push(edges[i], edges[i + 1], edges[i + 2], edges[i + 3]);
+    active.length=0
+    for(let j=0;j<n;j++){
+      const i=order[j]
+      active.push(edges[i],edges[i+1],edges[i+2],edges[i+3])
+    }
   }
   // Foam and spray are cosmetic. Keep the last mesh between animation samples.
   let next = 0
