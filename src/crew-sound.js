@@ -1,3 +1,4 @@
+import {phaseSound} from './phase-sound.js'
 import {strongest} from './scene-audio'
 import {sound} from './audio'
 import {damX,damZ,riverX,shore,biome} from './terrain-data'
@@ -8,6 +9,7 @@ const {bed,play}=sound
 const powered=v=>!v.docked&&!!(v.task||v.air||v.spool)
 export function crewSound(){
   let last,hydro,walk=0,seat,spill,spillAt=0
+  const phases=phaseSound(sound)
   const trim=new Map()
   const strides=new Map()
   function reset(){last=hydro=seat=spill=undefined;spillAt=0;walk=0;strides.clear();trim.clear();sound.charge(0)}
@@ -105,6 +107,8 @@ export function crewSound(){
   }
   function scene(f,p,v,inside,wet,h,dt,w){
     const n=f.planet
+    const depth=w.water(p.x,p.z)-w.bedAt(p.x,p.z)
+    phases(w.fluids(),p,dt,!v&&!wet,!wet&&p.y<40&&depth>-.3&&depth<4&&w.water(p.x,p.z)===.6)
     sound.score(p.y>5000?'orbit':themes[n],v?.kind==='Kestrel'&&v.air,wet,dt)
     const charge=f.charges?.find(c=>c.id===v?.id)
     sound.charge(charge?Math.min(1,(f.tick-charge.start)/40):0)

@@ -1,3 +1,4 @@
+import {phaseSound} from './phase-sound.js'
 import type {Camera} from 'three'
 import type {createWorld} from './world'
 import type {expedition} from './expedition'
@@ -35,7 +36,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
   let hatch=0,gear=false,pilot=-1,ride='',ramp=0,motor=false,gate=0,repair=false,bird=2,spillIn=0,orbit=false
   let spill=strongest([],0,0),wet=false,atv=false,view='',dive=false,assist=false
   let descending=false,aboard=false,down=false,reverse=0,depthState=0,idle=0,pump=-1,lastTurn='',subTime=0,lastMotion=0,transit='',pumpSpeed=0,shade=0,roll=0
-  const shower=weatherAudio(sound)
+  const shower=weatherAudio(sound),phases=phaseSound(sound)
   const {play,bed}=sound
   return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void)=>{
     const p=nav.player,n=trip.planet,s=trip.state,a=s.sea,d=a.hydro,id=a.pilot
@@ -54,6 +55,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     const drowned=water>p.y+.08
     orbit=p.y>=(orbit?1465:1500)
     sound.begin(n,eye,m[0],m[2],under?.81+depth/110:cab?.62:tunnel?.49:0)
+    phases(w.fluids(),p,dt,foot&&nav.grounded,!under&&height>.8&&water===.6&&water-ground<4&&water-ground>-.3)
     shower(w.air(),eye,under||cab||tunnel||Number.isFinite(w.caves.roof(eye.x,eye.y,eye.z))||w.baseworks.dry(eye.x,eye.y,eye.z))
     if(!s.sky.follow&&p.y>930)bed('cathedral','environment',s.sky.level?.19:.46,s.sky.level?.79:1,trip.ark.entry,3500)
     if(trip.ark.here()){
