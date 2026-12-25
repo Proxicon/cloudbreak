@@ -580,12 +580,12 @@ export class Game {
     if(this.s.tick>=(a.nextCut??0)){
       a.nextCut=this.s.tick+3
       const result=w.excavate(pose)
-      if(result==='cut')a.lastCut=this.s.tick
+      if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike}
       a.contact=result
     }
     const ready=a.contact!==undefined
     const blocked=a.contact&&a.contact!=='cut'?a.contact:undefined
-    this.cutters.push({...pose,id:t.id,planet:t.planet,ready,contact:a.contact==='cut',blocked})
+    this.cutters.push({...pose,id:t.id,planet:t.planet,ready,contact:a.contact==='cut',strike:a.contact==='cut'?a.strike:undefined,blocked})
     if(blocked)return 0
     const ahead=w.terrain.height(t.x+pose.dx*pose.reach,t.z+pose.dz*pose.reach)
     if(ahead>t.y-pose.below||this.s.tick-a.lastCut<8||w.passage(t.x,t.y,t.z))return ready?pose.speed:0

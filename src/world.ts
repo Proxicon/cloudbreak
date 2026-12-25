@@ -379,13 +379,35 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     return null
   }
-  function rebuild(touched:Set<string>,impact?:THREE.Vector3,radius=0){
+  function rebuild(touched:Set<string>,impact?:THREE.Vector3,radius=0,openings?:Set<string>){
     if(!touched.size)return;
-    field.invalidate(touched,impact,radius)
+    field.invalidate(touched,impact,radius,openings)
     lavaRevision++
     for(const id of touched){
       const [x,z]=id.split(',').map(Number)
       trees.invalidate(x*128,z*128)
+    }
+    if(openings){
+      // A cave append changes only the index mask. Keep the installed
+      // terrain buffers, vegetation and outstanding terrain worker jobs.
+      for(const id of touched){
+        const c=chunks.get(id),target=want.get(id)
+        if(target)target.step=4
+        if(!c||c.step!==4)continue
+        const index=c.mesh.geometry.index!
+        caves.cut(c.cx,c.cz,c.step,index.array as Uint32Array|Uint16Array)
+        index.needsUpdate=true
+        for(const obj of c.group.children){
+          if(!(obj instanceof THREE.InstancedMesh)||!obj.userData.positions)continue
+          obj.userData.positions.forEach((p:{x:number,z:number,visible:boolean},i:number)=>{
+            if(!p.visible||!bare.opened(p.x,p.z))return
+            p.visible=false
+            obj.setMatrixAt(i,dummy.matrix.makeScale(0,0,0))
+            obj.instanceMatrix.needsUpdate=true
+          })
+        }
+      }
+      return
     }
     // Keep local cuts synchronous. For impacts several tiles away, use the
     // family redraw queue. Collision and water see the edit immediately.
@@ -433,7 +455,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
    }
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
-   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying)
+   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying,Number.isFinite(bare.roof(eye.x,eye.y,eye.z)))
   }
   function bend(p:THREE.Vector3,strength:number){
    for(const c of chunks.values()){
@@ -526,13 +548,14 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       if(reason||!rows.length)return reason
       edits++
       lavaRevision++
-      rebuild(bare.receive(rows,profiles),undefined,-1)
+      const openings=new Set<string>()
+      rebuild(bare.receive(rows,profiles,openings),undefined,-1,openings)
       return 'cut'
     },
     extendCaves(rows:VoidCell[],profiles:import("./cutter").Grade[]=[]){
       lavaRevision++
-      const chunks=bare.receive(rows,profiles)
-      rebuild(chunks,undefined,-1)
+      const openings=new Set<string>()
+      rebuild(bare.receive(rows,profiles,openings),undefined,-1,openings)
     },
     pause(value:boolean){paused=value;},refreshShadows:original.refreshShadows,
     dispose(){shower.dispose();field.dispose();lava.dispose();ice.dispose();motion.dispose();wilds.dispose();distant.dispose();trees.dispose();worker.terminate();for(const k of [...chunks.keys()])drop(k);original.dispose();scene.remove(ground,river,horizon,...birds);flow.dispose();for(const a of [waterNormal,horizonGeometry,terrainMat,trunkGeo,leafGeo,rockGeo,trunkMat,leafMat,rockMat,waterMat,...birdGeo,birdMat,crownMat,crownGeo,ivyGeo,vineMat])a.dispose();}

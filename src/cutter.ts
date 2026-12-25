@@ -50,12 +50,26 @@ export function cutterPose(kind:string,p:Point,yaw:number,pitch:number){
   const reach=width+7
   return {kind,x:p.x,y:p.y,z:p.z,dx:-Math.sin(yaw),dz:-Math.cos(yaw),width,below,above,speed,reach,slope}
 }
-export type Pose=ReturnType<typeof cutterPose>
+export type Pose=ReturnType<typeof cutterPose>&{strike?:[number,number,number]}
 export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps:Map<number,Grade>){
   const rows:VoidCell[]=[],profiles:Grade[]=[]
   let reason=''
   const {dx,dz,width,below,above,reach,slope}=p
   const gx=slope*dx,gz=slope*dz,span=Math.ceil((reach+width)/4)+1
+  // Terrain consists of two linear triangles per column. Adjacent columns
+  // share corners, and an interior sample can never exceed their maximum.
+  const heights=new Map<number,number>()
+  function corner(i:number,k:number){
+    const id=i*160001+k
+    let h=heights.get(id)
+    if(h===undefined){
+      h=land.height(i*4,k*4)
+      heights.set(id,h)
+    }
+    return h
+  }
+  let nearest=Infinity
+  p.strike=undefined
   const ix=Math.floor(p.x/4),iz=Math.floor(p.z/4)
   // When a channel is still filling, following the hull vertically would
   // cut another five metres on every pass. Use the existing channel bed.
@@ -66,7 +80,7 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
       if(g&&!cells.has(id-1)){datum=Math.max(datum,g[3]);break}
     }
   }
-  for(let i=ix-span;i<=ix+span;i++)for(let k=iz-span;k<=iz+span;k++){
+  footprint:for(let i=ix-span;i<=ix+span;i++)for(let k=iz-span;k<=iz+span;k++){
     const x=i*4+2,z=k*4+2,u=x-p.x,v=z-p.z,d=u*dx+v*dz
     if(d< -width-2||d>reach+2||Math.abs(u*dz-v*dx)>width+2)continue
     let floor=datum+slope*d,existing:Grade|undefined
@@ -91,20 +105,31 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
       }
     }
     const low=existing?.[1]??Math.floor((floor-2*(Math.abs(gx)+Math.abs(gz)))/4),top=p.kind==='Anchor'?Infinity:floor+above+below
-    const high=Math.max(land.height(x,z),land.height(x-2,z-2),land.height(x+2,z-2),land.height(x-2,z+2),land.height(x+2,z+2))
+    // Most of a moving Kestrel's footprint is already empty.
+    const first=cellId(i,low,k)
+    let start=low
+    while(start*4<top&&cells.has(first+start-low))start++
+    if(start*4>=top)continue
+    const high=Math.max(corner(i,k),corner(i+1,k),corner(i,k+1),corner(i+1,k+1))
     if(high<=floor-2*(Math.abs(gx)+Math.abs(gz)))continue
     const last=Math.ceil(Math.min(high,top)/4)-1
     // Keep an existing floor on re-entry. Never backfill an old chamber.
-    if(cells.has(cellId(i,low+1,k))&&!cells.has(cellId(i,low,k))&&d<width+2)continue
-    for(let j=low;j<=last;j++){
-      if(cells.has(cellId(i,j,k)))continue
-      if(j*4<land.raw(x,z)-2112||Math.max(Math.abs(i),Math.abs(j),Math.abs(k))>=80000){reason='World limit';break}
-      if([[0,0],[-2,-2],[2,-2],[-2,2],[2,2]].some(([a,b])=>land.protected(x+a,z+b))){reason='Protected terrain';break}
+    if(start>last||start===low&&cells.has(first+1)&&d<width+2)continue
+    if(start*4<land.raw(x,z)-2112||Math.max(Math.abs(i),Math.abs(start),Math.abs(last),Math.abs(k))>=80000){reason='World limit';break footprint}
+    if([[0,0],[-2,-2],[2,-2],[-2,2],[2,2]].some(([a,b])=>land.protected(x+a,z+b))){reason='Protected terrain';break footprint}
+    for(let j=start;j<=last;j++){
+      if(j>start&&cells.has(first+j-low))continue
+      // Anchor the fracture to newly removed rock near the cutting axis.
+      const target=floor+below+(p.kind==='Pilot'?1.23:above*.38)
+      const y=Math.min(high-.05,Math.max(j*4+.1,Math.min(j*4+3.9,target)))
+      const distance=(d-reach)**2+(u*dz-v*dx)**2+(target-y)**2
+      if(distance<nearest){nearest=distance;p.strike=[x,y,z]}
       if(j===low&&!cells.has(cellId(i,j-1,k)))profiles.push([i,j,k,floor,gx,gz])
       rows.push([i,j,k,-10000])
       if(rows.length>sweepBudget){reason='Section too large · Try a shallower cut';break}
     }
-    if(reason)return {rows:[],profiles:[],reason}
+    if(reason)break footprint
   }
+  if(reason){p.strike=undefined;return {rows:[],profiles:[],reason}}
   return {rows,profiles,reason}
 }

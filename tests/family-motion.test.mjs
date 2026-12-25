@@ -1,4 +1,5 @@
 import {test} from 'node:test'
+import {extendOwners} from '../server/pressure-pool.mjs'
 import assert from 'node:assert/strict'
 import {motionClock,recordPose,samplePose} from '../src/crew-motion.js'
 import {applyCaveDelta,caveDelta} from '../server/cave-runs.mjs'
@@ -143,4 +144,25 @@ test('a stalled worker keeps a bounded queue including last edits, cave addition
   assert.equal(done.completed+done.coalesced,82000)
   assert(land.flow.wet.size>0)
   assert(land.p.caves.at(-1)[3]>-10000)
+})
+
+test('a wide cut stays on its pressure worker even when its leading edge arrives first',()=>{
+  const rows=[]
+  for(let i=-12;i<=0;i++)for(let z=-11;z<=0;z++)for(let y=0;y<6;y++)rows.push([i,y,z,-10000])
+  for(const batch of [rows,rows.slice().reverse()]){
+    const owners=new Map([[1,2]])
+    assert.equal(extendOwners(owners,batch,0),true)
+    assert.equal(owners.size,157)
+    assert.deepEqual(new Set(owners.values()),new Set([2]))
+  }
+  assert.equal(extendOwners(new Map([[1,2],[-12,1]]),rows,0),false,'joining two real basins still repartitions')
+})
+
+test('steady Kestrel cutting bridges late poses but stops at the uncut wall',()=>{
+  let m
+  for(let i=0;i<5;i++)m=recordPose(m,{x:0,y:31,z:-.7*i,air:true,kind:'Kestrel'},null,i,true)
+  samplePose(m,365,.016,{solid:()=>false})
+  assert.ok(m.pos.z< -5&&m.pos.z> -6)
+  samplePose(m,365,.016,{solid:(x,y,z)=>z< -4.2})
+  assert.ok(m.pos.z>=-4.2)
 })

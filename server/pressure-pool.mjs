@@ -31,6 +31,32 @@ function partition(rows,n){
   return owners
 }
 
+// Resolve the entire incoming footprint before choosing a solver. Leading
+// rows often arrive first when travelling north or west. Assigning those
+// rows to lane zero prematurely forced a full rebuild on the next row.
+export function extendOwners(owners,rows,offset){
+  const fresh=new Set()
+  for(let i=offset;i<rows.length;i++){
+    const k=column(rows[i])
+    if(!owners.has(k))fresh.add(k)
+  }
+  for(const start of fresh){
+    const keys=[start]
+    fresh.delete(start)
+    let owner
+    for(const key of keys)for(const d of offsets){
+      const k=key+d
+      if(fresh.delete(k)){keys.push(k);continue}
+      const near=owners.get(k)
+      if(near===undefined)continue
+      if(owner!==undefined&&owner!==near)return false
+      owner=near
+    }
+    for(const k of keys)owners.set(k,owner??0)
+  }
+  return true
+}
+
 export function pressurePool(initial,n){
   const lanes=Array.from({length:n},()=>{
     const worker=new Worker(new URL('./hydrology.mjs',import.meta.url),{workerData:{pressure:true}})
@@ -39,21 +65,7 @@ export function pressurePool(initial,n){
   })
   let owners,offset=0
   function distribute(rows){
-    let reset=!owners
-    // A new cut can join two formerly independent basins. Repartition
-    // from the last published heads before running any more exchanges.
-    for(let i=offset;!reset&&i<rows.length;i++){
-      const k=column(rows[i])
-      if(owners.has(k))continue
-      let owner
-      for(const d of offsets){
-        const near=owners.get(k+d)
-        if(near===undefined)continue
-        if(owner!==undefined&&owner!==near){reset=true;break}
-        owner=near
-      }
-      owners.set(k,owner??0)
-    }
+    const reset=!owners||!extendOwners(owners,rows,offset)
     if(reset){
       owners=partition(rows,n)
       offset=0

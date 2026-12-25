@@ -220,7 +220,14 @@ export async function run(dir,port,origin,options={}){
     if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)
     ws.fleet(f,reset)
     if(reset||ws.rev!==p.revision){
-      const {flood,caves=[],ramps=[],streams,...map}=p
+      const {flood,caves=[],ramps=[],streams,...full}=p
+      // Skip unrelated map and building work only if every revision since
+      // this socket's last delivery was an append. Mixed changes stay atomic.
+      const delta=!reset&&ws.caves<caves.length&&ws.edits===p.changes.length&&
+        p.revision-ws.rev===land.appended-ws.appended
+      const map=delta?{seed:p.seed,revision:p.revision}:full
+      if(delta)f.caveOnly=true
+      ws.appended=land.appended
       const gradeOffset=reset?0:ws.grades||0
       if(ramps.length>gradeOffset)map.ramps=ramps.slice(gradeOffset)
       ws.grades=ramps.length
@@ -231,7 +238,7 @@ export async function run(dir,port,origin,options={}){
       }
       ws.edits=p.changes.length
       f.offset=offset
-      if(caves.length-offset>1024){
+      if(caves.length-offset>(delta?12:1024)){
         const runs=packCaves(caves,offset)
         const columns=runs.length>5000&&caveColumns(runs)
         if(columns)f.caveColumns=columns
@@ -240,7 +247,8 @@ export async function run(dir,port,origin,options={}){
       ws.caves=caves.length
       f.map=map
       ws.planet=p.id;ws.rev=p.revision
-    }else if(f.tick-ws.hydroTick>=40){
+    }
+    if((!f.map||f.caveOnly)&&f.tick-ws.hydroTick>=40){
       ws.hydroTick=f.tick
       f.hydro=p.hydro
       if(p.ice.floes.length)f.ice=p.ice

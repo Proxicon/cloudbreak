@@ -19,6 +19,7 @@ export function planet(id,seed){
   return {id,seed,changes:[],buildings:[],ice:freshIce(),revision:0,hydro:id===0?newSea().hydro:undefined}
 }
 export class Land {
+  appended=0
   constructor(record){
     this.p=record
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
@@ -132,6 +133,7 @@ export class Land {
       this.graph?.append(c)
     }
     this.p.revision++
+    this.appended++
   }
   floor(x,z){return Math.max(this.terrain.height(x,z),iceTop(this.terrain,this.p.ice,x,z))}
   water(x,z){

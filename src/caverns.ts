@@ -101,6 +101,12 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const first=columns.get(k)?.values().next().value
       if(first!==undefined)dirty.add(section(x,first,z))
       for(const [a,b,d] of directions)dirty.add(section(x+a,y+b,z+d))
+      // A grade may cross the top edge and affect neighbouring walls there.
+      for(let h=y;h<=y+1;h++)if(ramps.has(cell(x,h,z))){
+        for(const [a,,d] of directions)dirty.add(section(x+a,h+1,z+d))
+        const owner=columns.get(k)?.values().next().value
+        if(owner!==undefined)dirty.add(section(x,owner,z))
+      }
       if(!warming)graph?.append(c)
     }
     if(!columns.has(k))columns.set(k,new Set())
@@ -110,8 +116,12 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   // The two terrain triangles can span several vertical cells on a cliff.
   // Split the original surface at the actual floor and ceiling of every
   // opening. The cell centre alone can hide a tunnel or leave sky cracks.
+  function vertex(i:number,j:number){
+    const data=get()
+    return data.vertex?data.vertex(i,j):data.height(i*4,j*4)
+  }
   function corners(x:number,z:number){
-    const at=(i:number,j:number)=>new T.Vector3(i*4,get().height(i*4,j*4),j*4)
+    const at=(i:number,j:number)=>new T.Vector3(i*4,vertex(i,j),j*4)
     return [at(x,z),at(x,z+1),at(x+1,z),at(x+1,z+1)]
   }
   function bands(x:number,z:number,col:Set<number>){
@@ -272,6 +282,13 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       for(const id of sections.keys())pending.add(id)
     }else for(const id of sections.keys())rebuildSection(id)
   }
+  // Match solidAt across the two vertical bands a sloped floor can occupy.
+  function grade(id:number){
+    if(!ramps.size)return
+    const g=ramps.get(id)
+    if(g&&!cells.has(id-1))return g
+    if(cells.has(id-1)&&!cells.has(id-2))return ramps.get(id-1)
+  }
   function rebuildSection(id:number){
     pending.delete(id)
     const chunk=sections.get(id)
@@ -281,7 +298,11 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const profiles=new Map<string,ReturnType<typeof bands>>()
     for(const [x,y,z] of list){
       const k=key(x,z),col=columns.get(k)!
-      if(y!==col.values().next().value&&directions.every(([a,b,d])=>cells.has(cell(x+a,y+b,z+d))))continue
+      const base=grade(cell(x,y,z))
+      if(!base&&y!==col.values().next().value&&directions.every(([a,b,d])=>{
+        const other=cell(x+a,y+b,z+d)
+        return cells.has(other)&&(b!==0||!grade(other))
+      }))continue
       let surface=profiles.get(k)
       if(!surface){surface=bands(x,z,col);profiles.set(k,surface)}
       const {cuts,min,max,triangles}=surface
@@ -292,27 +313,48 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
           const ceiling=cut*4
           if(ceiling>floor&&floor<max&&ceiling>=min)
             for(const tri of triangles)emit(points,clip(clip(tri,p=>p.y-floor),p=>ceiling-p.y))
+          // The surface mask removes the entire terrain quad. Restore the
+          // skin below a ramp too, including the part above the grid line.
+          if(cut!==Infinity){
+            const g=grade(cell(x,cut,z))
+            if(g)for(const tri of triangles){
+              const band=clip(clip(tri,p=>p.y-ceiling),p=>ceiling+4-p.y)
+              emit(points,clip(band,p=>rampSurface(g,cut,p.x,p.z)-p.y))
+            }
+          }
           floor=ceiling+4
         }
       }
       if(y*4>=max)continue
       for(const [a,b,d] of directions){
-        if(cells.has(cell(x+a,y+b,z+d)))continue
+        const other=cell(x+a,y+b,z+d),open=cells.has(other)
         if(b){
+          if(open)continue
           const h=(y+(b>0?1:0))*4
           if(h>=max)continue
           for(const tri of triangles){
             const g=b<0?ramps.get(cell(x,y,z)):undefined
             const height=(p:T.Vector3)=>g?rampSurface(g,y,p.x,p.z):h
-            const piece=clip(tri,p=>p.y-height(p)).map(p=>new T.Vector3(p.x,height(p),p.z))
+            let piece=clip(tri,p=>p.y-height(p)).map(p=>new T.Vector3(p.x,height(p),p.z))
+            if(b>0&&base)piece=clip(piece,p=>p.y-rampSurface(base,y,p.x,p.z))
+            if(g&&!cells.has(cell(x,y+1,z)))piece=clip(piece,p=>(y+1)*4-p.y)
             emit(points,b>0?piece.reverse():piece)
           }
         }else{
-          // On a shared grid edge the terrain is linear, so the clipped
-          // wall meets both neighbouring triangles at the same vertices.
-          const face=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>
-            new T.Vector3(x*4+2+2*a+2*d*u,y*4+2+2*v,z*4+2+2*d-2*a*u))
-          emit(points,clip(face,p=>get().height(p.x,p.z)-p.y))
+          // Emit only the part of this edge where our side is air and
+          // the opposite side is rock. Different grades can cross mid-edge.
+          const neighbour=open?grade(other):undefined
+          if(open&&!neighbour)continue
+          const edge=(u:number,v:number)=>new T.Vector3(x*4+2+2*a+2*d*u,y*4+2+2*v,z*4+2+2*d-2*a*u)
+          const left=edge(-1,-1),right=edge(1,-1)
+          let face=[left,right,edge(1,1),edge(-1,1)]
+          if(min<(y+1)*4){
+            const l=vertex(left.x/4,left.z/4),r=vertex(right.x/4,right.z/4)
+            face=clip(face,p=>l+(r-l)*((p.x-left.x)*d-(p.z-left.z)*a)/4-p.y)
+          }
+          if(base)face=clip(face,p=>p.y-rampSurface(base,y,p.x,p.z))
+          if(neighbour)face=clip(face,p=>rampSurface(neighbour,y,p.x,p.z)-p.y)
+          emit(points,face)
         }
       }
     }
@@ -324,8 +366,16 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     // Bake overburden into vertex colour, shared across section edges.
     // Sun shadows may end inside a cavern. Rock cover still blocks daylight.
     const shades=new Float32Array(points.length),heights=new Map<number,number>()
+    // Vertices are duplicated for flat normals. Sample strata once per
+    // distinct vertex, before applying the face-specific moss tint.
+    const colours=new Map<number,Map<number,number>>()
     for(let i=0;i<points.length;i+=3){
       const x=points[i],z=points[i+2],k=x*640001+z
+      let column=colours.get(k)
+      if(!column)colours.set(k,column=new Map())
+      const prior=column.get(points[i+1])
+      if(prior!==undefined){shades.copyWithin(i,prior,prior+3);continue}
+      column.set(points[i+1],i)
       const bed=heights.get(k)??get().height(x,z)
       heights.set(k,bed)
       const depth=Math.max(0,bed-points[i+1])
@@ -381,7 +431,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   function solid(x:number,y:number,z:number){
     return y<=get().height(x,z)&&(!cells.size||solidAt(cells,ramps,x,y,z))
   }
-  function receive(rows:VoidCell[],profiles:Grade[]=[]){
+  function receive(rows:VoidCell[],profiles:Grade[]=[],openings?:Set<string>){
     for(const g of profiles)ramps.set(gradeKey(g),g)
     const touched=new Set<string>(),dirty=new Set<number>()
     const minima=new Map<number,number>()
@@ -392,11 +442,14 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const [x,y,z]=c,k=x*160001+z
       let min=minima.get(k)
       if(min===undefined){
-        min=columns.get(key(x,z))!.size===1?-Infinity:Math.min(...corners(x,z).map(p=>p.y))
+        min=Math.min(vertex(x,z),vertex(x+1,z),vertex(x,z+1),vertex(x+1,z+1))
+        const edge=x%32===0||z%32===0||(x+1)%32===0||(z+1)%32===0
+        if(edge&&columns.get(key(x,z))!.size===1)min=-Infinity
         minima.set(k,min)
       }
       if(min<=(y+1)*4){
         mark(x,z,touched)
+        openings?.add(key(x,z))
         minima.set(k,Infinity)
       }
     }
@@ -448,7 +501,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       return limit
     },
     detailed:(cx:number,cz:number)=>tiles.has(key(cx,cz)),
-    opened:(x:number,z:number)=>cells.size>0&&cells.has(cell(grid(x),grid(get().height(x,z)-.001),grid(z))),
+    opened:(x:number,z:number)=>cells.size>0&&columns.has(key(grid(x),grid(z)))&&
+      !solidAt(cells,ramps,x,get().height(x,z)-.001,z),
     cut(cx:number,cz:number,step:number,indices:Uint32Array|Uint16Array){
       if(step!==4||!tiles.has(key(cx,cz)))return
       for(let j=0;j<32;j++)for(let i=0;i<32;i++){

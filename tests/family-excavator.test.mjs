@@ -26,7 +26,13 @@ test('held cutter walks a level tunnel, a descent and a climb through a real sav
     input(i<70?-.24:i<160?-.7:i<230?.72:0)
     const z=pilot.z
     game.step()
-    if(i===0)assert.ok(land.cells.size>0,'the first step must cut')
+    if(i===0){
+      assert.ok(land.cells.size>0,'the first step must cut')
+      const {contact,strike}=game.cutters[0]
+      assert.ok(contact&&strike.every(Number.isFinite))
+      assert.ok(land.p.caves.some(c=>strike.every((v,j)=>Math.floor(v/4)===c[j])),
+        'impact anchored to a freshly removed cell')
+    }
     if(i>3)assert.ok(z-pilot.z>.24,'stopped at step '+i)
     if(i>6)samples.push([pilot.x,pilot.y,pilot.z,land.passage(pilot.x,pilot.y,pilot.z)?.bottom])
   }

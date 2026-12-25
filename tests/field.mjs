@@ -14,6 +14,37 @@ registerHooks({
 })
 const {TerrainData,track}=await import('../src/terrain-data.ts')
 const {caverns,distantFlood}=await import('../src/caverns.ts')
+// Probe the rendered shell, not just the collision model. Two neighbouring
+// open cells can still need a rock face where their floor heights differ.
+for(const streamed of [false,true]){
+  const scene=new T.Scene(),heights={height:()=>12,seed:1}
+  const cave=caverns(scene,()=>heights,()=>-10000,()=>[],streamed)
+  function load(rows,grades){
+    if(!streamed)cave.restore(rows,grades)
+    else{
+      cave.restore([])
+      cave.receive(rows,grades)
+      for(let i=0;i<6;i++)cave.stream(0,0)
+    }
+  }
+  function ray(x,y,z,dx,dy){
+    const r=new T.Raycaster(new T.Vector3(x,y,z),new T.Vector3(dx,dy,0))
+    return r.intersectObjects(scene.children.filter(o=>o.visible))[0]?.distance
+  }
+  load([[-1,0,0,-10000],[0,0,0,-10000],[-1,1,0,-10000],[0,1,0,-10000]],
+    [[-1,0,0,1,0,.25],[0,0,0,4.3,0,-.25]])
+  assert.equal(ray(-1,2,1,1,0),1,'step wall at a negative section edge')
+  assert.equal(ray(-1,4.25,1,1,0),1,'grade reaches the band above')
+  assert.equal(ray(-1,4.25,3,1,0),5,'upper part of the grade is still passable')
+  heights.height=x=>1+x/2
+  load([[0,0,0,-10000]],[[0,0,0,2,0,0]])
+  const mask=new Uint32Array(6*1152).fill(1)
+  cave.cut(0,0,4,mask)
+  assert.equal(mask[0],0)
+  assert.equal(ray(1,6,1,0,-1),4.5,'original slope joins the mouth below the floor')
+  assert.equal(ray(3,6,1,0,-1),4,'excavated slope meets its floor')
+}
+console.log('closed ramp walls and terrain lips in solo and streamed geometry')
 const {habitat}=await import('../src/habitat.ts')
 const {hullContact}=await import('../src/launch.ts')
 const land=new TerrainData(2841,new Float32Array(289*265))

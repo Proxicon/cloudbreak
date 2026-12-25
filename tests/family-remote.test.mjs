@@ -165,3 +165,25 @@ test('descent interleaves small nearby patches with atomic cave updates and clea
     assert.deepEqual(end.waterHeads,[4])
   }
 })
+
+test('a held cut transmits changed poses without losing cargo or deleted fields',()=>{
+  const send=fleetLink(),ship={id:'K',epoch:1,x:555,items:[],task:{tick:345}}
+  function packet(reset=false){
+    const f={planet:0,cutters:[{id:'K'}],fleet:[ship]}
+    send(f,reset)
+    return JSON.parse(JSON.stringify(f))
+  }
+  const initial=packet()
+  ship.x++;ship.items.push('ore')
+  const delta=packet()
+  assert.deepEqual(delta.fleetPatches,[0,'K',{x:556,items:['ore']}])
+  assert(!receiveFleet(delta,{planet:0,fleet:[{id:'other'}]}))
+  assert(receiveFleet(delta,initial))
+  assert.deepEqual(initial.fleet[0].items,[])
+  assert.deepEqual(delta.fleet,[ship])
+  ship.epoch++;delete ship.task
+  const removed=packet()
+  assert(receiveFleet(removed,delta))
+  assert.deepEqual(removed.fleet,[ship])
+  assert.deepEqual(packet(true).fleet,[ship])
+})

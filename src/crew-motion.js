@@ -30,7 +30,7 @@ export function motionClock(){
   }
 }
 
-export function recordPose(old,q,seat,tick){
+export function recordPose(old,q,seat,tick,cutting=false){
   const at=tick*step,pos=new Vector3(q.x,q.y,q.z)
   const vehicle=seat||q,ship=vehicle.kind==='Kestrel',rail=vehicle.kind==='Rail'
   const sample={at,pos,yaw:q.yaw||0,pitch:q.pitch||0}
@@ -58,10 +58,12 @@ export function recordPose(old,q,seat,tick){
   old.bridge=ship?0:rail&&vehicle.route?.speed>0?100:50
   if(ship&&vehicle.air&&!vehicle.task&&!vehicle.docked&&speed>0&&speed<=650){
     const prev=path.at(-3)
-    const steady=vehicle.cruise&&prev&&['x','y','z'].every(k=>
+    const steady=(vehicle.cruise||cutting)&&prev&&['x','y','z'].every(k=>
       Math.abs((pos[k]-before.pos[k])/(at-before.at)-
         (before.pos[k]-prev.pos[k])/(before.at-prev.at))<.002)
-    old.bridge=steady?Math.min(380,80000/speed):Math.min(100,12000/speed)
+    // Limit extrapolation at a cutting face to less than one grid cell.
+    if(steady&&cutting)old.bridge=Math.min(180,3000/speed)
+    else old.bridge=steady?Math.min(380,80000/speed):Math.min(100,12000/speed)
   }
   return old
 }

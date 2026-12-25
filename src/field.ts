@@ -130,7 +130,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
  leaf.userData.surface=26
  const stats=scene.userData.fieldStats={tiles:0,stems:0,blades:0,rocks:0,flowers:0}
  const wash:{id:number,x:number,z:number,power:number}[]=[]
- let clock=0,refresh=0
+ let clock=0,refresh=0,cover=0
  function pool(kind:Kind){
   let mesh=pools.get(kind)
   if(!mesh){
@@ -233,7 +233,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   const bounds=new T.Sphere(new T.Vector3(x,(top+bottom)/2,z),Math.hypot(9,(top-bottom)/2))
   return {stems,a,b,x,z,bounds}
  }
- function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[],frustum?:T.Frustum,flying=false){
+ function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[],frustum?:T.Frustum,flying=false,roof=false){
   // A narrow shaft should not remove the visible meadow at its rim.
   const ground=eye.y>700?0:data.height(eye.x,eye.z)
   const altitude=eye.y-ground>47&&eye.y<400?eye.y-Math.max(ground,
@@ -242,7 +242,12 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   // Keep a wide skirt while climbing. Lighter profiles thin individual
   // tufts before shortening the view, preserving the far hillside.
   const high=smooth(14,85,altitude)
-  const radius=((low?110:148)+(flying?94:high*45))*(1-smooth(148,398,altitude))
+  // Do not maintain a flight-sized meadow above a tunnel roof. Ease the
+  // distant fringe back in as the opening approaches. Near roots and
+  // their interaction history stay active at the mouth and in shafts.
+  cover=T.MathUtils.damp(cover,roof?smooth(3,22,-altitude):0,5,dt)
+  const openRange=(low?110:148)+(flying?94:high*45)
+  const radius=T.MathUtils.lerp(openRange,86,cover)*(1-smooth(148,398,altitude))
   const walkers:Actor[]=[]
   people.forEach(p=>{
    const above=p.y-data.height(p.x,p.z)
@@ -325,8 +330,15 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    mesh.castShadow=!low&&!light&&mesh.count<64
   }
  }
- function reset(){tiles.clear();wake.reset();wash.length=0}
- return {draw,wash,reset,invalidate(touched:Set<string>,impact?:T.Vector3,radius=0){
+ function reset(){tiles.clear();wake.reset();wash.length=0;cover=0}
+ return {draw,wash,reset,invalidate(touched:Set<string>,impact?:T.Vector3,radius=0,openings?:Set<string>){
+   if(openings){
+    for(const column of openings){
+     const [i,j]=column.split(',').map(Number)
+     tiles.delete(key(i>>1,j>>1))
+    }
+    return
+   }
    for(const [k,{x,z}] of tiles){
     if(impact&&radius>0&&(x-impact.x)**2+(z-impact.z)**2>(radius+12)**2)continue
     for(const a of [-6,6])for(const b of [-6,6])
