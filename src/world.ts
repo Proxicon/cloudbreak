@@ -326,13 +326,13 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   type Deck={overHull:(x:number,z:number)=>boolean,root:THREE.Object3D,deck:number}
   let decks:Deck[]=[]
   const branches:{x:number,y:number,z:number,r:number}[]=[]
-  const shower=squall(scene,(x,z)=>{
+  const shower=squall(scene,(x,z,canopy=true)=>{
     let y=Math.max(data.height(x,z),water(x,z),ice.top(x,z),baseworks.floor(x,z,Infinity))
     for(const d of decks)if(d.overHull(x,z))y=Math.max(y,d.root.position.y+d.deck)
-    for(const b of branches)if((x-b.x)**2+(z-b.z)**2<b.r*b.r)y=Math.max(y,b.y)
+    if(canopy)for(const b of branches)if((x-b.x)**2+(z-b.z)**2<b.r*b.r)y=Math.max(y,b.y)
     return y
   },
-    (x,y,z)=>y<water(x,z)||Number.isFinite(caves.roof(x,y,z))||baseworks.dry(x,y,z))
+    (x,y,z)=>y<water(x,z)||Number.isFinite(caves.roof(x,y,z))||baseworks.dry(x,y,z),modern)
   const skyModel=climate(scene)
   const birdGeo=swallowFlight(),birdMat=new THREE.MeshBasicMaterial({color:'#293f4d',side:THREE.DoubleSide});const birds=Array.from({length:12},()=>{const b=new THREE.Mesh(birdGeo[0],birdMat);scene.add(b);return b;});let time=0,windTime=0;
   let baseFog=.0012,weatherTime=0

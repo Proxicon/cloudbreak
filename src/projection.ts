@@ -73,27 +73,32 @@ export function compatibilityFlight(scene:T.Scene){
     const [radius,scale,limit]=params
     const fade=T.MathUtils.smoothstep(eye.y,55,260)
     scene.traverseVisible(o=>{
-      if(!(o instanceof T.Mesh||o instanceof T.Line||o instanceof T.Sprite)||o.renderOrder<0)return
-      const mat=Array.isArray(o.material)?o.material[0]:o.material
-      if(mat?.userData.surface===17){
-        // Keep the globe on the same camera rays as the native crossfade.
-        // Otherwise the local hills cut holes through its translucent face.
-        if(mat.opacity<1){
-          move.makeScale(.22,.22,.22)
-          move.setPosition(.78*eye.x,.78*eye.y,.78*eye.z)
-          o.matrixWorld.premultiply(move)
-        }
-        return
-      }
-      if([1,2,13,16].includes(mat?.userData.surface))return
-      if(o instanceof T.InstancedMesh){
-        if(!o.boundingSphere)o.computeBoundingSphere()
-        center.copy(o.boundingSphere!.center)
+      if(o.userData.strikeOrigin){
+        // Keep the bolt and its lights registered to the same ground point.
+        center.copy(o.userData.strikeOrigin)
       }else{
-        if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere()
-        center.copy(o.geometry.boundingSphere!.center)
+        if(!(o instanceof T.Mesh||o instanceof T.Line||o instanceof T.Sprite)||o.renderOrder<0)return
+        const mat=Array.isArray(o.material)?o.material[0]:o.material
+        if(mat?.userData.surface===17){
+          // Keep the globe on the same camera rays as the native crossfade.
+          // Otherwise the local hills cut holes through its translucent face.
+          if(mat.opacity<1){
+            move.makeScale(.22,.22,.22)
+            move.setPosition(.78*eye.x,.78*eye.y,.78*eye.z)
+            o.matrixWorld.premultiply(move)
+          }
+          return
+        }
+        if([1,2,13,16].includes(mat?.userData.surface))return
+        if(o instanceof T.InstancedMesh){
+          if(!o.boundingSphere)o.computeBoundingSphere()
+          center.copy(o.boundingSphere!.center)
+        }else{
+          if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere()
+          center.copy(o.geometry.boundingSphere!.center)
+        }
+        center.applyMatrix4(o.matrixWorld)
       }
-      center.applyMatrix4(o.matrixWorld)
       if(center.y>500||!Number.isFinite(center.y))return
       const dx=center.x-eye.x,dz=center.z-eye.z,r=Math.max(.001,Math.hypot(dx,dz))
       const a=Math.min(limit,r/radius),k=(radius+center.y)*Math.sin(a)*scale/r
