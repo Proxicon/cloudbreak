@@ -5,6 +5,7 @@ struct Frame {
   beam:vec4f, axis:vec4f, atmosphere:vec4f, cloudTint:vec4f,
   cells:array<vec4f,4>, scales:vec4f, weather:vec4f,
   helmet:vec4f, suit:vec4f, paint:vec4f, deck:vec4f, chart:vec4f,
+  strikeFoot:vec4f, strikeChannel:vec4f, cloudPulse:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -285,6 +286,14 @@ fn localSky(point:vec2f)->vec4f{
   let uv=(point-f.chart.xy)*f.chart.z+.5;
   return textureSampleLevel(weatherMap,swellSampler,clamp(uv,vec2f(.008),vec2f(.992)),0.);
 }
+// Weather illumination has its own inputs, independent of the eight lamps.
+fn dischargeLight(p:vec3f,n:vec3f,source:vec4f,reach:f32)->f32{
+  let offset=source.xyz-p;
+  let d2=max(dot(offset,offset),1.);
+  let facing=max(0.,dot(n,offset)*inverseSqrt(d2));
+  let window=max(0.,1.-d2*d2/(reach*reach*reach*reach));
+  return source.w*facing*window*window/max(100.,d2);
+}
 fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   if(f.flags.z>0.){discard;}
   let origin=f.eye.xyz;
@@ -307,7 +316,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   let base=mix(vec3f(.20,.30,.48),vec3f(.16,.09,.24),dusk);
   let quality=smoothstep(6.,22.,f.cloudTint.w);
   let jitter=.5+.064*(hash(vec2f(pixel))-.5);
-  var alpha=0.;var lit=0.;var shadow=0.;
+  var alpha=0.;var lit=0.;var shadow=0.;var glow=0.;
   if(end>start){
     // Keep the footprint filter at shallow angles and integrate a fractional
     // final step. A hard change of sample count produces bands near the limb.
@@ -343,12 +352,16 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let skylight=mix(field.y*(.62+.64*detail)+glint*.24,.12+.72*h+.19*tuft,clamp(sheet+storm,0.,1.));
       lit+=opacity*skylight*(1.-storm*(1.-h)*.94);
       shadow+=opacity*storm;
+      if(f.cloudPulse.w>0.){
+        let delta=(pos-f.cloudPulse.xyz)/310.;
+        glow+=opacity/(1.+dot(delta,delta));
+      }
       alpha+=opacity;
     }
   }
   let rim=dusk*smoothstep(-.08,.1,f.sun.y)*(1.-smoothstep(.72,.99,alpha));
   var colour=mix(base,top,clamp(lit/max(alpha,.001)*(.94+edge*.55),0.,1.))*day*(1.-shadow*.6)
-    +vec3f(1.6,.43,.094)*rim*(.18+edge)+f.weather.z*.85;
+    +vec3f(1.6,.43,.094)*rim*(.18+edge)+f.weather.z*.85+vec3f(.49,.67,1.)*glow*f.cloudPulse.w;
   // Fine ice filaments on a separate, faster shear layer catch the last
   // sunlight above the lower deck. Composite in front when descending.
   let veilT=(f.deck.x+f.deck.y*2.12-origin.y)/dy;
@@ -415,7 +428,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   var rough=clamp(abs(v.mat.y),.04,1.);
   if(v.mat.y<0.){rough*=texel.g;}else{base*=texel.rgb;alpha*=texel.a;}
   if(kind==10.){alpha*=clamp(v.uv.z,0.,1.);}
-  if(kind==9.||kind==10.){return vec4f(base,alpha);}
+  if(kind==9.||kind==10.||kind==27.){return vec4f(base,alpha);}
   let metallic=v.mat.z;
   let sun=vec3f(1.,.91,.78)*day*2.24;
   var lit=shade(p,n);
@@ -846,6 +859,11 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       rgb=mix(base*vec3f(.123,.146,.185),rgb,sky);
     }
     if(kind==11.||kind==12.){rgb+=base*sun*.35*pow(max(0.,dot(-eye,l)),2.)*lit;}
+    if(f.strikeFoot.w>0.||f.strikeChannel.w>0.){
+      let foot=dischargeLight(p,n,f.strikeFoot,235.);
+      let channel=dischargeLight(p,n,f.strikeChannel,460.);
+      rgb+=base*(vec3f(1.,.88,.76)*foot+vec3f(.41,.61,1.)*channel);
+    }
     for(var i=0;i<8;i++){
       let lamp=f.lamps[i*2];if(lamp.w<=0.){break;}
       let delta=lamp.xyz-p;let d=length(delta);

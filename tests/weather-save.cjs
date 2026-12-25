@@ -77,7 +77,10 @@ base.search='?qa&renderer=webgl'
    await ready()
    const restored=await state()
    assert.deepEqual(restored.slice(0,3),after.slice(0,3))
-   assert.equal(restored[3],undefined)
+   // Older builds predate the weather clock. A downgrade to another
+   // weather-capable build must retain the exact saved storm time.
+   const hasClock=await page.evaluate(()=>typeof cloudbreakQA.weatherTime==='function')
+   assert.equal(restored[3],hasClock?after[3]:undefined)
    await page.click('#play')
    await page.waitForFunction(()=>cloudbreakQA.state().renderCount>1)
    console.log('Previous build continued the new checkpoint on the same origin')

@@ -28,6 +28,8 @@ Use isolated test pilots and record the Web Audio output at the compressor. Repe
 
 Walk from the Riverlands into shelter during a shower, then fly up through the cloud base. The rain loop follows local intensity in the environment mix, softens under cover and fades out above the deck. It retires when the shower ends. Each nearby lightning event can trigger one positional thunderclap after the sound travel time. Reduce flashes controls the light independently. Pausing, muting and travel use the existing mixer.
 
+The faint leader, forks, repeat flashes and cloud afterglow are intentionally silent parts of that one event. The original thunder and distant tail share the contact point and delay. A new visible strike can begin while the first sound is still travelling.
+
 The regional weather and diving update adds six locally generated and edited Stable Audio 3 Small SFX takes. The phase 7 bank now has 127 cues and 159 clips.
 
 | Cue | Bus | Listening check |

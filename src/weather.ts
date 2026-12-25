@@ -82,6 +82,8 @@ function cloudField(){
 }
 export function weather(scene:T.Scene,modern:boolean){
  const cover=uniform(1),map=cloudField(),wind=uniform(new T.Vector2()),samples=uniform(16),light=uniform(new T.Color()),shade=uniform(new T.Color())
+ const pulse=uniform(new T.Vector4(0,0,0,0))
+ scene.userData.cloudPulse=pulse.value
  const deck=uniform(new T.Vector4()),region=uniform(new T.Vector4()),update=weatherChart()
  const chart=new T.DataTexture(null,chartSize,chartSize)
  chart.minFilter=chart.magFilter=T.LinearFilter
@@ -89,13 +91,13 @@ export function weather(scene:T.Scene,modern:boolean){
  scene.userData.cloudField=map.image.data
  const opt={side:T.BackSide,transparent:true,depthWrite:false,fog:false}
  const mat=modern?new MeshBasicNodeMaterial({...opt,depthTest:false}):new T.ShaderMaterial({...opt,
- uniforms:{field:{value:map},wind,deck,region,samples,light,shade,cover,chart:{value:chart}},
+ uniforms:{field:{value:map},pulse,wind,deck,region,samples,light,shade,cover,chart:{value:chart}},
  vertexShader:`varying vec3 ray;void main(){vec4 w=modelMatrix*vec4(position,1.);ray=w.xyz-cameraPosition;gl_Position=projectionMatrix*viewMatrix*w;gl_Position.z=0.;}`,
  fragmentShader:`uniform highp sampler3D field;
  uniform sampler2D chart;
  uniform float samples,cover;
  uniform vec3 light,shade;
- uniform vec4 deck,region;
+ uniform vec4 deck,region,pulse;
  uniform vec2 wind;
  varying vec3 ray;
  uniform mat4 projectionMatrix;
@@ -106,7 +108,7 @@ export function weather(scene:T.Scene,modern:boolean){
  float reach=min(7850.,max(6700.,cameraPosition.y*3.)),start=max(0.,min(a,b)),end=min(reach,max(a,b));
  float quality=smoothstep(6.,22.,samples);
  float count=clamp((end-start)/mix(30.,13.,quality),18.,mix(58.,114.,quality));
- float stepSize=(end-start)/count,alpha=0.,lit=0.,shadow=0.;
+ float stepSize=(end-start)/count,alpha=0.,lit=0.,shadow=0.,glow=0.;
  float jitter=.468+.064*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
  float soft=smoothstep(24.,88.,stepSize);
  if(end>start)for(int i=0;i<114;i++){
@@ -129,8 +131,16 @@ export function weather(scene:T.Scene,modern:boolean){
   float q=(1.-exp(-mass*weight*stepSize*.015))*(1.-alpha)*(1.-smoothstep(.63*reach,reach,t));
   alpha+=q;lit+=q*mix(v.y*(.62+.64*detail),.12+.72*h+.19*tuft,clamp(sheet+sky.b,0.,1.))*(1.-sky.b*(1.-h)*.94);
   shadow+=q*sky.b;
+  if(pulse.w>0.){
+   vec3 delta=(p-pulse.xyz)/310.;
+   glow+=q/(1.+dot(delta,delta));
+  }
  }
+ // A ray pointing away from the deck has no cloud entry. Let the first
+ // visible veil or shower set its depth so the flash stays behind walls.
+ if(end<=start)start=reach;
  vec3 colour=mix(shade,light,clamp(lit/max(alpha,.001),0.,1.))*(1.-.6*shadow);
+ colour+=vec3(.49,.67,1.)*glow*pulse.w;
  float veilT=(deck.x+deck.y*2.12-cameraPosition.y)/dy;
  if(veilT>0.&&veilT<reach){
   vec2 p=cameraPosition.xz+dir.xz*veilT,uv=(p+wind*1.53)/deck.zw;
@@ -167,7 +177,7 @@ export function weather(scene:T.Scene,modern:boolean){
   const end=a.max(b).min(limit),quality=samples.smoothstep(6,22)
   const span=end.sub(start).max(0),count=span.div(mix(30,13,quality)).max(18).min(mix(58,114,quality))
   const step=span.div(count)
-  const alpha=float(0).toVar(),lit=float(0).toVar(),shadow=float(0).toVar()
+  const alpha=float(0).toVar(),lit=float(0).toVar(),shadow=float(0).toVar(),glow=float(0).toVar()
   const jitter=screenCoordinate.xy.dot(vec2(.06711056,.00583715)).fract().mul(52.9829189).fract().mul(.064).add(.468)
   const atlas=texture(chart)
   Loop({start:0,end:count.ceil().toInt(),type:'int',condition:'<'},({i})=>{
@@ -186,8 +196,11 @@ export function weather(scene:T.Scene,modern:boolean){
    const q=mass.mul(step).mul(weight).mul(-.015).exp().oneMinus().mul(alpha.oneMinus()).mul(t.div(reach).smoothstep(.63,1).oneMinus()).toVar()
    lit.addAssign(q.mul(mix(v.y,h.mul(.72).add(.12).add(tuft.mul(.19)),sheet.add(s.b).min(1))).mul(s.b.mul(h.oneMinus()).mul(.94).oneMinus()))
    shadow.addAssign(q.mul(s.b));alpha.addAssign(q)
+   const delta=p.sub(pulse.xyz).div(310)
+   glow.addAssign(q.div(delta.dot(delta).add(1)))
   })
   const colour=mix(shade,light,lit.div(alpha.max(.001)).clamp(0,1)).mul(shadow.mul(.6).oneMinus()).toVar()
+  colour.addAssign(vec3(.49,.67,1).mul(glow).mul(pulse.w))
   const high=deck.x.add(deck.y.mul(2.12)).sub(cameraPosition.y).div(dy)
   const point=cameraPosition.xz.add(dir.xz.mul(high))
   const uv=point.add(wind.mul(1.53)).div(deck.zw)
@@ -214,6 +227,9 @@ export function weather(scene:T.Scene,modern:boolean){
  return (camera:T.Camera,_dt:number,hour:number,quality='medium')=>{
   const air=scene.userData.atmosphere
   if(!air)return
+  const strike=air.strike
+  if(strike)pulse.value.set(strike.cloudX,air.sourceY,strike.cloudZ,(scene.userData.nativeOcean?1:.52)*(1.35*strike.returnStroke+.68*strike.afterglow))
+  else pulse.value.w=0
   const data=update(air,camera.position.x,camera.position.z)
   if(version!==data.version){
    chart.image.data=data.data;chart.needsUpdate=true;version=data.version

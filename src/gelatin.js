@@ -19,6 +19,7 @@ const vertexBuffers=[
   {arrayStride:12,attributes:[{shaderLocation:9,format:'float32x3',offset:0}]}
 ]
 const blend={color:{operation:'add',srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{operation:'add',srcFactor:'one',dstFactor:'one-minus-src-alpha'}}
+const additive={color:{...blend.color,dstFactor:'one'},alpha:{operation:'add',srcFactor:'zero',dstFactor:'one'}}
 export async function createCinema(){
   const canvas=document.createElement('canvas')
   const engine=new WebGpuCinemaRenderer({powerPreference:'high-performance',msaa:1,ssao:false,ssgi:false,ssr:false,taa:false,shadows:false,pbrTexSize:256})
@@ -26,7 +27,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(192)
+  const frame=new Float32Array(204)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
@@ -81,17 +82,18 @@ export async function createCinema(){
   const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
   const trackBounds=new T.Sphere()
   const tmp=new T.Matrix4(),mat=new T.Matrix4(),target=new T.Vector3(),dir=new T.Vector3(),up=new T.Vector3()
-  const solid=[],glass=[],casters=[],lights=[],lines=[],points=[]
+  const solid=[],glass=[],casters=[],lights=[],lines=[],points=[],bolts=[]
   let records=new Float32Array(24*8192),instances,used=0,ratio=1,width=1,height=1,raf,loop,serial=0
   const cache=new Map(),unit=new T.Color(),quad=new T.PlaneGeometry()
   const info={render:{calls:0,triangles:0},memory:{geometries:0,textures:1}}
-  const upload=(prev,typed,index=false)=>{
+  const upload=(prev,typed,index=false,prefix=0)=>{
     const size=(typed.byteLength+3)&~3
     if(!prev||prev.size<size){
       prev?.destroy()
       prev=device.createBuffer({size:Math.max(size,4),usage:GPUBufferUsage.COPY_DST|(index?GPUBufferUsage.INDEX:GPUBufferUsage.VERTEX)})
     }
-    if(size>0)queue.writeBuffer(prev,0,size===typed.byteLength?typed:new Uint32Array(typed))
+    if(prefix)queue.writeBuffer(prev,0,typed,0,prefix)
+    else if(size>0)queue.writeBuffer(prev,0,size===typed.byteLength?typed:new Uint32Array(typed))
     return prev
   }
   function geometry(g){
@@ -114,7 +116,8 @@ export async function createCinema(){
           for(let j=0;j<count;j++){array[j*3]=a.getX(j);array[j*3+1]=a.getY(j);array[j*3+2]=a.getZ(j)}
         }
       }else if(!(array instanceof Uint32Array))array=new Uint32Array(array)
-      data.buffers[i]=upload(data.buffers[i],array,i===3)
+      const prefix=g.userData.discharge&&i===2&&data.buffers[i]?a.updateRanges[0]?.count:0
+      data.buffers[i]=upload(data.buffers[i],array,i===3,prefix)
       data.attrs[i]=a; data.stamp[i]=a?.version??-1
       if(a?.updateRanges?.length)a.clearUpdateRanges()
     }
@@ -169,11 +172,11 @@ export async function createCinema(){
       else pass.draw(o.size,o.n,o.start,o.first)
     }
   }
-  for(const list of [solid,glass,lines,points]){
+  for(const list of [solid,glass,bolts,lines,points]){
     const transparent=list!==solid
     const topology=list===points?'point-list':list===lines?'line-list':'triangle-list'
-    engine.addRenderPass({id:transparent?'cloudbreak-'+topology:'cloudbreak-world',topology,stage:transparent?'transparent':'postOpaque',
-      needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:transparent?blend:undefined,wgsl,vertexBuffers,
+    engine.addRenderPass({id:list===bolts?'cloudbreak-discharge':transparent?'cloudbreak-'+topology:'cloudbreak-world',topology,stage:transparent?'transparent':'postOpaque',
+      needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:list===bolts?additive:transparent?blend:undefined,wgsl,vertexBuffers,
       createResources:({pipeline})=>({group:bind(pipeline),pipeline,spectrum}),
       draw:(pass,{resources,opaqueColorView,resolvedDepthView})=>{
         const color=list===glass?opaqueColorView:null,bed=list===glass?resolvedDepthView:null
@@ -211,7 +214,7 @@ export async function createCinema(){
     if((used+count)*24>records.length){const a=new Float32Array(Math.max(records.length*2,(used+count)*24));a.set(records);records=a}
     const c=o.userData.sea?unit:m.color??unit
     const glow=(m.emissive?.getHSL(hsl).l??0)*(m.emissiveIntensity??0)
-    const kind=g.attributes.foamFade?10:o.isLineSegments||o.isPoints||m.fog===false&&m.isMeshBasicMaterial&&o.renderOrder!==-30?9:o.renderOrder===-30?6:o.userData.sea?4:o.userData.flowing?15:m.userData.surface??(m.isMeshBasicMaterial||o.isSprite?3:0)
+    const kind=g.userData.discharge?27:g.attributes.foamFade?10:o.isLineSegments||o.isPoints||m.fog===false&&m.isMeshBasicMaterial&&o.renderOrder!==-30?9:o.renderOrder===-30?6:o.userData.sea?4:o.userData.flowing?15:m.userData.surface??(m.isMeshBasicMaterial||o.isSprite?3:0)
     for(let j=0;j<count;j++){
       let matrix=o.matrixWorld
       if(o.isInstancedMesh){o.getMatrixAt(j,tmp);matrix=mat.multiplyMatrices(o.matrixWorld,tmp)}
@@ -241,6 +244,7 @@ export async function createCinema(){
     const n=used-first
     if(!n)return
     const item={map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
+    if(kind===27){bolts.push(item);return}
     if(o.isPoints){points.push(item);return}
     if(o.isLineSegments){lines.push(item);return}
     if(kind===17?m.opacity<1:m.transparent||kind===2||kind===4||kind===5)glass.push(item)
@@ -256,7 +260,7 @@ export async function createCinema(){
   const hsl={},center=new T.Vector3(),axis=new T.Vector3(),pos=new T.Vector3()
   function render(scene,cam){
     if(engine.deviceLost)return
-    serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=0
+    serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=bolts.length=0
     info.render.triangles=0
     scene.updateMatrixWorld();cam.updateMatrixWorld()
     eye=cam.position;rotation=cam.quaternion
@@ -316,6 +320,9 @@ export async function createCinema(){
     }
     frame.set(scene.userData.cloudDeck??[510,350,4260,3740],184)
     frame.set(scene.userData.cloudRegion??[0,0,1/16384,.38],188)
+    scene.userData.discharge?.foot.toArray(frame,192)
+    scene.userData.discharge?.channel.toArray(frame,196)
+    scene.userData.cloudPulse?.toArray(frame,200)
     air?.near?.slice(0,4).forEach(({x,z,r,strength,scale},i)=>{
       frame.set([x,z,r,strength],148+4*i)
       frame[164+i]=scale
@@ -337,7 +344,7 @@ export async function createCinema(){
       pass.setPipeline(shadow);draw(pass,shadowGroup,casters);pass.end();queue.submit([enc.finish()])
     }
     if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
-    info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length;info.memory.geometries=cache.size
+    info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length+bolts.length;info.memory.geometries=cache.size
     engine.render(view,api.time)
   }
   function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}

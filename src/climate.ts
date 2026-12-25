@@ -12,7 +12,7 @@ export function climate(scene:import('three').Scene){
  let seed:number,model:ReturnType<typeof createWeather>
  const air=scene.userData.atmosphere={
   x:0,z:0,cover:.42,fog:0,tint:0xffffff,time:0,flash:0,planet:0,radius:53000,seed:0,
-  base:510,top:860,form:.75,layout:climates[0],heating:0,dawn:0,name:'fair',
+  base:510,top:860,form:.75,layout:climates[0],heating:0,dawn:0,sourceY:0,name:'fair',
   ...fronts(0,53000,0,0,0)
  }
  return (world:number,id:number,hour:number,dt:number,wind:number,t=air.time+dt,x=0,z=0,radius=53000,reduced=false,advection?:number)=>{
@@ -39,7 +39,11 @@ export function climate(scene:import('three').Scene){
   const dawn=Math.max(0,1-Math.abs(hour-6)/2.5)
   Object.assign(air,local,{seed:world,radius,planet:id,layout:climates[id],heating:.06*wave,dawn})
   air.time=t
-  air.flash=reduced?0:Math.min(.65,local.strike?.flash??0)
+  // Keep a little scattered light in the sky. The bolt and its cloud
+  // provide the local illumination, independent of the solar clock.
+  if(reduced)air.strike=null
+  air.sourceY=air.layout[0]+.32*air.layout[1]
+  air.flash=.14*(air.strike?.charge??0)
   Object.assign(air,forecast(air,x,z))
   return air
  }

@@ -1,9 +1,10 @@
-import {strokeAt} from '../vendor/allweatherjs/weather/lightning.js'
+import {leaderTime,strokeAt} from '../vendor/allweatherjs/weather/lightning.js'
 import {createStormFront} from '../vendor/allweatherjs/storm-front.js'
 
 // Authoritative time in seconds. A cell's identity does not depend on the
 // observer, streaming order, sun dial, graphics settings or active preset.
-const wrap=(v,n)=>v-n*Math.floor(v/n+.5)
+// Keep the same exact contact coordinates as the observer moves within a wrap.
+const nearest=(v,x,n)=>v-n*Math.floor((v-x)/n+.5)
 const clamp=x=>Math.min(1,Math.max(0,x))
 function ramp(x){const u=clamp(x);return u*u*(3-2*u)}
 function random(seed){
@@ -32,7 +33,7 @@ function cell(seed,i,j,t){
    const side=(random(k^n^4341)-.5)*front.span*.31
    events.push({time:t,x:along*p.axisX-side*p.axisZ,z:along*p.axisZ+side*p.axisX,strength:.62+.34*random(k^n^569)})
   }
-  v={front,events,r:front.span*(.24+.15*random(k^74)),start:epoch*period-offset,key,x:(random(k^78)-.5)*1800,z:(random(k^22)-.5)*1800}
+  v={front,events,seed:k,r:front.span*(.24+.15*random(k^74)),start:epoch*period-offset,key,x:(random(k^78)-.5)*1800,z:(random(k^22)-.5)*1800}
   if(cache.size>=144)cache.delete(cache.keys().next().value)
   cache.set(key,v)
  }
@@ -45,6 +46,7 @@ export function fronts(seed,radius,x,z,time,wind=1,wide=false){
  const row=Math.round(z/span),near=[],reach=wide?3:1
  const wet=id===0||id===3||id===5||id===6
  let rain=0,gust=0,wetness=0,cloud=0,wx=0,wz=0,strike=null
+ const thunder=[]
  const direction=seed*.163+time*.002
  for(let j=Math.max(-rows,row-reach);j<=Math.min(rows,row+reach);j++){
   const scale=Math.max(.001,Math.cos(j*span/radius)),count=Math.max(1,Math.round(circ*scale/5380))
@@ -53,7 +55,7 @@ export function fronts(seed,radius,x,z,time,wind=1,wide=false){
    const i=(col+a-(n>>1)+count)%count
    const v=cell(seed,i,j,time),age=time-v.start,front=v.front
    if(age<0||age>front.duration)continue
-   const ox=x+wrap(i*circ/count-x,circ)+v.x,oz=j*span+v.z
+   const ox=nearest(i*circ/count,x,circ)+v.x,oz=j*span+v.z
    const p=front.sample(age,(x-ox)*scale,z-oz)
    const travel=(p.phase-15.6)*front.span/30
    const cx=ox+travel*p.axisX/scale,cz=oz+travel*p.axisZ
@@ -78,16 +80,21 @@ export function fronts(seed,radius,x,z,time,wind=1,wide=false){
     const ex=ox+event.x/scale,ez=oz+event.z
     const distance=Math.hypot((ex-x)*scale,ez-z)
     const elapsed=age-event.time
-    if(distance<3400&&elapsed>=-.1&&elapsed<11&&(!strike||strike.distance>distance)){
-     const light=strokeAt(elapsed,event.strength,index,{})
-     strike={id:v.key+'/'+index,x:ex,z:ez,age:elapsed,distance,bolt:light.bolt,flash:light.charge+light.afterglow}
-    }
+    if(distance>=3400||elapsed< -leaderTime||elapsed>=11)continue
+    const hit={id:v.key+'/'+index,x:ex,z:ez,age:elapsed,distance}
+    // Old thunder may still be travelling when another channel starts.
+    if(elapsed>=0)thunder.push(hit)
+    if(elapsed>=2.4||strike&&strike.distance<=distance)continue
+    const pulse=strokeAt(elapsed,event.strength,index,{})
+    const lean=90+120*random(v.seed^index^726)
+    strike={...hit,...pulse,seed:v.seed,index,
+     cloudX:ex+lean*p.axisZ,cloudZ:ez-lean*p.axisX}
    }
   }
  }
  near.sort((a,b)=>a.d-b.d)
  const flow={x:(Math.cos(direction)+wx)*wind,z:(Math.sin(direction)+wz)*wind,gust:gust*wind}
- return {near:wide?near:near.slice(0,4),flow,cloud,rain:wet?rain:0,snow:id===2?rain:0,dust:id===1||id===4?rain:0,wetness:wet?wetness:0,strike}
+ return {near:wide?near:near.slice(0,4),flow,cloud,rain:wet?rain:0,snow:id===2?rain:0,dust:id===1||id===4?rain:0,wetness:wet?wetness:0,strike,thunder}
 }
 
 // Crosswind only during manual flight. Ease to zero before touchdown or

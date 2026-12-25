@@ -38,6 +38,8 @@ Take the Kestrel north along the river towards Beacon Reservoir. Look for reed b
 
 Weather moves across each planet with game time. Fly towards a dark cloud bank to find a local shower, climb through it, then return to the ground to see wet surfaces dry. Strong gusts give manual flight a gentle lateral drift. Walking and landing assist stay steady. Above the fields the renderer gradually trades individual blades for canopy, ground colour and clouds. The saved quality setting stays in place.
 
+During a thunderstorm, watch for a faint trail descending from a cloud. The return lights the ground, nearby vehicles and structures. Repeat flashes follow the same forks, with one thunderclap arriving after a distance-dependent delay. **Reduce flashes** hides the lightning and its illumination while preserving the sound. Low weather keeps the main forks and contact light. Medium and High add finer branches and light from the lower channel.
+
 Look for ochre spires on Ember, blue moraine under snow on Frostfall, violet slopes on Lumina, basalt in the ash on Inferno, flowering arches on Verdara and reef gardens in Ocean World's shallows. The existing seed and your edits determine what grows. Old saves start the weather clock on first load. Terrain, inventory and clearings carry over. Temporary grass movement fades locally.
 
 ## Saves and updates
@@ -66,6 +68,8 @@ pnpm start
 ## Development
 
 Use `node tests/living-landscapes.mjs` and `node --test tests/planet-effects.test.mjs` for field and weather checks. For a staged Edge run set `GAME` to the local index URL and `WWQA` to a new capture folder. Run `node tests/landscapes.cjs native balanced` with `PLANETS=1` for the extended route. Set `MATRIX=1` for the short pass and repeat for native, compat and webgl on each preset. Use `node tests/weather-save.cjs` with `PREVIOUS_DIST` pointing at the prior build to rehearse a rollback in a disposable profile.
+
+Run `node --test tests/lightning.test.mjs` for the channel and timing checks. With the same Edge setup, run `node tests/lightning-browser.cjs native` and repeat with `compat` and `webgl`. Set `MATRIX=1` to cover all graphics and weather choices. Use a separate `WWQA` folder and `BASELINE=1` when capturing the old build. The test holds the first Home strike on seed 2841 at fixed offsets from contact, including the leader at −58 ms and the first repeat at +200 ms. Compare the recorded backend, camera and resolution scale before pairing images.
 
 With the same environment, `node tests/field-flight.cjs` measures bending in the rendered grass and `node tests/landscape-return.cjs` records three Verdara and Home round trips. Use `node tests/deep-spill.mjs` to step the 185 m and 2,080 m cuts. With `GAME` and `WWQA` set, it also loads the solver checkpoint in Edge to inspect the spill from 111 m. To investigate a slow valley replay, enable `PROFILE_OVERLAP=1` alongside `STRESS_VALLEY=1` in a separate run so CPU profiling stays out of matched timings.
 
