@@ -110,11 +110,19 @@ export function magma(scene:T.Scene){
  smoke.name='Volcanic ash';smoke.frustumCulled=false
  scene.add(sheet,smoke);smoke.visible=sheet.visible=false
  let cx=Infinity,cz=Infinity,rev=-1,seed=0,clock=0
- let survey:ReturnType<typeof scan>|undefined
- let prior=new Map<number,Span[]>(),spans:Span[]=[]
+ let survey:ReturnType<typeof rebuild>|undefined
+ let prior=new Map<number,Span[]>()
+ // Scanning the columns and emitting their triangles share one frame
+ // budget. Keep displaying the previous complete mesh until both finish.
+ function* rebuild(data:TerrainData,cuts:Columns,cx:number,cz:number){
+  const next=yield* scan(data,cuts,cx,cz,prior)
+  yield* draw(next.spans)
+  return next.cells
+ }
  const puff=new T.Object3D()
  const top=(s:Span)=>Math.min(s.head,s.roof-.05)
- function draw(){
+ let p=new Float32Array(0),c=new Float32Array(0),uv=new Float32Array(0)
+ function* draw(spans:Span[]){
   if(!stone.map){
    const tex=new T.DataTexture(crust(256),256,256)
    tex.wrapS=tex.wrapT=T.RepeatWrapping
@@ -122,16 +130,32 @@ export function magma(scene:T.Scene){
    tex.generateMipmaps=true;tex.needsUpdate=true
    stone.map=tex;stone.needsUpdate=true
   }
-  const p:number[]=[],c:number[]=[],uv:number[]=[],ink=[0,0,0]
+  let count=0
+  const ink=[0,0,0]
+  // Two sides may share a top, but the vertical lip still needs its own
+  // vertices. Grow only when the next span could overflow the staging area.
+  function reserve(size:number){
+   if(p.length>=size*3)return
+   const capacity=Math.ceil(size*1.25)
+   const positions=new Float32Array(capacity*3),colours=new Float32Array(capacity*3),coords=new Float32Array(capacity*2)
+   if(count){positions.set(p);colours.set(c);coords.set(uv)}
+   p=positions;c=colours;uv=coords
+  }
+  reserve(spans.length*12)
   function vertex(x:number,y:number,z:number,hot:boolean){
    const fracture=Math.sin(.15*x+.083*z)+.56*Math.sin(.21*z-.071*x)
    sampleThermalColor('basalt',(hot?.89:.825)+.032*fracture,0,ink)
-   p.push(x,y,z)
-   c.push(ink[0],ink[1]*.22,ink[2]*.064)
-   uv.push((x+.33*y)/23,(z+.78*y)/23)
+   const a=count*3,b=count*2
+   p[a]=x;p[a+1]=y;p[a+2]=z
+   c[a]=ink[0];c[a+1]=ink[1]*.22;c[a+2]=ink[2]*.064
+   uv[b]=(x+.33*y)/23;uv[b+1]=(z+.78*y)/23
+   count++
   }
-  for(const s of spans){
+  for(let i=0;i<spans.length;i++){
+   if(!(i%128))yield
+   const s=spans[i]
    if(s.head<=s.floor)continue
+   reserve(count+36)
    const h=top(s),{x,z}=s,hot=s.head<datum
    // Hide the clipped edge just inside the adjacent bank.
    for(const [dx,dz] of [[1,0],[0,1],[-1,0],[0,-1]]){
@@ -147,7 +171,7 @@ export function magma(scene:T.Scene){
    }
   }
   const g=sheet.geometry
-  const count=p.length/3
+  if(!count){sheet.visible=false;return}
   if(!g.attributes.position||g.attributes.position.count<count){
    g.dispose()
    sheet.geometry=new T.BufferGeometry()
@@ -156,14 +180,15 @@ export function magma(scene:T.Scene){
   if(!sheet.geometry.attributes.uv)sheet.geometry.setAttribute('uv',new T.BufferAttribute(new Float32Array(Math.ceil(count*1.25)*2),2))
   for(const [name,src] of [['position',p],['color',c],['uv',uv]] as const){
    const attr=sheet.geometry.getAttribute(name)
-   attr.array.set(src);attr.needsUpdate=true
+   attr.array.set(src.subarray(0,count*attr.itemSize));attr.needsUpdate=true
   }
   sheet.geometry.userData.liveVertices=count
   sheet.geometry.setDrawRange(0,count);sheet.frustumCulled=false;sheet.visible=count>0
  }
  function reset(){
   lakes.visible=false;distant=undefined;lx=lz=Infinity
-  prior.clear();spans=[];survey=undefined;rev=-1;cx=Infinity
+  prior.clear();survey=undefined;rev=-1;cx=Infinity
+  p=new Float32Array(0);c=new Float32Array(0);uv=new Float32Array(0)
   sheet.visible=smoke.visible=false
  }
  function step(data:TerrainData,cuts:Columns,x:number,z:number,revision:number,dt:number,rock:import("./basalt.js").Basalt){
@@ -186,15 +211,15 @@ export function magma(scene:T.Scene){
   }
   if(!survey&&(rev!==revision||Math.abs(x-4*cx)>112||Math.abs(z-4*cz)>112)){
    cx=Math.floor(x/4);cz=Math.floor(z/4);rev=revision
-   survey=scan(data,cuts,cx,cz,prior)
+   survey=rebuild(data,cuts,cx,cz)
   }
   if(survey){
    const start=performance.now()
    do{
     const result=survey.next()
     if(result.done){
-     prior=result.value.cells;spans=result.value.spans;survey=undefined
-     draw();break
+     prior=result.value;survey=undefined
+     break
     }
    }while(performance.now()-start<3.3)
   }
