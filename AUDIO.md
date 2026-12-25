@@ -146,10 +146,10 @@ Both solo and crew mixers use the Environment channel and the listener's current
 
 | Key | Trigger | End |
 | --- | --- | --- |
-| `powder` | A grounded footstep crosses 1.55 m of fresh cover | One shot |
+| `powder` | A footstep on fresh cover replaces the ordinary walking cue at 1.55 m | One shot |
 | `runnel` | Nearby shallow meltwater is moving | Stops on stagnation, departure or drying |
 | `washback` | Breaking foam or the exposed shallow shore | Falls away offshore or underwater |
 | `magmaflow` | Nearby molten channel with pitch following heat | Stops when the flow cools or leaves range |
 | `basaltset` | The tracked molten surface hardens at the listener | One shot |
 
-Deposition, gradual grip changes, subsurface bookkeeping and motionless basalt are silent. Existing ice fracture, digging, engines and sea beds continue separately. Check a flow through cooling in both clients with music muted, then check near and distant mixes, moving and parked vehicles, pause, mute, travel and reload with normal settings. Use disposable accounts and listen to actual game output before release.
+Deposition, gradual grip changes, subsurface bookkeeping and motionless basalt are silent. Existing ice fracture, digging, engines and sea beds continue separately. Solo and family playback captured both flow and solidification with music muted. Also check near and distant mixes, moving and parked vehicles, pause, mute, travel and reload with normal settings. Use disposable accounts and listen to actual game output before release.

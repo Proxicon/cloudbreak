@@ -1,18 +1,13 @@
 // The same listener runs in the family client and the solo mixer. It
 // follows changes in nearby material rather than counting drawn particles.
 export function phaseSound(mix){
- let last,elapsed=0,stride=0,previous,liquid,runoff,wash,wasHot
- return (store,p,dt,walking,sea)=>{
+ let last,elapsed=0,liquid,runoff,wash,wasHot
+ return (store,p,dt,under,sea)=>{
   if(store!==last){
-   previous=liquid=runoff=wash=wasHot=undefined;stride=elapsed=0;last=store
+   liquid=runoff=wash=wasHot=undefined;elapsed=0;last=store
    if(store.id===2)mix.warm(['powder','runnel'])
    if(store.id===4)mix.warm(['basaltset','magmaflow'])
   }
-  if(previous&&walking&&store.grip(p.x,p.y,p.z)<1){
-   stride+=Math.min(.7,Math.hypot(p.x-previous.x,p.z-previous.z))
-   if(stride>1.55){stride=0;mix.play('powder','environment',.52,1,p,24)}
-  }else stride=0
-  previous={x:p.x,z:p.z}
   elapsed-=dt
   if(elapsed<=0){
    elapsed=.2;liquid=runoff=wash=undefined
@@ -38,6 +33,7 @@ export function phaseSound(mix){
   }
   if(liquid)mix.bed('magmaflow','environment',.47,.67+.37*liquid.heat,liquid,96)
   if(runoff)mix.bed('runnel','environment',.5,1,runoff,55)
+  if(under)return
   if(wash)mix.bed('washback','environment',.16+.32*Math.min(1,wash.foam),1,wash,110)
   else if(sea)mix.bed('washback','environment',.17,.93,undefined,0,true)
  }

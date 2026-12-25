@@ -277,7 +277,7 @@ export async function createView(settings={},send,notify){
       moving.set(q.id,recordPose(moving.get(q.id),q,seat,f.tick,f.cutters?.some(c=>c.contact&&c.id===(seat||q).id)))
     }
     for(const id of moving.keys())if(!present.has(id))moving.delete(id)
-    audio.sample(f,player)
+    audio.sample(f,player,world.fluids())
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)

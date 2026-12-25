@@ -1749,7 +1749,7 @@ let walkPitch = 0.039;
   })
   introSettings.disabled = false;
   renderer.setAnimationLoop(frame);
-  function graphicsLost(){paused=true;cancelFire();effects.audioSuspend();valley.pause(true);void saveGame();renderer.setAnimationLoop(null);const panel=element('render-error');panel.hidden=false;panel.textContent='Graphics paused after a device reset. Your latest checkpoint is retained. ';const reload=document.createElement('button');reload.textContent='Reopen in compatibility mode';reload.onclick=()=>{location.search='?renderer=webgl';};panel.append(reload);}
+  function graphicsLost(){if(!element('render-error').hidden)return;paused=true;if(document.pointerLockElement===canvas)document.exitPointerLock();cancelFire();effects.audioSuspend();valley.pause(true);void saveGame();renderer.setAnimationLoop(null);const panel=element('render-error');panel.hidden=false;panel.textContent='Graphics paused after a device reset. Your latest checkpoint is retained. ';const reload=document.createElement('button');reload.textContent='Reopen in compatibility mode';reload.onclick=()=>{location.search='?renderer=webgl';};panel.append(reload);}
   canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();graphicsLost();});
   if(gel)void gel.engine.device.lost.then(graphicsLost);else if(renderer instanceof WebGPURenderer)renderer.onDeviceLost=graphicsLost;
   window.addEventListener('pagehide',()=>{if(started)void saveGame();cancelFire();effects.audioSuspend();valley.pause(true);renderer.setAnimationLoop(null);});

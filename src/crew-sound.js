@@ -15,7 +15,7 @@ export function crewSound(){
   function reset(){last=hydro=seat=spill=undefined;spillAt=0;walk=0;strides.clear();trim.clear();sound.charge(0)}
   // Measure travelled metres between authoritative poses. Step cadence
   // stays the same in a hidden cockpit, on a low preset or at high FPS.
-  function sample(f,me){
+  function sample(f,me,store){
     if(me.seat!==seat){
       const kind=f.fleet.find(v=>v.id===me.seat)?.kind
       const bank=({Sol:'mech servo jet boost titanorb flare',Nova:'mech servo jet boost titanorb flare',
@@ -100,15 +100,16 @@ export function crewSound(){
     if(Math.abs(old.y-me.y)>21&&me.y>14000)play('lift','vehicles',.64)
     const delta=Math.hypot(old.x-me.x,old.z-me.z)
     if(delta<4)walk+=delta
-    if(walk>1.85){
+    const powder=me.planet===2&&!me.swim&&store.grip(me.x,me.y,me.z)<1
+    if(walk>(powder?1.55:1.85)){
       walk=0
-      play(me.swim?'paddle':me.y>9?'steel':me.planet?'step':'grass','environment',.41)
+      play(me.swim?'paddle':powder?'powder':me.y>9?'steel':me.planet?'step':'grass','environment',powder?.52:.41)
     }
   }
   function scene(f,p,v,inside,wet,h,dt,w){
     const n=f.planet
     const depth=w.water(p.x,p.z)-w.bedAt(p.x,p.z)
-    phases(w.fluids(),p,dt,!v&&!wet,!wet&&p.y<40&&depth>-.3&&depth<4&&w.water(p.x,p.z)===.6)
+    phases(w.fluids(),p,dt,wet,!wet&&p.y<40&&depth>-.3&&depth<4&&w.water(p.x,p.z)===.6)
     sound.score(p.y>5000?'orbit':themes[n],v?.kind==='Kestrel'&&v.air,wet,dt)
     const charge=f.charges?.find(c=>c.id===v?.id)
     sound.charge(charge?Math.min(1,(f.tick-charge.start)/40):0)
