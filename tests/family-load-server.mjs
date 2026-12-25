@@ -12,7 +12,12 @@ const seed=new Game(s)
 const roster=Array.from({length:+count},(_,i)=>{
  const name='Test '+(i+1),p=seed.create(name,'#5899cc',i%2)
  const id=mode==='inferno'||mode==='mixed'&&i%2?4:0
- const x=id?226+(i%8)*4:642+(i%8)*4,z=id?-1030+(i<2?0:50+i*4):3586-Math.floor(i/8)*6
+ // Keep simultaneous cutter passes close enough for both viewers to
+ // see but clear of the reference shaft. LOAD_BRANCHES=1 tests the
+ // harder case where the cutters also excavate below the target floor.
+ const near=i<2||process.env.LOAD_BRANCHES==='1'
+ const x=(id?226:near?642:714)+(i%8)*4
+ const z=id?-1030+(i<2?0:50+i*4):3586-Math.floor(i/8)*6
  Object.assign(p,{planet:id,x,z,y:seed.world(id).terrain.height(x,z)+.2,yaw:id?-Math.PI/2:Math.PI,visits:[0,4]})
  return {id:p.id,name,planet:id,dev:token(),pin:String(randomInt(1000,10000))}
 })
@@ -49,13 +54,26 @@ if(mode!=='inferno'){
  }
 }
 let begin,river,closing=false
-const samples=[],steps=[],publications=[[],[]]
+const samples=[],steps=[],publications=[[],[]],front=[]
+let filled,volume=0,below=0
+function monitor(){
+ const levels=shafts.map(i=>Math.max(0,water[i][3]+12))
+ const at=Date.now()-begin
+ if(at<=30000)front.push([at,...levels])
+ // Count just the two gallery courses. Exclude inlets, air shafts
+ // and concurrent cuts when reporting 90% of the reference volume.
+ if(!filled){
+  volume=0
+  for(const [,y,,h] of water)if(y===-3||y===-2)volume+=16*Math.min(4,Math.max(0,h-y*4))
+  if(volume>=.9*32640)filled=at
+ }
+}
 let prior=-1,heat=-1,wetAt,heatAt,high=0,maxPending=0
 const step=g.step.bind(g),frame=g.frame.bind(g)
 function mark(){
  if(prior!==w.wetRevision){
   prior=w.wetRevision;wetAt=Date.now()
-  if(begin)publications[0].push([prior,wetAt])
+  if(begin){publications[0].push([prior,wetAt]);monitor()}
  }
  if(heat!==v.local.tick){
   heat=v.local.tick;heatAt=Date.now()
@@ -84,6 +102,7 @@ process.on('message',async msg=>{
  if(msg==='start'){
   begin=Date.now()
   if(mode!=='inferno'){
+   for(const [x,y,z] of w.p.caves)if(Math.abs(x-160)<=2&&z>=896&&z<=946&&y< -3)below++
    w.append(mouth)
    const p=g.s.players[roster.find(a=>!a.planet).id]
    Object.assign(p,{x:642,z:3586,y:-11.9,vy:0,jet:false,swim:false})
@@ -111,7 +130,7 @@ process.on('message',async msg=>{
  }else if(msg==='end'){
   const end=stats()
   steps.sort((a,b)=>a-b)
-  process.send({end,samples,publications,high,maxPending,stepP95:steps[Math.floor(.95*steps.length)],maxStep:steps.at(-1)})
+  process.send({end,samples,publications,front,below,filled,volume,high,maxPending,stepP95:steps[Math.floor(.95*steps.length)],maxStep:steps.at(-1)})
  }else if(msg==='close'&&!closing){
   closing=true;clearInterval(interval)
   await server.close()

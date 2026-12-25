@@ -106,7 +106,12 @@ async function viewer(i,r,rtt){
  await page.context().addCookies([{name:'device',value:r.dev,url:origin,httpOnly:true,sameSite:'Strict'}])
  await page.addInitScript(({rtt,planet,shafts})=>{
   localStorage.setItem('crew-settings',JSON.stringify({drag:true,quality:'balanced',master:.12}))
-  const m=window.runStats={samples:[],frames:[],arrivals:[],gaps:[],bytes:0}
+  const m=window.runStats={samples:[],frames:[],arrivals:[],gaps:[],bytes:0,stalls:[],long:[]}
+  let start,largest=0,lastPart
+  new PerformanceObserver(list=>{
+   if(active)for(const entry of list.getEntries())if(entry.duration>=100)
+    m.long.push([Math.round(entry.startTime+performance.timeOrigin-start),Math.round(entry.duration)])
+  }).observe({type:'longtask',buffered:false})
   const Native=window.WebSocket
   let active=false,prev,at,layout,partial=''
   window.WebSocket=class extends Native{
@@ -116,17 +121,21 @@ async function viewer(i,r,rtt){
    set onmessage(fn){
     super.onmessage=e=>setTimeout(()=>{
      const f=JSON.parse(e.data)
+     const time=performance.now()
      fn.call(this,e)
-     if(!f.probe?.b)return
-     active=true
-     if(prev)m.gaps.push(Date.now()-prev)
-     prev=Date.now();m.bytes+=e.data.length
+     largest=Math.max(largest,performance.now()-time)
      if(f.streamReset||f.waterDiscard){partial='';layout=null}
      if(f.waterPart){
+      if(!partial)lastPart=f.probe?.v
       partial+=f.waterPart
+      if(f.probe)f.probe.v=lastPart
       if(f.waterEnd){Object.assign(f,JSON.parse(partial));partial=''}
      }
      if(f.waterRuns)layout=f.waterRuns
+     if(!f.probe?.b)return
+     active=true;start=f.probe.b
+     if(prev)m.gaps.push(Date.now()-prev)
+     prev=Date.now();m.bytes+=e.data.length
      if(planet?!f.fluids:!f.waterHeads)return
      const reached=[]
      if(!planet&&layout)for(let k=0;k<layout.length;k+=3)
@@ -142,7 +151,12 @@ async function viewer(i,r,rtt){
    }
   }
   function draw(now){
-   if(active&&at)m.frames.push(Math.round((now-at)*10)/10)
+   if(active&&at){
+    const gap=Math.round((now-at)*10)/10
+    m.frames.push(gap)
+    if(gap>140)m.stalls.push([Date.now()-start,gap,Math.round(largest),document.querySelector('canvas')?.width])
+   }
+   largest=0
    at=now;requestAnimationFrame(draw)
   }
   requestAnimationFrame(draw)
@@ -215,7 +229,7 @@ try{
  }
  for(const p of pages){
   const data=await p.page.evaluate(()=>{const {driver,backend}=crewReport();return {...window.runStats,driver,backend}})
-  viewers.push({...measure({...p,...data}),backend:data.backend,frames:report(data.frames),arrivals:data.arrivals,decoded:data.bytes,driver:data.driver})
+  viewers.push({...measure({...p,...data}),backend:data.backend,frames:report(data.frames),stalls:data.stalls,long:data.long,arrivals:data.arrivals,decoded:data.bytes,driver:data.driver})
  }
  for(const s of clients)viewers.push({...measure(s),wire:s.wire+s.ws._socket.bytesRead,inputs:s.inputs,resets:s.resets})
  const {high,maxPending,stepP95,maxStep,start,samples}=answers
@@ -224,9 +238,10 @@ try{
   const first=samples.find(s=>s.at>=start.at+offset)
   const last=samples.find(s=>s.at>=start.at+offset+60000)
   const seconds=(last.at-first.at)/1000
-  rates.push({tick:(last.tick-first.tick)/seconds,water:(last.water-first.water)/seconds,cave:(last.cave-first.cave)/seconds})
+  rates.push({tick:(last.tick-first.tick)/seconds,water:(last.water-first.water)/seconds,cave:(last.cave-first.cave)/seconds,lava:(last.lava-first.lava)/seconds})
  }
- const results={mode,count,duration,size,high,maxPending,stepP95,maxStep,start,end,viewers,samples,rates,errors:errors.slice(0,10)}
+ const {front,below,filled,volume}=answers
+ const results={mode,count,duration,size,front,below,filled,volume,high,maxPending,stepP95,maxStep,start,end,viewers,samples,rates,errors:errors.slice(0,10)}
  if(process.env.WWQA)writeFileSync(join(process.env.WWQA,process.env.LOAD_LABEL+'.json'),JSON.stringify(results))
  console.log('ticks',end.tick-start.tick,'water',end.water-start.water,'cave',end.cave-start.cave,'step P95 ms',stepP95,'longest',maxStep,'peak MiB',high,'errors',errors.slice(0,3))
  for(const v of viewers)console.log(v.index,v.backend||'ws',v.rtt,'updates',v.updates,'delay',v.delay.p95,v.delay.max,'missing',v.missing,'arrival',v.arrivals?.at(-1))
@@ -237,6 +252,14 @@ try{
  for(const rate of rates){
   assert(rate.tick>=19.8,JSON.stringify(rate))
   if(mode!=='inferno')assert(rate.water>=9.9&&rate.cave>=4.95,JSON.stringify(rate))
+  if(mode!=='home')assert(rate.lava>=9.9,JSON.stringify(rate))
+ }
+ if(mode!=='inferno'){
+  const i=front.findIndex(s=>s[6]>=.1)
+  assert(i>=0&&front[i][0]<=10000,'server front '+front[i]?.[0]+' ms, '+below+' deeper cells')
+  const j=front.findIndex(s=>s[0]>=front[i][0]+400)
+  assert(j>i&&front.slice(i,j+1).every(s=>s[6]>=.1),'front did not persist')
+  if(duration>=90)assert(filled,'gallery not filled')
  }
  for(const v of viewers)if(v.backend&&!v.planet)
   assert(v.arrivals[5]>=5000&&v.arrivals[5]<=10000,'200 m shaft '+v.arrivals[5]+' ms')
