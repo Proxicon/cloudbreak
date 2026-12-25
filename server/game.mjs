@@ -789,8 +789,8 @@ export class Game {
     }
     if(boat&&!tunnel&&t.y>=water-3&&(dx||dz)){
       const distance=Math.hypot(dx,dz)
-      if(w.local.owns(t.x,t.z))w.local.disturb(t.x,t.z,distance)
-      else if(w.solver)w.solver.wake(t.x,t.z,t.yaw,distance*.04)
+      if(w.solver)w.solver.wake(t.x,t.z,t.yaw,distance*.04)
+      else if(w.local.owns(t.x,t.z))w.local.disturb(t.x,t.z,distance)
       else w.flow?.push(t.x,t.z,t.yaw,distance*.04)
     }
     if(v?.kind==='ATV')fordRun(this,v,q)

@@ -21,7 +21,8 @@ export function planet(id,seed){
 }
 export class Land {
   appended=0
-  constructor(record){
+  hasWetCaves=false
+  constructor(record,{mirror=false}={}){
     this.p=record
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
     for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
@@ -33,7 +34,7 @@ export class Land {
     this.local.wall=(a,b)=>record.modules?.length&&moduleBlocked(record.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
     if(record.fluids)this.local.restore(record.fluids)
     else if(record.id===4)this.local.rock.cut(record.caves??[],record.ramps)
-    else for(const e of record.changes)if(this.local.owns(e.x,e.z))this.local.patch(e.x,e.z,e.radius,true)
+    else if(!mirror)for(const e of record.changes)if(this.local.owns(e.x,e.z))this.local.patch(e.x,e.z,e.radius,true)
     this.waterTick=0
     // Append-only cell indices let each socket consume water revisions at
     // its own pace. Track cells that have actually changed since startup.
@@ -44,6 +45,7 @@ export class Land {
     this.support=new Support(this.terrain)
     this.falls=[]
     for(const c of record.caves||[]){
+      if(c[3]!==-10000)this.hasWetCaves=true
       this.cells.set(cellId(...c),c)
       this.support.record(c)
     }
@@ -59,12 +61,16 @@ export class Land {
   step(tick=this.waterTick*2,people=[]){
     const p=this.p
     if((p.id===2||p.id===6)&&this.waterTick%10===0){
-      for(const actor of people)if(actor.planet===p.id&&actor.y<200)this.local.observe(actor.x,actor.z,tick/20)
+      for(const actor of people)if(actor.planet===p.id&&actor.y<200){
+        if(this.solver)this.solver.observe(actor.x,actor.z,tick/20)
+        else this.local.observe(actor.x,actor.z,tick/20)
+      }
     }
     if(p.id===4)this.local.obstructed=(x,z,y,top)=>people.some(a=>a.planet===4&&a.y+12>y&&a.y-2<top&&Math.hypot(a.x-x,a.z-z)<(a.kind?20:4))||
       [...p.buildings,...p.modules??[]].some(b=>Math.abs(b.x-x)<8&&Math.abs(b.z-z)<8)
     this.seconds=tick/20
-    this.local.step(.1,tick/20,hourAt(p.sky,tick),p.sky?.wind??1)
+    if(!this.solver)this.local.step(.1,tick/20,hourAt(p.sky,tick),p.sky?.wind??1)
+    else this.solver.climate(hourAt(p.sky,tick),p.sky?.wind??1)
     if(p.ice.waves.length||p.ice.floes.length){
       const count=p.ice.waves.length
       advanceIce(p.ice,.1)
@@ -91,6 +97,9 @@ export class Land {
   cavesStep(){
     const p=this.p
     if(!this.solver&&this.waterTick%2===1&&this.cells.size){
+      // Dry tunnels on planets without an ocean have no source
+      // until a room, a pump or an existing water head needs the graph.
+      if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.wetRows.size&&!p.modules?.length)return
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.wetRows.add(i),this.ramps)
       if(this.graph.tick((x,z)=>this.water(x,z),this.exchange))this.wetRevision++
     }
@@ -160,6 +169,7 @@ export class Land {
     const list=this.p.caves??=[]
     for(const c of add){
       list.push(c)
+      if(c[3]!==-10000)this.hasWetCaves=true
       this.cells.set(cellId(...c),c)
       this.support.record(c)
       this.graph?.append(c)

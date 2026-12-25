@@ -18,6 +18,7 @@ async function seed(){
   const pilot=game.create('Survey','#6599aa',0)
   Object.assign(pilot,{x:2102,z:354,y:game.world(0).terrain.height(2102,354),yaw:0})
   const p=game.s.planets[0]
+  game.world(0).dig(10002,9002,14,4)
   // Distinct columns of old, buried, dry weapon bores away from the test.
   p.caves=Array.from({length:count},(_,i)=>[800+(i>>8)%100,-350+(i%256),800+Math.floor(i/25600),-10000])
   const db=store(dir,{admin:await pinHash(token()),world:game.s})
@@ -62,6 +63,7 @@ try{
   await page.fill('#pin',pin)
   await page.click('#join')
   await page.waitForFunction(n=>window.crewReport?.().cells>=n&&document.querySelector('canvas')?.dataset.fps,count,{timeout:90000})
+  assert.ok(w.local.water.size&&w.solver,'offshore edits must not disable Home pressure workers')
   console.log('Loaded',await page.evaluate(()=>crewReport().backend),w.cells.size,'cells')
   await page.mouse.click(640,360)
   await page.waitForFunction(()=>document.pointerLockElement)

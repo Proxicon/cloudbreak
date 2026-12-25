@@ -1,5 +1,6 @@
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
+import {pressureSurfaces} from './local-water.mjs'
 import {packCaves} from './cave-runs.mjs'
 
 // A vertical column owns exactly one exchange with the surface. Never
@@ -60,7 +61,7 @@ export function extendOwners(owners,rows,offset){
 export function pressurePool(initial,n){
   const lanes=Array.from({length:n},()=>{
     const worker=new Worker(new URL('./hydrology.mjs',import.meta.url),{workerData:{pressure:true}})
-    worker.postMessage({initial})
+    worker.postMessage({initial:{...initial,fluids:undefined}})
     return {worker,ids:[]}
   })
   let owners,offset=0
@@ -83,10 +84,11 @@ export function pressurePool(initial,n){
     async advance(job,land,rows,changed){
       const updates=distribute(rows)
       const surface=job.cave&&land.flow?land.flow.packet():undefined
+      const shores=job.cave&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
       const replies=await Promise.all(lanes.map(async({worker},i)=>{
-        const local={...job,...updates[i],surface}
+        const local={...job,...updates[i],surface,offshore:shores[i]}
         const reply=once(worker,'message')
-        worker.postMessage({jobs:[local]},local.runs?[local.runs.buffer]:[])
+        worker.postMessage({jobs:[local]},[local.runs,local.offshore].filter(Boolean).map(a=>a.buffer))
         return (await reply)[0]
       }))
       // Commit in stable order, never in OS completion order. Lanes saw
@@ -94,7 +96,7 @@ export function pressurePool(initial,n){
       for(const [lane,{heads,transfers}] of replies.entries()){
         for(let i=0;i<transfers.length;i+=3){
           const q=transfers[i+2]
-          if(land.flow.exchange(transfers[i],transfers[i+1],q)!==q)throw Error('Inconsistent water transfer')
+          if(land.exchange(transfers[i],transfers[i+1],q)!==q)throw Error('Inconsistent water transfer')
         }
         for(let i=0;i<heads.length;i+=2){
           const id=lanes[lane].ids[heads[i]]

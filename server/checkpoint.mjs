@@ -12,6 +12,11 @@ parentPort.on('message',snapshot=>{
   }
   const start=performance.now()
   for(const p of Object.values(snapshot.planets)){
+    if(p.fluids?.water instanceof Float64Array){
+      const packed=p.fluids.water
+      p.fluids.water=[]
+      for(let i=0;i<packed.length;i+=15)p.fluids.water.push(Array.from(packed.subarray(i,i+15)))
+    }
     if(p.flood?.cells instanceof Float64Array)p.flood.cells=Array.from(p.flood.cells)
     if(p.streams)for(const k of ['cells','momentum'])p.streams[k]=Array.from(p.streams[k])
     if(p.caves?.runs){

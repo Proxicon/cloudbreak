@@ -2,6 +2,7 @@ import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
 import {caveColumns} from '../src/crew-caves.js'
 import {nearby} from '../src/fluid-link.js'
+import {localPacket} from './local-water.mjs'
 import {waterJobs} from './water-jobs.mjs'
 import {packCaves,caveDelta} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
@@ -89,7 +90,13 @@ export async function run(dir,port,origin,options={}){
     const transfer=[]
     const planets={}
     for(const [id,w] of game.land){
-      const copy=planets[id]={...w.p,fluids:w.local.save()}
+      const copy=planets[id]={...w.p,fluids:undefined}
+      if(w.local.water.size){
+        const {rows,...state}=localPacket(w.local)
+        const {injected,mined}=w.local.rock
+        copy.fluids={version:1,...state,injected,mined,lava:w.local.rock.rows(),water:rows}
+        transfer.push(rows.buffer)
+      }else copy.fluids=w.local.save()
       if(w.flow){
         copy.flood=w.flow.packet()
         transfer.push(copy.flood.cells.buffer)
@@ -397,7 +404,7 @@ export async function run(dir,port,origin,options={}){
       const start=performance.now()
       if(start-next>50)late++
       for(const w of game.land.values()){
-        if(!w.solver&&w.p.id===0&&w.cells.size>=16384&&!w.local.water.size)w.solver=waterJobs(w)
+        if(!w.solver&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
       }
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50

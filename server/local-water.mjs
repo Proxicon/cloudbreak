@@ -1,0 +1,57 @@
+import {cell} from '../src/planet-fluids.js'
+
+// The coordinator advances the finite shore, snow and cave system together.
+// Publish one completed batch to the game. Use doubles for all face speeds
+// and budgets, without transferring the solver graph or allocating row arrays.
+export function localPacket(local){
+  if(!local.water.size)return
+  const rows=new Float64Array(local.water.size*15)
+  let i=0
+  for(const c of local.water.values()){
+    rows[i++]=c.x;rows[i++]=c.z;rows[i++]=c.bed;rows[i++]=c.h
+    rows[i++]=c.pack;rows[i++]=c.wet;rows[i++]=c.foam
+    rows[i++]=c.e;rows[i++]=c.s;rows[i++]=+c.lid;rows[i++]=+c.sea
+    rows[i++]=c.north;rows[i++]=c.west;rows[i++]=c.u;rows[i++]=c.v
+  }
+  const {tick,remainder,input,output,precipitation}=local
+  return {tick,remainder,input,output,precipitation,rows}
+}
+export function receiveLocal(local,packet,editsPending){
+  const {rows,tick,remainder,input,output,precipitation}=packet
+  Object.assign(local,{tick,remainder,input,output,precipitation})
+  for(let i=0;i<rows.length;i+=15){
+    const x=rows[i],z=rows[i+1],key=cell(x,z)
+    let c=local.water.get(key)
+    if(!c){
+      c={x,z,bed:rows[i+2]}
+      local.water.set(key,c)
+    }
+    // A later dig has already lowered the collision surface on the game
+    // thread. Its water volume is unchanged until that edit reaches us.
+    if(!editsPending)c.bed=rows[i+2]
+    c.h=rows[i+3];c.pack=rows[i+4];c.wet=rows[i+5];c.foam=rows[i+6]
+    c.e=rows[i+7];c.s=rows[i+8];c.lid=!!rows[i+9];c.sea=!!rows[i+10]
+    c.north=rows[i+11];c.west=rows[i+12];c.u=rows[i+13];c.v=rows[i+14]
+  }
+  local.flowing=local.dirty=true
+  local.revision++
+}
+
+// Pressure lanes only need the bed and depth in the offshore Home columns
+// they own. They never advance the grid or originate an independent tide.
+export function pressureSurfaces(local,owners,n){
+  const slices=Array.from({length:n},()=>[])
+  for(const c of local.water.values()){
+    const lane=owners.get(Math.floor(c.x/4)*160001+Math.floor(c.z/4))
+    if(lane!==undefined)slices[lane].push(c.x,c.z,c.bed,c.h)
+  }
+  return slices.map(a=>a.length?Float64Array.from(a):undefined)
+}
+export function receivePressure(local,rows){
+  for(let i=0;i<rows.length;i+=4){
+    const x=rows[i],z=rows[i+1],key=cell(x,z)
+    let c=local.water.get(key)
+    if(!c){c={x,z};local.water.set(key,c)}
+    c.bed=rows[i+2];c.h=rows[i+3]
+  }
+}
