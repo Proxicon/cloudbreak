@@ -27,7 +27,8 @@ export class Land {
     for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
     this.local=new PlanetFluids(this.terrain,record.id,radii[record.id])
     this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
-    this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z)
+    this.iceNodes=record.id===2?new Map():undefined
+    this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z,undefined,this.iceNodes)
     this.local.shelter=(x,y,z)=>record.modules?.some(m=>m.hp&&m.y>=y-.3&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6)
     this.local.wall=(a,b)=>record.modules?.length&&moduleBlocked(record.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
     if(record.fluids)this.local.restore(record.fluids)
@@ -67,7 +68,7 @@ export class Land {
     if(p.ice.waves.length||p.ice.floes.length){
       const count=p.ice.waves.length
       advanceIce(p.ice,.1)
-      if(p.ice.waves.length!==count)p.revision++
+      if(p.ice.waves.length!==count){this.iceNodes?.clear();p.revision++}
     }
     if(this.flow){
       route(p.hydro,.1,this.streams.step)
@@ -180,6 +181,7 @@ export class Land {
   cut(x,z,radius){
     if(!Number.isFinite(iceTop(this.terrain,this.p.ice,x,z)))return false
     if(fracture(this.p.ice,x,z,radius)){
+      this.iceNodes?.clear()
       if(radius>=45)this.p.ice.waves.push([x+radius*.9,z,1.4])
       this.p.revision++
     }
@@ -202,6 +204,7 @@ export class Land {
     const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
     const tiles=this.terrain.deform(x,z,radius,depth)
     if(tiles.size){
+      this.iceNodes?.clear()
       if(this.p.id===4)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)
       if(this.local.owns(x,z)||this.p.id===4)this.local.patch(x,z,radius)
     }

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bakeField,temporal,oceanField} from '../src/tide-field.js'
-import {swash,limiter} from '../src/swash.js'
+import {Swash,swash,limiter} from '../src/swash.js'
 import {createOceanSpectrum} from '../vendor/wateryjs/src/offshore/spectrum.js'
 const close=(v,w,tolerance=1e-8)=>assert.ok(Math.abs(v-w)<tolerance,v+' expected '+w)
 test('travelling mode, packed slopes, height and light, signed wrap and interpolation',()=>{
@@ -38,4 +38,21 @@ test('two-cell swash, foam transport and donor limit',()=>{
  close(limiter(.001,.02,1/120,.07),.42)
  for(let t=0;t<1200;t++)swash(cells,[edge],1/120,.07)
  close(edge.a.h+edge.b.h,.18,1e-11)
+})
+
+test('batched substeps preserve exact transport, boundary budget and polar signs after resizing',()=>{
+ const solver=new Swash()
+ for(const n of [2,20,7]){
+  const cells=Array.from({length:n},(_,i)=>({h:5+i%3,bed:i%2,foam:i*.03,wet:0,sea:i===0}))
+  const edges=cells.slice(1).map((b,i)=>({a:cells[i],b,east:i%3===0,pole:i%3===2,speed:.2}))
+  const bulk=structuredClone({cells,edges})
+  const blocked=(a,b)=>a.index===4||b.index===7
+  const budget={input:0,output:0},expected={...budget}
+  solver.step(bulk.cells,bulk.edges,.02,4,.92,blocked,5,budget)
+  for(let i=0;i<5;i++)solver.step(cells,edges,.02,4,.92,blocked,1,expected)
+  assert.deepEqual(bulk,{cells,edges})
+  assert.deepEqual(budget,expected)
+  assert(budget.input+budget.output>0)
+  if(n>5)assert.equal(edges[4].speed,0)
+ }
 })

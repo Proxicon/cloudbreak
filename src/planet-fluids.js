@@ -1,5 +1,5 @@
 import {fronts} from './fronts.js'
-import {swash} from './swash.js'
+import {Swash} from './swash.js'
 import {Basalt} from './basalt.js'
 
 const centre=x=>4*Math.floor(x/4)+2
@@ -51,6 +51,7 @@ export class PlanetFluids {
   this.lid=(x,z)=>-Infinity;this.shelter=(x,y,z)=>false
   this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false
   this.shore=(x,z,t)=>0
+  this.solver=new Swash()
   this.edges=[];this.all=[];this.dirty=false;this.climate=new Map();this.interval=-1
  }
  owns(x,z){return this.id===6||this.id===2||this.id===0&&!home(x,z)}
@@ -238,13 +239,7 @@ export class PlanetFluids {
    this.flowing=max>0
    if(!this.flowing){this.revision++;continue}
    const n=Math.max(1,Math.ceil(.1*(Math.sqrt(9.81*max)+6)/1.5))
-   for(let i=0;i<n;i++){
-    swash(this.all,this.edges,.1/n,4,.92,this.wall)
-    for(const c of this.all)if(c.sea){
-     if(c.delta<0)this.input-=16*c.delta
-     else this.output+=16*c.delta
-    }
-   }
+   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this)
    for(const e of this.edges){
     if(e.east){e.a.e=e.speed;e.b.west=e.speed}
     else if(e.pole){

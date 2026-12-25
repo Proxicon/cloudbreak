@@ -56,12 +56,20 @@ function face(a:Node,b:Node,c:Node,u:number,v:number){
  return a.y+(b.y-a.y)*u+(c.y-a.y)*v
 }
 // At contact distances the triangles here are exactly those clipped by meshTile.
-export function iceTop(data:TerrainData,state:IceState,x:number,z:number,water?:(x:number,z:number)=>number){
+export function iceTop(data:TerrainData,state:IceState,x:number,z:number,water?:(x:number,z:number)=>number,nodes?:Map<number,Node>){
  if(!packZone(planet(data.seed),z))return -Infinity
  for(const f of state.floes)if((f[0]-x)**2+(f[1]-z)**2<f[2]**2)return (water?.(f[0],f[1])??.6)+.8+.14*Math.sin(f[3]*2)
  const a=Math.floor(x/cell)*cell,b=Math.floor(z/cell)*cell
  const u=(x-a)/cell,v=(z-b)/cell
- const sample=(x:number,z:number)=>node(data,state.cuts,x,z)
+ // Neighbouring snow cells share fixed shelf vertices. Always resolve
+ // moving floes above, even with a warm shelf cache.
+ const sample=(x:number,z:number)=>{
+  if(!nodes)return node(data,state.cuts,x,z)
+  const key=x*1000000+z
+  let value=nodes.get(key)
+  if(!value){value=node(data,state.cuts,x,z);nodes.set(key,value)}
+  return value
+ }
  const l=sample(a+cell,b),r=sample(a,b+cell)
  return u+v<=1?face(sample(a,b),l,r,u,v):face(sample(a+cell,b+cell),r,l,1-u,1-v)
 }

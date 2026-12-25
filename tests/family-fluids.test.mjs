@@ -234,3 +234,24 @@ test('nearby views replace stale water, keep exact heads and avoid sending solve
  receiveNearby(b,nearby(a,ws,viewer,false,7))
  assert.equal(b.water.size,0)
 })
+
+test('ice shelf samples follow drifting floes, direct cuts and delayed pressure waves',()=>{
+ function frost(){
+  const s=firstWorld()
+  s.planets[2]={id:2,seed:-84477232,changes:[],ice:structuredClone(s.planets[0].ice),buildings:[],revision:0}
+  return new Game(s).world(2)
+ }
+ for(const delayed of [false,true]){
+  const w=frost(),x=194,z=222,ice=w.p.ice
+  const shelf=w.local.lid(x,z)
+  assert(shelf>2)
+  ice.floes.push([x,z,1,0,0])
+  close(w.local.lid(x,z),1.4)
+  ice.floes.length=0
+  close(w.local.lid(x,z),shelf)
+  if(delayed){ice.waves.push([x,z,.05]);w.step(2)}
+  else assert(w.cut(x,z,25))
+  assert.equal(w.local.lid(x,z),-Infinity)
+  assert.equal(w.local.lid(x,z),w.ice(x,z))
+ }
+})

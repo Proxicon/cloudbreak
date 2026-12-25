@@ -130,10 +130,10 @@ try{
  assert(state.tick>=end)
  assert.equal(state.schema,3)
  for(const w of [north,sea])assert.deepEqual(state.planets[w.p.id].fluids,w.local.save())
- console.log(JSON.stringify({seconds,duration,rate,held,stepP95:pct(steps,.95),stepP99:pct(steps,.99),slowSteps:steps.filter(x=>x>50).length,
+ console.log(JSON.stringify({seconds,duration,rate,held,stepP95:pct(steps,.95),stepP99:pct(steps,.99),slowSteps:steps.filter(x=>x>50).length,stepMax:Math.max(...steps),
   saved:state.tick,sqlite:statSync(join(dir,'family.sqlite')).size,cells:[north,sea].map(w=>w.local.water.size),
   status:((({maxMs,saveMs,late,rss})=>({maxMs,saveMs,late,rss}))(samples.at(-1))),
-  clients:pilots.map(s=>({frames:s.frames,gap95:pct(s.gaps,.95),gap99:pct(s.gaps,.99),resets:s.resets,packets:s.packets,
+  clients:pilots.map(s=>({frames:s.frames,gap95:pct(s.gaps,.95),gap99:pct(s.gaps,.99),gapMax:Math.max(...s.gaps),resets:s.resets,packets:s.packets,
    fluidBps:Math.round(s.bytes/duration),wireBps:Math.round(s.wire/duration)})),errors},null,2))
  assert.equal(held,1,'A stalled receipt must not queue more fluid updates')
  assert.deepEqual(errors,[]);assert(rate>19);assert(pilots.every(s=>s.resets>=2&&s.frames>seconds*18))
