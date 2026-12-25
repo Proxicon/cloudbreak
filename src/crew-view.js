@@ -90,7 +90,7 @@ export async function createView(settings={},send,notify){
   const audio=crewSound(),flames=flamePatches(scene)
   // Play the release at input time. Negative ids are local only, and
   // cannot create contacts. The server owns travel, cooldowns and damage.
-  const cutters=beams(scene,sound)
+  const cutters=beams(scene,sound,world.caves,camera)
   const previews=new Set(),drops=new Set(),reticle=document.querySelector('.reticle')
   let nextPreview=0,feedback
   function predict(op,seq,v,yaw,pitch,focus){
@@ -206,7 +206,7 @@ export async function createView(settings={},send,notify){
           send('sync')
           return
         }
-        m.changes=map.changes.concat(m.changes)
+        m.changes=f.caveOnly?map.changes:map.changes.concat(m.changes)
       }
       cells.length=f.offset||0
       const runs=f.caveColumns?expandColumns(f.caveColumns):f.caveRuns
@@ -232,9 +232,9 @@ export async function createView(settings={},send,notify){
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
         world.restore({ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
       }
-      world.baseworks.restore(m.modules||[],append)
+      if(!f.caveOnly)world.baseworks.restore(m.modules||[],append)
       if(append&&batch.length)world.extendCaves(batch,m.ramps)
-      map=m
+      if(!f.caveOnly)map=m
     }
     world.scorch((f.burns||[]).map(b=>({...b,t:9-(b.until-f.tick)/20})))
     if(f.waterRuns)waterRuns=f.waterRuns
@@ -265,7 +265,7 @@ export async function createView(settings={},send,notify){
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
       present.add(q.id)
       const seat=q.seat&&f.fleet.find(v=>v.id===q.seat)
-      moving.set(q.id,recordPose(moving.get(q.id),q,seat,f.tick))
+      moving.set(q.id,recordPose(moving.get(q.id),q,seat,f.tick,f.cutters?.some(c=>c.contact&&c.id===(seat||q).id)))
     }
     for(const id of moving.keys())if(!present.has(id))moving.delete(id)
     audio.sample(f,player)
@@ -396,7 +396,7 @@ export async function createView(settings={},send,notify){
     const level=world.caves.level(camera.position.x,camera.position.y,camera.position.z),wet=level>camera.position.y
     sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
-    cutters(state.cutters||[],me.seat||me.id)
+    cutters(state.cutters||[],me.seat||me.id,settings.flashes,low,moving)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     const burning=(state.burns||[]).filter(b=>b.until>state.tick&&world.water(b.x,b.z)<=b.y)
     flames(burning,t,low,settings.flashes,pos)

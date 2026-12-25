@@ -128,12 +128,12 @@ The suit pilot light and colour selector have no sustained sound. Jet ignition, 
 
 ## Excavation and diving
 
-This bank uses original non-musical effects produced with OpenAI Sound, edited locally and shipped as ten Ogg files with the forge suffix. The masters and audition reports stay outside the build. The existing aircraft lift was retained after comparison.
+This bank uses original non-musical effects produced with OpenAI Sound, edited locally and shipped as Ogg files in the phase 7 bank. The masters and audition reports stay outside the build. The existing aircraft lift was retained after comparison.
 
 | Mixer | Trigger | Cues |
 | --- | --- | --- |
-| Combat | Engage the cutter, sustain the beam, encounter rock, release | cuton, cutbeam, cutstone, cutload, cutoff |
+| Combat | Engage the cutter, sustain the beam, encounter rock, release | cuton, cutbeam, cutstone, cutload, cutfall, cutoff |
 | Vehicles | Begin changing depth, hold thrust, settle | trimvalve, trimpump, trimwash, trimstop |
 | Vehicles | Sustained jet thrust under the ignition transient | jet |
 
-The coil stays on across sections. Only rock contact adds load. Bubble uses two separate sustained beds so holding Q does not restart the valve. A parked or unoccupied submarine should have no trim drive. Distance attenuates other operators. Check the final mix in both clients by holding a cut through several sections, releasing, descending continuously and reversing. Repeat with a second listener. Verify that menus, loss of control and travel leave no stuck loop.
+The coil stays on across sections. A fresh fracture adds a sharp crack and starts the crossfaded piston and pulverised stone loop. The last contact trails off into a short shale fall, including when the operator releases mid-cut. The two new Sound recordings supply these three edits. Air alone gets no stone effects. Bubble uses two separate sustained beds so holding Q does not restart the valve. A parked or unoccupied submarine should have no trim drive. Distance attenuates other operators. Check the final mix in both clients by holding a cut through several sections, releasing, descending continuously and reversing. Repeat with a second listener. Verify that menus, loss of control and travel leave no stuck loop.

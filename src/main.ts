@@ -195,7 +195,7 @@ async function startGame() {
   navigation.setModular((x,y,z,w,h)=>valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||habitat.blocked(x,y,z,w,h)||valley.ridge(x,y,z,w,h))
   navigation.setCeiling(valley.caves.roof)
   let drilling=false,cutHeld=false,cutTime=0,cutSeat='',nextCut=0,contact='',coasting=0
-  const equipment=toolBar(document.body),beamView=beams(scene,sound)
+  const equipment=toolBar(document.body),beamView=beams(scene,sound,valley.caves,camera)
   let emitter:(Pose&{id:string,contact:boolean,ready:boolean,blocked:string})|undefined
   function rig(){
     const s=trip.state
@@ -218,7 +218,7 @@ async function startGame() {
     cancelFire()
     const wasCutting=drilling
     drilling=i===3
-    if(drilling)sound.warm(['cuton','cutbeam','cutload','cutstone','cutoff'])
+    if(drilling)sound.warm(['cuton','cutbeam','cutload','cutstone','cutfall','cutoff'])
     else if(k==='Alpha')weapon=i
     else if(k==='Rail')trip.state.weapon=i
     else if(k==='Sol'||k==='Nova')trip.state.sea.mode=i
@@ -252,7 +252,8 @@ async function startGame() {
       emitter={...pose,id:'local',contact:contact==='cut',ready:true,blocked}
       if(!cutHeld)cutSeat=''
     }else cutSeat=''
-    equipment(loadout(k),currentTool(k),true,drilling?(emitter?.blocked||(emitter?.ready?emitter.contact?'Cutting':'Seeking rock':cutSeat?'Charging':'Click or hold')):currentTool(k)<0?'Hands free':'Scroll · Tools')
+    const cutting=emitter?.contact||coasting>0&&cutTime<coasting+(k==='Pilot' ? .22 : 0)
+    equipment(loadout(k),currentTool(k),true,drilling?(emitter?.blocked||(emitter?.ready?cutting?'Cutting':'Seeking rock':cutSeat?'Charging':'Click or hold')):currentTool(k)<0?'Hands free':'Scroll · Tools')
   }
 let walkPitch = 0.039;
   let gunYaw = baseYaw;
@@ -1657,7 +1658,7 @@ let walkPitch = 0.039;
        }
       }
       if(effects.inFlight())sound.flight(effects.inFlight())
-      listen(dt,hour,mode,speed,pressed,false,()=>beamView(emitter?[emitter]:[],'local'))
+      listen(dt,hour,mode,speed,pressed,false,()=>beamView(emitter?[emitter]:[],'local',prefs.reducedFlash,lightEffects()))
     }
     if(trip.state.sea.pilot>=0){
       camHeading()

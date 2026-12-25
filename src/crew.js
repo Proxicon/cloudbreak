@@ -294,9 +294,11 @@ function connect(id){
     text('contextHint',status)
     text('checkpoint',f.excavationFull?'Low server memory · Drilling paused':!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago')
     const cut=f.cutters?.find(c=>c.id===(v?.id||p.id))
+    if(!cut||change)contactUntil=-Infinity
+    if(cut?.contact)contactUntil=f.tick+(v?7:14)
     const enabled=!p.transit&&!view.editor.enabled&&(!v||v.driver===p.id)
     equipment(enabled?arsenal(v)||['Plasma']:[],digging?3:chosen,!!head(v?.kind||'Pilot'),
-      digging?(cut?.blocked||(cut?.ready?(cut.contact?'Cutting':'Seeking rock'):shooting?'Charging':'Click or hold')):'Tab · Actions')
+      digging?(cut?.blocked||(cut?.ready?(f.tick<=contactUntil?'Cutting':'Seeking rock'):shooting?'Charging':'Click or hold')):'Tab · Actions')
     text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
@@ -312,13 +314,13 @@ const vehicle=()=>me?.seat?frame?.fleet.find(x=>x.id===me.seat):null
 // Keep key edges responsive but avoid queuing a stream of stale poses when
 // the server is behind. controls() samples the current keys again every 50ms.
 const outstanding=[]
-let lastInput=-Infinity,lastSync=-Infinity
+let lastInput=-Infinity,lastSync=-Infinity,contactUntil=-Infinity
 function send(op,data={},edge=false){
   if(!frame||ws?.readyState!==1)return
   const now=performance.now()
   if(op==='input'){
     // A delayed acknowledgement must never swallow a key press or release.
-    if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<250)return
+    if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<(data.cut?120:250))return
     if(outstanding.length===5)outstanding.shift()
     outstanding.push(seq+1)
     lastInput=now
@@ -340,7 +342,7 @@ function selectTool(i){
   if(!digging){
     chosen=i
     if(arsenal(v))send('tool',{tool:i})
-  }else sound.warm(['cuton','cutbeam','cutoff','cutload','cutstone'])
+  }else sound.warm(['cuton','cutbeam','cutoff','cutload','cutstone','cutfall'])
   controls(true)
   equipment(arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?'Click or hold':'Tab · Actions')
 }

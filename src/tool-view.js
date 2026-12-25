@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {makeDust,makeGlow} from './impact-textures.js'
 
 export function toolBar(parent){
   const bar=document.createElement('div')
@@ -35,59 +36,185 @@ export function cycle(count,index,hasCutter,wheel){
   return ids[(ids.indexOf(index)+(wheel>0?1:-1)+ids.length)%ids.length]
 }
 
-// Reuse one beam assembly per visible emitter. Loop lifetime follows the
-// authoritative input lease. A changing contact never restarts the coil.
-export function beams(scene,sound){
+// The whole scene shares one transient pool. Nothing here changes collision,
+// water or the simulation random stream. Use instancing on both renderers.
+function fragments(scene,camera){
+  const dummy=new T.Object3D(),tint=new T.Color()
+  const batches=[]
+  function batch(geometry,material,count){
+    const mesh=new T.InstancedMesh(geometry,material,count)
+    mesh.visible=mesh.frustumCulled=false
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(mesh)
+    const pool={mesh,slots:Array.from({length:count},()=>({end:0})),cursor:0}
+    batches.push(pool)
+    return pool
+  }
+  const chips=batch(new T.DodecahedronGeometry(1),new T.MeshStandardMaterial({roughness:1,flatShading:true}),96)
+  const grit=batch(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({
+    map:makeDust(),transparent:true,depthWrite:false,opacity:.37}),90)
+  const embers=batch(new T.OctahedronGeometry(1),new T.MeshBasicMaterial({toneMapped:false}),128)
+  function burst(t,p,hit,low,reduced,floor){
+    const size=Math.min(2.6,.58+p.width*.092)
+    const bed=floor(hit.x,hit.z,hit.y)
+    const rand=()=>Math.random()-.5
+    for(const pool of batches){
+      const rock=pool===chips,dust=pool===grit
+      const count=rock?5:dust?4:reduced?2:13
+      for(let i=0;i<(low?Math.ceil(count*.5):count);i++){
+        const q=pool.slots[pool.cursor++%pool.slots.length]
+        const u=rand()*size*(dust?2.9:1.6),v=size*(.15+Math.random()*.65)
+        q.x=hit.x+u*p.dz-v*p.dx
+        q.y=hit.y+rand()*size
+        q.z=hit.z-u*p.dx-v*p.dz
+        const fan=rand()*(dust?2:rock?5:20)*size,kick=(.4+Math.random())*(dust?1:rock?2:5)*size
+        q.dx=p.dz*fan-kick*p.dx
+        q.dz=-p.dx*fan-kick*p.dz
+        q.dy=(dust?-.98+rand():rock?rand()*4-1:rand()*16)*size
+        q.start=t
+        // At feed speed the cockpit reaches the strike in just over a
+        // second. Let the cloud disperse before flying into it.
+        q.life=(dust?.57:rock?1.32:.33)*(.64+.62*Math.random())
+        q.end=t+q.life
+        q.r=(.5+Math.random())*(dust?.35:rock?.074:.022)*size
+        q.spin=rand()*15
+        q.floor=Math.min(hit.y-.2,bed)+q.r
+        q.colour=rock?(i%2?0x584234:0x917766):dust?(i%2?0xb69a82:0xd2bda4):(i%3?0xffaf55:0xffedba)
+      }
+    }
+  }
+  function step(t){
+    for(const {mesh,slots} of batches){
+      let n=0
+      for(const q of slots){
+        if(q.end<=t)continue
+        const age=t-q.start,u=age/q.life,dust=mesh===grit.mesh,rock=mesh===chips.mesh
+        const r=q.r*(dust?.4+2.1*u:1)*Math.min(1,(1-u)*(dust?2:4))
+        let y=q.y+q.dy*age-(dust?1.6:7.3)*age*age
+        if(rock&&y<q.floor){
+          // One inelastic bounce, followed by a short slide.
+          const impact=(q.dy+Math.sqrt(q.dy*q.dy+29.2*Math.max(0,q.y-q.floor)))/14.6
+          const dt=Math.max(0,age-impact)
+          y=q.floor+Math.max(0,dt*(1.15-7.3*dt))
+        }
+        dummy.position.set(q.x+q.dx*age,y,q.z+q.dz*age)
+        dummy.rotation.set(q.spin*age,q.spin,age*5)
+        if(dust){
+          dummy.quaternion.copy(camera.quaternion)
+          dummy.rotateZ(q.spin*(1+age*.12))
+          dummy.scale.set(r*1.55,r*1.24,1)
+        }
+        else if(rock)dummy.scale.set(r,r*.51,r*.81)
+        else{
+          dummy.quaternion.setFromUnitVectors(axis,velocity.set(q.dx,q.dy-14.6*age,q.dz).normalize())
+          dummy.scale.set(r,r*5,r)
+        }
+        dummy.updateMatrix()
+        mesh.setColorAt(n,tint.setHex(q.colour))
+        mesh.setMatrixAt(n++,dummy.matrix)
+      }
+      mesh.count=n
+      mesh.visible=n>0
+      if(n){mesh.instanceColor.needsUpdate=true;mesh.instanceMatrix.needsUpdate=true}
+    }
+  }
+  const axis=new T.Vector3(0,1,0),velocity=new T.Vector3()
+  return {burst,step}
+}
+
+// Strike positions travel with the actual excavation. Interpolate only
+// the nozzle with the pilot, so the rock face stays fixed in world space.
+export function beams(scene,sound,caves,camera){
   const active=new Map()
-  const geometry=new T.CylinderGeometry(1,1,1,8)
-  const core=new T.MeshBasicMaterial({color:0xcaffff,toneMapped:false})
-  const glow=new T.MeshBasicMaterial({color:0x33ffd4,transparent:true,opacity:.25,depthWrite:false,blending:T.AdditiveBlending})
-  const ring=new T.TorusGeometry(1,.023,6,4)
-  const up=new T.Vector3(0,1,0),delta=new T.Vector3()
-  return (list,local)=>{
-    const live=new Set()
+  const geometry=new T.CylinderGeometry(.75,1,1,8)
+  const core=new T.MeshBasicMaterial({color:0xcbffff,toneMapped:false})
+  const glow=new T.MeshBasicMaterial({color:0x16bfff,transparent:true,opacity:.24,depthWrite:false,blending:T.AdditiveBlending})
+  const ion=new T.MeshBasicMaterial({color:0x52edff,toneMapped:false})
+  const hot=new T.MeshBasicMaterial({color:0xffdb91,toneMapped:false})
+  const up=new T.Vector3(0,1,0),delta=new T.Vector3(),start=new T.Vector3(),end=new T.Vector3()
+  const debris=fragments(scene,camera)
+  function lance(){
+    const line=new T.Group()
+    line.add(new T.Mesh(geometry,core),new T.Mesh(geometry,glow),new T.Mesh(geometry,ion))
+    line.children[1].scale.set(3,1,3)
+    return line
+  }
+  const tip=new T.IcosahedronGeometry(1,1)
+  const halo=new T.SpriteMaterial({map:makeGlow(),color:0xff983b,depthWrite:false,blending:T.AdditiveBlending})
+  function fall(fx){
+    if(fx.contact)sound.play('cutfall','combat',.6,.82,fx.at,105,.4)
+    fx.contact=false
+  }
+  return (list,local,reduced=false,low=false,moving=undefined)=>{
+    const live=new Set(),t=performance.now()*.001
     for(const p of list){
       if(p.blocked)continue
       const id=p.id,at=id===local?undefined:p
       live.add(id)
       let fx=active.get(id)
       if(!fx){
-        const group=new T.Group(),rim=new T.Mesh(ring,core)
-        group.add(new T.Mesh(geometry,core),new T.Mesh(geometry,glow))
-        scene.add(group,rim)
-        fx={group,rim,contact:false,lastRock:0,at}
+        const group=new T.Group(),hit=new T.Vector3(),focus=new T.Mesh(tip,hot)
+        const corona=new T.Sprite(halo)
+        group.add(lance(),lance(),focus,corona)
+        scene.add(group)
+        fx={group,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at}
         active.set(id,fx)
-        sound.play('cuton','combat',.42,1,at,105)
+        sound.play('cuton','combat',.32,1,at,105)
       }
       fx.at=at
-      const gain=p.width>10?.84:1
-      if(p.ready)sound.bed('cutbeam','combat',.31,gain,at,130,!!at,'coil'+id)
-      if(p.contact)fx.lastRock=performance.now()
-      const loaded=p.ready&&fx.lastRock>0&&performance.now()-fx.lastRock<480
-      if(loaded){
-        if(!fx.contact)sound.play('cutstone','combat',.29,gain,at,95,.35)
-        sound.bed('cutload','combat',.47,gain,at,90,!!at,'rock'+id)
+      const gain=p.width>10?.88:1
+      if(p.ready)sound.bed('cutbeam','combat',.19,gain,at,130,!!at,'coil'+id)
+      if(p.contact&&p.strike){
+        fx.hit.fromArray(p.strike)
+        fx.lastRock=t
       }
+      // At 6 m/s a walking cutter reaches the next column about every
+      // 0.67 s. Bridge that interval without restarting the rock loop.
+      const loaded=p.ready&&t-fx.lastRock<(p.kind==='Pilot'?.72:.37)
+      if(loaded){
+        if(!fx.contact)sound.play('cutstone','combat',.56,gain,at,115,.35)
+        sound.bed('cutload','combat',.66,gain,at,125,!!at,'rock'+id)
+        if(t>=fx.next){
+          debris.burst(t,p,fx.hit,low,reduced,caves.floor)
+          fx.next=t+.084
+        }
+      }else fall(fx)
       fx.contact=loaded
-      const {group,rim}=fx
-      const d=p.ready?p.reach:1.2,h=p.kind==='Pilot'?1.23:p.above*.38
-      const r=Math.min(.26,.012+p.width*.006)
-      const side=p.kind==='Pilot'?.34:0
-      const start=group.position.set(p.x-side*p.dz,p.y+h,p.z+side*p.dx)
-      delta.set(p.x+p.dx*d,p.y+h+p.slope*d,p.z+p.dz*d).sub(start)
-      start.addScaledVector(delta,.5)
-      group.scale.set(r,delta.length(),r)
-      group.children[1].scale.set(4,1,4)
-      group.quaternion.setFromUnitVectors(up,delta.normalize())
-      rim.position.set(p.x+p.dx*d,p.y+h+p.slope*d,p.z+p.dz*d)
-      rim.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),delta)
-      rim.rotateZ(Math.PI/4)
-      rim.scale.setScalar(p.ready?Math.min(p.width,.48*p.above)*1.36:.18)
+      const q=moving?.get(id)?.pos??p,hand=p.kind==='Pilot'
+      const h=hand?1.23:p.above*.38,d=p.reach
+      const pulse=reduced?.4:.5+.5*Math.sin(74*t)
+      const radius=Math.min(.086,.014+p.width*.003)*(loaded?.85+.38*pulse:.55)
+      if(loaded)end.copy(fx.hit)
+      else end.set(q.x+p.dx*d,q.y+h+p.slope*d,q.z+p.dz*d)
+      const spread=hand?.34:Math.min(9,p.width*.5)
+      const nose=hand?.38:p.width*.62
+      for(let i=0;i<2;i++){
+        const line=fx.group.children[i]
+        line.visible=p.ready&&(!hand||!i)
+        if(!line.visible)continue
+        const side=i?-spread:spread
+        start.set(q.x-side*p.dz+nose*p.dx,q.y+h-(hand?0:Math.min(3.9,p.above*.27)),q.z+side*p.dx+nose*p.dz)
+        delta.subVectors(end,start)
+        line.position.lerpVectors(start,end,.5)
+        line.scale.set(radius,delta.length(),radius)
+        line.quaternion.setFromUnitVectors(up,delta.normalize())
+        const bolt=line.children[2]
+        bolt.visible=loaded&&!reduced
+        bolt.position.y=(t*11)%1-.5
+        bolt.scale.set(2.1,.077,2.1)
+      }
+      fx.corona.visible=fx.focus.visible=loaded
+      fx.corona.position.copy(end)
+      fx.corona.scale.setScalar(radius*(48+15*pulse))
+      fx.focus.position.copy(end)
+      fx.focus.scale.setScalar(radius*(3.5+2*pulse))
     }
     for(const [id,fx] of active)if(!live.has(id)){
-      scene.remove(fx.group,fx.rim)
-      sound.play('cutoff','combat',.27,1,fx.at,100)
+      scene.remove(fx.group)
+      fall(fx)
+      sound.play('cutoff','combat',.21,1,fx.at,100)
       active.delete(id)
     }
+    debris.step(t)
   }
 }

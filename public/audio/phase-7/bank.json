@@ -945,14 +945,21 @@
   },
   "cutload": {
    "files": [
-    "cutload-forge.ogg"
+    "cutload-piston.ogg"
    ],
    "loop": true,
    "score": false
   },
   "cutstone": {
    "files": [
-    "cutstone-forge.ogg"
+    "cutstone-fault.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cutfall": {
+   "files": [
+    "cutfall-shale.ogg"
    ],
    "loop": false,
    "score": false
