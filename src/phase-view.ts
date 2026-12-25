@@ -4,7 +4,7 @@ import {sampleThermalColor} from '../vendor/fireyjs/thermal.js'
 
 // Keep the authoritative deposits separate from the existing distant sea
 // and lava fields. One reusable buffer per material, independent of tile count.
-export function phaseView(scene:T.Scene){
+export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>number){
  function layer<M extends T.Material>(name:string,material:M){
   const mesh=new T.Mesh(new T.BufferGeometry(),material)
   mesh.name=name;mesh.visible=false;mesh.frustumCulled=false;mesh.receiveShadow=true
@@ -104,7 +104,14 @@ export function phaseView(scene:T.Scene){
    const y=s.low+s.rock
    // Preserve the centre and the collision lip. The edge contracts
    // slightly as it cools. Keep the crust below any remaining melt.
-   const edge=(a:number,b:number)=>y-Math.min(s.rock*.25,.075)*(1+.55*Math.sin(a*2.13+b*3.47))
+   // Sample just inside this cell. A shallow front on a ramp can be
+   // thinner than the rise from the centre to the upstream corner.
+   function bed(a:number,b:number){
+    if(!ground)return y
+    const h=ground(a+(s.x-a)*.001,b+(s.z-b)*.001,s.low)
+    return Math.abs(h-s.low)<=2?h+s.rock:y
+   }
+   const edge=(a:number,b:number)=>bed(a,b)-Math.min(s.rock*.25,.075)*(1+.55*Math.sin(a*2.13+b*3.47))
    if(rebuild&&s.rock>0)stone.face(s.x,s.z,y,s.low,.058,.041,.054,edge)
    if(s.depth>(s.rock?.003:.0001)){
     sampleThermalColor('basalt',s.heat,0,ink)
@@ -113,15 +120,22 @@ export function phaseView(scene:T.Scene){
     const glow=s.rock?.05+.95*T.MathUtils.smoothstep(s.depth,.004,.11):1
     const start=liquid.count
     liquid.face(s.x,s.z,top,top,glow*ink[0],glow*ink[1]*.22,glow*ink[2]*.064,(a,b)=>{
-     let sum=top,n=1
+     let sum=top,n=1,diagonal:Channel|undefined
      for(const other of s.links){
       if(Math.abs(other.x-a)>2||Math.abs(other.z-b)>2||!other.source&&!other.depth)continue
       sum+=other.source?16:other.low+other.rock+other.depth;n++
+      if(!diagonal)diagonal=other.links.find((d:Channel)=>d.x===2*a-s.x&&d.z===2*b-s.z&&
+       (d.source||d.depth>0)&&d.low<s.high&&d.high>s.low)
      }
-     return T.MathUtils.clamp(sum/n,Math.max(y,top-.18),Math.min(top+.18,s.high-.01))
+     if(diagonal){sum+=diagonal.source?16:diagonal.low+diagonal.rock+diagonal.depth;n++}
+     const lip=s.depth<.4?bed(a,b):y
+     return Math.min(s.high-.01,Math.max(lip+.002,T.MathUtils.clamp(sum/n,top-.18,top+.18)))
     },(u,v)=>{
      const n=s.links.find((q:Channel)=>q.x===s.x+4*u&&q.z===s.z+4*v&&(q.depth>.0001||q.source))
-     return n?Math.max(y,Math.min(n.high-.012,n.source?16:n.low+n.rock+n.depth)-.18):Infinity
+     if(!n)return Infinity
+     const downstream=Math.min(n.high-.012,n.source?16:n.low+n.rock+n.depth)
+     if(top-downstream<.34)return Infinity
+     return Math.max(n.low+n.rock,downstream-.18)
     })
     streams.push({cell:s,start,end:liquid.count})
    }
