@@ -1,4 +1,4 @@
-import {east,south} from '../src/flow.ts'
+import {cell,east,south} from '../src/flow.ts'
 
 // Keep the strongest visible spill edges, as in the whitewater renderer.
 function nearbySpills(edges,x,z){
@@ -16,7 +16,8 @@ function nearbySpills(edges,x,z){
 // Remember the depth actually delivered to this browser. Slow changes
 // accumulate, and crossing a wet/dry boundary always reaches the renderer.
 export function surfaceLink(){
-  let patch,depths=new Map(),waiting=new Map(),pending=[],offset=0,hadSpills=false
+  let patch,depths=new Map(),waiting=new Map(),pending=[],offset=0,hadSpills=false,front=-Infinity
+  const same=(d,old)=>old!==undefined&&Math.abs(d-old)<.001&&(d>.003)===(old>.003)&&(d===0)===(old===0)
   return (f,land,pilot,reset,fast=false)=>{
     if(!land.flow)return
     const {x,z}=pilot,edits=land.p.changes.length
@@ -31,7 +32,7 @@ export function surfaceLink(){
         // A changed bed needs a fresh height even at identical depth.
         if(old!==undefined&&!changes.some(e=>Math.abs(u-e.x)<=e.radius+8&&Math.abs(v-e.z)<=e.radius+8)){
           next.set(k,old)
-          if(Math.abs(d-old)<.001&&(d>.003)===(old>.003)&&(d===0)===(old===0))continue
+          if(same(d,old))continue
         }
         // Age unsent cells through the distance bands. A constantly changing
         // river underfoot cannot prevent the outer banks from ever arriving.
@@ -56,19 +57,33 @@ export function surfaceLink(){
       hadSpills=!!spills.length
       patch={x,z,edits,ticks,tick:f.tick,nearby}
     }
-    if(offset>=pending.length&&!f.spills)return
-    // Small independent patches can be drawn immediately during descent.
-    // Start with the closest cells within the 448 m spray margin. Bring the
-    // remaining 1.6 km patch in behind movement, even on a flooded landing.
-    const limit=reset?Math.min(patch.nearby,fast?960:8192):f.spills?.length?128:480
-    const cells=pending.slice(offset,offset+limit)
-    for(let i=0;i<cells.length;i+=2){
-      depths.set(cells[i],cells[i+1])
-      waiting.delete(cells[i])
+    const cells=[]
+    function put(k,d){
+      cells.push(k,d)
+      depths.set(k,d)
+      waiting.delete(k)
     }
-    offset+=cells.length
+    // A far bank may still be streaming two seconds later. Sample the
+    // 44 m square at the pilot on the water clock, reserving space for
+    // the distant queue even when every nearby cell changes at once.
+    const live=fast&&land.flow.depthAt
+    if(live&&!reset&&f.tick-front>=2){
+      front=f.tick
+      for(let a=-5;a<=5;a++)for(let b=-5;b<=5;b++){
+        const k=cell(x+a*4,z+b*4),d=land.flow.depthAt(k)
+        if(d!==undefined&&!same(d,depths.get(k)))put(k,d)
+      }
+    }
+    // Start with the closest water on descent. Re-read pending depths
+    // on send so a late packet cannot undo a newer foreground sample.
+    const limit=reset?Math.min(patch.nearby,fast?960:8192):f.spills?.length?cells.length+128:480
+    while(offset<pending.length&&cells.length<limit){
+      const k=pending[offset++],d=pending[offset++]
+      if(waiting.has(k))put(k,live?land.flow.depthAt(k)??d:d)
+    }
     if(offset===pending.length){pending=[];offset=0}
-    f.flood={version:1,ticks:patch.ticks,cells,sources:[]}
+    if(!cells.length&&!f.spills)return
+    f.flood={version:1,ticks:live?land.flow.ticks:patch.ticks,cells,sources:[]}
   }
 }
 

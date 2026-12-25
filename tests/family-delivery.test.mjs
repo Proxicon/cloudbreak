@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {distributor} from '../server/pressure-pool.mjs'
 import {receipts} from '../server/receipts.mjs'
+import {surfaceLink} from '../server/water-link.mjs'
+import {basin,cell} from '../src/flow.ts'
 import {receiveWater} from '../src/crew-water.js'
 import {localDrive} from '../src/crew-drive.js'
 import {nearby,receiveNearby} from '../src/fluid-link.js'
@@ -24,6 +26,36 @@ test('joining two galleries does not restart an unrelated pressure volume',()=>{
  assert.equal(updates[2].reset,true)
  assert.deepEqual(lanes[1].ids,[10000,10001,10002])
  assert.equal(lanes[2].ids.length,0)
+})
+
+test('a live front overtakes an unfinished bank without stale depth replay',()=>{
+ const flow=basin(()=>0),land={flow,p:{changes:[]},spills:[]}
+ const send=surfaceLink(),cells=[],seen=new Map()
+ for(let i=0;i<5000;i++)cells.push(cell(i%100*4,Math.floor(i/100)*4),1)
+ flow.restore({ticks:1,cells,sources:[],version:1})
+ function receive(tick,x=0){
+  const f={tick}
+  send(f,land,{x,z:0},tick===0,true)
+  for(let i=0;i<f.flood?.cells.length;i+=2)seen.set(f.flood.cells[i],f.flood.cells[i+1])
+  return f.flood
+ }
+ receive(0)
+ assert(seen.size<5000)
+ const near=cell(0,0),next=cell(396,0)
+ assert.equal(seen.get(near),1)
+ assert(!seen.has(next))
+ flow.receive({ticks:2,cells:new Float64Array([near,0,next,3]),inflow:0,outflow:0})
+ assert.equal(receive(2).ticks,2)
+ assert.equal(seen.get(near),0)
+ receive(4,396)
+ assert.equal(seen.get(next),3)
+ for(let t=5;t<60;t++){
+  const packet=receive(t,396)
+  if(packet)assert(packet.cells.length<=480)
+  assert.equal(seen.get(near),0)
+  assert.equal(seen.get(next),3)
+ }
+ assert.equal(seen.size,5000)
 })
 
 test('part credit is distinct from acceptance of a complete version',()=>{

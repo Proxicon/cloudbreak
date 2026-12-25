@@ -376,6 +376,13 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
       depth[i]=Math.max(0,depth[i]-actual/16)
       return actual
     },
+    // Directly sample the front around an active viewer without a walk
+    // over the rest of the river. Zero depth is an explicit dry update.
+    get ticks(){return ticks},
+    depthAt(k:number){
+      const i=slots.get(k)
+      return i===undefined||depth[i]<0?undefined:depth[i]
+    },
     // Visible flood patch for network play. Checkpoints still include
     // every source and exact volume. Keep a margin for high-speed rail.
     nearby(x:number,z:number){
