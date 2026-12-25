@@ -17,9 +17,11 @@ export async function check(value,record){
   return actual.length===record.length && timingSafeEqual(Buffer.from(actual),Buffer.from(record))
 }
 
+import {validFluids} from '../src/planet-fluids.js'
 function encode(world){
   const planets={...world.planets}
   for(const [id,p] of Object.entries(planets)){
+    if(p.fluids&&!validFluids(p.fluids))throw Error('Refusing to replace a checkpoint with invalid planetary fluids')
     if(p.caves?.length>1024)planets[id]={...p,caves:{runs:packCaves(p.caves)}}
     // Sockets consume an ordered stream of floor revisions. Checkpoints
     // need only the final surface of each cell, just like solo snapshots.
@@ -29,7 +31,7 @@ function encode(world){
       if(latest.size<p.ramps.length)planets[id]={...planets[id],ramps:[...latest.values()]}
     }
   }
-  return JSON.stringify({...world,planets,schema:Object.values(planets).some(p=>p.gradeVersion)?2:world.schema})
+  return JSON.stringify({...world,planets,schema:Math.max(world.schema,...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))})
 }
 
 export function store(dir,initial){
@@ -54,8 +56,9 @@ export function store(dir,initial){
     const saved=db.prepare('SELECT * FROM world WHERE id=1').get()
     if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
     const state=JSON.parse(saved.data)
-    if(![1,2].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+    if(![1,2,3].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
     for(const p of Object.values(state.planets)){
+      if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
       if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
       // Old saves store row arrays. A tagged, non-iterable value also
       // prevents a pre-upgrade server from silently loading empty caves.

@@ -1,3 +1,4 @@
+import {sweep} from '../src/swell.ts'
 import {thrust,ascent,flare} from './flight.mjs'
 import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
@@ -638,6 +639,14 @@ export class Game {
         dx+=dt*cross.x;dz+=dt*cross.z
       }
     }
+    // Retain momentum on snow only while there is a live steering lease.
+    const grip=t.planet===2&&!air&&!boat&&!t.swim?w.local.grip(t.x,t.y,t.z):1
+    if(a&&drive!==neutral&&grip<1){
+      const k=1-Math.exp(-dt*12*grip)
+      const last=a.snow?.actor===t?a.snow:{dx:0,dz:0}
+      dx=last.dx+(dx-last.dx)*k;dz=last.dz+(dz-last.dz)*k
+      a.snow={actor:t,dx,dz}
+    }else if(a)a.snow=undefined
     const feed=this.excavate(t,a)
     if(feed!==undefined){
       const f=Math.min(1,feed*dt/Math.max(.001,Math.hypot(dx,dz,climb)))
@@ -745,8 +754,11 @@ export class Game {
     if(v?.kind==='ATV'&&hangar(this.s.fleet.meridian,t)&&!hangar(this.s.fleet.meridian,q))return
     if(!air&&!tunnel&&(boat||!v&&water>floor+1)&&(!v||a&&!a.held)){
       const current=(x,z)=>{const h=w.water(x,z);return h<=-1000?water:h}
-      q.x+=dt*clamp((current(q.x-4,q.z)-current(q.x+4,q.z))*2,-2,2)
-      q.z+=dt*clamp((current(q.x,q.z-4)-current(q.x,q.z+4))*2,-2,2)
+      const drift=w.local.owns(q.x,q.z)?w.local.current(q.x,q.z):null
+      const x=q.x+dt*(drift?.u??clamp((current(q.x-4,q.z)-current(q.x+4,q.z))*2,-2,2))
+      const z=q.z+dt*(drift?.v??clamp((current(q.x,q.z-4)-current(q.x,q.z+4))*2,-2,2))
+      if(w.water(x,z)>w.floor(x,z)){q.x=x;q.z=z}
+
     }
     if(v?.kind==='Bubble'){
       if(!divePath(w,v,q,climb,this.s.tick)){
@@ -771,6 +783,16 @@ export class Game {
       }
     }
     if(w.p.modules?.length&&moduleBlocked(w.p.modules,q.x,q.y,q.z,v?2:.4,v?4:1.7))return
+    if(v?.kind==='Anchor'&&!tunnel){
+      if(!sweep(0,t,t.yaw,q.x,q.z,q.yaw,(x,z)=>w.water(x,z)-w.floor(x,z)>=.77))return
+      q.y=w.surface(q.x,q.z,this.s.tick)
+    }
+    if(boat&&!tunnel&&t.y>=water-3&&(dx||dz)){
+      const distance=Math.hypot(dx,dz)
+      if(w.local.owns(t.x,t.z))w.local.disturb(t.x,t.z,distance)
+      else if(w.solver)w.solver.wake(t.x,t.z,t.yaw,distance*.04)
+      else w.flow?.push(t.x,t.z,t.yaw,distance*.04)
+    }
     if(v?.kind==='ATV')fordRun(this,v,q)
     if(v&&fortress(v))this.moveDeck(v,q)
     Object.assign(t,q)
@@ -793,7 +815,7 @@ export class Game {
         const tunnel=w.passage(b.x,b.y,b.z)
         const rock=w.solid(b.x,b.y,b.z)
         const h=tunnel?.water??w.water(b.x,b.z)
-        const ice=w.floor(b.x,b.z)>w.terrain.height(b.x,b.z)
+        const ice=w.ice(b.x,b.z)>w.terrain.height(b.x,b.z)
         const submerged=b.source==='Bubble'&&b.origin.y<w.water(b.origin.x,b.origin.z)
         if(rock||!submerged&&b.y<=h||ice&&b.y<=w.floor(b.x,b.z)){
           const protectedArea=!b.planet&&distance(b,point(15,33))<=b.power+15
@@ -843,14 +865,14 @@ export class Game {
     const deep=b.mode==='seabed'&&water>ground+.5
     if(b.y>Math.max(ground,water,floor))return false
     if(deep&&!b.sub){
-      if(floor>ground)w.cut(b.x,b.z,14)
+      if(w.ice(b.x,b.z)>ground)w.cut(b.x,b.z,14)
       b.sub=true;b.y=water-.25
     }
     if(deep&&b.y>ground+.6)return false
     if(b.mode!=='plasma')hitGuard(this,b,b.power*.6)
     const steam=b.mode==='plasma'&&water>floor
     if(deep||(!steam&&!w.cut(b.x,b.z,b.power)&&ground>=water))w.dig(b.x,b.z,b.power,b.power*.62)
-    this.events.push({...b,y:deep?ground:Math.max(floor,water),ice:!deep&&floor>ground,type:steam?'steam':deep?'depth':'impact',tick:this.s.tick})
+    this.events.push({...b,y:deep?ground:Math.max(floor,water),ice:!deep&&w.ice(b.x,b.z)>ground,type:steam?'steam':deep?'depth':'impact',tick:this.s.tick})
     return true
   }
   cutters=[]
@@ -858,8 +880,9 @@ export class Game {
     this.cutters=[]
     this.s.tick++
     let collected=false
+    const actors=this.s.tick%2?[]:[...values(this.s.players),...values(this.s.fleet)]
     for(const w of this.land.values()){
-      if(this.s.tick%2===0)w.step()
+      if(this.s.tick%2===0)w.step(this.s.tick,actors)
       else w.cavesStep()
     }
     lockStep(this)

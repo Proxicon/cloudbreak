@@ -1,6 +1,7 @@
 import {parentPort,workerData} from 'node:worker_threads'
+import {floodRooms} from '../src/modules.ts'
 import {gradeKey} from '../src/cutter.ts'
-import {network} from '../src/cave-water.ts'
+import {network,cellId} from '../src/cave-water.ts'
 import {Land} from './land.mjs'
 import {pressurePool} from './pressure-pool.mjs'
 
@@ -17,7 +18,7 @@ function exchange(x,z,request,head){
 }
 async function advance(job){
   const {hydro,cave,edits,runs,parts:updated,reset,surface}=job
-  if(reset){cells.length=0;land.graph=undefined}
+  if(reset){cells.length=0;land.cells.clear();land.graph=undefined}
   if(updated){parts=updated;land.graph=undefined}
   if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
   for(const g of job.ramps||[]){
@@ -28,15 +29,23 @@ async function advance(job){
   if(runs)for(let n=0;n<runs.length;n+=5){
     for(let j=0;j<runs[n+4];j++){
       const row=[runs[n],runs[n+1]+j,runs[n+2],runs[n+3]]
+      land.cells.set(cellId(...row),row)
       if(land.graph)land.graph.append(row)
       else cells.push(row)
     }
   }
   if(land.flow){
+    if(!pressure)for(const wake of job.wakes??[])land.flow.push(...wake)
+    land.seconds=job.seconds
     land.p.hydro=hydro
     land.streams.step()
     if(!pressure)land.surfaceStep()
     else if(surface)land.flow.receive(surface)
+  }
+  if(!pressure&&cave&&parts.length){
+    // The surface and room transfer must be part of the same worker step.
+    floodRooms(parts,(x,y,z)=>land.passage(x,y,z)?.water??land.water(x,z),undefined,
+      (x,y,z,q)=>land.graph?.transfer(x,y,z,q)??land.exchange(x,z,q))
   }
   if(pool)return pool.advance(job,land,cells,changed)
   if(cave){
@@ -64,6 +73,6 @@ parentPort.on('message',async message=>{
   }else{
     const flood=land.flow?.packet()
     if(flood)buffers.push(flood.cells.buffer)
-    parentPort.postMessage({heads,flood,spills:land.spills},buffers)
+    parentPort.postMessage({heads,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
 })

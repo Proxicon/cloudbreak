@@ -1,6 +1,7 @@
 import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
 import {caveColumns} from '../src/crew-caves.js'
+import {nearby} from '../src/fluid-link.js'
 import {waterJobs} from './water-jobs.mjs'
 import {packCaves,caveDelta} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
@@ -32,7 +33,16 @@ function label(s){
 export async function run(dir,port,origin,options={}){
   const external=new URL(origin),secure=external.protocol==='https:'
   insist(external.origin===origin&&(secure||['127.0.0.1','localhost'].includes(external.hostname)),'Use HTTPS for LAN play')
-  const db=store(dir),game=new Game(db.read()),sessions=new Map(),clients=new Map()
+  const db=store(dir),initial=db.read()
+  // Preserve the complete pre-upgrade SQLite database including pilots.
+  // Never serve a writable world until VACUUM and the rename have succeeded.
+  const backup=join(dir,'before-planet-fluids.sqlite')
+  if(initial.schema<3&&!existsSync(backup)){
+    const temp=backup+'.'+token()+'.tmp'
+    try{db.backup(temp);await rename(temp,backup)}
+    catch(error){db.close();throw error}
+  }
+  const game=new Game(initial),sessions=new Map(),clients=new Map()
   const control=options.control||dir,flag=name=>join(control,name)
   const version=options.version||'local'
   insist(/^[a-zA-Z0-9_.-]{1,96}$/.test(version),'Invalid build identifier')
@@ -79,7 +89,7 @@ export async function run(dir,port,origin,options={}){
     const transfer=[]
     const planets={}
     for(const [id,w] of game.land){
-      const copy=planets[id]={...w.p}
+      const copy=planets[id]={...w.p,fluids:w.local.save()}
       if(w.flow){
         copy.flood=w.flow.packet()
         transfer.push(copy.flood.cells.buffer)
@@ -221,7 +231,7 @@ export async function run(dir,port,origin,options={}){
     if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)
     ws.fleet(f,reset)
     if(reset||ws.rev!==p.revision){
-      const {flood,caves=[],ramps=[],streams,...full}=p
+      const {flood,caves=[],ramps=[],streams,fluids,...full}=p
       // Skip unrelated map and building work only if every revision since
       // this socket's last delivery was an append. Mixed changes stay atomic.
       const delta=!reset&&(ws.caves<caves.length||ws.grades<ramps.length)&&ws.edits===p.changes.length&&
@@ -248,6 +258,12 @@ export async function run(dir,port,origin,options={}){
       ws.caves=caves.length
       f.map=map
       ws.planet=p.id;ws.rev=p.revision
+    }
+    if(reset||f.map||f.tick%6===0){
+      if(reset)ws.liquid=null
+      const origin=game.s.fleet[pilot.seat]??pilot
+      const packet=nearby(land.local,ws,origin,reset,p.revision)
+      if(packet)f.fluids=packet
     }
     if((!f.map||f.caveOnly)&&f.tick-ws.hydroTick>=40){
       ws.hydroTick=f.tick
@@ -375,7 +391,7 @@ export async function run(dir,port,origin,options={}){
       const start=performance.now()
       if(start-next>50)late++
       for(const w of game.land.values()){
-        if(!w.solver&&w.cells.size>=16384)w.solver=waterJobs(w)
+        if(!w.solver&&w.p.id===0&&w.cells.size>=16384&&!w.local.water.size)w.solver=waterJobs(w)
       }
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
