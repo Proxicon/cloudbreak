@@ -2,6 +2,7 @@ import {availableParallelism} from 'node:os'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {signature} from '../src/cave-water.ts'
+import {receiveLocal} from './local-water.mjs'
 import {packCaves} from './cave-runs.mjs'
 
 // The game owns collisions, edits and saves. The worker owns both sides of
@@ -11,11 +12,12 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   Math.min(3,Math.max(1,availableParallelism()-1)):1){
   const p=land.p
   const worker=new Worker(new URL('./hydrology.mjs',import.meta.url))
-  const initial={id:p.id,seed:p.seed,changes:p.changes,streams:land.streams?.save(),flood:land.flow?.packet()}
+  const initial={id:p.id,seed:p.seed,changes:p.changes,fluids:land.local.save(),ice:p.ice,streams:land.streams?.save(),flood:land.flow?.packet()}
   worker.postMessage({initial,lanes},initial.flood?[initial.flood.cells.buffer]:[])
   let edits=p.changes.length,grades=0,count=0,panels,busy=false
   const waiting=[]
-  const queue=[],wakes=[]
+  const queue=[],wakes=[],observations=[]
+  let climate,cuts
   let running=0,completed=0,coalesced=0,lastProgress=Date.now(),started=0,batchMs=0
   // Keep a short burst of full-fidelity history. Once full, leave new
   // terrain and append-only cells on the authoritative world until space
@@ -27,7 +29,13 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   function capture(){
     const key=panelKey()
     const job={seconds:land.seconds,hydro:structuredClone(p.hydro),cave:deferredCave||land.waterTick%2===1}
+    job.hour=climate?.hour;job.wind=climate?.wind
     if(wakes.length)job.wakes=wakes.splice(0)
+    if(observations.length)job.observations=observations.splice(0)
+    if(p.id===2){
+      if(cuts!==climate.cuts){cuts=climate.cuts;job.cuts=cuts}
+      job.floes=climate.floes
+    }
     if(key!==panels){job.parts=structuredClone(p.modules||[]);panels=key;epoch++}
     job.epoch=epoch
     if(edits<p.changes.length){
@@ -42,6 +50,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       job.runs=packCaves(p.caves,count,true)
       count=p.caves.length
     }
+    job.editsThrough=edits
     queue.push(job)
   }
   function dispatch(){
@@ -53,7 +62,8 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     started=performance.now()
     worker.postMessage({jobs},jobs.filter(j=>j.runs).map(j=>j.runs.buffer))
   }
-  worker.on('message',({heads,flood,spills,rooms,roomEpoch})=>{
+  worker.on('message',({heads,flood,spills,rooms,roomEpoch,local,editsThrough})=>{
+    if(local)receiveLocal(land.local,local,editsThrough<p.changes.length)
     if(rooms&&roomEpoch===epoch&&panels===panelKey()){
       let dirty=false
       for(let i=0;i<rooms.length;i++)for(const field of ['fill','cycle','leaf']){
@@ -85,6 +95,12 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   land.graph=undefined
   return {
     wake(...args){wakes.push(args)},
+    observe(...args){observations.push(args)},
+    climate(hour,wind){
+      climate={hour,wind}
+      // Sample the lid before advanceIce moves floes or fractures a shelf.
+      if(p.id===2){climate.cuts=p.ice.cuts;climate.floes=structuredClone(p.ice.floes)}
+    },
     get busy(){return busy},
     stats(){return {lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs}},
     idle(){return busy?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},

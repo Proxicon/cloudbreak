@@ -3,6 +3,7 @@ import {floodRooms} from '../src/modules.ts'
 import {gradeKey} from '../src/cutter.ts'
 import {network,cellId} from '../src/cave-water.ts'
 import {Land} from './land.mjs'
+import {localPacket,receivePressure} from './local-water.mjs'
 import {pressurePool} from './pressure-pool.mjs'
 
 // The coordinator owns the surface. Each pressure worker mirrors its
@@ -11,15 +12,17 @@ const pressure=workerData?.pressure
 const cells=[],changed=new Set(),transfers=[]
 let land,parts=[],pool
 function exchange(x,z,request,head){
-  if(!land.flow)return request
-  const q=land.flow.exchange(x,z,request,head)
-  if(pressure&&q)transfers.push(x,z,q)
+  const newCell=pressure&&land.local.owns(x,z)&&!land.local.lookup(x,z)
+  const q=land.exchange(x,z,request,head)
+  if(pressure&&(q||newCell))transfers.push(x,z,q)
   return q
 }
 async function advance(job){
   const {hydro,cave,edits,runs,parts:updated,reset,surface}=job
   if(reset){cells.length=0;land.cells.clear();land.graph=undefined}
-  if(updated){parts=updated;land.graph=undefined}
+  if(updated){land.p.modules=parts=updated;land.graph=undefined}
+  if(job.cuts){land.p.ice.cuts=job.cuts;land.iceNodes?.clear()}
+  if(job.floes)land.p.ice.floes=job.floes
   if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
   for(const g of job.ramps||[]){
     const id=gradeKey(g)
@@ -34,8 +37,17 @@ async function advance(job){
       else cells.push(row)
     }
   }
+  if(pressure){
+    if(job.offshore)receivePressure(land.local,job.offshore)
+  }else{
+    for(const [x,z,yaw,force] of job.wakes??[]){
+      if(land.local.owns(x,z))land.local.disturb(x,z,force/.04)
+      else land.flow?.push(x,z,yaw,force)
+    }
+    for(const args of job.observations??[])land.local.observe(...args)
+    land.local.step(.1,job.seconds,job.hour,job.wind)
+  }
   if(land.flow){
-    if(!pressure)for(const wake of job.wakes??[])land.flow.push(...wake)
     land.seconds=job.seconds
     land.p.hydro=hydro
     land.streams.step()
@@ -57,7 +69,7 @@ parentPort.on('message',async message=>{
   if(!message){await pool?.close();parentPort.close();return}
   if(message.initial){
     if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
-    land=new Land(message.initial)
+    land=new Land(message.initial,{mirror:true})
     return
   }
   for(const job of message.jobs)await advance(job)
@@ -71,8 +83,10 @@ parentPort.on('message',async message=>{
     transfers.length=0
     parentPort.postMessage({heads,transfers:amounts},[heads.buffer,amounts.buffer])
   }else{
+    const local=localPacket(land.local),editsThrough=message.jobs.at(-1).editsThrough
+    if(local)buffers.push(local.rows.buffer)
     const flood=land.flow?.packet()
     if(flood)buffers.push(flood.cells.buffer)
-    parentPort.postMessage({heads,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
+    parentPort.postMessage({heads,local,editsThrough,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
 })

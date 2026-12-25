@@ -123,6 +123,69 @@ test('parallel pressure agrees with one solver after two islands merge and a sil
   assert.equal(b.solver.stats().coalesced,0)
 })
 
+test('parallel Home pressure debits the finite offshore grid across wakes, edits and reload',async t=>{
+  const seed=new Game(firstWorld()),home=seed.world(0)
+  home.dig(10002,9002,14,4)
+  home.append([[2500,-29,2250,-10000],[2500,-28,2250,-10000],[160,-1,953,-10000]])
+  const world=seed.snapshot()
+  const a=new Game(structuredClone(world)).world(0),b=new Game(structuredClone(world)).world(0)
+  b.solver=waterJobs(b,3)
+  t.after(()=>b.solver.close())
+  for(let i=0;i<10;i++){
+    for(const w of [a,b]){
+      if(i===2){
+        if(w.solver)w.solver.wake(10002,9002,0,.08)
+        else w.local.disturb(10002,9002,2)
+      }
+      if(i===3)w.dig(10006,9002,8,4)
+      if(i===5)w.append([[2501,-29,2250,-10000]])
+      w.step();w.cavesStep()
+    }
+    if(i===3||i===9){
+      await b.solver.idle()
+      assert.deepEqual(b.p.caves,a.p.caves)
+      assert.deepEqual(b.local.save(),a.local.save())
+      assert.deepEqual(b.flow.wet,a.flow.wet)
+    }
+  }
+  assert.ok(b.p.caves[0][3]>-10000)
+  b.snapshot()
+  const recovered=new Game({...world,planets:{0:structuredClone(b.p)}})
+  assert.deepEqual(recovered.world(0).local.save(),a.local.save())
+})
+
+test('background Frostfall water follows observations and a delayed ice breach',async t=>{
+  const world=firstWorld()
+  world.planets[2]={id:2,seed:-84477232,changes:[],ice:structuredClone(world.planets[0].ice),
+    buildings:[],revision:0,caves:[[48,-1,55,-10000]]}
+  const a=new Game(world).world(2),b=new Game(structuredClone(world)).world(2)
+  for(const w of [a,b]){
+    w.local.ensure(194,222).pack=.01
+    w.p.ice.waves.push([194,222,.05])
+  }
+  b.solver=waterJobs(b)
+  t.after(()=>b.solver.close())
+  for(let i=0;i<12;i++)for(const w of [a,b]){
+    w.step(2000+i*2,[{planet:2,x:194,z:222,y:12}])
+    w.cavesStep()
+  }
+  await b.solver.idle()
+  assert.ok(!a.local.lookup(194,222).lid)
+  assert.deepEqual(b.local.save(),a.local.save())
+  assert.deepEqual(b.p.caves,a.p.caves)
+})
+
+test('dry planets defer pressure setup only until a water source appears',()=>{
+  const w=new Game(firstWorld()).world(3)
+  w.append([[10,-30,20,-10000]])
+  w.step();w.cavesStep()
+  assert.equal(w.graph,undefined)
+  w.append([[11,-30,20,-118]])
+  w.step();w.step();w.cavesStep()
+  assert.ok(w.graph)
+  assert.ok(w.p.caves[0][3]>-10000)
+})
+
 test('a stalled worker keeps a bounded queue including last edits, cave additions and water',async t=>{
   const data=firstWorld()
   data.planets[0].caves=[[160,-1,953,-10000]]

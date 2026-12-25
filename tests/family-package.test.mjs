@@ -17,8 +17,10 @@ test('isolated release persists planetary fluids on its first periodic checkpoin
   cpSync('node_modules/ws',join(root,'node_modules/ws'),{recursive:true,dereference:true})
   const {Game,firstWorld,run}=await import(pathToFileURL(join(root,'dist-server/index.mjs')).href)
   const g=new Game(firstWorld())
-  g.s.tick=199
-  g.world(0).dig(12000,100,8,4)
+  g.world(0).dig(10002,9002,8,4)
+  // Large and mixed saves must activate both workers in the same package.
+  g.world(0).append(Array.from({length:16384},(_,i)=>[800+(i>>8),-350+(i%256),800,-10000]))
+  g.s.tick=198
   const db=store(dir,{admin:token(),world:g.snapshot()})
   db.close()
   const server=await run(dir,0,'http://127.0.0.1')
@@ -33,7 +35,11 @@ test('isolated release persists planetary fluids on its first periodic checkpoin
     assert.equal(state.id,g.s.id)
     assert.ok(state.tick>=200,'writer must commit before shutdown')
     assert.ok(state.planets[0].fluids.water.length)
-    assert.ok(state.planets[0].fluids.tick>0)
+    assert.equal(state.planets[0].caves.length,16384)
+    const w=server.game.world(0)
+    assert.ok(w.solver)
+    await w.solver.idle()
+    assert.ok(w.local.tick>0)
   }finally{
     reader.close()
     await server.close()
