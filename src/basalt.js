@@ -12,7 +12,7 @@ export class Basalt {
   this.injected=0
   this.mined=0
   this.revision=0
-  this.stoneRevision=0
+  this.stoneRevision=0;this.topology=0
   this.transfers=[]
  }
  add(x,z,low,high,source=false,depth=0,rock=0,heat=1){
@@ -23,7 +23,7 @@ export class Basalt {
    if(Math.min(high,n.high)<=Math.max(low,n.low))continue
    s.links.push(n);n.links.push(s)
   }
-  this.revision++;this.stoneRevision++
+  this.revision++;this.stoneRevision++;this.topology++
   return s
  }
  // Refresh an opening only after an actual terrain change. The camera
@@ -168,6 +168,10 @@ export class Basalt {
  }
  restore(rows){
   this.columns.clear();this.layers=[];this.transfers.length=0;this.stoneRevision++
-  for(const [x,z,l,h,source,d,r,t] of rows)this.add(x,z,l,h??Infinity,!!source,d,r,t)
+  this.topology++;this.revision++
+  for(const [x,z,l,h,source,d,r,t,u=0,v=0] of rows){
+   const s=this.add(x,z,l,h??Infinity,!!source,d,r,t)
+   s.u=u/1000;s.v=v/1000
+  }
  }
 }

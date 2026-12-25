@@ -28,53 +28,90 @@ export function phaseView(scene:T.Scene){
     mesh.geometry.setAttribute(attr,new T.BufferAttribute(new Float32Array(capacity*n),n))
    }
   }
-  function face(x:number,z:number,y:number,bottom:number,r:number,g:number,b:number,corner?:(x:number,z:number)=>number){
+  function face(x:number,z:number,y:number,bottom:number,r:number,g:number,b:number,corner?:(x:number,z:number)=>number,drop?:(u:number,v:number)=>number){
    for(const [u,v] of [[1,0],[0,1],[-1,0],[0,-1]]){
     const a=x+2*(u+v),c=z+2*(v-u),d=x+2*(u-v),e=z+2*(v+u)
     const h=corner?.(a,c)??y,k=corner?.(d,e)??y
     point(x,y,z,r,g,b);point(d,k,e,r*.9,g*.9,b*.9);point(a,h,c,r*.9,g*.9,b*.9)
-    if(bottom>=y)continue
-    point(a,h,c,r,g,b);point(d,k,e,r,g,b);point(a,bottom,c,.036,.029,.028)
-    point(d,k,e,r,g,b);point(d,bottom,e,.036,.029,.028);point(a,bottom,c,.036,.029,.028)
+    const foot=drop?drop(u,v):bottom
+    if(foot>=Math.min(h,k))continue
+    const red=drop?r*.65:.036,green=drop?g*.65:.029,blue=drop?b*.65:.028
+    point(a,h,c,r,g,b);point(d,k,e,r,g,b);point(a,foot,c,red,green,blue)
+    point(d,k,e,r,g,b);point(d,foot,e,red,green,blue);point(a,foot,c,red,green,blue)
    }
   }
   function finish(){
    mesh.visible=count>0
    if(!count)return
+   mesh.geometry.userData.liveVertices=count
    mesh.geometry.setDrawRange(0,count)
-   mesh.geometry.computeVertexNormals()
+   if(!(material instanceof T.MeshBasicMaterial))mesh.geometry.computeVertexNormals()
    for(const v of Object.values(mesh.geometry.attributes))v.needsUpdate=true
   }
-  return {mesh,face,start,finish,dispose(){scene.remove(mesh);mesh.geometry.dispose();material.dispose()}}
+  return {mesh,face,start,finish,get count(){return count},dispose(){scene.remove(mesh);mesh.geometry.dispose();material.dispose()}}
  }
  const stone=layer('Cooled basalt',new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide}))
  stone.mesh.castShadow=true
  stone.mesh.material.userData.surface=20
  const liquid=layer('Molten channels',new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
- liquid.mesh.material.userData.surface=23
+ liquid.mesh.material.userData.surface=28
  const pools=layer('Runoff and trapped pools',new T.MeshStandardMaterial({vertexColors:true,roughness:.17,side:T.DoubleSide}))
  let prior:PlanetFluids|undefined,version=-1,cx=0,cz=0
  const ink=[0,0,0]
- function update(state:PlanetFluids,x:number,z:number,crust:T.Texture|null){
-  if(crust&&liquid.mesh.material.map!==crust){
-   liquid.mesh.material.map=crust;liquid.mesh.material.needsUpdate=true
+ type Channel=PlanetFluids['rock']['layers'][number]
+ const phases=new WeakMap<Channel,{u:number,v:number}>()
+ const streams:{cell:Channel,start:number,end:number}[]=[]
+ let elapsed=0,stoneVersion=-1,texture:T.Texture|null=null
+ // Integrate the last accepted flow between packets. The texture moves
+ // downstream because the sample coordinates move against the velocity.
+ function animate(dt:number){
+  elapsed+=dt
+  if(!streams.length)return
+  const {position,uv}=liquid.mesh.geometry.attributes
+  for(const {cell:s,start,end} of streams){
+   let phase=phases.get(s)
+   if(!phase){phase={u:0,v:0};phases.set(s,phase)}
+   const speed=Math.hypot(s.u,s.v)
+   const k=Math.min(1,3/Math.max(.01,speed))*dt/23
+   phase.u=(phase.u-s.u*k)%1;phase.v=(phase.v-s.v*k)%1
+   const eddy=.024*Math.max(0,1-speed/.25)
+   const u=phase.u+eddy*Math.sin(elapsed*.84+s.z*.03),v=phase.v+eddy*Math.cos(elapsed*.74+s.x*.03)
+   for(let i=start;i<end;i++){
+    const y=position.getY(i)
+    uv.setXY(i,(position.getX(i)+y*.33)/23+u,(position.getZ(i)+y*.78)/23+v)
+   }
+  }
+  uv.needsUpdate=true
+ }
+ function update(state:PlanetFluids,x:number,z:number,crust:T.Texture|null,dt=0){
+  if(crust&&texture!==crust){
+   texture=crust
+   liquid.mesh.material.map?.dispose()
+   const map=crust.clone()
+   map.offset.set(0,0);map.needsUpdate=true
+   liquid.mesh.material.map=map;liquid.mesh.material.needsUpdate=true
   }
   const revision=state.revision+state.rock.revision
-  if(state===prior&&revision===version&&Math.abs(cx-x)<48&&Math.abs(cz-z)<48)return
-  prior=state;version=revision;cx=x;cz=z
-  const rock=state.rock.layers.filter(s=>Math.abs(x-s.x)<360&&Math.abs(z-s.z)<360&&!s.source)
-  stone.start(rock.length*36);liquid.start(rock.length*12)
+  const moved=state!==prior||Math.abs(cx-x)>=48||Math.abs(cz-z)>=48
+  if(!moved&&revision===version){animate(dt);return}
+  const rebuild=moved||stoneVersion!==state.rock.stoneRevision
+  prior=state;version=revision
+  if(moved){cx=x;cz=z}
+  const rock=state.rock.layers.filter(s=>Math.abs(cx-s.x)<360&&Math.abs(cz-s.z)<360&&!s.source)
+  if(rebuild){stone.start(rock.length*36);stoneVersion=state.rock.stoneRevision}
+  streams.length=0;liquid.start(rock.length*36)
   for(const s of rock){
    const y=s.low+s.rock
    // Preserve the centre and the collision lip. The edge contracts
    // slightly as it cools. Keep the crust below any remaining melt.
    const edge=(a:number,b:number)=>y-Math.min(s.rock*.25,.075)*(1+.55*Math.sin(a*2.13+b*3.47))
-   if(s.rock>0)stone.face(s.x,s.z,y,s.low,.058,.041,.054,edge)
+   if(rebuild&&s.rock>0)stone.face(s.x,s.z,y,s.low,.058,.041,.054,edge)
    if(s.depth>(s.rock?.003:.0001)){
     sampleThermalColor('basalt',s.heat,0,ink)
     const top=Math.min(s.high-.012,y+s.depth)
     // A film over cooling basalt reveals the dark crust underneath.
     const glow=s.rock?.05+.95*T.MathUtils.smoothstep(s.depth,.004,.11):1
+    const start=liquid.count
     liquid.face(s.x,s.z,top,top,glow*ink[0],glow*ink[1]*.22,glow*ink[2]*.064,(a,b)=>{
      let sum=top,n=1
      for(const other of s.links){
@@ -82,10 +119,15 @@ export function phaseView(scene:T.Scene){
       sum+=other.source?16:other.low+other.rock+other.depth;n++
      }
      return T.MathUtils.clamp(sum/n,Math.max(y,top-.18),Math.min(top+.18,s.high-.01))
+    },(u,v)=>{
+     const n=s.links.find((q:Channel)=>q.x===s.x+4*u&&q.z===s.z+4*v&&(q.depth>.0001||q.source))
+     return n?Math.max(y,Math.min(n.high-.012,n.source?16:n.low+n.rock+n.depth)-.18):Infinity
     })
+    streams.push({cell:s,start,end:liquid.count})
    }
   }
-  stone.finish();liquid.finish()
+  if(rebuild)stone.finish()
+  liquid.finish();animate(dt)
   const wet=Array.from(state.water.values()).filter(c=>c.h>.0001&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)
   pools.start(wet.length*12)
   // Pin the centre to the physical depth but meet at a shared corner.
@@ -104,7 +146,7 @@ export function phaseView(scene:T.Scene){
   }
   pools.finish()
  }
- return {update,dispose(){stone.dispose();liquid.dispose();pools.dispose()}}
+ return {update,dispose(){stone.dispose();liquid.mesh.material.map?.dispose();liquid.dispose();pools.dispose()}}
 }
 
 // Preserve the unmodified slope tint. A frozen sky must not accumulate a

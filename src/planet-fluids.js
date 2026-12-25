@@ -46,7 +46,7 @@ export class PlanetFluids {
   this.land=land;this.id=id;this.radius=radius
   this.half=Math.round(Math.PI*radius/4)*4;this.pole=Math.round(this.half/8)*4
   this.rock=new Basalt(land);this.flowing=false;this.lidsChanged=0
-  this.water=new Map();this.tick=0;this.remainder=0;this.revision=0
+  this.water=new Map();this.restored=0;this.tick=0;this.remainder=0;this.revision=0
   this.input=0;this.output=0;this.precipitation=0
   this.lid=(x,z)=>-Infinity;this.shelter=(x,y,z)=>false
   this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false
@@ -281,7 +281,7 @@ export class PlanetFluids {
   this.precipitation=v.precipitation;this.rock.injected=v.injected;this.rock.mined=v.mined
   this.rock.restore(v.lava)
   if(this.id===2&&v.water.some(r=>!!r[9]!==!!this.lookup(r[0],r[1])?.lid))this.lidsChanged++
-  this.water.clear()
+  this.water.clear();this.restored++
   for(const [x,z,bed,h,pack,wet,foam,e,s,lid,sea,north,west,u,vz] of v.water)
    this.water.set(cell(x,z),{x,z,bed,h,pack,wet,foam,e,s,lid:!!lid,sea:!!sea,north,west,u,v:vz})
   this.flowing=true;this.dirty=true;this.revision++

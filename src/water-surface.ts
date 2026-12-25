@@ -159,6 +159,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       }
       geo.setDrawRange(0,count)
     }
+    geo.userData.liveVertices=used
     if(topology)index.needsUpdate=true
     if(floorChanged||mids.size)floor.needsUpdate=true
     if(mids.size)uv.needsUpdate=true

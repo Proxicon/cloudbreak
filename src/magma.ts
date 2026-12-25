@@ -74,6 +74,9 @@ function* reservoirs(data:TerrainData,cx:number,cz:number){
   const z=cz+j*step
   for(let i=-edge;i<edge;i++){
    const x=cx+i*step
+   // The 4 m near survey has guaranteed coverage here, even at the
+   // farthest movement threshold. Don't cap a newly drained passage.
+   if(Math.abs(x+6-cx)<196&&Math.abs(z+6-cz)<196)continue
    if(data.raw(x+6,z+6)>=datum)continue
    const h=datum-.18
    for(const [dx,dz] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]]){
@@ -133,7 +136,7 @@ export function magma(scene:T.Scene){
    // Hide the clipped edge just inside the adjacent bank.
    for(const [dx,dz] of [[1,0],[0,1],[-1,0],[0,-1]]){
     const next=s.links.find(n=>n.x===x+4*dx&&n.z===z+4*dz&&n.floor<h&&n.roof>h-.1)
-    const r=next?2:3.1
+    const r=2
     const ax=x+dx*r-r*dz,az=z+dz*r+r*dx,bx=x+dx*r+r*dz,bz=z+dz*r-r*dx
     const a=h,b=h
     vertex(x,h,z,hot);vertex(ax,a,az,hot);vertex(bx,b,bz,hot)
@@ -155,6 +158,7 @@ export function magma(scene:T.Scene){
    const attr=sheet.geometry.getAttribute(name)
    attr.array.set(src);attr.needsUpdate=true
   }
+  sheet.geometry.userData.liveVertices=count
   sheet.geometry.setDrawRange(0,count);sheet.frustumCulled=false;sheet.visible=count>0
  }
  function reset(){
@@ -165,8 +169,8 @@ export function magma(scene:T.Scene){
  function step(data:TerrainData,cuts:Columns,x:number,z:number,revision:number,dt:number,rock:import("./basalt.js").Basalt){
   if(seed!==data.seed){reset();seed=data.seed}
   clock+=dt
-  if(stone.map)stone.map.offset.set(.003*clock,.001*clock)
-  if(!distant&&(Math.abs(x-lx)>216||Math.abs(z-lz)>216)){
+  if(stone.map)stone.map.offset.set((.031*clock)%1,(.014*clock)%1)
+  if(!distant&&(Math.abs(x-lx)>112||Math.abs(z-lz)>112)){
    lx=Math.round(x/12)*12;lz=Math.round(z/12)*12
    distant=reservoirs(data,lx,lz)
   }

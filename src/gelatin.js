@@ -102,31 +102,42 @@ export async function createCinema(){
     if(data.frame===serial)return data
     data.frame=serial
     const at=g.attributes
-    const count=at.position.count
+    const capacity=at.position.count,count=g.userData.liveVertices??capacity
+    const dynamic=g.userData.liveVertices!==undefined
+    const grew=dynamic&&count>(data.used??0)
+    data.used=count
     const list=[at.position,at.normal,at.color,g.index]
     for(let i=0;i<4;i++){
       const a=list[i]
       if(i===3&&!a)continue
-      if(data.attrs[i]===a&&data.stamp[i]===(a?.version??-1))continue
+      if(!grew&&data.attrs[i]===a&&data.stamp[i]===(a?.version??-1))continue
       let array=a?.array
       if(i!==3){
-        if(!a)array=new Float32Array(count*3).fill(i===2?1:0)
+        if(!a)array=new Float32Array(capacity*3).fill(i===2?1:0)
         else if(a.itemSize!==3||a.isInterleavedBufferAttribute||!(array instanceof Float32Array)){
-          array=new Float32Array(count*3)
+          array=dynamic?(data.packed??=new Float32Array(capacity*3)):new Float32Array(capacity*3)
           for(let j=0;j<count;j++){array[j*3]=a.getX(j);array[j*3+1]=a.getY(j);array[j*3+2]=a.getZ(j)}
         }
-      }else if(!(array instanceof Uint32Array))array=new Uint32Array(array)
-      const prefix=g.userData.discharge&&i===2&&data.buffers[i]?a.updateRanges[0]?.count:0
+      }else if(!(array instanceof Uint32Array)){
+        if(dynamic&&a.version){
+          const expanded=data.indices??=new Uint32Array(array.length)
+          expanded.set(array.subarray(0,g.drawRange.count))
+          array=expanded
+        }else array=new Uint32Array(array)
+      }
+      // Allocations cover capacity, but transfer only initialized data.
+      // Static meshes and arbitrary indexed draws retain full uploads.
+      const prefix=dynamic?(i===3?(a.version?g.drawRange.count:0):count*3):g.userData.discharge&&i===2&&data.buffers[i]?a.updateRanges[0]?.count:0
       data.buffers[i]=upload(data.buffers[i],array,i===3,prefix)
       data.attrs[i]=a; data.stamp[i]=a?.version??-1
       if(a?.updateRanges?.length)a.clearUpdateRanges()
     }
-    if(at.uv&&(data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version||data.snow!==at.snowDepth?.version||data.shore!==at.coast?.version)){
-      const uv=new Float32Array(count*3)
+    if(at.uv&&(grew||data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version||data.snow!==at.snowDepth?.version||data.shore!==at.coast?.version)){
+      const uv=dynamic?(data.coords??=new Float32Array(capacity*3)):new Float32Array(count*3)
       for(let i=0;i<count;i++){
         uv[3*i]=at.uv.getX(i);uv[3*i+1]=at.uv.getY(i);uv[3*i+2]=at.seabed?.getX(i)??at.rootHeight?.getX(i)??at.foamFade?.getX(i)??at.snowDepth?.getX(i)??(at.coast?.getX(i)??1)
       }
-      data.buffers[4]=upload(data.buffers[4],uv)
+      data.buffers[4]=upload(data.buffers[4],uv,false,count*3)
       data.bed=at.seabed?.version;data.uv=at.uv;data.uvVersion=at.uv.version;data.shore=at.coast?.version;data.snow=at.snowDepth?.version;data.fade=at.foamFade?.version
     }
     return data
@@ -188,8 +199,10 @@ export async function createCinema(){
       }})
   }
   function size(){
-    canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio))
     canvas.style.width=width+'px';canvas.style.height=height+'px'
+    const w=Math.max(1,Math.round(width*ratio)),h=Math.max(1,Math.round(height*ratio))
+    if(canvas.width===w&&canvas.height===h)return
+    canvas.width=w;canvas.height=h
     engine.resize(canvas.width,canvas.height)
   }
   const cloudTint=new T.Color()
@@ -270,7 +283,7 @@ export async function createCinema(){
     const view=camera.getCameraState(cam.aspect,true)
     scene.traverseVisible(collect)
     glass.sort((a,b)=>a.order-b.order||b.d-a.d)
-    if(used)instances=upload(instances,records.subarray(0,used*24))
+    if(used)instances=upload(instances,records,false,used*24)
     if(serial%60===0)for(const [g,o] of cache)if(serial-o.frame>90){o.buffers.forEach(b=>b.destroy());cache.delete(g)}
     if(serial%60===0)for(const [map,o] of textures)if(serial-o.frame>180){o.texture.destroy();textures.delete(map)}
     const day=sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6

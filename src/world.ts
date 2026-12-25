@@ -365,7 +365,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         parked(x,z,y,top)||baseworks.blocked(x,y,z,2,Math.max(.1,top-y))
       local.step(simulation,seconds,hour,wind)
     }
-    phases.update(local,observer.x,observer.z,lava.crust())
+    phases.update(local,observer.x,observer.z,lava.crust(),paused?0:dt)
     if(id===2&&coating!==Math.floor(seconds*2)){
       coating=Math.floor(seconds*2)
       for(const c of chunks.values())if(c.step<=8&&Math.abs(c.cx-centerX)<=3&&Math.abs(c.cz-centerZ)<=3)

@@ -425,9 +425,10 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   // the scene haze when mixing into it to avoid a second, angular fog line.
   var seaHaze=0.;
   var rgb=base;
-  if(kind==23.){
+  if(kind==23.||kind==28.){
     let ripple=fbm(p.xz*.36+vec2f(.27,-.48)*p.y+vec2f(t*.049,-t*.035));
-    let flow=v.uv.xy+vec2f(t*.003,t*.001)+vec2f(.034,-.02)*ripple;
+    let drift=select(vec2f(.031,.014)*t,vec2f(0.),kind==28.);
+    let flow=v.uv.xy+drift+vec2f(.034,-.02)*ripple;
     let molten=textureSampleLevel(albedo,linearSampler,flow,0.).rgb;
     let coal=vec3f(.036,.012,.009)*ripple;
     return vec4f(mix(coal+v.tint.rgb*molten*(.82+.44*ripple),f.haze.rgb,fog),1.);
