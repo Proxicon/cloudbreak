@@ -229,3 +229,28 @@ test('steady Kestrel cutting bridges late poses but stops at the uncut wall',()=
   samplePose(m,365,.016,{solid:(x,y,z)=>z< -4.2})
   assert.ok(m.pos.z>=-4.2)
 })
+
+test('wheel spin crosses the wrap in the direction of travel on a delayed frame',()=>{
+ const first={kind:'Springbok',x:0,y:1,z:0,yaw:0,epoch:4,drive:{
+   pitch:.2,roll:0,steer:.28,spin:2.9,speed:34.4,load:.9,slip:.04,wet:0,powder:false,
+   travel:[0,0,.13,-.12],contacts:13,grounded:true,land:2,bump:0}}
+ const later={...first,z:-3.44,drive:{...first.drive,spin:6.9-Math.PI*2,
+   pitch:0,steer:.12,travel:[.21,-.1,.07,-.04],contacts:15,powder:true}}
+ let m=recordPose(null,first,null,0)
+ m=recordPose(m,later,null,2)
+ samplePose(m,50,1/60)
+ assert(Math.abs(m.drive.spin-4.9)<1e-6)
+ assert(Math.abs(m.drive.steer-.2)<1e-6)
+ assert(Math.abs(m.drive.travel[3]+.08)<1e-6)
+ assert.equal(m.drive.pitch,.1)
+ assert.equal(m.drive.contacts,15)
+ assert.equal(m.drive.powder,true)
+ assert.equal(first.drive.travel[0],0)
+ // A recall must start a new interpolation history even if the owner
+ // summoned the truck right next to its previous parking spot.
+ m=recordPose(m,{...first,epoch:5},null,3)
+ samplePose(m,115,1/60)
+ assert.equal(m.path.length,1)
+ assert.equal(m.drive.spin,2.9)
+ assert.equal(m.drive.contacts,13)
+})

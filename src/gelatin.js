@@ -1,4 +1,5 @@
 import {flightProjection} from './projection'
+import {grassSlots,grassSlotSize} from './grass'
 // Gelatin owns the canvas, camera projection, sky, HDR frame graph and GPU submission.
 // The existing procedural assemblies are retained as CPU geometry and pose data.
 import * as T from 'three'
@@ -30,6 +31,10 @@ export async function createCinema(){
   const camera=new OrbitCameraController()
   const frame=new Float32Array(204)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+  // One immutable destination per swath, shared across tiles, views and shadows.
+  // Keep the standard vertex layout for all geometry, including non-grass.
+  const grassTargets=device.createBuffer({size:Object.keys(grassSlots).length*grassSlotSize*48,
+    usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
   const module=device.createShaderModule({code:wgsl})
@@ -81,7 +86,7 @@ export async function createCinema(){
   let cloudSource,weatherVersion
   const emptyColor=device.createTexture({size:[1,1],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()
   const bind=(pipeline,solid=false,color=emptyColor,bed=depth)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-    {binding:0,resource:{buffer:uniform}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
+    {binding:0,resource:{buffer:uniform}},{binding:11,resource:{buffer:grassTargets}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
     {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView},{binding:10,resource:weatherView}])]})
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
   const treeShadowGroup=bind(treeShadow,true),treeCasters=[],cards=[]
@@ -109,27 +114,48 @@ export async function createCinema(){
     if(data.frame===serial)return data
     data.frame=serial
     const at=g.attributes
-    const count=at.position.count
+    const capacity=at.position.count,count=g.userData.liveVertices??capacity
+    const dynamic=g.userData.liveVertices!==undefined
+    const grew=dynamic&&count>(data.used??0)
+    data.used=count
+    if(at.grassPosition&&!data.grass){
+      if(count>grassSlotSize)throw Error('Grass destination exceeds its slot')
+      // WGSL arrays of three vec3f fields use a 16-byte stride per field.
+      const packed=new Float32Array(count*12)
+      for(const [field,a] of [at.grassPosition,at.grassNormal,at.grassColor].entries()){
+        for(let i=0;i<count;i++)packed.set(a.array.subarray(i*3,i*3+3),i*12+field*4)
+      }
+      queue.writeBuffer(grassTargets,g.userData.grassSlot*grassSlotSize*48,packed)
+      data.grass=true
+    }
     const list=[at.position,at.normal,at.color,g.index]
     for(let i=0;i<4;i++){
       const a=list[i]
       if(i===3&&!a)continue
-      if(data.attrs[i]===a&&data.stamp[i]===(a?.version??-1))continue
+      if(!grew&&data.attrs[i]===a&&data.stamp[i]===(a?.version??-1))continue
       let array=a?.array
       if(i!==3){
-        if(!a)array=new Float32Array(count*3).fill(i===2?1:0)
+        if(!a)array=new Float32Array(capacity*3).fill(i===2?1:0)
         else if(a.itemSize!==3||a.isInterleavedBufferAttribute||!(array instanceof Float32Array)){
-          array=new Float32Array(count*3)
+          array=dynamic?(data.packed??=new Float32Array(capacity*3)):new Float32Array(capacity*3)
           for(let j=0;j<count;j++){array[j*3]=a.getX(j);array[j*3+1]=a.getY(j);array[j*3+2]=a.getZ(j)}
         }
-      }else if(!(array instanceof Uint32Array))array=new Uint32Array(array)
-      const prefix=g.userData.discharge&&i===2&&data.buffers[i]?a.updateRanges[0]?.count:0
+      }else if(!(array instanceof Uint32Array)){
+        if(dynamic&&a.version){
+          const expanded=data.indices??=new Uint32Array(array.length)
+          expanded.set(array.subarray(0,g.drawRange.count))
+          array=expanded
+        }else array=new Uint32Array(array)
+      }
+      // Allocations cover capacity, but transfer only initialized data.
+      // Static meshes and arbitrary indexed draws retain full uploads.
+      const prefix=dynamic?(i===3?(a.version?g.drawRange.count:0):count*3):g.userData.discharge&&i===2&&data.buffers[i]?a.updateRanges[0]?.count:0
       data.buffers[i]=upload(data.buffers[i],array,i===3,prefix)
       data.attrs[i]=a; data.stamp[i]=a?.version??-1
       if(a?.updateRanges?.length)a.clearUpdateRanges()
     }
-    if(at.uv&&(data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version||data.snow!==at.snowDepth?.version||data.shore!==at.coast?.version)){
-      const uv=new Float32Array(count*3)
+    if(at.uv&&(grew||data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version||data.snow!==at.snowDepth?.version||data.shore!==at.coast?.version)){
+      const uv=dynamic?(data.coords??=new Float32Array(capacity*3)):new Float32Array(count*3)
       for(let i=0;i<count;i++){
         if(g.userData.treeSurface){
           // Keep the shared vertex stride. Sign identifies leaves and the
@@ -140,7 +166,7 @@ export async function createCinema(){
           uv[3*i]=at.uv.getX(i);uv[3*i+1]=at.uv.getY(i);uv[3*i+2]=at.seabed?.getX(i)??at.rootHeight?.getX(i)??at.foamFade?.getX(i)??at.snowDepth?.getX(i)??(at.coast?.getX(i)??1)
         }
       }
-      data.buffers[4]=upload(data.buffers[4],uv)
+      data.buffers[4]=upload(data.buffers[4],uv,false,count*3)
       data.bed=at.seabed?.version;data.uv=at.uv;data.uvVersion=at.uv.version;data.shore=at.coast?.version;data.snow=at.snowDepth?.version;data.fade=at.foamFade?.version
     }
     return data
@@ -229,8 +255,10 @@ export async function createCinema(){
       }
     }})
   function size(){
-    canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio))
     canvas.style.width=width+'px';canvas.style.height=height+'px'
+    const w=Math.max(1,Math.round(width*ratio)),h=Math.max(1,Math.round(height*ratio))
+    if(canvas.width===w&&canvas.height===h)return
+    canvas.width=w;canvas.height=h
     engine.resize(canvas.width,canvas.height)
   }
   const cloudTint=new T.Color()
@@ -260,6 +288,8 @@ export async function createCinema(){
     const c=o.userData.sea?unit:m.color??unit
     const glow=(m.emissive?.getHSL(hsl).l??0)*(m.emissiveIntensity??0)
     const kind=g.userData.discharge?27:g.attributes.foamFade?10:o.isLineSegments||o.isPoints||m.fog===false&&m.isMeshBasicMaterial&&o.renderOrder!==-30?9:o.renderOrder===-30?6:o.userData.sea?4:o.userData.flowing?15:m.userData.surface??(m.isMeshBasicMaterial||o.isSprite?3:0)
+    const grass=g.attributes.grassBlend?.array
+    const targetOffset=grass?g.userData.grassSlot*grassSlotSize:0
     for(let j=0;j<count;j++){
       let matrix=o.matrixWorld
       if(o.isInstancedMesh){o.getMatrixAt(j,tmp);matrix=mat.multiplyMatrices(o.matrixWorld,tmp)}
@@ -279,6 +309,9 @@ export async function createCinema(){
       const offset=used++*24,a=o.instanceColor?.array
       records.set(matrix.elements,offset)
       records[offset+3]=fade
+      // Two unused components of the affine matrix carry the interpolation
+      // weight and vertex offset. No extra upload or instance per blade.
+      if(grass){records[offset+7]=grass[j];records[offset+11]=targetOffset}
       records[offset+16]=c.r*(a?.[3*j]??1)
       records[offset+17]=c.g*(a?.[3*j+1]??1)
       records[offset+18]=c.b*(a?.[3*j+2]??1)
@@ -318,7 +351,7 @@ export async function createCinema(){
     const view=camera.getCameraState(cam.aspect,true)
     scene.traverseVisible(collect)
     glass.sort((a,b)=>a.order-b.order||b.d-a.d)
-    if(used)instances=upload(instances,records.subarray(0,used*24))
+    if(used)instances=upload(instances,records,false,used*24)
     if(serial%60===0)for(const [g,o] of cache)if(serial-o.frame>90){o.buffers.forEach(b=>b.destroy());cache.delete(g)}
     if(serial%60===0)for(const [map,o] of textures)if(serial-o.frame>180){o.texture.destroy();textures.delete(map)}
     const day=sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6

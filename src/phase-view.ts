@@ -4,7 +4,7 @@ import {sampleThermalColor} from '../vendor/fireyjs/thermal.js'
 
 // Keep the authoritative deposits separate from the existing distant sea
 // and lava fields. One reusable buffer per material, independent of tile count.
-export function phaseView(scene:T.Scene){
+export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>number){
  function layer<M extends T.Material>(name:string,material:M){
   const mesh=new T.Mesh(new T.BufferGeometry(),material)
   mesh.name=name;mesh.visible=false;mesh.frustumCulled=false;mesh.receiveShadow=true
@@ -28,64 +28,189 @@ export function phaseView(scene:T.Scene){
     mesh.geometry.setAttribute(attr,new T.BufferAttribute(new Float32Array(capacity*n),n))
    }
   }
-  function face(x:number,z:number,y:number,bottom:number,r:number,g:number,b:number,corner?:(x:number,z:number)=>number){
+  function face(x:number,z:number,y:number,bottom:number,r:number,g:number,b:number,corner?:(x:number,z:number)=>number,drop?:(u:number,v:number)=>number){
    for(const [u,v] of [[1,0],[0,1],[-1,0],[0,-1]]){
     const a=x+2*(u+v),c=z+2*(v-u),d=x+2*(u-v),e=z+2*(v+u)
     const h=corner?.(a,c)??y,k=corner?.(d,e)??y
     point(x,y,z,r,g,b);point(d,k,e,r*.9,g*.9,b*.9);point(a,h,c,r*.9,g*.9,b*.9)
-    if(bottom>=y)continue
-    point(a,h,c,r,g,b);point(d,k,e,r,g,b);point(a,bottom,c,.036,.029,.028)
-    point(d,k,e,r,g,b);point(d,bottom,e,.036,.029,.028);point(a,bottom,c,.036,.029,.028)
+    const foot=drop?drop(u,v):bottom
+    if(foot>=Math.min(h,k))continue
+    const red=drop?r*.65:.036,green=drop?g*.65:.029,blue=drop?b*.65:.028
+    point(a,h,c,r,g,b);point(d,k,e,r,g,b);point(a,foot,c,red,green,blue)
+    point(d,k,e,r,g,b);point(d,foot,e,red,green,blue);point(a,foot,c,red,green,blue)
    }
   }
   function finish(){
    mesh.visible=count>0
    if(!count)return
+   mesh.geometry.userData.liveVertices=count
    mesh.geometry.setDrawRange(0,count)
-   mesh.geometry.computeVertexNormals()
+   if(!(material instanceof T.MeshBasicMaterial))mesh.geometry.computeVertexNormals()
    for(const v of Object.values(mesh.geometry.attributes))v.needsUpdate=true
   }
-  return {mesh,face,start,finish,dispose(){scene.remove(mesh);mesh.geometry.dispose();material.dispose()}}
+  return {mesh,face,start,finish,get count(){return count},dispose(){scene.remove(mesh);mesh.geometry.dispose();material.dispose()}}
  }
  const stone=layer('Cooled basalt',new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide}))
  stone.mesh.castShadow=true
  stone.mesh.material.userData.surface=20
  const liquid=layer('Molten channels',new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
- liquid.mesh.material.userData.surface=23
+ liquid.mesh.material.userData.surface=28
  const pools=layer('Runoff and trapped pools',new T.MeshStandardMaterial({vertexColors:true,roughness:.17,side:T.DoubleSide}))
  let prior:PlanetFluids|undefined,version=-1,cx=0,cz=0
  const ink=[0,0,0]
- function update(state:PlanetFluids,x:number,z:number,crust:T.Texture|null){
-  if(crust&&liquid.mesh.material.map!==crust){
-   liquid.mesh.material.map=crust;liquid.mesh.material.needsUpdate=true
+ type Channel=PlanetFluids['rock']['layers'][number]
+ type Offset={u:number,v:number}
+ type Stream=Offset & {cell:Channel,start:number,end:number,neighbours:Stream[],du:number,dv:number}
+ type Corner=Offset & {low:number,high:number,tiles:Stream[],r:number,g:number,b:number}
+ let streams=new Map<string,Stream>()
+ const corners:Corner[]=[],vertices:(Stream|Corner)[]=[]
+ let elapsed=0,stoneVersion=-1,texture:T.Texture|null=null
+
+ // The fans do not share vertex indices. Give every copy of a corner
+ // the same displacement, keeping overlapping floors on separate sheets.
+ function joinSurface(){
+  corners.length=vertices.length=0
+  const byPosition=new Map<number,Corner[]>()
+  const {position,color}=liquid.mesh.geometry.attributes
+  for(const tile of streams.values()){
+   const s=tile.cell
+   for(let i=tile.start;i<tile.end;i++){
+    const x=position.getX(i),z=position.getZ(i)
+    if(x===s.x&&z===s.z){vertices[i]=tile;continue}
+    const key=x*200001+z
+    let column=byPosition.get(key)
+    if(!column){column=[];byPosition.set(key,column)}
+    let corner=column.find(c=>c.low<s.high&&c.high>s.low)
+    if(!corner){
+     corner={low:s.low,high:s.high,u:0,v:0,tiles:[],r:0,g:0,b:0}
+     column.push(corner);corners.push(corner)
+    }
+    if(corner.tiles.at(-1)!==tile){
+     corner.low=Math.max(corner.low,s.low);corner.high=Math.min(corner.high,s.high)
+     // First occurrence on each fan is on the top face. Keep the
+     // darker vertices of a vertical spill out of the surface tint.
+     corner.r+=color.getX(i);corner.g+=color.getY(i);corner.b+=color.getZ(i)
+     corner.tiles.push(tile)
+    }
+    vertices[i]=corner
+   }
+  }
+  for(const tile of streams.values()){
+   for(let i=tile.start;i<tile.end;i++){
+    const corner=vertices[i]
+    if(!('tiles' in corner)||corner.tiles.length===1)continue
+    const n=corner.tiles.length
+    if(position.getY(i)>=tile.cell.low)color.setXYZ(i,corner.r/n,corner.g/n,corner.b/n)
+   }
+   for(const s of tile.cell.links){
+    const neighbour=streams.get(layerKey(s))
+    if(neighbour)tile.neighbours.push(neighbour)
+   }
+  }
+ }
+ function layerKey(s:Channel){return s.x+' '+s.z+' '+s.low}
+ // Integrate unwrapped coordinates so a repeat boundary never averages
+ // 0.99 and 0.01 to half a texture. Relax shear between wet neighbours
+ // before sampling the shared edges. The solver's velocities are untouched.
+ function animate(dt:number){
+  elapsed+=dt
+  if(!streams.size)return
+  const {position,uv}=liquid.mesh.geometry.attributes
+  const blend=1-Math.exp(-10*dt)
+  for(const tile of streams.values()){
+   const s=tile.cell,speed=Math.hypot(s.u,s.v)
+   const k=Math.min(1,3/Math.max(.01,speed))*dt/23
+   let du=0,dv=0
+   for(const other of tile.neighbours){du+=other.u-tile.u;dv+=other.v-tile.v}
+   const weight=blend/(1+tile.neighbours.length)
+   const eddy=.024*Math.max(0,1-speed/.25)
+   tile.du=du*weight-s.u*k+eddy*(Math.sin(elapsed*.84+s.z*.03)-Math.sin((elapsed-dt)*.84+s.z*.03))
+   tile.dv=dv*weight-s.v*k+eddy*(Math.cos(elapsed*.74+s.x*.03)-Math.cos((elapsed-dt)*.74+s.x*.03))
+  }
+  for(const tile of streams.values()){tile.u+=tile.du;tile.v+=tile.dv}
+  for(const corner of corners){
+   let u=0,v=0
+   for(const t of corner.tiles){u+=t.u;v+=t.v}
+   corner.u=u/corner.tiles.length;corner.v=v/corner.tiles.length
+  }
+  for(const tile of streams.values()){
+   // Subtract the same whole repeats across a fan, never per vertex.
+   const a=Math.trunc(tile.u),b=Math.trunc(tile.v)
+   for(let i=tile.start;i<tile.end;i++){
+    const y=position.getY(i),p=vertices[i]
+    uv.setXY(i,(position.getX(i)+y*.33)/23+p.u-a,(position.getZ(i)+y*.78)/23+p.v-b)
+   }
+  }
+  uv.needsUpdate=true
+ }
+ function update(state:PlanetFluids,x:number,z:number,crust:T.Texture|null,dt=0){
+  if(crust&&texture!==crust){
+   texture=crust
+   liquid.mesh.material.map?.dispose()
+   const map=crust.clone()
+   map.offset.set(0,0);map.needsUpdate=true
+   liquid.mesh.material.map=map;liquid.mesh.material.needsUpdate=true
   }
   const revision=state.revision+state.rock.revision
-  if(state===prior&&revision===version&&Math.abs(cx-x)<48&&Math.abs(cz-z)<48)return
-  prior=state;version=revision;cx=x;cz=z
-  const rock=state.rock.layers.filter(s=>Math.abs(x-s.x)<360&&Math.abs(z-s.z)<360&&!s.source)
-  stone.start(rock.length*36);liquid.start(rock.length*12)
+  const moved=state!==prior||Math.abs(cx-x)>=48||Math.abs(cz-z)>=48
+  if(!moved&&revision===version){animate(dt);return}
+  const rebuild=moved||stoneVersion!==state.rock.stoneRevision
+  const previous=state===prior?streams:undefined
+  prior=state;version=revision
+  if(moved){cx=x;cz=z}
+  const rock=state.rock.layers.filter(s=>Math.abs(cx-s.x)<360&&Math.abs(cz-s.z)<360&&!s.source)
+  if(rebuild){stone.start(rock.length*36);stoneVersion=state.rock.stoneRevision}
+  streams=new Map();liquid.start(rock.length*36)
   for(const s of rock){
    const y=s.low+s.rock
    // Preserve the centre and the collision lip. The edge contracts
    // slightly as it cools. Keep the crust below any remaining melt.
-   const edge=(a:number,b:number)=>y-Math.min(s.rock*.25,.075)*(1+.55*Math.sin(a*2.13+b*3.47))
-   if(s.rock>0)stone.face(s.x,s.z,y,s.low,.058,.041,.054,edge)
+   // Sample just inside this cell. A shallow front on a ramp can be
+   // thinner than the rise from the centre to the upstream corner.
+   function bed(a:number,b:number){
+    if(!ground)return y
+    const h=ground(a+(s.x-a)*.001,b+(s.z-b)*.001,s.low)
+    return Math.abs(h-s.low)<=2?h+s.rock:y
+   }
+   const edge=(a:number,b:number)=>bed(a,b)-Math.min(s.rock*.25,.075)*(1+.55*Math.sin(a*2.13+b*3.47))
+   if(rebuild&&s.rock>0)stone.face(s.x,s.z,y,s.low,.058,.041,.054,edge)
    if(s.depth>(s.rock?.003:.0001)){
     sampleThermalColor('basalt',s.heat,0,ink)
     const top=Math.min(s.high-.012,y+s.depth)
     // A film over cooling basalt reveals the dark crust underneath.
     const glow=s.rock?.05+.95*T.MathUtils.smoothstep(s.depth,.004,.11):1
+    const start=liquid.count
     liquid.face(s.x,s.z,top,top,glow*ink[0],glow*ink[1]*.22,glow*ink[2]*.064,(a,b)=>{
-     let sum=top,n=1
+     let sum=top,n=1,diagonal:Channel|undefined
      for(const other of s.links){
       if(Math.abs(other.x-a)>2||Math.abs(other.z-b)>2||!other.source&&!other.depth)continue
       sum+=other.source?16:other.low+other.rock+other.depth;n++
+      if(!diagonal)diagonal=other.links.find((d:Channel)=>d.x===2*a-s.x&&d.z===2*b-s.z&&
+       (d.source||d.depth>0)&&d.low<s.high&&d.high>s.low)
      }
-     return T.MathUtils.clamp(sum/n,Math.max(y,top-.18),Math.min(top+.18,s.high-.01))
+     if(diagonal){sum+=diagonal.source?16:diagonal.low+diagonal.rock+diagonal.depth;n++}
+     const lip=s.depth<.4?bed(a,b):y
+     return Math.min(s.high-.01,Math.max(lip+.002,T.MathUtils.clamp(sum/n,top-.18,top+.18)))
+    },(u,v)=>{
+     const n=s.links.find((q:Channel)=>q.x===s.x+4*u&&q.z===s.z+4*v&&(q.depth>.0001||q.source))
+     if(!n)return Infinity
+     const downstream=Math.min(n.high-.012,n.source?16:n.low+n.rock+n.depth)
+     if(top-downstream<.34)return Infinity
+     return Math.max(n.low+n.rock,downstream-.18)
     })
+    // Preserve motion when a packet reconstructs a layer. A newly wet
+    // patch inherits the phase at its inlet instead of restarting at zero.
+    const key=layerKey(s)
+    let last=previous?.get(key)
+    if(!last)for(const other of s.links){
+     last=previous?.get(layerKey(other))??streams.get(layerKey(other))
+     if(last)break
+    }
+    streams.set(key,{cell:s,start,end:liquid.count,u:last?.u??0,v:last?.v??0,du:0,dv:0,neighbours:[]})
    }
   }
-  stone.finish();liquid.finish()
+  if(rebuild)stone.finish()
+  liquid.finish();joinSurface();animate(dt)
   const wet=Array.from(state.water.values()).filter(c=>c.h>.0001&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)
   pools.start(wet.length*12)
   // Pin the centre to the physical depth but meet at a shared corner.
@@ -104,7 +229,7 @@ export function phaseView(scene:T.Scene){
   }
   pools.finish()
  }
- return {update,dispose(){stone.dispose();liquid.dispose();pools.dispose()}}
+ return {update,dispose(){stone.dispose();liquid.mesh.material.map?.dispose();liquid.dispose();pools.dispose()}}
 }
 
 // Preserve the unmodified slope tint. A frozen sky must not accumulate a

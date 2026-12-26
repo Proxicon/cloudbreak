@@ -46,10 +46,11 @@ export class PlanetFluids {
   this.land=land;this.id=id;this.radius=radius
   this.half=Math.round(Math.PI*radius/4)*4;this.pole=Math.round(this.half/8)*4
   this.rock=new Basalt(land);this.flowing=false;this.lidsChanged=0
-  this.water=new Map();this.tick=0;this.remainder=0;this.revision=0
+  this.water=new Map();this.restored=0;this.tick=0;this.remainder=0;this.revision=0
   this.input=0;this.output=0;this.precipitation=0
   this.lid=(x,z)=>-Infinity;this.shelter=(x,y,z)=>false
-  this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false
+  this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false;this.wallKey=()=>undefined
+  this.occupied=(x,z,y,top)=>this.obstructed(x,z,y,top)
   this.shore=(x,z,t)=>0
   this.solver=new Swash()
   this.edges=[];this.all=[];this.dirty=false;this.climate=new Map();this.interval=-1
@@ -197,7 +198,7 @@ export class PlanetFluids {
   for(const b of targets){b.h+=delta/targets.length;b.foam=Math.min(1,b.foam+delta)}
  }
  connect(){
-  this.edges=[];this.all=[...this.water.values()]
+  this.edges=[];this.all=[...this.water.values()];this.boundary=[]
   const sea=new Map()
   for(const c of this.water.values())for(const [dx,dz] of neighbours){
    const pole=Math.abs(c.z+dz)>this.pole
@@ -205,6 +206,9 @@ export class PlanetFluids {
    const k=cell(x,z)
    let b=this.water.get(k)
    if(!b){
+    // Only an untracked neighbour can start a new patch. Keep the
+    // original traversal order even when several faces are exposed.
+    if(this.boundary.at(-1)!==c)this.boundary.push(c)
     b=sea.get(k)
     if(!b){
      const bed=this.land.height(x,z)
@@ -225,7 +229,7 @@ export class PlanetFluids {
   this.remainder+=dt
   while(this.remainder>=.1-1e-9){
    this.remainder=Math.max(0,this.remainder-.1);this.tick++
-   this.rock.step(.1,this.obstructed,this.wall)
+   this.rock.step(.1,this.obstructed,this.wall,this.occupied)
    if(!this.water.size)continue
    const now=time-this.remainder
    if(this.id===2&&this.tick%10===0)this.weather(now,hour,wind)
@@ -239,7 +243,7 @@ export class PlanetFluids {
    this.flowing=max>0
    if(!this.flowing){this.revision++;continue}
    const n=Math.max(1,Math.ceil(.1*(Math.sqrt(9.81*max)+6)/1.5))
-   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this)
+   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this,this.wallKey())
    for(const e of this.edges){
     if(e.east){e.a.e=e.speed;e.b.west=e.speed}
     else if(e.pole){
@@ -253,7 +257,7 @@ export class PlanetFluids {
  }
  spread(){
   const next=[]
-  for(const c of this.water.values()){
+  for(const c of this.boundary){
    if(c.h<.001)continue
    for(const [dx,dz] of neighbours){
     const x=c.x+dx,z=c.z+dz
@@ -280,7 +284,7 @@ export class PlanetFluids {
   this.precipitation=v.precipitation;this.rock.injected=v.injected;this.rock.mined=v.mined
   this.rock.restore(v.lava)
   if(this.id===2&&v.water.some(r=>!!r[9]!==!!this.lookup(r[0],r[1])?.lid))this.lidsChanged++
-  this.water.clear()
+  this.water.clear();this.restored++
   for(const [x,z,bed,h,pack,wet,foam,e,s,lid,sea,north,west,u,vz] of v.water)
    this.water.set(cell(x,z),{x,z,bed,h,pack,wet,foam,e,s,lid:!!lid,sea:!!sea,north,west,u,v:vz})
   this.flowing=true;this.dirty=true;this.revision++

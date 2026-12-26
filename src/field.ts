@@ -4,12 +4,15 @@ import {createPlantContacts} from '../vendor/weedsjs/contacts.js'
 import {colonies,specimens} from './specimens.js'
 import {biome,clamp,habitatAt,hash,key,planet,riverX,shore,smooth,track,type TerrainData} from './terrain-data'
 import {homeRegion} from './globe'
+import {rockLift} from './rock-contact'
+import {grassMaterial} from './grass-material'
+import {grassDetail,grassSlots} from './grass'
 
 type Species=keyof typeof specimens
 type Blade='meadow'|'painterly'|'lawn'
 type Kind=Species|Blade|'stubble'|'fringe'
 type Actor={id:string,x:number,y:number,z:number,jet?:boolean}
-type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color}
+type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color,seat?:RockSeat}
 type Tile={x:number,z:number,bounds:T.Sphere,stems:Stem[],a:number,b:number}
 type Wake={x:number,z:number,until:number,duration:number}
 type Flow={x:number,z:number,gust:number}
@@ -39,9 +42,10 @@ export function specimen(name:Species){
 
 // Many tapered ribbons per draw instance. The reduced patch retains the same
 // roots as the near patch. Its wider blades carry the field colour into the soil.
-function swath(kind:Blade|'stubble'|'fringe'){
+function swath(kind:Blade|'stubble'|'fringe',next?:T.BufferGeometry){
  const fringe=kind==='fringe',far=fringe||kind==='stubble',spec=grassProfiles[far?'meadow':kind]
  const p:number[]=[],c:number[]=[],ix:number[]=[]
+ const destination:number[]=[],roots:number[]=[]
  const root=new T.Color(spec.root),tip=new T.Color(spec.fresh),ear=new T.Color(spec.dry),col=new T.Color()
  for(let i=0;i<(fringe?10:far?26:133);i++){
   const a=hash(i,7,82)*Math.PI*2,u=Math.cos(a),v=Math.sin(a)
@@ -59,6 +63,10 @@ function swath(kind:Blade|'stubble'|'fringe'){
    for(const s of [-radius,radius]){
     p.push(x+reach*t*t*u-s*v,h*t-.062,z+reach*t*t*v+s*u)
     c.push(col.r,col.g,col.b)
+    // Each reduced ribbon has just two pairs of vertices. Fold extra
+    // rows into the tip pair, keeping exactly its two original triangles.
+    destination.push(i*4+(j?2:0)+(s>0?1:0))
+    roots.push(x,-.062,z)
    }
    if(j){const m=offset+j*2;ix.push(m-2,m-1,m,m,m-1,m+1)}
   }
@@ -69,6 +77,22 @@ function swath(kind:Blade|'stubble'|'fringe'){
  g.computeVertexNormals()
  const n=g.getAttribute('normal')
  for(let i=0;i<n.count;i++)n.setXYZ(i,n.getX(i)*.42,.87,n.getZ(i)*.42)
+ if(next&&kind!=='fringe'){
+  // Disappearing blades collapse onto their own roots. The other blades
+  // finish with the same colour and lighting as the cheaper geometry.
+  const targets={position:'grassPosition',normal:'grassNormal',color:'grassColor'} as const
+  for(const [source,name] of Object.entries(targets)){
+   const to=next.getAttribute(source)
+   const a=source==='position'?new Float32Array(roots):new Float32Array(g.getAttribute(source).array)
+   for(let i=0;i<destination.length;i++){
+    const j=destination[i]
+    if(j>=to.count)break
+    a.set(to.array.subarray(3*j,3*j+3),3*i)
+   }
+   g.setAttribute(name,new T.BufferAttribute(a,3))
+  }
+  g.userData.grassSlot=grassSlots[kind]
+ }
  return g
 }
 
@@ -121,22 +145,80 @@ export function disturbance(){
  return {at,jet,step,reset(){marks.clear();previous.clear();actors.clear()}}
 }
 
-export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean){
+type Exterior=(gx:number,gz:number)=>T.Vector3[][]|undefined
+type RockSeat={faces:T.Vector3[][],plane:number,scale:number,y:number}
+
+// A full-size field rock reaches less than one cell beyond its centre.
+// Keep just the visible ground under it, including the surviving cave lip.
+function rockSeat(p:Stem,data:TerrainData,exterior?:Exterior):RockSeat{
+ const {x,z,size}=p,faces:T.Vector3[][]=[]
+ const radius=Math.SQRT2*size // verified against the baked horizontal radii
+ const point=(i:number,j:number)=>new T.Vector3(i*4,data.vertex(i,j),j*4)
+ let plane=0,gentle=true
+ for(let j=Math.floor((z-radius)/4);j<=Math.floor((z+radius)/4);j++)
+  for(let i=Math.floor((x-radius)/4);i<=Math.floor((x+radius)/4);i++){
+   const skin=exterior?.(i,j)
+   if(skin){faces.push(...skin);gentle=false;continue}
+   const u=x-i*4,v=z-j*4,edge=(u+v-4)*Math.SQRT1_2
+   if(u>=0&&u<=4&&v>=0&&v<=4)plane=Math.min(u,4-u,v,4-v,Math.abs(edge))*Math.SQRT1_2
+   const b=point(i,j+1),c=point(i+1,j)
+   if(edge<=radius)faces.push([point(i,j),b,c])
+   if(edge>=-radius)faces.push([c,b,point(i+1,j+1)])
+  }
+ // If all slopes agree within .014, the ground differs from the tangent
+ // by at most .014 × sqrt(2) × scale. Scaling a full solve then changes
+ // burial by at most .04 × scale, well inside the embedded part.
+ if(gentle&&faces.every(([a,b,c])=>{
+   // Both grid triangles have an axis-aligned corner, at a or c.
+   const lower=a.x===b.x
+   const dx=(c.y-(lower?a.y:b.y))*.25
+   const dz=((lower?b.y:c.y)-a.y)*.25
+   return (dx-p.dx)**2+(dz-p.dz)**2<=.014**2
+ }))plane=size
+ return {faces,plane,scale:0,y:0}
+}
+
+// Scale about the soil, never the elevated mesh origin. The spires in a
+// formation share a buried base. Lifting the whole group at the highest
+// point of a slope would expose the roots of its downhill columns.
+export function fieldRockY(p:Stem,geometry:T.BufferGeometry,scale:number,data:TerrainData,exterior?:Exterior){
+ if(p.kind==='basalt'||p.kind==='hoodoo'||p.kind==='tsingy')return p.y+.28*scale
+ const seat=p.seat??=rockSeat(p,data,exterior)
+ // Inside one triangle the support height relative to the root scales
+ // linearly. A ridge can change the point of contact during the fade.
+ const sample=scale<=seat.plane?seat.plane:scale
+ if(sample!==seat.scale){
+  seat.scale=sample
+  // Embed 17% of the 1.65 high prototype, including at distance.
+  seat.y=rockLift(geometry,p.x,p.z,p.yaw,sample,seat.faces,.28*sample)
+  if(seat.plane>=p.size)seat.faces.length=0
+ }
+ return scale===sample?seat.y:p.y+(seat.y-p.y)*scale/sample
+}
+
+export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false,exterior?:Exterior){
  const tiles=new Map<string,Tile>(),pools=new Map<Kind,T.InstancedMesh>()
+ const grass=grassMaterial(modern),lod=grassDetail()
  const wake=disturbance(),delta=new T.Vector2(),m=new T.Matrix4()
  const leaf=new T.MeshStandardMaterial({vertexColors:true,roughness:.79,side:T.DoubleSide})
  const mineral=new T.MeshStandardMaterial({vertexColors:true,roughness:.89})
  mineral.userData.surface=25
  leaf.userData.surface=26
- const stats=scene.userData.fieldStats={tiles:0,stems:0,blades:0,rocks:0,flowers:0}
+ const stats=scene.userData.fieldStats={tiles:0,stems:0,blades:0,rocks:0,flowers:0,detail:0,blending:0}
  const wash:{id:number,x:number,z:number,power:number}[]=[]
  let clock=0,refresh=0,cover=0
- function pool(kind:Kind){
+ function pool(kind:Kind):T.InstancedMesh{
   let mesh=pools.get(kind)
   if(!mesh){
-   const grass=blades(kind)||kind==='stubble'||kind==='fringe'
-   const geo=grass?swath(kind):specimen(kind)
-   mesh=new T.InstancedMesh(geo,stone(kind)?mineral:leaf,kind==='fringe'?24576:kind==='stubble'?8750:grass?3950:stone(kind)?5800:1280)
+   const blend=blades(kind)||kind==='stubble'
+   const geo=blend?swath(kind,pool(kind==='stubble'?'fringe':'stubble').geometry):
+    kind==='fringe'?swath(kind):specimen(kind)
+   const capacity=kind==='fringe'?24576:kind==='stubble'?8750:blend?3950:stone(kind)?5800:1280
+   mesh=new T.InstancedMesh(geo,blend?grass.material:stone(kind)?mineral:leaf,capacity)
+   if(blend){
+    geo.setAttribute('grassBlend',new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage))
+    mesh.customDepthMaterial=grass.depth
+   }
    mesh.name='Habitat · '+kind;mesh.count=0;mesh.receiveShadow=true;mesh.frustumCulled=false
    pools.set(kind,mesh);scene.add(mesh)
   }
@@ -203,7 +285,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     const size=.18+rand(7)**3*(barren?1.54:.76)
     // Keep high-detail formations in clusters. Most of the scatter is gravel.
     const kind=size>.69&&patch>.39?outcrops[id]:!barren&&wet>.49&&shade>.22&&size>.37?'moss':'stone'
-    add(kind,size,new T.Color(swatch[id]).multiplyScalar(1.3),y+.28*size)
+    add(kind,size,new T.Color(swatch[id]).multiplyScalar(1.3))
     continue
    }
    if(barren||!id&&area==='Sunrise Coast'&&home&&y<2.8)continue
@@ -233,7 +315,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   const bounds=new T.Sphere(new T.Vector3(x,(top+bottom)/2,z),Math.hypot(9,(top-bottom)/2))
   return {stems,a,b,x,z,bounds}
  }
- function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[],frustum?:T.Frustum,flying=false,roof=false){
+ function draw(data:TerrainData,cleared:Set<string>,eye:T.Vector3,dt:number,flow:Flow,low:boolean,light:boolean,people:Actor[],frustum?:T.Frustum,flying=false,roof=false,urgent=false){
   // A narrow shaft should not remove the visible meadow at its rim.
   const ground=eye.y>700?0:data.height(eye.x,eye.z)
   const altitude=eye.y-ground>47&&eye.y<400?eye.y-Math.max(ground,
@@ -281,7 +363,9 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    tiles.set(k,++refresh%2===0||o.stems.some(p=>p.y<23)?seedTile(o.a,o.b,data,cleared):o)
   }
   stats.tiles=tiles.size
-  const detail=low?16:light?23:32
+  lod.step(dt,low,light||urgent,urgent)
+  stats.detail=lod.near
+  stats.blending=0
   for(const tile of tiles.values()){
    // Retain offscreen shadow casters near the viewer and all contact history.
    if(frustum&&(tile.x-eye.x)**2+(tile.z-eye.z)**2>18**2&&!frustum.intersectsSphere(tile.bounds))continue
@@ -294,12 +378,22 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     if(d>=range)continue
     // Stagger the transition by root, blending the outer band over tens of metres.
     const fade=1-smooth(range*(.55+.18*jitter),range,d)
-    const reduced=grass&&d>detail+jitter*12
-    const fringe=reduced&&d>(low?53:light?65:82)+jitter*18
+    const near=lod.near+jitter*12,mid=lod.mid+jitter*18
+    const reduced=grass&&d>near
+    const fringe=reduced&&d>mid
     const mesh=pool(fringe?'fringe':reduced?'stubble':kind)
     if(mesh.count>=mesh.instanceMatrix.count)continue
+    const h=size*fade
+    const origin=rock?fieldRockY(p,mesh.geometry,h,data,exterior):y
+    if(!Number.isFinite(origin))continue
     const i=mesh.count++,ca=Math.cos(yaw),sa=Math.sin(yaw)
-    const span=grass?(fringe?1.1:1):size*fade,h=size*fade
+    let span=grass?1:h
+    if(grass&&!fringe){
+     const blend=reduced?smooth(mid-9,mid,d):smooth(near-6,near,d)
+     mesh.geometry.attributes.grassBlend.setX(i,blend)
+     if(blend>0)stats.blending++
+     if(reduced)span+=.1*blend
+    }else if(fringe)span=1.1
     const dx=grass?p.dx:0,dz=grass?p.dz:0
     let vx=0,vz=0
     if(!rigid(kind)){
@@ -314,7 +408,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     }
     const vertical=h/Math.sqrt(1+vx*vx+vz*vz)
     m.set(ca*span,vx*vertical,sa*span,x,
-     (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,y,
+     (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,origin,
      -sa*span,vz*vertical,ca*span,z,0,0,0,1)
     mesh.setMatrixAt(i,m);mesh.setColorAt(i,tint)
     stats.stems++
@@ -323,29 +417,39 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     else stats.flowers++
    }
   }
-  for(const mesh of pools.values()){
+  let refreshShadows=false
+  for(const [kind,mesh] of pools){
+   const wasCasting=mesh.visible&&mesh.castShadow
    mesh.visible=mesh.count>0
+   mesh.castShadow=mesh.visible&&!low&&!light&&mesh.count<64
+   if((kind==='fringe'||mesh.geometry.attributes.grassBlend)&&(wasCasting||mesh.castShadow))refreshShadows=true
    if(!mesh.visible)continue
    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor!.needsUpdate=true
-   mesh.castShadow=!low&&!light&&mesh.count<64
+   const blend=mesh.geometry.attributes.grassBlend
+   if(blend instanceof T.InstancedBufferAttribute){
+    blend.clearUpdateRanges();blend.addUpdateRange(0,mesh.count);blend.needsUpdate=true
+   }
   }
+  return refreshShadows
  }
- function reset(){tiles.clear();wake.reset();wash.length=0;cover=0}
+ function reset(){tiles.clear();wake.reset();wash.length=0;cover=0;lod.reset()}
  return {draw,wash,reset,invalidate(touched:Set<string>,impact?:T.Vector3,radius=0,openings?:Set<string>){
    if(openings){
     for(const column of openings){
      const [i,j]=column.split(',').map(Number)
-     tiles.delete(key(i>>1,j>>1))
+     // The next 4 m cell can hold a rock that overhangs this opening.
+     for(let a=(i-1)>>1;a<=((i+1)>>1);a++)
+      for(let b=(j-1)>>1;b<=((j+1)>>1);b++)tiles.delete(key(a,b))
     }
     return
    }
    for(const [k,{x,z}] of tiles){
     if(impact&&radius>0&&(x-impact.x)**2+(z-impact.z)**2>(radius+12)**2)continue
-    for(const a of [-6,6])for(const b of [-6,6])
+    for(const a of [-10,10])for(const b of [-10,10])
      if(touched.has(key(Math.floor((x+a)/128),Math.floor((z+b)/128))))tiles.delete(k)
    }
   },dispose(){
   for(const mesh of pools.values()){scene.remove(mesh);mesh.geometry.dispose();mesh.dispose()}
-  leaf.dispose();mineral.dispose()
+  leaf.dispose();mineral.dispose();grass.material.dispose();grass.depth?.dispose()
  }}
 }

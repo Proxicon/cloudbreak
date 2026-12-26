@@ -2,7 +2,7 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const origin = 'http://127.0.0.1:4173'
+const origin = 'http://127.0.0.1:'+Number(process.env.CLOUDBREAK_QA_PORT||4173)
 
 async function main() {
   const root = await fetch(origin)

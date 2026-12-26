@@ -1,11 +1,14 @@
 // Trusted path data only. Pilot names are rendered as text nodes.
 const groups=[
-  ['Fleet','#79caff','radio board exit helm land bays load deploy'],
+  ['Fleet','#79caff','radio board exit helm land bays load deploy Kudu Springbok Pangolin'],
   ['Weapons','#ffb462','plasma surface depth'],
   ['Field kit','#6df1c3','dig build undo gate'],
   ['Exploration','#c5adff','journal nav beacon mark warp home planet']
 ]
 const paths={
+  Kudu:'M3 16H2V7h12l4 5h4v4h-1M2 12h16M10 7v5M8 16h8M3 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
+  Springbok:'M2 11h5l2-6h4l4 6h4M7 11h10l-4 4h-2ZM2 16a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0M15 16a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0',
+  Pangolin:'M2 13v-3h8V6h7l5 5v2M11 10h9M6 10V5m-2 0h4M2 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M9.5 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M17 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',
   radio:'M2 8Q12 -1 22 8M5 11Q12 4 19 11M8 14Q12 10 16 14M11 18a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
   board:'M2 17l8-8m-7 0h7v7M13 5l5-3 4 15-6-2-3 6',
   exit:'M10 3H4v18h6M9 12h13m-5-5 5 5-5 5',

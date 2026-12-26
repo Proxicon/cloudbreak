@@ -10,6 +10,8 @@ import {east,south} from './flow'
 import {wave} from './tides'
 import {weatherAudio} from './squall'
 import {sound} from './audio'
+import type {Drive,RoadKind} from './driving'
+import {contactSound,driveSound,ignition,trackSound} from './drive-sound'
 
 const themes=['home','ember','frost','lumina','inferno','verdara','ocean']
 const unit=(v:number)=>Math.max(0,Math.min(1,v))
@@ -38,13 +40,16 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
   let descending=false,aboard=false,down=false,reverse=0,depthState=0,idle=0,pump=-1,lastTurn='',subTime=0,lastMotion=0,transit='',pumpSpeed=0,shade=0,roll=0
   const shower=weatherAudio(sound),phases=phaseSound(sound)
   const {play,bed}=sound
-  return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void)=>{
+  let motorId='',kind:RoadKind='ATV',land=0,bump=0,tracking=false
+  return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void,
+    drive?:Drive|null,vehicleId?:string,inside=false)=>{
     const p=nav.player,n=trip.planet,s=trip.state,a=s.sea,d=a.hydro,id=a.pilot
     const home=n===0,ship=s.ride==='ship',rail=s.ride==='train',sub=id===1,boat=id===0
     const titan=id===2||id===3,quad=mode==='atv',heavy=mode==='fortress'
     const foot=!s.sky.piloting&&!s.ride&&id<0&&(mode==='explore'||mode==='build')
     const changed=last!==n,same=!changed&&id===pilot&&ride===s.ride
-    const cab=ship&&a.cockpit||id>=0&&!!(a.views&(1<<id)),r=s.rail,t=track(r.x,r.z),tunnel=rail&&t.y<0
+    const roadCab=inside&&(heavy||drive?.kind==='Kudu'||drive?.kind==='Pangolin')
+    const cab=roadCab||ship&&a.cockpit||id>=0&&!!(a.views&(1<<id)),r=s.rail,t=track(r.x,r.z),tunnel=rail&&t.y<0
     const eye=camera.position,m=camera.matrixWorld.elements
     const {x,z}=p,water=w.baseworks.waterLevel(x,p.y,z,w.caves.level(x,p.y,z)),ground=w.caves.floor(x,z,p.y)
     const depth=ocean.surface(eye.x,eye.z,eye.y)-eye.y,under=depth>.08
@@ -55,6 +60,25 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     const drowned=water>p.y+.08
     orbit=p.y>=(orbit?1465:1500)
     sound.begin(n,eye,m[0],m[2],under?.81+depth/110:cab?.62:tunnel?.49:0)
+    if(changed){motorId='';tracking=false;sound.warm(['roadgate','wheelstart','pwrstart','trackbrake'])}
+    const next=drive?(vehicleId||drive.kind):''
+    if(motorId&&next!==motorId)ignition(kind,false)
+    if(drive){
+      kind=drive.kind
+      if(next!==motorId)ignition(kind,true)
+      else contactSound(drive,{land,bump},kind)
+      driveSound(next,kind,drive)
+      if(roadCab)bed('cabin','vehicles',.16,.93)
+      land=drive.land;bump=drive.bump
+    }
+    motorId=next
+    if(trip.ark.here()&&!s.sky.flying&&!s.sky.floating&&!s.sky.fortBay){
+      const pos=heavy?undefined:fort.root.position
+      const moving=Math.abs(fort.speed())>.12||fort.load()>.08
+      if(tracking&&!moving)play('trackbrake','vehicles',.58,.94,pos,185)
+      trackSound('fort',fort.speed(),fort.load(),pos)
+      tracking=moving
+    }else tracking=false
     phases(w.fluids(),p,dt,under,!under&&height>.8&&water===.6&&water-ground<4&&water-ground>-.3)
     shower(w.air(),eye,under||cab||tunnel||Number.isFinite(w.caves.roof(eye.x,eye.y,eye.z))||w.baseworks.dry(eye.x,eye.y,eye.z))
     if(!s.sky.follow&&p.y>930)bed('cathedral','environment',s.sky.level?.19:.46,s.sky.level?.79:1,trip.ark.entry,3500)
@@ -191,17 +215,16 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
         if(stride>(drowned?2.9:powder?1.55:run?2.25:1.83)){stride=0;play(step,'environment',run||powder?.52:.39,material*(run?1.08:.99))}
       }
     }else stride=0
-    if(!changed&&atv!==quad&&!quad)play('brake','vehicles',.29,1.36)
     if(quad&&water-p.y<=1.5){
       const load=unit(Math.abs(speed)/28)
-      bed('atv','vehicles',.34+.19*load,.88+.39*load)
+      if(!drive)bed('atv','vehicles',.34+.19*load,.88+.39*load)
       if((speed<-.2?-1:speed>.2?1:0)!==reverse&&Math.abs(speed)>.2)play('servo','vehicles',.22,.9)
       reverse=speed<-.2?-1:speed>.2?1:0
       if(moving>.08&&moving<1.8&&thrustUp>.1)play('click','vehicles',.33,.78,undefined,100,.45)
       if(speed<-.3)play('click','vehicles',.26,.81,undefined,0,1.75)
       if(load>.28&&keys.has('Space'))play('brake','vehicles',.47,1.35,undefined,0,.82)
       if(!atv&&!changed)play('quad','vehicles',.45)
-      if(load>.08&&moving>.02)bed(drowned?'wake':'tread','vehicles',.29*load,1.2)
+      if(!drive&&load>.08&&moving>.02)bed(drowned?'wake':'tread','vehicles',.29*load,1.2)
     }
     if(!changed&&transit&&transit!==s.flight&&s.flight==='park'&&!a.afloat)
       play(s.dock>=0?'steel':'click','vehicles',.7,.73,ship?undefined:trip.ship,175)

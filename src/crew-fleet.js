@@ -2,10 +2,10 @@
 // to the live simulation, where seats, cargo and tasks can change in place.
 export function fleetLink(){
   let ids=[],last=[]
-  return (frame,reset)=>{
+  return (frame,reset,sharedWire)=>{
     const fleet=frame.fleet
     const full=reset||ids.length!==fleet.length||fleet.some((v,i)=>v.id!==ids[i])
-    const next=fleet.map(v=>JSON.stringify(v))
+    const next=sharedWire??fleet.map(v=>JSON.stringify(v))
     if(full)ids=fleet.map(v=>v.id)
     else{
       const changes=[],patches=[]

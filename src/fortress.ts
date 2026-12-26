@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createComplex} from './complex';
 import {deckFloor,rampFit} from './deck'
+import {trackStep} from './driving'
 import {LIMITS,riverX} from './terrain-data';
 type World={grip:(x:number,y:number,z:number)=>number;cutSpeed:number;caves:ReturnType<typeof import("./world").createWorld>["caves"];displace:(x:number,z:number,yaw:number,amount:number)=>void;water:(x:number,z:number)=>number;heightAt:(x:number,z:number)=>number;ready:(x:number,z:number)=>boolean};
 import {metal,Ti,carbon,nickel,joint,Au,layer,range,ring,panel,line,batch} from './forge'
@@ -182,12 +183,38 @@ export function createFortress(scene:THREE.Scene,world:World){
   const shoeGeo=mergeGeometries(shoeParts),shoeMat=new THREE.MeshStandardMaterial({color:'#536162',roughness:.82,metalness:.45});shoeParts.forEach(g=>g.dispose());
   const belts=[new THREE.InstancedMesh(shoeGeo,shoeMat,104),new THREE.InstancedMesh(shoeGeo,shoeMat,104)];belts.forEach(b=>{b.castShadow=false;b.frustumCulled=false;body.add(b);});
   const rim=4.65,length=32,perimeter=length*2+Math.PI*rim*2;
-  let left=0,right=0,speed=0,rampOpen=false,rampAngle=0,mud=0;
+  let left=0,right=0,speed=0,rampOpen=false,rampAngle=0,mud=0,load=0;
+  // Only the road wheels and their lower belt run deflect. The upper
+  // deck remains a level frame for pilots, cargo, ramps and berthed ships.
+  const stroke=new Float32Array(20)
+  const sampledAt=new THREE.Vector3()
+  let sampledYaw=NaN,sampledStow=false,pollIn=0
+  function suspension(dt:number,stowed:boolean){
+    // This is visual deflection only. The hull and deck continue sampling
+    // every physics step. Recheck parked shoes periodically for terrain edits.
+    const at=root.position,yaw=root.rotation.y
+    pollIn-=dt
+    if(dt>0&&pollIn>0&&stowed===sampledStow&&yaw===sampledYaw&&sampledAt.distanceToSquared(at)<.000004)return false
+    sampledAt.copy(at);sampledYaw=yaw;sampledStow=stowed
+    const s=Math.sin(yaw),c=Math.cos(yaw)
+    const k=dt?1-Math.exp(-dt*11):1
+    let changed=false
+    for(let i=0;i<20;i++){
+      const a=(i<10?-55:48)*scaleX,b=(i%10<5?-27:16)+i%5*8
+      const x=at.x+a*c+b*s,z=at.z-a*s+b*c
+      const h=stowed?0:THREE.MathUtils.clamp(world.caves.floor(x,z,at.y)-at.y,-1.9,2.05)
+      if(Math.abs(h-stroke[i])<.003)continue
+      stroke[i]+=(h-stroke[i])*k
+      changed=true
+    }
+    pollIn=changed?0:.2
+    return changed
+  }
   function tracks(){
     belts.forEach((belt,side)=>{
       for(let i=0;i<104;i++){
         const start=i<52?-27:16;
-        const d=(((i%52)/52*perimeter+(side?right:left))%perimeter+perimeter)%perimeter;
+        const d=(((i%52)/52*perimeter-(side?right:left))%perimeter+perimeter)%perimeter;
         let y,z,angle;
         if(d<length){z=start+d;y=9.65;angle=0;}
         else if(d<length+Math.PI*rim){
@@ -198,6 +225,12 @@ export function createFortress(scene:THREE.Scene,world:World){
           angle=Math.PI+(d-2*length-Math.PI*rim)/rim;
           z=start+Math.sin(angle)*rim;y=5+Math.cos(angle)*rim;
         }
+        const pos=THREE.MathUtils.clamp((z-start)/8,0,4)
+        const j=Math.min(3,Math.floor(pos)),base=side*10+(i<52?0:5)+j
+        const shift=THREE.MathUtils.lerp(stroke[base],stroke[base+1],pos-j)
+        const weight=1-THREE.MathUtils.smoothstep(y,5,9.65)
+        y+=shift*weight
+        angle-=weight*Math.atan2(stroke[base+1]-stroke[base],8)
         marker.position.set(side?48:-55,y,z);marker.rotation.set(angle,0,0);
         marker.scale.setScalar(1);marker.updateMatrix();belt.setMatrixAt(i,marker.matrix);
       }
@@ -368,7 +401,7 @@ export function createFortress(scene:THREE.Scene,world:World){
       const x=i<10?-55:48,z=(i%10<5?-27:16)+j*8;
       const radius=large?4:2.42;
       marker.scale.set(1,radius/3.7,radius/3.7);
-      marker.position.set(x,large?5:3.44,z);
+      marker.position.set(x,(large?5:3.44)+stroke[i],z);
       marker.rotation.set(-(i<10?left:right)/radius,0,0);
       marker.updateMatrix();
       wheels.setMatrixAt(i,marker.matrix);
@@ -384,7 +417,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     const travel=started&&!air&&at.distanceToSquared(previous)<64?
       (previous.x-at.x)*Math.sin(yaw)+(previous.z-at.z)*Math.cos(yaw):0
     const turn=started&&!air?Math.atan2(Math.sin(yaw-lastYaw),Math.cos(yaw-lastYaw)):0
-    if(travel||turn){
+    if(suspension(dt,air||hangar)||travel||turn){
       left+=travel-turn*52*scaleX;right+=travel+turn*52*scaleX
       rotateWheels();tracks()
     }
@@ -401,8 +434,23 @@ export function createFortress(scene:THREE.Scene,world:World){
     const requesting=!!(forward||steer)&&!brake;
     const waiting=rampOpen&&requesting&&!toggleRamp(occupants);
     const rampBusy=rampOpen||rampAngle>.009;
-    const grip=world.grip(root.position.x,root.position.y,root.position.z)
-    const target=brake||rampBusy?0:forward*(forward<0?12:26)/(1+Math.max(0,world.water(root.position.x,root.position.z)-root.position.y)*.21);speed=THREE.MathUtils.damp(speed,target,(brake?12:1.4)*grip,dt);
+    const at=root.position,c=Math.cos(root.rotation.y),s=Math.sin(root.rotation.y)
+    let grade=0,grip=0
+    const rolling=!air&&!inHangar&&(requesting||speed!==0)
+    const water=rolling?world.water(at.x,at.z):-Infinity
+    const afloat=rolling&&water-world.heightAt(at.x,at.z)>1.35
+    if(rolling&&!afloat){
+      for(const a of [-55*scaleX,48*scaleX])for(const b of [-27,48]){
+        const x=at.x+a*c+b*s,z=at.z-a*s+b*c
+        const floor=world.caves.floor(x,z,at.y)
+        grade+=(b<0?floor:-floor)/150
+        grip+=world.grip(x,floor,z)*.25
+      }
+    }else grip=1
+    const drag=1+Math.max(0,water-at.y)*.21
+    if(afloat)speed=THREE.MathUtils.damp(speed,brake?0:forward*(forward<0?12:26)/drag,brake?12:1.4,dt)
+    else speed=trackStep(speed,forward,brake||rampBusy,grade,grip,dt,26/drag,12/drag)
+    load=air||inHangar||rampBusy||brake?0:Math.min(1,Math.abs(forward)*(.45+Math.max(0,grade*forward)*2.4)+Math.abs(steer)*.3)
     speed=Math.min(world.cutSpeed,Math.max(-world.cutSpeed,speed))
     if(rampBusy)speed=0;
     const turn=brake||rampBusy?0:steer*.32*dt*grip*(Math.abs(speed)>1?Math.sign(speed):1);const yaw=root.rotation.y+turn,travel=speed*dt;
@@ -414,8 +462,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     const previousX=root.position.x,previousZ=root.position.z,previousYaw=root.rotation.y;
     if(!air&&!inHangar&&!homeBlocked&&high-low<25&&samples.every(([a,b])=>world.ready(a,b))){root.position.set(x,THREE.MathUtils.damp(root.position.y,(high+low)/2,7,dt),z);root.rotation.y=yaw;left+=travel-turn*52*scaleX;right+=travel+turn*52*scaleX;}
     else speed=0;
-    rotateWheels();
-    if(travel||turn)tracks();
+    if(suspension(dt,air||inHangar)||travel||turn){rotateWheels();tracks()}
     if(rampOpen){fitRamp();if(rampAngle<1||limited)checkSweep(occupants)}
     rampAngle=THREE.MathUtils.damp(rampAngle,rampOpen?1:0,5,dt)
     if(rampAngle<.009&&!rampOpen)rampAngle=0
@@ -443,10 +490,10 @@ export function createFortress(scene:THREE.Scene,world:World){
     let airborne=0;drops.forEach((drop,i)=>{drop.age+=dt;if(drop.age<1.1){drop.velocity.y-=12*dt;drop.position.addScaledVector(drop.velocity,dt);dropMatrix.position.copy(drop.position);dropMatrix.scale.setScalar(Math.max(.1,1-drop.age*.65));airborne++;}else{dropMatrix.position.set(0,-10000,0);dropMatrix.scale.setScalar(0);}dropMatrix.updateMatrix();spray.setMatrixAt(i,dropMatrix.matrix);});spray.visible=airborne>0;if(airborne)spray.instanceMatrix.needsUpdate=true;
     return waiting;
   }
-  tracks();step(0,0,0,true,0);
+  tracks();rotateWheels();step(0,0,0,true,0);
   return {root,follow,door:ramp,complex,toWorld,floorAt,blocked,overHull,aboard,pad,rampTip,
     effectsStats:()=>({prints:Math.min(cursor,limit),marks:splats.filter(s=>s.mesh.visible).length,drops:drops.filter(d=>d.age<1.1).length,mud}),
-    step,orbit(value:boolean){inHangar=value;if(value&&rampOpen){fitRamp();poseRamp()}},park(){speed=0;},speed:()=>speed,
+    step,orbit(value:boolean){inHangar=value;if(value&&rampOpen){fitRamp();poseRamp()}},park(){speed=load=0;},speed:()=>speed,load:()=>load,
     console:()=>toWorld(26.4,deck+10,-6),entry:()=>toWorld(-25,3,54),
     toggleRamp,
     deck,scaleX,

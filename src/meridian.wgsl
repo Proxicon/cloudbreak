@@ -11,6 +11,8 @@ struct Frame {
 @group(0) @binding(7) var background: texture_2d<f32>;
 @group(0) @binding(10) var weatherMap:texture_2d<f32>;
 @group(0) @binding(9) var clouds3d:texture_3d<f32>;
+struct GrassTarget { pos:vec3f, normal:vec3f, colour:vec3f }
+@group(0) @binding(11) var<storage,read> grassTargets:array<GrassTarget>;
 @group(0) @binding(8) var sceneDepth: texture_depth_2d;
 @group(0) @binding(1) var shadow: texture_depth_2d;
 @group(0) @binding(2) var compare: sampler_comparison;
@@ -21,6 +23,7 @@ struct Frame {
 @group(0) @binding(6) var minerals:texture_2d<f32>;
 @group(0) @binding(5) var swellSampler:sampler;
 struct Vertex {
+  @builtin(vertex_index) index:u32,
   @location(9) uv:vec3f,
   @location(0) pos: vec3f, @location(1) normal: vec3f, @location(2) colour: vec3f,
   @location(3) x: vec4f, @location(4) y: vec4f, @location(5) z: vec4f,
@@ -30,6 +33,16 @@ struct Surface {
   @location(4) uv:vec3f,
   @builtin(position) clip: vec4f, @location(0) p: vec3f, @location(1) n: vec3f,
   @location(2) tint: vec4f, @location(3) @interpolate(flat) mat: vec4f,
+}
+fn thinGrass(source:Vertex)->Vertex{
+  var v=source;
+  if(v.material.x==26. && v.y.w>0.){
+    let next=grassTargets[u32(v.z.w)+v.index];
+    v.pos=mix(v.pos,next.pos,v.y.w);
+    v.normal=mix(v.normal,next.normal,v.y.w);
+    v.colour=mix(v.colour,next.colour,v.y.w);
+  }
+  return v;
 }
 fn world(v:Vertex)->vec3f{
   var p=v.origin.xyz+v.pos.x*v.x.xyz+v.pos.y*v.y.xyz+v.pos.z*v.z.xyz;
@@ -61,7 +74,7 @@ fn world(v:Vertex)->vec3f{
   return p;
 }
 @vertex fn vs_shadow(v:Vertex)->@builtin(position) vec4f{
-  return f.light*vec4f(world(v),1.);
+  return f.light*vec4f(world(thinGrass(v)),1.);
 }
 fn treeThreshold(pixel:vec2f)->f32{
   return fract(52.9829189*fract(dot(pixel,vec2f(.06711056,.00583715))));
@@ -102,7 +115,8 @@ fn impact(p:vec2f)->f32{
   return f.calving.w*(1.-smoothstep(0.,7.,age))*smoothstep(0.,.24,age)*
     (exp(-x*x*.053)-.44*exp(-pow(abs(x+7.),2.)*.037));
 }
-@vertex fn vs_main(v:Vertex)->Surface{
+@vertex fn vs_main(input:Vertex)->Surface{
+  let v=thinGrass(input);
   var p=world(v);
   let axes=mat3x3f(v.x.xyz,v.y.xyz,v.z.xyz);
   let lengths=max(vec3f(dot(v.x.xyz,v.x.xyz),dot(v.y.xyz,v.y.xyz),dot(v.z.xyz,v.z.xyz)),vec3f(.0000001));
@@ -452,9 +466,10 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   // the scene haze when mixing into it to avoid a second, angular fog line.
   var seaHaze=0.;
   var rgb=base;
-  if(kind==23.){
+  if(kind==23.||kind==28.){
     let ripple=fbm(p.xz*.36+vec2f(.27,-.48)*p.y+vec2f(t*.049,-t*.035));
-    let flow=v.uv.xy+vec2f(t*.003,t*.001)+vec2f(.034,-.02)*ripple;
+    let drift=select(vec2f(.031,.014)*t,vec2f(0.),kind==28.);
+    let flow=v.uv.xy+drift+vec2f(.034,-.02)*ripple;
     let molten=textureSampleLevel(albedo,linearSampler,flow,0.).rgb;
     let coal=vec3f(.036,.012,.009)*ripple;
     return vec4f(mix(coal+v.tint.rgb*molten*(.82+.44*ripple),f.haze.rgb,fog),1.);

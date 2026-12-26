@@ -37,10 +37,23 @@ for(const streamed of [false,true]){
   assert.equal(ray(-1,4.25,1,1,0),1,'grade reaches the band above')
   assert.equal(ray(-1,4.25,3,1,0),5,'upper part of the grade is still passable')
   // A hand cut into a large vehicle floor can change only the profile.
-  cave.receive([],[[0,0,0,2,0,-.25]])
+  const openings=new Set()
+  cave.receive([],[[0,0,0,2,0,-.25]],openings)
   for(let i=0;i<6;i++)cave.stream(0,0)
   assert.equal(ray(1,6,1,0,-1),3.75,'revised floor remeshed without a new cell')
   assert.equal(cave.solid(1,3,1),false)
+  assert.equal(cave.exterior(0,0),undefined,'a buried tunnel leaves the surface intact')
+  assert.equal(openings.size,0,'a buried grade does not invalidate the field')
+  function remainingArea(){
+    let area=0
+    for(const tri of cave.exterior(0,0)){
+      assert.equal(tri.length,3)
+      for(const p of tri)assert.equal(p.y,heights.height(p.x,p.z),'surface excludes the tunnel floor')
+      const [a,b,c]=tri
+      area+=((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z))*.5
+    }
+    return area
+  }
   heights.height=x=>1+x/2
   load([[0,0,0,-10000]],[[0,0,0,2,0,0]])
   const mask=new Uint32Array(6*1152).fill(1)
@@ -48,6 +61,42 @@ for(const streamed of [false,true]){
   assert.equal(mask[0],0)
   assert.equal(ray(1,6,1,0,-1),4.5,'original slope joins the mouth below the floor')
   assert.equal(ray(3,6,1,0,-1),4,'excavated slope meets its floor')
+  assert.equal(remainingArea(),8,'half of the 4 m square survives at the lip')
+  assert.equal(cave.opened(1,1),false)
+  assert.equal(cave.opened(3,1),true)
+  // Lower just the floor. No change to the quad mask, but a root loses its support.
+  cave.receive([],[[0,0,0,1.25,0,0]],openings)
+  assert.deepEqual([...openings],['0,0'])
+  assert.equal(remainingArea(),2)
+  assert.equal(cave.opened(1,1),true)
+  for(let i=0;i<6;i++)cave.stream(0,0)
+  assert.equal(ray(1,6,1,0,-1),4.75)
+  cave.restore(cave.save(),cave.ramps())
+  assert.equal(remainingArea(),2,'reload retains the same exposed strip')
+  load([[0,0,0,-10000]],[])
+  assert.deepEqual(cave.exterior(0,0),[],'an open shaft has no exterior support')
+  assert.equal(cave.exterior(-1,0),undefined,'the untouched neighbour uses the original terrain')
+  // The ramp can affect the surface in the band above its own cell.
+  heights.height=x=>4.25+x/2
+  load([[0,0,0,-10000],[0,1,0,-10000]],[[0,0,0,5.25,0,0]])
+  assert.equal(remainingArea(),8)
+  openings.clear()
+  cave.receive([],[[0,0,0,4.5,0,0]],openings)
+  assert.deepEqual([...openings],['0,0'])
+  assert.equal(remainingArea(),2)
+  // Opening the cell below that grade also takes away the lip above.
+  openings.clear()
+  cave.receive([[0,-1,0,-10000]],[],openings)
+  assert.deepEqual([...openings],['0,0'])
+  assert.equal(remainingArea(),0)
+  // A new ramp in the same packet as its cell can restore a lip in
+  // the previously empty band above, even with no mask change.
+  load([[0,1,0,-10000]],[])
+  assert.equal(remainingArea(),0)
+  openings.clear()
+  cave.receive([[0,0,0,-10000]],[[0,0,0,4.5,-.5,0]],openings)
+  assert.equal(remainingArea(),5)
+  assert.deepEqual([...openings],['0,0'])
 }
 console.log('closed ramp walls and terrain lips in solo and streamed geometry')
 {
@@ -127,6 +176,17 @@ console.log('open lanes and closed doors')
     assert.equal(hit(-118),4)
     assert.equal(hit(-122),2.25)
     assert.equal(hit(-114),3.25)
+    const skin=cut.exterior(0,0)
+    function lip(y){
+      const r=new T.Ray(new T.Vector3(-1,y,1.25),new T.Vector3(1,0,0))
+      for(const [a,b,c] of skin){
+        const p=r.intersectTriangle(a,b,c,false,new T.Vector3())
+        if(p)return p.x
+      }
+    }
+    assert.equal(lip(-118),undefined,'the back wall cannot support a field rock')
+    assert.equal(lip(-122),hit(-122))
+    assert.equal(lip(-114),hit(-114))
   }
   const rows=[[0,-30,0,-10000]]
   cut.receive(rows);probe()

@@ -1,10 +1,12 @@
 import {validFluids} from './planet-fluids.js'
+import {validGarage,type GarageSave} from './ground-save'
 import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
 export type Playground = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  garage?: GarageSave;
   expedition?: import('./expedition').State;
   savedAt: number;
   weatherTime?: number;
@@ -31,7 +33,7 @@ export function valid(s: unknown): s is Playground {
     v.length === 3 &&
     v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < (a.version>=6 || a.version===2 ? 300000 : 10000));
   if (
-    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7 && a.version !== 8) ||
+    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7 && a.version !== 8 && a.version !== 9) ||
     !Number.isInteger(a.seed) ||
     (a.weatherTime!==undefined&&(!Number.isFinite(a.weatherTime)||a.weatherTime<0||a.weatherTime>1e10)) ||
     !Number.isFinite(a.hour) ||
@@ -139,6 +141,7 @@ export function valid(s: unknown): s is Playground {
         for(const k of locations)if(k&&k>0&&k!==place&&!m.worlds[k])return rejectField('carrier planet')
       }
       for(const k of [...m.craft.map(v=>v.place),...m.atvs.filter((_,i)=>i!==e.carrier.slot)])if(k>0&&k!==place&&!m.worlds[k])return rejectField('vehicle planet')
+      if(a.version===9&&!validGarage(a.garage,e,place,a.vehicles))return rejectField('ground fleet')
     }
     const r = e.rail;
     const onTrack = (x: number, z: number) =>
@@ -329,6 +332,7 @@ export async function createSaves(status: (text: string) => void,practice=false)
   }
   return {
     async beforeWater(value:Playground){
+      if(value.version<9)await writeOnce('before-ground-fleet',value)
       if(value.version<=7&&!(value.world as {fluids?:unknown}).fluids)await writeOnce('before-planet-fluids',value)
       if(!(value.world as {waterVersion?:number}).waterVersion)await writeOnce('frontier-before-water',value)
     },

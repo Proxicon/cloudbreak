@@ -1,0 +1,57 @@
+# Driving in Cloudbreak Ford
+
+## Pick a line
+
+The existing ATV is short enough for tight turns and fits the Kestrel ramp. Keep it for Ford Run. Approach a gate under power and line up with the next one before accelerating. A recall or a bump across a marker cannot earn a split.
+
+Every pilot also has these three vehicles from the first visit. You can call one on any of the seven planets.
+
+| Vehicle | Seats | Where it works best |
+| --- | ---: | --- |
+| Kudu 4×4 | 4 | Bring a crew up a steep trail. The long wheelbase and strong grip keep the cabin steady. |
+| Springbok | 2 | Take a fast line over a ridge. Long suspension travel softens the landing. Ease off the throttle to tighten a wide turn. |
+| Pangolin 6×6 | 2 | Cross broken ground slowly. The middle axle can hold you up when the other wheels span a trench. |
+
+## Call, board and recover
+
+1. Stand on firm, reasonably level ground. Leave room for the vehicle and an open door. Stay clear of people, ramps, tracks, deep water, moving ice and exposed lava.
+2. Open **Tab → Ground fleet**. In solo use **G** from the book, then **1**, **2** or **3**. In family choose the model and **Call**. You can press **X** on foot to cancel the rift.
+3. The destination is checked again after two seconds. If the ground changes or someone walks into the opening, the vehicle stays where it was. Move into an open area and try again.
+4. Walk up and press **E**. In family play the owner takes the wheel. Friends can board the other seats. Keep **W** down to pull away. Use **A/D** to steer, **S** to slow and reverse and **Space** to brake. **K** switches between chase and cabin views. Mouse aim is independent of steering.
+5. Stop, then press **E** to park and step out. The same vehicle can be called to another planet once empty and stationary. A passenger or a reconnect reservation keeps it in place. A family pilot has a 15-second reconnect window. The Kestrel's ATV bay stays available for a quad.
+
+## Terrain and tracks
+
+Home sets the reference gravity. Lumina has 80% of that pull for wheeled vehicles and Ocean World has 120%. The other worlds fall between them according to the game's globe radii. Walking, flying and water timing keep their existing rules.
+
+Brake before reaching dust or ice. Expect a longer slide on a wet bank and slow down for the ford. The ATV can cross the 1.2 m crossing. Water deeper than 1.5 m blocks a driven entry. If the level rises around you, back out toward shallower ground. In the air the motor can spin the tyres, but it takes ground contact to accelerate.
+
+The fortresses build speed on their tracks and need more stopping room going downhill. The deck stays level. Keep clear of the ramp when it moves. Sailing, lift, docking and orbital travel retain their usual controls. See [Meridian](MERIDIAN.md) for deck travel.
+
+## Reproduce the checks
+
+Use Node 24 and pnpm 11.25.0 with a fresh checkout. Build with `pnpm install --frozen-lockfile` and `pnpm run build`. Run the checks below on disposable data. The numbered worlds and driving tests use the same support queries as the game.
+
+| Check | Command |
+| --- | --- |
+| Springs, braking, gravity, steering, bumps, contacts and timing | `pnpm test` |
+| Solo terrain, all 28 combinations, old saves and recovery | `node tests/solo-roads.mjs` |
+| Family authority, seats, rifts, storage and stale input | `pnpm run test:family` |
+| Two real family clients | Set `FAMILY_GROUND=1` and run `node tests/family-browser.mjs`. |
+| Travel with delayed updates | `node tests/family-coast.mjs` |
+
+Use `pnpm start` and run `pnpm run test:smoke` in a second terminal. The normal origin is `http://127.0.0.1:4173`. If another install is running, set `CLOUDBREAK_QA_PORT` to the same unused loopback port in both test terminals. Use an empty browser profile.
+
+For Edge captures set `GAME` to the staged index URL and `WWQA` to a new evidence folder. Run these passes separately to avoid competing for the GPU.
+
+- `node tests/solo-driving.cjs` exercises the menus, keys and checkpoints. Set `BASELINE` to the old index URL for a paired slope run.
+- `node tests/ground-views.cjs native balanced` checks wheel, chase, underside and seat views. Repeat for `compat` and `webgl`, and for Low, High and Ultra.
+- `node tests/drive-perf.mjs camera` flies a 60-second closed path. Repeat against both builds with different output labels. `node tests/drive-perf.mjs drive --drive` uses timed throttle, steering, braking and reverse inputs. Both reports use measured wall intervals, retain the actual backend and leave unsupported GPU timing empty.
+- `node tests/drive-audio.mjs` and `node tests/drive-audio.mjs family` capture the master output for [listening checks](AUDIO.md). The family pass creates a temporary server. The recordings exclude music.
+- Run `node tests/valley-perf.cjs <read-only-export> <label> native` three times per build with `DEFAULT_EDGE`, `STRESS_VALLEY` and `SOAK_VALLEY` set to 1. Check seed 2841 and 2,351 edits. Repeat separately with `BLOCK=1` for local water.
+
+## Checkpoints and rollback
+
+Solo reads versions 2–9. Version 9 stores the garage and active wheel state. Family reads schemas 1–4. A stored model has an identity without a physical vehicle. A deployed model has one owner and a single location. The first upgrade keeps a pre-fleet copy. Do not load a new checkpoint into an earlier app.
+
+Before an upgrade, retain the complete older build and a matching frozen data copy. Validate both together in isolation. For a failed switch before play resumes, restore the original app and its matching data together. Once players have made progress, preserve the newest data and repair forward with a compatible reader. Follow the [family operations guide](operations/README.md).

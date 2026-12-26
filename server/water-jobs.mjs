@@ -19,9 +19,9 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   const queue=[],wakes=[],observations=[]
   let climate,cuts
   let running=0,completed=0,coalesced=0,lastProgress=Date.now(),started=0,batchMs=0
-  // Keep a short burst of full-fidelity history. Once full, leave new
-  // terrain and append-only cells on the authoritative world until space
-  // opens. One deferred sample captures every edit since the last job.
+  // Only combine duplicate samples at the same simulation instant.
+  // Distinct 100 ms steps retain their edit and door order during startup.
+  let sampled,processed,steps=0,pressureSteps=0,pressureBatch=0,through
   let deferred=false,deferredCave=false,epoch=0
   // Only user changes invalidate the pending chamber simulation. A reply
   // to a prior door command must not open a newly closed door.
@@ -50,7 +50,10 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       job.runs=packCaves(p.caves,count,true)
       count=p.caves.length
     }
+    sampled=job.seconds
     job.editsThrough=edits
+    job.rowsThrough=count;job.gradesThrough=grades
+    job.queued=performance.now()
     queue.push(job)
   }
   function dispatch(){
@@ -59,6 +62,8 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     // Limit each publication batch even after a large graph rebuild.
     const jobs=queue.splice(0,4)
     running=jobs.length
+    pressureBatch=jobs.filter(j=>j.cave).length
+    through=jobs.at(-1)
     started=performance.now()
     worker.postMessage({jobs},jobs.filter(j=>j.runs).map(j=>j.runs.buffer))
   }
@@ -76,12 +81,17 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       land.flow.receive(flood)
       land.spills=spills
     }
-    for(let j=0;j<heads.length;j+=2){
-      const i=heads[j]
-      p.caves[i][3]=heads[j+1]
-      land.wetRows.add(i)
+    for(let j=0;j<heads.length;j+=3){
+      const end=heads[j]+heads[j+1],h=heads[j+2]
+      for(let i=heads[j];i<end;i++){
+        p.caves[i][3]=h
+        land.noteHead(i)
+      }
     }
     if(heads.length)land.wetRevision++
+    steps+=running;pressureSteps+=pressureBatch
+    processed={seconds:through.seconds,edits:through.editsThrough,rows:through.rowsThrough,grades:through.gradesThrough}
+    land.waterSample={...processed,steps,pressureSteps,at:Date.now()}
     completed+=running;running=0
     lastProgress=Date.now();batchMs=Math.round(performance.now()-started)
     busy=false
@@ -102,7 +112,8 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       if(p.id===2){climate.cuts=p.ice.cuts;climate.floes=structuredClone(p.ice.floes)}
     },
     get busy(){return busy},
-    stats(){return {lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs}},
+    stats(){return {lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs,pressureSteps,processed,
+      oldestMs:busy?Math.round(performance.now()-through.queued):0}},
     idle(){return busy?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},
     async close(){
       await this.idle()
@@ -111,7 +122,11 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       await exit
     },
     step(){
-      if(queue.length>=12){
+      if(deferred&&(land.seconds!==sampled||panelKey()!==panels)){
+        capture();deferred=deferredCave=false
+        return
+      }
+      if(queue.length>=12&&land.seconds===sampled&&panelKey()===panels){
         if(deferred)coalesced++
         deferredCave||=land.waterTick%2===1
         deferred=true

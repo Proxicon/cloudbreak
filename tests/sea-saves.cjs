@@ -4,31 +4,55 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
  const browser=await chromium.launch({channel:'msedge',args:['--enable-unsafe-swiftshader']})
  const url=(process.env.GAME||'http://127.0.0.1:4173/index.html')+'?qa&renderer=webgl'
  try{
- for(const file of ['phase2-save','phase3-home','phase3-ice','flight52']){
+ const files=['phase2-save','phase3-home','phase3-ice','flight52']
+ // A clean build has no Classic files. Exercise the original launcher
+ // separately when the private installation is available on this host.
+ const probe=await browser.newContext()
+ const archive=await probe.request.get(new URL('/classic/index.html',url).href)
+ const installed=archive.ok()
+ if(!installed){
+  assert.equal(archive.status(),404)
+  console.log('Classic archive absent, testing backup-only migration')
+ }
+ await probe.close()
+ for(const classic of installed?[false,true]:[false])for(const file of files){
   const ctx=await browser.newContext({viewport:{width:1000,height:620},acceptDownloads:true}),p=await ctx.newPage()
   const errors=[];p.on('pageerror',e=>errors.push(e.message))
   const qa=(f,a)=>p.evaluate(f,a)
   const ready=()=>p.waitForFunction(()=>window.cloudbreakQA,null,{timeout:50000})
   await p.goto(url);await ready()
-  const parsed=await qa(async data=>{
+  const parsed=await qa(async({data,classic})=>{
     const q=cloudbreakQA
     const obj=data?JSON.parse(data,(_,v)=>Array.isArray(v?.float32)?Float32Array.from(v.float32,n=>n??NaN):v):structuredClone(q.snapshot())
     if(!data){
-     obj.version=4;delete obj.expedition.sea
+     // Version 4 predates both the reserve fleet and planetary seas.
+     obj.version=4;delete obj.expedition.sea;delete obj.expedition.reserve
      obj.fortress.position=[730,14,5710];obj.player=[730,30,5710];obj.world.count=684
      obj.world.edits['5,44']=new Float32Array(1024).fill(NaN);obj.world.edits['5,44'][100]=9
     }
+    const issue=q.checkpointIssue(obj)
+    if(issue)throw Error('Invalid legacy fixture: '+issue)
     await new Promise((res,rej)=>{
-     const db=indexedDB.open('cloudbreak-playgrounds')
+     const db=indexedDB.open('cloudbreak-playgrounds',2)
+     // Modern builds open a separate database. An empty browser profile
+     // needs the store a Classic install would have created.
+     db.onupgradeneeded=()=>{
+      if(!db.result.objectStoreNames.contains('checkpoints'))db.result.createObjectStore('checkpoints')
+     }
+     db.onerror=()=>rej(db.error)
      db.onsuccess=()=>{
       const tx=db.result.transaction('checkpoints','readwrite')
       tx.objectStore('checkpoints').put({version:-1},'current')
       tx.objectStore('checkpoints').put(obj,'backup')
-      tx.oncomplete=res;tx.onabort=rej
+      // An installed Classic launcher reads its own preserved copy.
+      // The other profile must recover from the backup alone.
+      if(classic)tx.objectStore('checkpoints').add(obj,'original-52')
+      tx.oncomplete=()=>{db.result.close();res()}
+      tx.onabort=()=>{db.result.close();rej(tx.error)}
      }
     })
     return [obj.version,obj.seed,obj.world.count,obj.expedition?.visit?.seed??0]
-  },file==='flight52'?null:fs.readFileSync('tests/'+file+'.json','utf8'))
+  },{classic,data:file==='flight52'?null:fs.readFileSync('tests/'+file+'.json','utf8')})
   await p.reload();await ready()
   const result=await qa(async()=>{
     const q=cloudbreakQA,base=await q.saves.classic()
@@ -49,9 +73,14 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
    await second.waitForFunction(()=>document.querySelector('#render-error').textContent.includes('another tab'));await second.close()
    const ok=await qa(async()=>{
      const put=IDBObjectStore.prototype.put
-     IDBObjectStore.prototype.put=function(v,k){if(k==='sky-candidate'){this.transaction.abort();return}return put.call(this,v,k)}
-     const q=cloudbreakQA,s=await q.save();IDBObjectStore.prototype.put=put
-     return !s&&(await q.saves.load()).world.count===684
+     let interrupted=false
+     IDBObjectStore.prototype.put=function(v,k){
+      if(k==='sky-current'){interrupted=true;this.transaction.abort();return}
+      return put.call(this,v,k)
+     }
+     const q=cloudbreakQA
+     try{return !await q.save()&&interrupted&&(await q.saves.load()).world.count===684}
+     finally{IDBObjectStore.prototype.put=put}
    })
    assert(ok);console.log('Interrupted transaction and writer exclusion PASS')
    const quota=await qa(async()=>{
@@ -61,10 +90,12 @@ const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('nod
      return failed&&(await q.saves.load()).world.count===684&&(await q.saves.classic()).version===4&&await q.save()
    });assert(quota);console.log('Full storage and retry PASS')
   }
-  await p.goto(new URL('/classic/index.html?qa&renderer=webgl',url).toString());await ready()
-  assert.equal(await qa(()=>cloudbreakQA.snapshot().world.count),parsed[2])
-  if(file==='flight52'){await p.click('#play');await p.waitForTimeout(750);await p.screenshot({path:process.env.WWQA+'/rollback.jpg'})}
-  console.log('Reopened classic '+file)
+  if(classic){
+   await p.goto(new URL('/classic/index.html?qa&renderer=webgl',url).toString());await ready()
+   assert.equal(await qa(()=>cloudbreakQA.snapshot().world.count),parsed[2])
+   if(file==='flight52'){await p.click('#play');await p.waitForTimeout(750);await p.screenshot({path:process.env.WWQA+'/rollback.jpg'})}
+   console.log('Reopened classic '+file)
+  }
   assert.deepEqual(errors,[]);await ctx.close()
  }
  }finally{await browser.close()}
