@@ -9,18 +9,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 
 async function diagnostic(){
  const {build}=await import('vite')
- let field=false,frame=false
+ let field=false
  await build({build:{outDir:'dist-grass-qa',emptyOutDir:false},plugins:[{
   name:'grass-test-only',enforce:'pre',
   transform(code,id){
-   if(id.endsWith('/src/main.ts')){
-    const end='renderer.render(scene, camera);renderCount++;'
-    if(!code.includes(end))throw Error('Update the grass readback hook')
-    frame=true
-    return code.replace(end,end+`
-     const qa=scene.userData.grassQA
-     if(qa){qa.frame=renderCount;qa.copy?.(canvas)}`)
-   }
    if(!id.endsWith('/src/field.ts'))return
    const start='const ground=eye.y',write='mesh.setMatrixAt(i,m)'
    if(!code.includes(start)||!code.includes(write))throw Error('Update the grass diagnostic hooks')
@@ -28,13 +20,14 @@ async function diagnostic(){
    // Move one instance below the ground without changing draw order, counts,
    // shadow eligibility, or the terrain and contact state.
    return code.replace(start,`const qa=scene.userData.grassQA
+    if(qa)qa.field=true
     if(qa?.still){flow={x:0,z:0,gust:0};people=[];wash.length=0}
     if(qa?.light!=null)light=qa.light
     ${start}`).replace(write,`if(grass&&qa?.hide&&Math.abs(x-qa.hide[0])<.001&&Math.abs(z-qa.hide[1])<.001)m.elements[13]-=1500
     ${write}`)
   }
  }]})
- assert.ok(field&&frame,'Missing diagnostic adapters')
+ assert.ok(field,'Missing diagnostic field adapter')
 }
 if(process.argv[2]==='build'){
  diagnostic().catch(error=>{console.error(error);process.exitCode=1})
@@ -119,11 +112,12 @@ async function prepare(page){
   const q=cloudbreakQA,s=q.state(),canvas=document.querySelector('#canvas-host canvas')
   return {seed:s.seed,backend:s.backend,adapter:s.adapter,quality:s.quality,pacing:s.pacing,
    pixelRatio:s.pixelRatio,resolution:[canvas.width,canvas.height],deviceScale:devicePixelRatio,
-   weather:q.weatherTime(),hour:s.hour,field:q.scene.userData.fieldStats,readback:!!q.scene.userData.grassQA?.frame}
+   weather:q.weatherTime(),hour:s.hour,field:q.scene.userData.fieldStats,diagnostic:!!q.scene.userData.grassQA?.field}
  })
  assert.equal(setup.seed,2841)
  assert.equal(setup.quality,quality)
  if(controlled){
+  assert.ok(setup.diagnostic,'Build and serve dist-grass-qa for controlled captures')
   assert.equal(setup.pixelRatio,1)
   assert.deepEqual(setup.resolution,[viewport.width,viewport.height])
  }
@@ -179,51 +173,36 @@ async function sweep({root:r,seconds,record}){
  return result
 }
 
-// Copy pixels before the renderer's animation callback returns. For an
-// independent compositor check, GRASS_CDP=1 reads the same crop through Edge.
-async function measureTuft(page,side,r,kind,stem,screen,compositor){
- const read=images=>page.evaluate(async({images,side,r,kind,save})=>{
+// Capture both poses through the Edge compositor at the same simulation time.
+async function measureTuft(page,side,r,kind,stem,screen){
+ const show=hide=>page.evaluate(async hide=>{
+  cloudbreakQA.scene.userData.grassQA.hide=hide
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+ },hide)
+ await show(null)
+ const shown=await screen(side)
+ await show([r.x,r.z])
+ const hidden=await screen(side)
+ if(stem){
+  fs.writeFileSync(stem+'-shown.png',Buffer.from(shown,'base64'))
+  fs.writeFileSync(stem+'-hidden.png',Buffer.from(hidden,'base64'))
+ }
+ return page.evaluate(async({images,side,r,kind})=>{
   const q=cloudbreakQA,qa=q.scene.userData.grassQA
   const crop=document.createElement('canvas')
   crop.width=crop.height=side
-  const ctx=crop.getContext('2d',{willReadFrequently:true}),shots=[],attempts=[0,0]
-  const valid=data=>data?.some((v,k)=>k%4!==3&&v>0)
-  async function pixels(i){
-   let data
-   if(images){
-    const image=await createImageBitmap(await (await fetch('data:image/png;base64,'+images[i])).blob())
-    if(image.width!==side||image.height!==side)throw Error('Unexpected compositor crop dimensions')
-    ctx.drawImage(image,0,0)
-    image.close()
-    data=ctx.getImageData(0,0,side,side).data
-    if(!valid(data))throw Error('The compositor returned an empty crop')
-   }else{
-    if(i)qa.hide=[r.x,r.z]
-    // Wait for the exact render callback. An unrelated animation frame does
-    // not guarantee that the game's own draw has finished on this backend.
-    while(attempts[i]<3&&!valid(data)){
-     attempts[i]++
-     data=await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{delete qa.copy;resolve(null)},2500)
-      qa.copy=canvas=>{
-       clearTimeout(timer)
-       delete qa.copy
-       try{
-        ctx.clearRect(0,0,side,side)
-        ctx.drawImage(canvas,(canvas.width-side)/2,(canvas.height-side)/2,side,side,0,0,side,side)
-        resolve(ctx.getImageData(0,0,side,side).data)
-       }catch(e){reject(e)}
-      }
-     })
-    }
-    if(!valid(data))return null
-   }
-   if(save)shots.push(crop.toDataURL().split(',')[1])
+  const ctx=crop.getContext('2d',{willReadFrequently:true})
+  async function pixels(png){
+   const image=await createImageBitmap(await (await fetch('data:image/png;base64,'+png)).blob())
+   if(image.width!==side||image.height!==side)throw Error('Unexpected compositor crop dimensions')
+   ctx.drawImage(image,0,0)
+   image.close()
+   const data=ctx.getImageData(0,0,side,side).data
+   if(!data.some((v,k)=>k%4!==3&&v>0))throw Error('The compositor returned an empty crop')
    return data
   }
-  const visible=await pixels(0),hidden=visible&&await pixels(1)
+  const visible=await pixels(images[0]),hidden=await pixels(images[1])
   delete qa.hide
-  if(!hidden)return {fallback:visible?'hidden':'shown',attempts}
   let moved=0
   for(const o of q.scene.children){
    if(!o.visible||o.name!=='Habitat · '+kind)continue
@@ -239,35 +218,16 @@ async function measureTuft(page,side,r,kind,stem,screen,compositor){
    contrast+=(a+b+c)/3
   }
   if(changed===side*side)throw Error('The full crop changed. Check the camera and lighting')
-  return {side,changed,coverage:changed/(side*side),contrast:contrast/(side*side),
-   readback:images?'compositor':'render callback',attempts,shots}
- },{images,side,r,kind,save:!!stem})
- let metrics=compositor?null:await read()
- if(!metrics||metrics.fallback){
-  // Retry the whole pair so both samples always use the same readback path.
-  const show=hide=>page.evaluate(async hide=>{
-   const qa=cloudbreakQA.scene.userData.grassQA
-   qa.hide=hide
-   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-  },hide)
-  await show(null)
-  const shown=await screen(side)
-  await show([r.x,r.z])
-  metrics={...await read([shown,await screen(side)]),...metrics}
- }
- if(stem)for(const [i,label] of ['shown','hidden'].entries())
-  fs.writeFileSync(stem+'-'+label+'.png',Buffer.from(metrics.shots[i],'base64'))
- delete metrics.shots
- return metrics
+  return {side,changed,coverage:changed/(side*side),contrast:contrast/(side*side)}
+ },{images:[shown,hidden],side,r,kind})
 }
 
-async function capture(page,{root,cuts,setup}){
+async function capture(page,{root,cuts}){
  const cdp=await page.context().newCDPSession(page)
  const screen=async side=>{
   const clip=side?{x:(viewport.width-side)/2,y:(viewport.height-side)/2,width:side,height:side,scale:1}:undefined
   return (await cdp.send('Page.captureScreenshot',{format:'png',optimizeForSpeed:true,clip})).data
  }
- const compositor=process.env.GRASS_CDP==='1'||!setup.readback
  const poses=[{d:12,name:'near'},{d:104,name:'far'}]
  for(const [i,cut] of cuts.entries()){
   const margin=Math.ceil(1/step)
@@ -316,7 +276,7 @@ async function capture(page,{root,cuts,setup}){
    if(controlled&&(pose.cut||stem)){
     // Centre a four-metre crop at the target using the 64-degree vertical FOV.
     const side=2*Math.ceil(viewport.height/(Math.tan(32*Math.PI/180)*Math.hypot(pose.d,1.6+pose.d*root.rise)))
-    Object.assign(data,await measureTuft(page,side,root,data.kind,stem,screen,compositor))
+    Object.assign(data,await measureTuft(page,side,root,data.kind,stem,screen))
    }
    rows.push({direction,...pose,...data})
   }
@@ -335,8 +295,7 @@ async function capture(page,{root,cuts,setup}){
   }
   summary.push(item)
  }
- const fallbacks=rows.filter(r=>r.fallback).length
- return {summary,rows,fallbacks,readback:controlled?(compositor?'compositor':fallbacks?'mixed':'render callback'):undefined}
+ return {summary,rows,readback:controlled?'compositor':undefined}
 }
 
 ;(async()=>{
