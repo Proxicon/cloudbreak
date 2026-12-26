@@ -186,11 +186,22 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   await blocked(open(c))
   assert.deepEqual((await post(c,'status')).pilots,[])
   writeFileSync(join(dir,'pending'),'')
+  // A non-driver can lose the socket before the logout POST arrives.
+  // The other pilot stays connected while the departure is committed.
+  await delay(120)
+  const departed=server.game.s.tick
   const end=once(a.ws,'close')
   a.ws.close()
   await end
   for(let i=0;i<50&&server.game.active.size!==1;i++)await delay(40)
   assert.equal(server.game.active.size,1)
+  await post(a,'logout')
+  const disk=store(dir)
+  try{
+    const after=disk.read()
+    assert.ok(after.tick>=departed)
+    assert.equal(after.players[a.id].jet,true)
+  }finally{disk.close()}
   assert.equal((await act(b,115,'sync')).queued,true)
   const last=once(b.ws,'close')
   b.ws.close()

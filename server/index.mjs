@@ -67,7 +67,7 @@ export async function run(dir,port,origin,options={}){
   // Combat starts and world checkpoints share the background writer. Bound
   // the queue to one active write plus the newest requested world. Inventory,
   // identity and seat changes still commit synchronously before publication.
-  let worker,writing=false,dirty=false,closing=false
+  let worker,writing,dirty=false,closing=false
   const sent=new Map()
   function periodic(){
     if(writing){dirty=true;return}
@@ -75,7 +75,8 @@ export async function run(dir,port,origin,options={}){
     if(!worker){
       worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:dir})
       worker.on('message',m=>{
-        writing=false
+        writing.resolve()
+        writing=undefined
         if(m.tick>saved){saved=m.tick;saveMs=m.ms}
         // The next two-second boundary coalesces rapid bursts.
       })
@@ -85,7 +86,7 @@ export async function run(dir,port,origin,options={}){
         throw err
       })
     }
-    writing=true
+    writing=Promise.withResolvers()
     // Transfer large numeric buffers rather than cloning every JS number.
     // The worker restores plain arrays to preserve the on-disk save format.
     const transfer=[]
@@ -119,9 +120,18 @@ export async function run(dir,port,origin,options={}){
   function drop(id){
     const ws=clients.get(id)
     if(!ws)return
-    clients.delete(id);game.disconnect(id)
+    clients.delete(id)
+    const released=game.disconnect(id)
     if(!clients.size)emptySince=Date.now()
-    if(!stopped)save()
+    if(!stopped){
+      // Keep a seat handover and the final departure durable immediately.
+      // A passenger or walker disconnect has no ownership change to publish.
+      if(released||!clients.size)save()
+      else{
+        ws.record.departed=game.s.tick
+        periodic()
+      }
+    }
     ws.terminate()
   }
   function invalidate(filter){
@@ -145,7 +155,14 @@ export async function run(dir,port,origin,options={}){
     }
     insist(!blocked(),'Maintenance in progress')
     if(path==='logout'){
-      invalidate(s=>s===sessions.get(session))
+      const leaving=sessions.get(session)
+      invalidate(s=>s===leaving)
+      // The browser can close its socket before posting Save and exit.
+      // If a previous snapshot was already in flight, wait for ours too.
+      while(saved<(leaving?.departed??0)){
+        if(!writing)periodic()
+        await writing.promise
+      }
       cookie(res,'session','',0);return {}
     }
     if(path==='login'){
@@ -315,7 +332,7 @@ export async function run(dir,port,origin,options={}){
     if(blocked()||req.url!=='/play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
-      ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
+      ws.record=s;ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})

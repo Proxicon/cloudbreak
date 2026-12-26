@@ -183,7 +183,9 @@ export class Game {
     if(v?.driver===id){
       hover(v)
       v.last=id;v.driver=null;v.claimAt=this.s.tick+300;v.epoch++
+      return true
     }
+    return false
   }
   take(p,v){
     check(!v.driver&&this.s.tick>=v.claimAt,'Pilot seat reserved')
