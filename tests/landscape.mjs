@@ -16,22 +16,39 @@ function tile(fine,level,cleared=new Set()){
  return group
 }
 const rich=tile(true,46),far=tile(false,46),lowered=tile(true,35)
-for(const name of ['Island palms','Ridge forest','Riverbank rosettes','Gorge basalt']){
+assert.equal(far.children.length,0,'coast layer must leave all distant trees to the shared forest')
+for(const name of ['Riverbank rosettes','Gorge basalt']){
  const near=rich.getObjectByName(name),down=lowered.getObjectByName(name)
  assert(near && down,name)
  assert.deepEqual(near.userData.positions,down.userData.positions)
- if(name==='Island palms'||name==='Ridge forest'){
-   const low=far.getObjectByName(name)
-   assert.deepEqual(near.userData.positions,low.userData.positions)
-   assert(low.geometry.attributes.position.count<near.geometry.attributes.position.count)
- }
  for(let i=13;i<near.count*16;i+=16)assert(Math.abs(near.instanceMatrix.array[i]-down.instanceMatrix.array[i]-11)<.001)
 }
 const cell=p=>Math.floor(p.x/4)+','+Math.floor(p.z/4)
 const cleared=new Set(rich.children.flatMap(batch=>batch.userData.positions.map(cell)))
 assert.equal(tile(true,46,cleared).children.length,0)
 assert.equal(tile(true,0).children.length,0)
-console.log('Near and far tree roots match, scenery follows excavations and respects cleared cells')
+const {TerrainData}=await import('./qa-terrain-data.mjs')
+const {forestTile}=await import('./qa-forest.mjs')
+const {treeModel,treeVariants}=await import('./qa-tree-models.mjs')
+const home=new TerrainData(2841,new Float32Array(289*265))
+// The outcrop occupies the old ridge sample. Check clearing on its wooded neighbour.
+assert.equal(forestTile(home,12,-26,new Set()).length,0,'basalt outcrop should remain bare')
+const roots=forestTile(home,12,-25,new Set())
+assert(roots.length>0)
+for(const t of roots)assert.equal(t.cell,cell(t))
+assert.equal(forestTile(home,12,-25,new Set(roots.map(cell))).length,0)
+for(const name of ['spruce','coconut','kapok','fanPine','oak']){
+ assert(treeVariants(name)>=2)
+ const models=[0,1,2].map(l=>treeModel(name,0,l))
+ const tris=models.map(g=>(g.index?.count??g.attributes.position.count)/3)
+ assert(tris[0]>tris[1]&&tris[1]>tris[2])
+ for(const g of models){
+  g.computeBoundingBox()
+  assert(Math.abs(g.boundingBox.max.y-1)<.07&&Math.abs(g.boundingBox.min.y)<.07,name)
+  g.dispose()
+ }
+}
+console.log('Coast and ridge layers respect excavations, tree detail and cleared cells')
 const group=new T.Group(),river=ravine(group,new T.MeshBasicMaterial())
 const curtains=group.getObjectByName('Beacon • falling ribbons').geometry
 const origin=4096*8192+4096

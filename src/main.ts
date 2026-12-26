@@ -1852,7 +1852,7 @@ let walkPitch = 0.039;
   window.addEventListener('pageshow',event=>{if(event.persisted){lastFrame=performance.now();paused=true;renderer.setAnimationLoop(frame);if(started)openMenu();}});
 
   if (query.has('qa')) {
-    const dev = {fluids:valley.fluids,weatherTime:valley.weatherTime,waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>inspect(null,v),streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
+    const dev = {forestNear:valley.forestNear,fluids:valley.fluids,weatherTime:valley.weatherTime,waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>inspect(null,v),streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
       camera,roads:{active:roads.active,state:roads.state,root:roads.root,fleet:roads.fleet,call:roads.call,sample:roads.sample,
         cancel:roads.cancel,mount:mountRover,move:roads.move,view:inspect},
       state: () => ({

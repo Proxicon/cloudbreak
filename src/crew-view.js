@@ -31,6 +31,7 @@ import {crewSound} from './crew-sound'
 import * as T from 'three'
 import {WebGPURenderer} from 'three/webgpu'
 import {createWorld} from './world'
+import {compatibilityFlight} from './projection'
 import {harbour} from './harbour'
 import {newSea} from './tides'
 import {TerrainData} from './terrain-data'
@@ -87,6 +88,7 @@ export async function createView(settings={},send,notify){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
+  if(!renderer.engine)compatibilityFlight(scene)
   const clouds=weather(scene,false),shower=weatherAudio(sound)
   const rubble=rockfall(scene,world,sound)
   const subView=dive(scene,world,renderer)
@@ -265,7 +267,12 @@ export async function createView(settings={},send,notify){
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
         world.restore({ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
       }
-      if(!f.caveOnly)world.baseworks.restore(m.modules||[],append)
+      if(!f.caveOnly){
+        world.baseworks.restore(m.modules||[],append)
+        // A four-metre foundation is separate from the habitat modules.
+        // Reserve its half-diagonal until an undo or dig removes the panel.
+        world.reserveTrees(m.buildings.map(({x,z})=>({x,z,r:3})))
+      }
       if(append&&(batch.length||m.ramps?.length))world.extendCaves(batch,m.ramps)
       if(!f.caveOnly)map=m
     }
@@ -347,6 +354,21 @@ export async function createView(settings={},send,notify){
         Object.assign(fx,{age:0,r,steam:e.type==='steam',speed:new T.Vector3(Math.cos(a)*r,2*r+Math.random()*r,Math.sin(a)*r)})
         fx.mesh.visible=true;fx.mesh.position.copy(e);fx.mesh.material.color.set(wet?0xd5faff:0xf6bb72)
       }
+  }
+  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
+    // Distinguish a planted tree from an instance submitted on the last frame.
+    window.crewForest=(x,z,r=48)=>{
+      const drawn=[]
+      for(const mesh of scene.children){
+        if(!mesh.visible||mesh.userData.treeLevel===undefined)continue
+        const matrices=mesh.instanceMatrix.array
+        for(let i=0;i<mesh.count*16;i+=16){
+          const u=matrices[i+12],v=matrices[i+14]
+          if((u-x)**2+(v-z)**2<=r*r)drawn.push([u,matrices[i+13],v])
+        }
+      }
+      return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
+    }
   }
   function draw(now){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)

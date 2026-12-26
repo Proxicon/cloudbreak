@@ -268,9 +268,13 @@ export function groundTint(x:number,z:number,seed:number,y:number,region:string,
   const grain=.8+.28*patch+.16*belt
   if(id===1||id===2||id===4)return [base[0]*grain,base[1]*(grain+.21*(belt-.5)),base[2]*(grain+.29*(patch-.5))]
   const pale=.5*patch+.5*belt
-  if(id===3)return [.18+.19*pale,.08+.24*patch,.36+.24*belt]
+  // Retain the colour of broad stands when the individual crowns recede.
+  // These are the same continuous humidity and patch fields on both sides
+  // of a terrain tile. No height, terrain classification or save data changes.
+  const stand=shade*smooth(.22,.72,patch)
+  if(id===3)return [.18+.19*pale-.055*stand,.08+.24*patch+.04*stand,.36+.24*belt-.052*stand]
   const rut=!id&&region==='Grasslands'&&dry<.8&&y<43&&homeRegion(x,z)?Math.abs((z+33*Math.sin(x*.009)+144)%288)-144:99
-  const light=grain*(1-shade*.43)
+  const light=grain*(1-shade*.43-.10*stand)
   if(Math.abs(rut)<3)return [.28*light,.18*light,.085*light]
   return [(.064+.076*patch+.2*dry)*light,(.173+.127*pale+.025*dry)*light,(.037+.046*belt+.035*dry)*light]
 }

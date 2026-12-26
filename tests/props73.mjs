@@ -38,32 +38,27 @@ assert(visible(30,4));assert(!visible(90,4));assert(visible(89))
 console.log('Detail hysteresis on approach and retreat, protected near view and recovery PASS')
 const q=globalThis.cloudbreakQA,w=q.valley
 q.reset(2841)
-const woodland=()=>{
-  const list=[]
-  w.ground.traverse(o=>{if(o.isInstancedMesh&&o.userData.positions&&o.name!=='Grass')
-    for(const [i,pt] of o.userData.positions.entries())if(Math.abs(pt.x+640)<128&&Math.abs(pt.z-720)<128)
-     list.push({o,i,pt})
-  })
-  return list
-}
 const visit=(x,z)=>{w.prepare(x,z);for(let i=0;i<120;i++)w.tick(x,z)}
 visit(-640,720)
-const all=woodland()
-const tree=all.find(a=>a.pt.visible&&a.o.material.color.getHex()===0x645344)
+const tree=w.forestNear(-640,720,96)[0]
 assert(tree,'no woodland trunk in the scene')
-const {x,z}=tree.pt
-const count=()=>woodland().filter(a=>a.pt.x===x&&a.pt.z===z&&a.o.material.color.getHex()===0x645344)
-const size=obj=>new T.Matrix4().fromArray(obj.o.instanceMatrix.array,obj.i*16).getMaxScaleOnAxis()
-const before=size(tree)
-w.scorch([{x,z,t:11}]);assert(size(tree)<before*.01)
-w.scorch([{x,z,t:135}]);assert(size(tree)>0&&size(tree)<before)
-w.scorch([]);assert.equal(size(tree),before)
+const {x,z}=tree
+const count=()=>w.forestNear(x,z,1).filter(a=>a.key===tree.key)
+const size=()=>w.treeRecovery(tree)
+assert.equal(size(),1)
+w.scorch([{x,z,t:11}]);assert(size()<.01)
+w.scorch([{x,z,t:135}]);assert(size()>0&&size()<1)
+w.scorch([]);assert.equal(size(),1)
 visit(1080,700);visit(-640,720)
-assert.equal(count().length,1);assert.equal(size(count()[0]),before)
+assert.deepEqual(count(),[tree])
 w.crush(new T.Vector3(x,0,z),0)
-assert(!count()[0].pt.visible)
+assert.equal(count().length,0)
+const saved=w.snapshot()
+assert(saved.cleared.includes(tree.cell))
 visit(1080,700);visit(-640,720)
-assert.equal(count().length,1);assert(!count()[0].pt.visible)
+assert.equal(count().length,0)
+w.restore(saved)
+assert.equal(count().length,0)
 console.log('Burn, regrowth, flattening and chunk round trips preserve one tree per site PASS')
 
 q.reset(2841)

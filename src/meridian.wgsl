@@ -63,10 +63,31 @@ fn world(v:Vertex)->vec3f{
     let swing=gust*(.002*h*h+.021*min(h,1.));
     p+=vec3f(swing,.14*swing,swing*.4);
   }
+  if(v.material.x==32.){
+    // Bend in world metres. UV.z stores a signed flexibility so that
+    // only leaves flutter independently of the slower branch motion.
+    let phase=f.axis.w+dot(v.origin.xz,vec2f(.072,.046));
+    let leaf=select(0.,1.,v.uv.z>0.);
+    let sway=.21*sin(phase)+.034*sin(3.1*phase+v.pos.y*4.)*leaf;
+    p+=vec3f(sway,0.,.115*cos(1.31*phase))*max(0.,abs(v.uv.z)-1.);
+  }
   return p;
 }
 @vertex fn vs_shadow(v:Vertex)->@builtin(position) vec4f{
   return f.light*vec4f(world(thinGrass(v)),1.);
+}
+fn treeThreshold(pixel:vec2f)->f32{
+  return fract(52.9829189*fract(dot(pixel,vec2f(.06711056,.00583715))));
+}
+struct TreeCaster {
+  @builtin(position) clip: vec4f,
+  @location(0) uvFade: vec3f,
+}
+@vertex fn vs_tree_shadow(v:Vertex)->TreeCaster{
+  return TreeCaster(f.light*vec4f(world(v),1.),vec3f(v.uv.xy,v.material.z));
+}
+@fragment fn fs_tree_shadow(v:TreeCaster){
+  if(textureSampleLevel(albedo,linearSampler,v.uvFade.xy,0.).a<.28 || treeThreshold(v.clip.xy)<v.uvFade.z){discard;}
 }
 // Exponential map from the flight's tangent plane. Bend every ground
 // layer identically, retaining unprojected coordinates for light and flow.
@@ -416,7 +437,13 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   if(v.mat.y<0.){rough*=texel.g;}else{base*=texel.rgb;alpha*=texel.a;}
   if(kind==10.){alpha*=clamp(v.uv.z,0.,1.);}
   if(kind==9.||kind==10.||kind==27.){return vec4f(base,alpha);}
-  let metallic=v.mat.z;
+  if(kind==32.){
+    if(alpha<.28 || treeThreshold(v.clip.xy)<v.mat.z){discard;}
+    alpha=1.;
+    if(!front){n=-n;}
+    if(v.uv.z>0.){n=normalize(n+vec3f(0.,.35,0.));}
+  }
+  let metallic=select(v.mat.z,0.,kind==32.);
   let sun=vec3f(1.,.91,.78)*day*2.24;
   var lit=shade(p,n);
   if(kind!=6.&&p.y<f.deck.x){
@@ -427,7 +454,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let volume=textureSampleLevel(clouds3d,swellSampler,vec3f(uv.x,.43,uv.y),0.);
       lit*=1.-.48*bank.b-.19*volume.r*smoothstep(.09,.54,bank.r);
     }
-    if(kind==1.||kind==7.||kind==11.||kind==12.||kind==25.||kind==26.){
+    if(kind==1.||kind==7.||kind==11.||kind==12.||kind==25.||kind==26.||kind==32.){
       let wet=f.weather.w*(1.-smoothstep(320.,1280.,dist));
       base*=1.-wet*.26;
       rough=mix(rough,.31,wet);
@@ -856,6 +883,13 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       rgb=mix(base*vec3f(.123,.146,.185),rgb,sky);
     }
     if(kind==11.||kind==12.){rgb+=base*sun*.35*pow(max(0.,dot(-eye,l)),2.)*lit;}
+    if(kind==32.){
+      if(v.uv.z>0.){
+        // Transmission through the two-sided leaf surface, including
+        // violet foliage. The bark receives no artificial night light.
+        rgb+=base*sun*(.1+.28*pow(max(0.,dot(-eye,l)),2.))*lit;
+      }else{rgb-=base*v.mat.w;}
+    }
     if(f.strikeFoot.w>0.||f.strikeChannel.w>0.){
       let foot=dischargeLight(p,n,f.strikeFoot,235.);
       let channel=dischargeLight(p,n,f.strikeChannel,460.);

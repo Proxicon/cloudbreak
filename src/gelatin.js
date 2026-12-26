@@ -12,6 +12,7 @@ import {createOceanSpectrum} from '../vendor/wateryjs/src/offshore/spectrum.js'
 import {createOceanTransform} from '../vendor/wateryjs/src/offshore/transform.js'
 import {seaShaders} from '../vendor/wateryjs/src/offshore/swell-shader.js'
 import meridian from './meridian.wgsl?raw'
+import impostorShader from './impostor.wgsl?raw'
 const wgsl=meridian+'\n'+seaShaders().shade.wgsl
 
 const vertexBuffers=[
@@ -40,6 +41,11 @@ export async function createCinema(){
   const messages=(await module.getCompilationInfo()).messages.filter(x=>x.type==='error')
   if(messages.length)throw Error(messages.map(x=>x.lineNum+' '+x.message).join('\n'))
   const shadow=device.createRenderPipeline({layout:'auto',vertex:{module,entryPoint:'vs_shadow',buffers:vertexBuffers},
+    depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less',depthBias:2,depthBiasSlopeScale:1.8}})
+  // The same wind and leaf cutout as the visible mesh. Other shadow casters
+  // keep their vertex-only pass and require no texture bindings.
+  const treeShadow=device.createRenderPipeline({layout:'auto',vertex:{module,entryPoint:'vs_tree_shadow',buffers:vertexBuffers},
+    fragment:{module,entryPoint:'fs_tree_shadow',targets:[]},
     depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less',depthBias:2,depthBiasSlopeScale:1.8}})
   // Only draw the spectral bands at sea. The shared metre-scale crest drives
   // the surface, hull, wake and camera even while the compute passes warm up.
@@ -83,6 +89,10 @@ export async function createCinema(){
     {binding:0,resource:{buffer:uniform}},{binding:11,resource:{buffer:grassTargets}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
     {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView},{binding:10,resource:weatherView}])]})
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
+  // Automatic layouts omit the grass storage buffer in both tree passes.
+  const bindTrees=pipeline=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
+    entries:[{binding:0,resource:{buffer:uniform}}]})
+  const treeShadowGroup=bindTrees(treeShadow),treeCasters=[],cards=[]
   lightCam.coordinateSystem=T.WebGPUCoordinateSystem; lightCam.updateProjectionMatrix()
   const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
   const trackBounds=new T.Sphere()
@@ -150,7 +160,14 @@ export async function createCinema(){
     if(at.uv&&(grew||data.uv!==at.uv||data.uvVersion!==at.uv.version||data.bed!==at.seabed?.version||data.fade!==at.foamFade?.version||data.snow!==at.snowDepth?.version||data.shore!==at.coast?.version)){
       const uv=dynamic?(data.coords??=new Float32Array(capacity*3)):new Float32Array(count*3)
       for(let i=0;i<count;i++){
-        uv[3*i]=at.uv.getX(i);uv[3*i+1]=at.uv.getY(i);uv[3*i+2]=at.seabed?.getX(i)??at.rootHeight?.getX(i)??at.foamFade?.getX(i)??at.snowDepth?.getX(i)??(at.coast?.getX(i)??1)
+        if(g.userData.treeSurface){
+          // Keep the shared vertex stride. Sign identifies leaves and the
+          // magnitude stores the wind weight, including the pinned roots.
+          uv[3*i]=at.uv1.getX(i);uv[3*i+1]=at.uv1.getY(i)
+          uv[3*i+2]=(1+at.uv.getY(i))*(at.uv.getX(i)>.5?1:-1)
+        }else{
+          uv[3*i]=at.uv.getX(i);uv[3*i+1]=at.uv.getY(i);uv[3*i+2]=at.seabed?.getX(i)??at.rootHeight?.getX(i)??at.foamFade?.getX(i)??at.snowDepth?.getX(i)??(at.coast?.getX(i)??1)
+        }
       }
       data.buffers[4]=upload(data.buffers[4],uv,false,count*3)
       data.bed=at.seabed?.version;data.uv=at.uv;data.uvVersion=at.uv.version;data.shore=at.coast?.version;data.snow=at.snowDepth?.version;data.fade=at.foamFade?.version
@@ -160,23 +177,33 @@ export async function createCinema(){
   const textures=new Map()
   const wrap=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'})
   const clamp=device.createSampler({magFilter:'linear',minFilter:'linear'})
+  const treeFilter=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear'})
   const white={version:0,image:{width:1,height:1,data:new Uint8Array([255,255,255,255])}}
   function materialGroup(map,pipeline){
     let entry=textures.get(map)
     const source=map.image
     if(!entry||entry.version!==map.version){
       entry?.texture.destroy()
-      const texture=device.createTexture({size:[source.width,source.height],format:map.colorSpace===T.SRGBColorSpace?'rgba8unorm-srgb':'rgba8unorm',
+      const mips=map.userData?.treeAtlas?map.mipmaps:null
+      const texture=device.createTexture({size:[source.width,source.height],mipLevelCount:mips?.length??1,format:map.colorSpace===T.SRGBColorSpace?'rgba8unorm-srgb':'rgba8unorm',
         usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
-      if(source.data)queue.writeTexture({texture},source.data,{bytesPerRow:source.width*4},[source.width,source.height])
+      if(mips){
+        mips.forEach(({data,width,height},mipLevel)=>queue.writeTexture({texture,mipLevel},data,{bytesPerRow:width*4},[width,height]))
+        map.addEventListener('dispose',releaseAtlas)
+      }else if(source.data)queue.writeTexture({texture},source.data,{bytesPerRow:source.width*4},[source.width,source.height])
       else queue.copyExternalImageToTexture({source,flipY:map.flipY},{texture},[source.width,source.height])
       entry={texture,view:texture.createView(),version:map.version,groups:new Map()}
       textures.set(map,entry)
     }
     entry.frame=serial
     if(!entry.groups.has(pipeline))entry.groups.set(pipeline,device.createBindGroup({layout:pipeline.getBindGroupLayout(1),entries:[
-      {binding:0,resource:entry.view},{binding:1,resource:map.wrapS===T.RepeatWrapping?wrap:clamp}]}))
+      {binding:0,resource:entry.view},{binding:1,resource:map.userData?.treeAtlas?treeFilter:map.wrapS===T.RepeatWrapping?wrap:clamp}]}))
     return entry.groups.get(pipeline)
+  }
+  function releaseAtlas({target}){
+    target.removeEventListener('dispose',releaseAtlas)
+    textures.get(target)?.texture.destroy()
+    textures.delete(target)
   }
   function draw(pass,group,list,pipeline){
     if(!list.length)return
@@ -213,6 +240,23 @@ export async function createCinema(){
         draw(pass,resources.group,list,resources.pipeline)
       }})
   }
+  // Only distant trees write fragment depth. This pass uses one compact
+  // record per visible tree and never duplicates per-vertex card data.
+  let cardBuffer
+  engine.addRenderPass({id:'cloudbreak-trees',stage:'postOpaque',topology:'triangle-strip',depthWrite:true,
+    wgsl:wgsl+'\n'+impostorShader,vertexEntry:'vs_tree_card',fragmentEntry:'fs_tree_card',
+    vertexBuffers:[{arrayStride:48,stepMode:'instance',attributes:[0,1,2].map(shaderLocation=>({shaderLocation,format:'float32x4',offset:shaderLocation*16}))}],
+    createResources:({pipeline})=>({group:bindTrees(pipeline),pipeline}),
+    draw:(pass,{resources})=>{
+      for(const mesh of cards){
+        const {instanceCount,attributes}=mesh.geometry
+        cardBuffer=upload(cardBuffer,attributes.treeSphere.data.array,false,instanceCount*12)
+        pass.setBindGroup(0,resources.group)
+        pass.setBindGroup(1,materialGroup(mesh.material.userData.treeAtlas,resources.pipeline))
+        pass.setVertexBuffer(0,cardBuffer)
+        pass.draw(4,instanceCount)
+      }
+    }})
   function size(){
     canvas.style.width=width+'px';canvas.style.height=height+'px'
     const w=Math.max(1,Math.round(width*ratio)),h=Math.max(1,Math.round(height*ratio))
@@ -226,6 +270,10 @@ export async function createCinema(){
     if(o.isDirectionalLight&&o.userData.sun)sun=o
     if(o.isPointLight&&o.intensity>0){lights.push(o);return}
     if(!(o.isMesh||o.isSprite||o.isLineSegments||o.isPoints)||o.count===0||!o.material)return
+    if(o.material.userData?.surface===33){
+      if(o.geometry.instanceCount>0){cards.push(o);info.render.triangles+=o.geometry.instanceCount*2}
+      return
+    }
     if(o.renderOrder===-25||o.name==='High graphics canyon haze volume')return
     const g=o.isSprite?quad:o.geometry
     if(!g?.attributes.position?.count)return
@@ -273,6 +321,7 @@ export async function createCinema(){
       records[offset+19]=m.opacity
       records[offset+20]=kind;records[offset+21]=(m.roughness??.8)*(m.roughnessMap&&!m.map?-1:1);records[offset+22]=m.metalness??0
       records[offset+23]=glow
+      if(kind===32){records[offset+22]=o.userData.treeFade[j];records[offset+23]=m.userData.treeGlow}
     }
     const n=used-first
     if(!n)return
@@ -286,7 +335,8 @@ export async function createCinema(){
     if(o.castShadow){
       const bounds=o.isInstancedMesh?o.boundingSphere:g.boundingSphere
       const distance=bounds?target.copy(bounds.center).applyMatrix4(o.matrixWorld).distanceToSquared(eye):item.d
-      if(distance<64000||o.userData.trackSpan)casters.push(item)
+      if(kind===32)treeCasters.push(item)
+      else if(distance<64000||o.userData.trackSpan)casters.push(item)
     }
     info.render.triangles+=size*n/3
   }
@@ -294,6 +344,7 @@ export async function createCinema(){
   function render(scene,cam){
     if(engine.deviceLost)return
     serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=bolts.length=0
+    cards.length=treeCasters.length=0
     info.render.triangles=0
     scene.updateMatrixWorld();cam.updateMatrixWorld()
     eye=cam.position;rotation=cam.quaternion
@@ -374,10 +425,12 @@ export async function createCinema(){
     if(api.shadowMap.enabled){
       const enc=device.createCommandEncoder()
       const pass=enc.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
-      pass.setPipeline(shadow);draw(pass,shadowGroup,casters);pass.end();queue.submit([enc.finish()])
+      pass.setPipeline(shadow);draw(pass,shadowGroup,casters)
+      if(treeCasters.length){pass.setPipeline(treeShadow);draw(pass,treeShadowGroup,treeCasters,treeShadow)}
+      pass.end();queue.submit([enc.finish()])
     }
     if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
-    info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length+bolts.length;info.memory.geometries=cache.size
+    info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length+bolts.length+cards.length;info.memory.geometries=cache.size+cards.length
     engine.render(view,api.time)
   }
   function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}
