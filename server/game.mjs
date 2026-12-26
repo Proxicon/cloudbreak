@@ -161,7 +161,7 @@ export class Game {
     const land=this.world(q.planet)
     let y=aboard?ark.y+20:bed??land.passage(q.x,q.y,q.z)?.bottom??land.floor(q.x,q.z)
     for(const v of context?.platforms??values(this.s.fleet)){
-      if(!fortress(v)||distance(v,q)>94)continue
+      if(!fortress(v)||distance(v,q)>94||!v.ramp&&v.y>q.y+4)continue
       y=Math.max(y,v.y+deckAt(v,q,land,context?.ramps))
     }
     if(!q.planet)y=Math.max(y,deckFloor(q.x,q.z,q.y+16)-16)
@@ -206,7 +206,10 @@ export class Game {
   }
   take(p,v){
     check(!v.driver&&this.s.tick>=v.claimAt,'Pilot seat reserved')
-    if(isGarage(v.kind))p.chair=0
+    if(isGarage(v.kind)){
+      check(!this.riders(v).some(q=>q!==p&&q.chair===0),'Pilot seat reserved')
+      p.chair=0
+    }
     v.driver=p.id;v.last=p.id;v.epoch++;v.claimAt=0
   }
   inReach(p,v){
@@ -253,7 +256,7 @@ export class Game {
     const landing=isRoad(v.kind)&&roadExit(this,v,p.chair??0)
     if(isGarage(v.kind)&&!rescue)check(landing,'No room to step out. Park on clear ground or use Return.')
     delete p.chair;delete p.seatUntil
-    const rest=this.occupants(v).filter(q=>q!==p)
+    const rest=this.riders(v).filter(q=>q!==p)
     if(v.driver===p.id){
       hover(v)
       v.driver=null;v.last=null;v.claimAt=0;v.epoch++
@@ -637,7 +640,7 @@ export class Game {
     if(!v&&p.stun>this.s.tick)return
     if(v?.kind==='Base'){v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation;return}
     const steering=v&&fortress(v)
-    const tracked=steering&&!v.air&&!drive.lift&&w.water(t.x,t.z)-w.floor(t.x,t.z)<=1.3
+    const tracked=steering&&!v.air&&drive.lift<=0&&w.water(t.x,t.z)-w.floor(t.x,t.z)<=1.35
     if(steering&&(!tracked||drive===neutral||v.ramp||v.rampUntil>this.s.tick))v.trackSpeed=0
     const track=tracked&&drive!==neutral?tracks(v,w,drive,.05):null
     if(steering&&(drive.move||drive.strafe||drive.lift)){
@@ -650,7 +653,6 @@ export class Game {
     }
     const yaw=v?.kind==='Meridian'?v.yaw:steering?v.yaw-drive.strafe*.04*(track?.grip??1):drive.yaw??t.yaw,c=Math.cos(yaw),sn=Math.sin(yaw)
     // Every mobile fortress, including a converted Rail, uses the same drivetrain.
-
     const dt=.05,rate=dt*(steering?9:v?speed[v.kind]:p.jet?(drive.boost?26:20):p.vy< -7?15:5)*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
     let dx=rate*(c*drive.strafe-sn*drive.move),dz=-rate*(sn*drive.strafe+c*drive.move),climb=drive.lift*rate
     if(steering){
@@ -974,7 +976,7 @@ export class Game {
     for(const id of this.scars)if(!this.s.bombs.some(b=>b.salvo===id))this.scars.delete(id)
     return finishCalls(this,craft)||collected||this.events.some(e=>e.tick===this.s.tick&&['hit','defeat'].includes(e.type))
   }
-  frame(id){
+  frame(id,sharedFleet){
     const p=this.s.players[id],here=q=>q.planet===p.planet
     return {tick:this.s.tick,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
       garage:garageList(this,id),
@@ -982,7 +984,7 @@ export class Game {
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,
-      pickup:this.active.get(id).pickup,boardable:p.seat?[]:this.boarding(p),fleet:values(this.s.fleet).filter(here).map(v=>{
+      pickup:this.active.get(id).pickup,boardable:p.seat?[]:this.boarding(p),fleet:sharedFleet??values(this.s.fleet).filter(here).map(v=>{
         const pilot=this.s.players[v.driver]??this.s.players[v.owner]
         const {road,...publicVehicle}=v
         if(road)publicVehicle.drive=drivePose(road)

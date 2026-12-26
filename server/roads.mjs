@@ -173,14 +173,15 @@ export function roadStep(g){
 
 export function tracks(v,w,drive,dt){
   let grip=0,grade=0,low=Infinity,high=-Infinity
-  for(const side of [-42,42])for(const end of [-31,31]){
-    const q=relative(v,side,0,end+9)
+  // Same fore/aft contact span and lateral scale as the fortress bogies.
+  for(const side of [-55*.84,48*.84])for(const end of [-27,48]){
+    const q=relative(v,side,0,end)
     const h=w.passage(q.x,v.y,q.z)?.bottom??w.floor(q.x,q.z)
     low=Math.min(low,h);high=Math.max(high,h)
-    grade-=Math.sign(end)*h/124
+    grade-=Math.sign(end)*h/150
     grip+=w.local.grip(q.x,h,q.z)*.25
   }
   const speed=drive.boost?14.85:9
-  const next=trackStep(v.trackSpeed||0,drive.move,false,grade,grip,dt,speed,6)
+  const next=trackStep(v.trackSpeed||0,drive.move,v.trackSpeed*drive.move<0,grade,grip,dt,speed,6)
   return {speed:high-low>25&&Math.sign(next)*grade>0?0:next,grip}
 }

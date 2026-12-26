@@ -223,20 +223,32 @@ export async function run(dir,port,origin,options={}){
     serverNoContextTakeover:true,clientNoContextTakeover:true,threshold:512,concurrencyLimit:2,
     zlibDeflateOptions:{level:1}
   }})
-  function sendState(ws,force=false){
+  function broadcast(){
+    // A single synchronous pass can reuse each planet's public vehicle poses.
+    // The next action or tick always starts a new snapshot.
+    const frames=new Map()
+    for(const ws of clients.values())sendState(ws,false,frames)
+  }
+  function sendState(ws,force=false,frames){
     if(ws.readyState!==1||ws.bufferedAmount>512000)return
     if(ws.resync&&game.s.tick>=ws.nextSync)force=true
     if(force){
       ws.resync=false
       ws.nextSync=game.s.tick+10
     }
-    const f=game.frame(ws.id),p=game.s.planets[f.planet]
+    const planet=game.s.players[ws.id].planet
+    let publicFleet=frames?.get(planet)
+    const f=game.frame(ws.id,publicFleet?.fleet),p=game.s.planets[f.planet]
+    if(frames&&!publicFleet){
+      publicFleet={fleet:f.fleet,wire:f.fleet.map(v=>JSON.stringify(v))}
+      frames.set(planet,publicFleet)
+    }
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const reset=force||ws.planet!==p.id||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
     // Ballistic paths do not turn in flight. Keep new shots at full rate,
     // then stagger corrections at 5 Hz. Impacts are still sent immediately.
     if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)
-    ws.fleet(f,reset)
+    ws.fleet(f,reset,publicFleet?.wire)
     if(reset||ws.rev!==p.revision){
       const {flood,caves=[],ramps=[],streams,fluids,...full}=p
       // Skip unrelated map and building work only if every revision since
@@ -340,7 +352,7 @@ export async function run(dir,port,origin,options={}){
           if(game.action(s.id,msg)){
             if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op))dirty=true
             else save()
-            for(const other of clients.values())sendState(other)
+            broadcast()
           }
         }catch(e){
           ws.send(JSON.stringify({error:e instanceof SyntaxError||e instanceof TypeError?'Invalid message':e.message}))
@@ -409,7 +421,7 @@ export async function run(dir,port,origin,options={}){
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
       // Skip obsolete poses when catching up, retaining the newest edits.
-      if(n===5||performance.now()<next)for(const ws of clients.values())sendState(ws)
+      if(n===5||performance.now()<next)broadcast()
       if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%40===0)periodic()
       maxMs=Math.max(maxMs,performance.now()-start)
       if(game.s.tick%20===0)report()

@@ -86,6 +86,10 @@ export function callGround(g,p,m){
   check(onFoot(g,p),'Step onto solid ground to open a vehicle rift')
   check(!s.groundCalls?.[id]&&!(p.nextCall>s.tick),'Wait for your current rift to close')
   check(!v||v.owner===id&&availability(g,v)==='Parked',occupied)
+  // Bound failed parking searches as well as successful requests.
+  const active=g.active.get(id)
+  check(!(active.nextSearch>s.tick),'Wait a moment before calling again')
+  active.nextSearch=s.tick+6
   const {sample,clear}=parking(g,id,kind,p.planet)
   const site=findGarageSite(kind,{x:p.x,y:p.y,z:p.z,yaw:p.yaw+Math.PI},sample,clear)
   check(site,blocked)

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {store} from '../server/storage.mjs'
 import {garageKinds} from '../src/garage.ts'
-import {profiles} from '../src/driving.ts'
+import {fleetLink,receiveFleet} from '../src/crew-fleet.js'
 
 function crew(count=2){
   const g=new Game(firstWorld())
@@ -159,6 +159,45 @@ test('crew chairs survive reload, a lost pilot is held for 15 s, and nobody is r
   assert.equal(again.frame(a.id).garage[0].status,'Parked')
   assert.equal(players[d.id].seat,null)
   assert.equal(again.connect(d.id).planet,0)
+})
+
+test('a shared public fleet keeps private garage status and each socket history separate',()=>{
+  const {g,pilots:[a,b]}=crew()
+  const first=fleetLink(),second=fleetLink()
+  put(g,a)
+  const car=deploy(g,a,'Springbok')
+  const frame=g.frame(a.id)
+  first(frame,true)
+  board(g,a,car)
+  step(g)
+  const own=g.frame(a.id),other=g.frame(b.id,own.fleet)
+  const wire=own.fleet.map(v=>JSON.stringify(v))
+  first(own,false,wire)
+  second(other,true,wire)
+  assert.equal(own.fleet,undefined)
+  assert.equal(own.garage[1].status,'Occupied')
+  assert.equal(other.garage[1].status,'Stored')
+  assert.equal(other.pilots.find(q=>q.id===a.id).groundNotice,undefined)
+  assert.ok(receiveFleet(own,frame))
+  assert.deepEqual(own.fleet,other.fleet)
+  assert.equal(other.fleet.find(v=>v.id===car.id).driver,a.id)
+  assert.equal(frame.fleet.find(v=>v.id===car.id).driver,null)
+})
+
+test('the last passenger leaving cannot cancel the disconnected pilot hold',()=>{
+  const {g,pilots:[a,b]}=crew()
+  put(g,a)
+  const v=deploy(g,a,'Kudu')
+  board(g,a,v);board(g,b,v)
+  act(g,a,'exit')
+  act(g,b,'take')
+  board(g,a,v)
+  g.disconnect(b.id)
+  act(g,a,'exit')
+  assert.equal(v.claimAt,g.s.tick+300)
+  assert.throws(()=>board(g,a,v),/owner|reserved/)
+  assert.equal(g.connect(b.id).chair,0)
+  assert.equal(v.driver,b.id)
 })
 
 test('the server owns steering, wheel poses and brake hold across stale controls and reload',()=>{

@@ -19,7 +19,7 @@ export function groundSchema(s){
   for(const [id,v] of keys(s.fleet)){
     if(v.trackSpeed!==undefined)check(bounded(v.trackSpeed,100))
     if(!isRoad(v.kind)){check(v.road===undefined);continue}
-    if(!isGarage(v.kind)&&!v.road)continue
+    if(!isGarage(v.kind)&&v.road===undefined)continue
     version=4
     check(id===v.id&&pose(v)&&counter(v.epoch)&&Number.isInteger(v.planet)&&s.planets[v.planet])
     if(isGarage(v.kind)){
@@ -34,9 +34,14 @@ export function groundSchema(s){
       }
       if(v.driver)check(s.players[v.driver]?.seat===id&&seats.has(0))
     }
-    if(v.road){
+    if(v.road!==undefined){
       check(validDrive(v.road,v.kind)&&v.road.x===v.x&&v.road.y===v.y&&v.road.z===v.z)
     }
+  }
+  for(const [id,p] of keys(s.players)){
+    if(p.chair!==undefined||p.seatUntil!==undefined)
+      check(p.id===id&&isGarage(s.fleet[p.seat]?.kind))
+    if(p.nextCall!==undefined)check(counter(p.nextCall)&&p.nextCall<=s.tick+12)
   }
   for(const [id,call] of keys(calls)){
     check(Object.hasOwn(s.players,id)&&call&&isGarage(call.kind))
