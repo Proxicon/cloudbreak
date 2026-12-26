@@ -96,11 +96,14 @@ function driverFor(g,v,field,body){
            distance(q,p)<distance(body,p))return false
       }
       for(const s of ships){
-        if(s.air||!sameHeight(q,s,4)||distance(q,s)>14)continue
+        if(s.air||!sameHeight(q,s,4)||distance(q,s)>15)continue
         const at=local(s,q)
-        if(Math.abs(at.x)<cfg.halfWidth+2.8&&at.z<10+cfg.halfLength&&at.z>-6-cfg.halfLength){
-          const old=local(s,body)
-          if(at.z>old.z||Math.abs(at.x)>Math.abs(old.x))continue
+        const overlap=p=>Math.min(cfg.halfWidth+2.8-Math.abs(p.x),cfg.halfLength+8-Math.abs(p.z-2))
+        const depth=overlap(at)
+        if(depth>0){
+          // A rollout or a legacy position can start inside. Permit escape
+          // without allowing an approach through the nose or a side wall.
+          if(depth<=overlap(local(s,body)))continue
           if(v.kind!=='ATV'||Math.abs(at.x)>1.8||at.z< -3||s.task||s.lock||
             values(g.s.fleet).some(o=>o.kind==='ATV'&&o.carrier===s.id))return false
         }

@@ -313,6 +313,24 @@ test('parking still follows an excavated floor, new arrivals reject moving ice a
   assert.throws(()=>act(g,a,'groundCall',{kind:'Pangolin'}),/solid/)
 })
 
+test('a buggy cannot drive through the Kestrel nose but can escape an old overlapping position',()=>{
+  const {g,f,w,pilots:[a,b]}=crew()
+  plain(w)
+  put(g,b)
+  const car=deploy(g,b,'Springbok'),ship=f[a.id+'-Kestrel']
+  Object.assign(ship,{x:300,y:10,z:160,yaw:0,air:false})
+  Object.assign(car,{x:300,y:10,z:139,yaw:Math.PI})
+  board(g,b,car)
+  act(g,b,'resume')
+  for(let i=0;i<55;i++){input(g,b);step(g)}
+  assert.ok(car.road.bump>0)
+  assert.ok(car.z<ship.z-8.79)
+  car.z=ship.z+4
+  g.carry(car)
+  for(let i=0;i<35;i++){input(g,b);step(g)}
+  assert.ok(car.z>ship.z+13)
+})
+
 test('Kestrel ramp deployment and loading protect nearby road vehicles',()=>{
   const {g,f,w,pilots:[a,b]}=crew()
   plain(w)
