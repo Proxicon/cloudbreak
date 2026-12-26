@@ -13,13 +13,13 @@ import {Game,firstWorld} from '../dist-server/index.mjs'
 
 test('a slow snapshot writer sends only the latest pose and retains a requested full sync',()=>{
   const writes=[],encoded=[]
-  const ws={readyState:1,bufferedAmount:0,send(data,done){writes.push({data,done})},
+  const ws={readyState:1,bufferedAmount:0,send(data,options,done){writes.push({data,done})},
     terminate(){this.readyState=3}}
   let tick=0
   const publish=snapshotWriter(ws,full=>{
     encoded.push(tick)
     return {tick,full}
-  })
+  },()=>0)
   publish(true)
   for(tick=1;tick<=200;tick++)publish(tick===90)
   // The map and the pose can both change after the last tick was requested.
@@ -38,9 +38,31 @@ test('a slow snapshot writer sends only the latest pose and retains a requested 
   assert.equal(writes.length,0)
 })
 
+test('only small waiting corrections bypass slow compression within the byte budget',()=>{
+  let at=0,size=16384,complete
+  const writes=[]
+  const ws={readyState:1,bufferedAmount:0,send(data,options,done){
+    writes.push(options.compress)
+    complete=done
+  }}
+  const publish=snapshotWriter(ws,()=>'x'.repeat(size),()=>at)
+  function next(ms,full=false){publish(full);at+=ms;complete()}
+  publish()
+  next(40) // On time.
+  next(100) // One plain correction. Next allowance at 390 ms.
+  next(10)
+  next(100) // Too soon to bypass compression.
+  size=16385
+  next(200) // Too large.
+  size=1024
+  next(100,true) // Requested full snapshot.
+  next(100)
+  assert.deepEqual(writes,[true,true,false,true,true,true,true,false])
+})
+
 test('a failed snapshot write closes only its own connection',()=>{
   let closed=0,sent=0,complete
-  const ws={readyState:1,bufferedAmount:0,send(data,done){sent++;complete=done},
+  const ws={readyState:1,bufferedAmount:0,send(data,options,done){sent++;complete=done},
     terminate(){closed++;this.readyState=3}}
   const publish=snapshotWriter(ws,()=>1)
   publish()

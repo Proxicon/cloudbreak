@@ -31,8 +31,9 @@ export function receipts(){
 // Compression and socket writes can take longer than a tick. Keep one write
 // in flight per pilot. Build the next delta only when the previous one left
 // the queue, so skipped poses never consume terrain offsets or fluid credit.
-export function snapshotWriter(ws,encode){
+export function snapshotWriter(ws,encode,now=()=>performance.now()){
   let writing=false,again=false,reset=false
+  let started=0,compressed=true,nextPlain=0
   function sent(error){
     writing=false
     if(error){ws.terminate();return}
@@ -44,9 +45,18 @@ export function snapshotWriter(ws,encode){
     if(writing){again=true;return}
     if(ws.bufferedAmount>512000)return
     const data=encode(reset)
+    // If a compressed write took over a tick, let one small waiting
+    // correction through without deflate. Space these by wire size so a
+    // slow link never switches the whole stream to uncompressed traffic.
+    const at=now()
+    const size=again&&compressed&&!reset&&!ws.bufferedAmount&&at>=nextPlain&&at-started>50&&data.length<=16384
+      ?Buffer.byteLength(data):0
+    compressed=!size||size>16384
+    if(!compressed)nextPlain=at+1000*size/65536
+    started=at
     again=reset=false
     writing=true
-    ws.send(data,sent)
+    ws.send(data,{compress:compressed},sent)
   }
   return publish
 }
