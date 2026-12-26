@@ -4,12 +4,13 @@ import {gradeKey} from '../src/cutter.ts'
 import {network,cellId} from '../src/cave-water.ts'
 import {Land} from './land.mjs'
 import {localPacket,receivePressure} from './local-water.mjs'
+import {HeadChanges} from './cave-runs.mjs'
 import {pressurePool} from './pressure-pool.mjs'
 
 // The coordinator owns the surface. Each pressure worker mirrors its
 // current water levels and returns only the amounts actually exchanged.
 const pressure=workerData?.pressure
-const cells=[],changed=new Set(),transfers=[]
+const cells=[],changed=new HeadChanges(),transfers=[]
 let land,parts=[],pool
 function exchange(x,z,request,head){
   const newCell=pressure&&land.local.owns(x,z)&&!land.local.lookup(x,z)
@@ -54,6 +55,9 @@ async function advance(job){
     if(!pressure)land.surfaceStep()
     else if(surface)land.flow.receive(surface)
   }
+  // Pumps and airlocks may transfer across a lane boundary. Use the
+  // coordinator's current heads for a single writer in these worlds.
+  if(pool&&parts.length){await pool.close();pool=undefined}
   if(!pressure&&cave&&parts.length){
     // The surface and room transfer must be part of the same worker step.
     floodRooms(parts,(x,y,z)=>land.passage(x,y,z)?.water??land.water(x,z),undefined,
@@ -73,10 +77,7 @@ parentPort.on('message',async message=>{
     return
   }
   for(const job of message.jobs)await advance(job)
-  const heads=new Float64Array(changed.size*2)
-  let j=0
-  for(const i of changed){heads[j++]=i;heads[j++]=cells[i][3]}
-  changed.clear()
+  const heads=changed.pack(cells)
   const buffers=[heads.buffer]
   if(pressure){
     const amounts=Float64Array.from(transfers)

@@ -12,7 +12,7 @@
     "test:family": "node --test tests/family-*.test.mjs",
     "start": "node runtime/server.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort",
-    "test": "node tests/pack-contours.mjs && node tests/pack.mjs",
+    "test": "node tests/pack-contours.mjs && node tests/pack.mjs && node --test tests/driving.test.mjs",
     "test:smoke": "node tests/smoke.cjs"
   },
   "dependencies": {

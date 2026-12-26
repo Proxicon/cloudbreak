@@ -84,7 +84,7 @@ function mix(){
       master.gain.value=volume*1.6
       catalog=fetch(root+'bank.json',{cache:'no-cache'}).then(r=>r.json()).then(data=>{
         if(data.version!==7)throw Error()
-        index=data.cues;warm(common)
+        index=data.cues;warm([...common,'roadgate','wheelstart','pwrstart','trackbrake'])
       }).catch(()=>warn('bank.json'))
       ctx.onstatechange=()=>{if(ctx?.state!=='running')clear()}
     }

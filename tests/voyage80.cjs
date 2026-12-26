@@ -1,5 +1,6 @@
 // Disposable Edge profile. Use keyboard input for all transitions. Reposition only between scenes.
 const {chromium}=require('playwright'),fs=require('node:fs'),assert=require('node:assert/strict')
+const {CX,CZ,FLOOR,liftX,liftZ}=require('../src/orbital.ts')
 const out=process.env.WWQA,game=process.env.GAME
 assert(game&&out)
 ;(async()=>{
@@ -56,14 +57,21 @@ assert(game&&out)
   await wait(300);await key('e');await until(()=>cloudbreakQA.trip.state.sky.piloting)
  }
  const launch=async()=>{await key('Space');await until(()=>cloudbreakQA.trip.state.sky.flying&&!cloudbreakQA.trip.state.sky.route)}
+ // Reposition between the powered ascent and the actual docking sequence.
+ // 1,500 m opens the chart. The hangar is now 18 km above the surface.
+ const approach=async()=>{
+  await ev(at=>cloudbreakQA.carrierDeck.root.position.fromArray(at),[CX,FLOOR+35,CZ+722])
+  await until(()=>cloudbreakQA.state().at[1]>17000)
+  await key('l');await until(()=>cloudbreakQA.trip.state.sky.route==='fort')
+ }
  const flight=async()=>{
   await p.keyboard.down('Shift');await p.keyboard.down('Space')
   await until(()=>cloudbreakQA.state().fortress.position[1]>1530,45000)
   await p.keyboard.up('Space');await p.keyboard.up('Shift')
-  await key('l');await until(()=>cloudbreakQA.trip.state.sky.route==='fort')
+  await approach()
  }
  const bridge=async n=>{
-  await key('e');await ev(()=>cloudbreakQA.jumpTo(158,1720,-1545));await key('e');await key('e')
+  await key('e');await ev(at=>cloudbreakQA.jumpTo(...at),[liftX,FLOOR,liftZ]);await key('e');await key('e')
   assert.equal((await state()).sky.level,2)
   await key('t');await key(''+(n+1));await p.waitForFunction(n=>cloudbreakQA.trip.planet===n,n)
   await key('g');await station();await launch()
@@ -85,8 +93,7 @@ assert(game&&out)
   await key('h');await wait(120);await snap('recovery');await until(()=>cloudbreakQA.trip.state.sea.craft[0].place===-2)
   await audio('recovery');await reload();assert((await state()).sky.floating)
   await station();await launch()
-  await ev(()=>{cloudbreakQA.carrierDeck.root.position.set(42,1760,-1020)})
-  await key('l');await until(()=>cloudbreakQA.trip.state.sky.fortBay)
+  await approach();await until(()=>cloudbreakQA.trip.state.sky.fortBay,35000)
   await bridge(0)
   await ev(()=>{const q=cloudbreakQA;q.carrierDeck.root.position.set(165,115,10)})
   await wait(700);await key('l');await until(()=>!cloudbreakQA.trip.state.sky.flying)

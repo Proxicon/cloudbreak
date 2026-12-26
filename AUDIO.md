@@ -2,6 +2,21 @@
 
 Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
 
+## Ground fleet
+
+The solo and family clients share 19 local Stable Audio 3 Small SFX cues. The Vehicles channel follows the simulated pose. Each moving source has its own loop slots. A passenger hears the same motor as the driver. Distant sounds fade with distance, and an unoccupied vehicle has no engine loop.
+
+| Action | Cues and listening check |
+| --- | --- |
+| Call or recall | Listen for `roadgate` at the rift. A rejected reservation stays silent. |
+| Start and stop | `wheelstart` and `wheelstop` serve the ATV, Kudu and Springbok. The Pangolin uses `pwrstart` and `pwrstop`. |
+| Driving | Compare `quadload`, `kududrive`, `bokdrive` and `pangodrive` at idle, full throttle and on an incline. The ATV retains its original idle. |
+| Road contact | `tyregrit`, `snowroll` and `roadwet` follow the contact surface. `tyreskid` follows measured slip. `climbgrip` follows suspension articulation and grade. |
+| Jumps and bumps | `drivelift` replaces rolling in the air, `axlehit` marks a hard landing and `brushhit` marks a collision. A pair should produce one impact. |
+| Fortress | `trackload` follows ground movement and `trackbrake` marks a stop. Check that lift and sailing drop the land loops. |
+
+Use the two listening passes in [DRIVING.md](DRIVING.md). Inspect the captured master output as well as event names. Check camera changes, mute, pause and resume, the same driver near and far, a crew transfer and an empty vehicle. Keep recordings outside the release.
+
 ## Family flight and weather
 
 The flight set contains 20 edited Ogg cues generated locally with Stable Audio 3 Small SFX. The bank maps each key to its `fv-` file. The crew client compares consecutive snapshots for one-shots and updates loops with each rendered pose.

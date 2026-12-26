@@ -1,26 +1,8 @@
 // All quantities in seconds and metres, on the family world's fixed clock.
 const dt=1/20
-const approach=(from,to,step)=>from+Math.max(-step,Math.min(step,to-from))
 const ramp=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)}
 
-export function thrust(v,drive,cruise){
-  const start=cruise||drive.move||drive.strafe||drive.lift>0
-  if(v.air||start)v.shield=false
-  // Keep the skids planted as the doors close and the lift fans spin up.
-  v.spool=v.air?1:start?Math.min(1,(v.spool||0)+dt):0
-  v.lifting=drive.lift>0
-  v.boost=drive.boost&&!!(cruise||drive.move||drive.strafe||drive.lift)
-  if(v.spool<1){
-    v.velocity=v.vertical=v.side=0
-    return 0
-  }
-  const speed=cruise?(drive.boost?390:185)*(1+.8*drive.move):(drive.boost?147:64)*drive.move
-  v.velocity=approach(v.velocity||0,speed,dt*(cruise?88:speed?52:132))
-  v.side=approach(v.side||0,cruise?0:drive.strafe*60,dt*(drive.strafe?42:96))
-  const target=drive.lift*(drive.boost?24:12)
-  v.vertical=approach(v.vertical||0,target,dt*(target&&target*(v.vertical||0)>=0?12:42))
-  return dt*((drive.lift?0:v.velocity*Math.sin(v.pitch))+v.vertical)
-}
+export {thrust} from '../src/drive.js'
 
 export function ascent(v,drive,base,deck,underground){
   // Only the forward engine compresses orbital travel. Both vertical

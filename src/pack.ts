@@ -384,6 +384,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
  }
  return {coat(fn:(g:T.BufferGeometry)=>void){for(const c of cache.values())if(c.step===cell&&c.mesh.visible)fn(c.mesh.geometry)},stream,tick,cut,top,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
    pressure(x:number,z:number,depth:number){if(packZone(planet(get().seed),z))state.waves.push([x,z,Math.max(.18,depth/112)])},
+   floe:(x:number,z:number)=>state.floes.some(f=>(f[0]-x)**2+(f[1]-z)**2<f[2]**2),
    save:()=>state.cuts.length||state.waves.length?structuredClone(state):undefined,
    restore(v?:IceState){clear();state=v?structuredClone(v):freshIce()},
    dispose(){clear()

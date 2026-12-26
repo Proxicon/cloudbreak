@@ -101,7 +101,9 @@ export function explorer(scene:T.Scene,pilot?:{color:string,suit:number,mark:num
    swimmer.paint.set(color)
   }
   jets?.(dt,clock,flight,!swim&&!fall&&!atv&&(flight||!low),accent)
-  body.position.copy(atv?atv.position:p);body.rotation.y=atv?atv.rotation.y:yaw+Math.PI
+  body.position.copy(atv?atv.position:p)
+  if(atv)body.quaternion.copy(atv.quaternion)
+  else body.rotation.set(0,yaw+Math.PI,0)
   if(onFoot&&!atv){
    // The swimmer's spine tilts forward. Keep the collar behind the eye
    // throughout the stroke, including when looking straight down.

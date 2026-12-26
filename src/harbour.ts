@@ -132,7 +132,11 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
  // the coast and the displacement fades before the coarse horizon triangles.
  const colour=ocean.obj.geometry.getAttribute('color')
  const op=ocean.obj.geometry.getAttribute('position'),on=ocean.obj.geometry.getAttribute('normal')
- function seaGrid(place:number,near:boolean){
+ // Sampling the 249 × 177 seabed can take several hundred milliseconds
+ // on Home. Fill a separate grid in small batches. Only switch the visible
+ // vertices, cut mask and wave origin together, after the last sample.
+ const staged=new Float32Array(op.count*4)
+ function seaGrid(place:number,near:boolean,cx=Infinity,cz=Infinity){
   function focus(i:number,n:number,mid:number,half:number,lo:number,hi:number){
    if(i<0)return lo+i*720
    if(i>n)return hi+(i-n)*720
@@ -141,18 +145,36 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
    if(dist<half)return bound+2*(i-n/2)
    return T.MathUtils.lerp(bound+Math.sign(i-n/2)*half*2,edge,((dist-half)/(n/2-half))**1.74)
   }
-  ocean.draw((u,v)=>{
-   const i=Math.round(u*(cols+2*border))-border
-   const j=Math.round(v*(rowsAtSea+2*border))-border
-   const remote=Number.isFinite(ox)&&(Math.abs(ox)>8150||Math.abs(oz)>7300)
-   const x=remote?focus(i,cols,ox,46,ox-5200,ox+5200):focus(i,cols,ox,46,-9300,9300)
-   const z=remote?focus(j,rowsAtSea,oz,37,oz-5200,oz+5200):place?focus(j,rowsAtSea,oz,37,-8500,8500):
-     focus(j+border,rowsAtSea+border,oz,37,shore(x)-26,8500)
-   const bed=w.bedAt(x,z)
-   depthAt[(j+border)*(cols+2*border+1)+i+border]=.6-bed
-   const dry=remote&&!place&&Math.abs(x)<=9216&&Math.abs(z)<=8448&&z<shore(x)-26
-   return [x,dry?-900:.6,z,clamp(1+bed/31,.05,.97),bed]
-  })
+  const remote=near&&(Math.abs(cx)>8150||Math.abs(cz)>7300)
+  const stride=cols+2*border+1
+  let cursor=0
+  return (until:number)=>{
+   while(cursor<op.count){
+    const end=Math.min(op.count,cursor+128)
+    for(;cursor<end;cursor++){
+     const i=cursor%stride-border,j=Math.floor(cursor/stride)-border
+     const x=remote?focus(i,cols,cx,46,cx-5200,cx+5200):focus(i,cols,cx,46,-9300,9300)
+     const z=remote?focus(j,rowsAtSea,cz,37,cz-5200,cz+5200):place?focus(j,rowsAtSea,cz,37,-8500,8500):
+       focus(j+border,rowsAtSea+border,cz,37,shore(x)-26,8500)
+     const dry=remote&&!place&&Math.abs(x)<=9216&&Math.abs(z)<=8448&&z<shore(x)-26
+     const offset=cursor*4
+     staged[offset]=x;staged[offset+1]=dry?-900:.6
+     staged[offset+2]=z;staged[offset+3]=w.bedAt(x,z)
+    }
+    if(cursor<op.count&&performance.now()>=until)return false
+   }
+   ox=cx;oz=cz
+   let k=0
+   ocean.draw(()=>{
+    const i=k++,at=i*4,x=staged[at],z=staged[at+2],bed=staged[at+3]
+    depthAt[i]=.6-bed
+    const d=near?Math.hypot(x-ox,z-oz):Infinity
+    envelope[i]=d<91?amplitude(place,x,z)*(1-T.MathUtils.smoothstep(d,50,91)):0
+    return [x,staged[at+1],z,clamp(1+bed/31,.05,.97),bed]
+   })
+   managed=-1
+   return true
+  }
  }
  const depthAt=new Float32Array(op.count),envelope=new Float32Array(op.count)
  // Cut the sheet by triangle ownership. Sinking a whole triangle to
@@ -177,6 +199,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   index.needsUpdate=true
  }
  let ox=Infinity,oz=Infinity,coastRevision=-1
+ let pending:{near:boolean,revision:number,advance:ReturnType<typeof seaGrid>}|undefined
  function swell(p:T.Vector3,place:number,t:number){
   if(p.y>=6000){wide.obj.visible=home.visible=ocean.obj.visible=false;return}
   if(place!==0&&place!==6&&place!==2){wide.obj.visible=false;return}
@@ -185,20 +208,31 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   wide.obj.visible=offshore&&!inspect&&p.y>(wide.obj.visible?75:98)
   ocean.obj.visible=!wide.obj.visible
   if(wide.obj.visible){distantOcean(p,place);return}
-  const near=(inspect||p.y<(Number.isFinite(ox)?98:75))&&((place===6||place===2)||p.z>shore(p.x)-200||Math.abs(p.x)>8150||Math.abs(p.z)>7300)
-  if(!near&&!Number.isFinite(ox)&&coastRevision===w.coastRevision())return
-  if(!near||Math.abs(ox-p.x)>26||Math.abs(oz-p.z)>26||coastRevision!==w.coastRevision()){
-   coastRevision=w.coastRevision()
-   ox=near?Math.round(p.x/2)*2:Infinity
-   oz=near?Math.round(p.z/2)*2:Infinity
-   seaGrid(place,near);managed=-1
-   for(let i=0;i<op.count;i++){
-    const x=op.getX(i),z=op.getZ(i)
-    envelope[i]=amplitude(place,x,z)*(1-T.MathUtils.smoothstep(Math.hypot(x-ox,z-oz),50,91))
+  const focused=Number.isFinite(ox)
+  const near=(inspect||p.y<(focused?98:75))&&(offshore||p.z>shore(p.x)-(focused?248:200))
+  const revision=w.coastRevision()
+  const moved=near!==focused||near&&(Math.abs(ox-p.x)>26||Math.abs(oz-p.z)>26)
+  if(!moved&&revision===coastRevision)pending=undefined
+  else if(!pending||pending.near!==near||pending.revision!==revision){
+   const cx=near?Math.round(p.x/2)*2:Infinity,cz=near?Math.round(p.z/2)*2:Infinity
+   pending={near,revision,advance:seaGrid(place,near,cx,cz)}
+   // Keep nearby edits current while the rest of the bed is rebuilt.
+   if(focused&&revision!==coastRevision){
+    const bed=ocean.obj.geometry.getAttribute('seabed')
+    for(let i=0;i<op.count;i++)if(envelope[i]){
+     const x=op.getX(i),z=op.getZ(i)
+     if(Math.abs(x-p.x)>24||Math.abs(z-p.z)>24)continue
+     const h=w.bedAt(x,z)
+     depthAt[i]=.6-h;bed.setX(i,h)
+    }
+    bed.needsUpdate=true
    }
   }
+  if(pending?.advance(performance.now()+2.5)){
+   coastRevision=pending.revision;pending=undefined
+  }
   cutPools(local)
-  if(!near)return
+  if(!Number.isFinite(ox))return
   const stride=cols+2*border+1
   for(let i=0;i<op.count;i++)if(envelope[i]){
    const x=op.getX(i),z=op.getZ(i),a=envelope[i]
@@ -274,7 +308,8 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   home.visible=!place;ocean.obj.visible=!place||(place===6||place===2)
   if(place!==last){
    wideRevision=-1;ox=oz=Infinity;coastRevision=w.coastRevision();last=place;render=-1;floodRevision=-1
-   if(!place||(place===6||place===2))seaGrid(place,false)
+   pending=undefined
+   if(!place||place===6||place===2)seaGrid(place,false)(Infinity)
   }
   if(place)return
   const low=.6+wave(d,Z+33),high=reservoir(d)

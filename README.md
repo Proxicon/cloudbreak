@@ -23,6 +23,12 @@ After building once, use `pnpm start` again or double-click **Play Gelatin.cmd**
 
 The initial install needs access to the package registry. All game assets and sounds needed to play are included or generated locally. Play does not require an AI model, a separate Gelatin installation, a database server or a connection to the Git host.
 
+### Take a drive
+
+Stand on firm ground on any planet and open **Tab → Ground fleet**. In solo, **G** opens that page from the fleet book. Pick **Kudu**, **Springbok** or **Pangolin**. Everyone starts with all three. Allow two seconds for the rift, or press **X** to cancel. Your existing ATV and ship bays stay with the ship.
+
+Approach the vehicle and press **E**. Use **W/S** to drive or reverse, **A/D** to steer and **Space** to brake. **K** changes the camera. Stop and use **E** to step out. For the best grip, slow down before turning on ice. Try the same ridge on Lumina and Ocean World to feel the difference in airtime. The [ground fleet guide](DRIVING.md) covers seats, calls, recovery and testing.
+
 ### First flight
 
 - Choose **Fly to the falls** or open the [practice flight with saving off](http://127.0.0.1:4173/?falls). Follow the rivers to Beacon Reservoir.
@@ -76,6 +82,18 @@ To compare rendered placement, run `node tests/rock-screen.cjs native` with `GAM
 Run `node --test tests/lightning.test.mjs` for the channel and timing checks. With the same Edge setup, run `node tests/lightning-browser.cjs native` and repeat with `compat` and `webgl`. Set `MATRIX=1` to cover all graphics and weather choices. Use a separate `WWQA` folder and `BASELINE=1` when capturing the old build. The test holds the first Home strike on seed 2841 at fixed offsets from contact, including the leader at −58 ms and the first repeat at +200 ms. Compare the recorded backend, camera and resolution scale before pairing images.
 
 With the same environment, `node tests/field-flight.cjs` measures bending in the rendered grass and `node tests/landscape-return.cjs` records three Verdara and Home round trips. Use `node tests/deep-spill.mjs` to step the 185 m and 2,080 m cuts. With `GAME` and `WWQA` set, it also loads the solver checkpoint in Edge to inspect the spill from 111 m. To investigate a slow valley replay, enable `PROFILE_OVERLAP=1` alongside `STRESS_VALLEY=1` in a separate run so CPU profiling stays out of matched timings.
+
+### Grass transitions
+
+Cloudbreak draws a whole tuft per instance. Each tuft changes shape over the last 6 m and 9 m before its two detail switches. The first change leaves 26 blades and the second leaves 10. Shape, colour and normals reach the next mesh before the switch. Automatic adjustments move both distances together. Critical slowdowns can request immediate relief. The controls affect presentation only.
+
+Run `node --test tests/grass-reference.mjs` for the [worked reference cases](https://blueprintbin.com/grass-rendering--maxliebscher-weedsjs). The game keeps its own terrain, distances and planting pattern. Run `node tests/living-landscapes.mjs` and `node tests/pacing.mjs` to check the actual game logic.
+
+For each build set `GAME` to the staged index URL and use a fresh `WWQA` directory per run. Set `GRASS_ROOT=675.1361083984375,-775.3858032226562` and `GRASS_RISE=0.3` for the same meadow route on seed 2841.
+
+- Run `node tests/grass-transitions.cjs native balanced timing` on the ordinary production build. Use `motion` in a separate run for the clip. Repeat for `compat` and `webgl` as needed. Check the actual backend, resolution and pacing in each report.
+- Run `node tests/grass-pressure.cjs native` to replay controlled frame intervals at a fixed camera. Use `node tests/family-grass.mjs` with `FAMILY_EVIDENCE`, `FAMILY_RENDERER` and `FAMILY_QUALITY` for a temporary family world. These checks simulate pressure and cannot measure throughput.
+- For a pixel comparison, use the same script from the feature checkout in each source directory. Run `node tests/grass-transitions.cjs build` with the script path adjusted for older revisions. Serve `dist-grass-qa` separately with `pnpm exec vite preview --outDir dist-grass-qa --host 127.0.0.1 --port 4190 --strictPort`. Set `GAME` to that index, `GRASS_CONTROL=1`, `GRASS_DETAIL=light` and `GRASS_STEP=0.5`. Run `node tests/grass-transitions.cjs native balanced capture` to compare the same view with one tuft shown and hidden. The paired Edge crops end in `-shown.png` and `-hidden.png`. Keep diagnostic builds out of releases and unset the controls before measuring performance.
 
 | Command | Purpose |
 | --- | --- |

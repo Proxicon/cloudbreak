@@ -84,7 +84,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       return store
     }
     let local:PlanetFluids=localState(),coating=-1,observed=-1
-    const phases=phaseView(scene)
+    const phases=phaseView(scene,bare.floor)
     let parked=(x:number,z:number,y:number,top:number)=>false
     const exchange=(x:number,z:number,q:number,head?:number)=>local.owns(x,z)?local.exchange(x,z,q,head):!planet(data.seed)?flow.exchange(x,z,q,head):0
     const caves={...bare,
@@ -107,7 +107,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const ivyGeo=specimen('ivy'),vineMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
   const crownMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
   crownMat.userData.surface=12;leafMat.userData.surface=12
-  const field=livingField(scene,water,bare.opened,bare.exterior)
+  const field=livingField(scene,water,bare.opened,modern,bare.exterior)
   // Bake ambient shading into the shared vegetation meshes once.
   function grade(geometry:THREE.BufferGeometry,low:string,high:string){
     const p=geometry.getAttribute('position');
@@ -361,11 +361,11 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         observed=Math.floor(seconds)
         local.observe(observer.x,observer.z,seconds)
       }
-      if(id===4)local.obstructed=(x,z,y,top)=>Math.hypot(x-observer.x,z-observer.z)<8&&observer.y>=y-12&&observer.y<top+3||
+      if(id===4)local.occupied=(x,z,y,top)=>Math.hypot(x-observer.x,z-observer.z)<8&&observer.y>=y-12&&observer.y<top+3||
         parked(x,z,y,top)||baseworks.blocked(x,y,z,2,Math.max(.1,top-y))
       local.step(simulation,seconds,hour,wind)
     }
-    phases.update(local,observer.x,observer.z,lava.crust())
+    phases.update(local,observer.x,observer.z,lava.crust(),paused?0:dt)
     if(id===2&&coating!==Math.floor(seconds*2)){
       coating=Math.floor(seconds*2)
       for(const c of chunks.values())if(c.step<=8&&Math.abs(c.cx-centerX)<=3&&Math.abs(c.cz-centerZ)<=3)
@@ -469,7 +469,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
   }
   const fieldView=new THREE.Frustum(),projection=new THREE.Matrix4()
-  function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false,flying=false){
+  function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false,flying=false,urgent=false){
    const eye=camera.position
    camera.updateMatrixWorld()
    fieldView.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
@@ -491,7 +491,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
    }
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
-   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying,Number.isFinite(bare.roof(eye.x,eye.y,eye.z)))
+   const casterChanged=field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying,Number.isFinite(bare.roof(eye.x,eye.y,eye.z)),urgent)
+   if(casterChanged&&!low)original.refreshShadows()
   }
   function bend(p:THREE.Vector3,strength:number){
    for(const c of chunks.values()){
@@ -588,13 +589,13 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     restore(saved:{fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
       local=localState();coating=observed=-1
       local.restore(saved.fluids)
-      if(!authoritative&&!saved.fluids&&planet(data.seed)===4)local.rock.cut(saved.caves??[],saved.ramps)
-      if(!authoritative&&!saved.fluids&&[0,2,6].includes(planet(data.seed))){
+      if(!authoritative&&planet(data.seed)===4)local.rock.cut(saved.fluids?[]:saved.caves??[],saved.ramps)
+      if(!authoritative&&!saved.fluids&&[0,2,4,6].includes(planet(data.seed))){
         for(const [key,tile] of Object.entries(data.edits)){
           const [a,b]=key.split(',').map(Number)
           for(let i=0;i<tile.length;i++)if(Number.isFinite(tile[i])){
             const x=a*128+(i%32)*4,z=b*128+(i>>5)*4
-            if(local.owns(x,z))local.patch(x,z,2,true)
+            if(local.owns(x,z)||local.id===4)local.patch(x,z,2,true)
           }
         }
       }
