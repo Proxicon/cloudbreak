@@ -286,15 +286,20 @@ export class PlanetFluids {
    if(this.id===2&&this.tick%10===0)this.weather(now,hour,wind)
    if(this.id===2&&this.tick%10!==0&&!this.flowing&&!this.dirty)continue
    if(this.dirty)this.connect()
+   // Leave dry snowfields without solver buffers. Once allocated, sample
+   // the tide and choose substeps in the solver's single gather pass.
+   const level=c=>Math.max(0,.6+this.shore(c.x,c.z,now)-c.bed)
+   const ready=this.all.length<=this.solver.capacity&&this.edges.length<=this.solver.capacity*2
    let max=0
-   for(const c of this.all){
-    if(c.sea)c.h=Math.max(0,.6+this.shore(c.x,c.z,now)-c.bed)
+   if(ready)max=this.solver.gather(this.all,level)
+   else for(const c of this.all){
+    if(c.sea)c.h=level(c)
     max=Math.max(max,c.h)
    }
    this.flowing=max>0
    if(!this.flowing){this.revision++;continue}
    const n=Math.max(1,Math.ceil(.1*(Math.sqrt(9.81*max)+6)/1.5))
-   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this,this.wallKey())
+   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this,this.wallKey(),ready)
    if(this.tick%5===0)this.spread()
    this.revision++
   }

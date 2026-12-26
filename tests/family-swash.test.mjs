@@ -6,6 +6,47 @@ import {swashKernel} from '../server/swash.mjs'
 import {PlanetFluids} from '../src/planet-fluids.js'
 import {Swash} from '../src/swash.js'
 
+test('combined gather matches a separate tide scan across a dry bed edit and refill',()=>{
+  const height=(x,z)=>x<0&&z===2?-2:3
+  function create(){
+    const s=new PlanetFluids({height,raw:height},6,80000)
+    s.ensure(2,2);s.ensure(6,2)
+    s.wallKey=()=>1
+    s.wall=(a,b)=>a.x===2&&b.x===6&&a.bed>3
+    s.samples=[]
+    s.shore=function(x,z,t){this.samples.push([x,z,t]);return this.tide}
+    return s
+  }
+  const actual=create(),expected=create()
+  for(let tick=1;tick<=4;tick++){
+    const time=tick*.1
+    for(const s of [actual,expected]){
+      s.tide=tick%2===0?1:-4
+      s.lookup(2,2).h=tick===2?368:tick===4?.8:0
+      s.lookup(6,2).h=0
+      if(tick===3)s.lookup(2,2).bed=4
+      if(tick===4)s.lookup(2,2).foam=.25
+    }
+    actual.step(.1,time,12)
+    expected.tick++
+    if(expected.dirty)expected.connect()
+    let max=0
+    for(const c of expected.all){
+      if(c.sea)c.h=Math.max(0,.6+expected.shore(c.x,c.z,time)-c.bed)
+      max=Math.max(max,c.h)
+    }
+    if(max>0){
+      const n=Math.max(1,Math.ceil(.1*(Math.sqrt(9.81*max)+6)/1.5))
+      expected.solver.step(expected.all,expected.edges,.1/n,4,.92,expected.wall,n,expected,expected.wallKey())
+    }
+    assert.deepEqual(actual.save(),expected.save())
+    assert.deepEqual(actual.samples,expected.samples)
+    assert.equal(actual.samples.length,tick)
+    if(tick===1)assert.equal(actual.solver.capacity,0)
+    if(tick===4)assert.equal(actual.lookup(2,2).e,0)
+  }
+})
+
 test('shore pressure reads live depths after adding columns, repartitioning and restoring',()=>{
   const height=()=>-5
   const s=new PlanetFluids({height,raw:height},6,80000)

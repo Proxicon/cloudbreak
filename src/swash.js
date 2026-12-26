@@ -33,21 +33,36 @@ export class Swash {
   this.axis=new Int8Array(this.capacity*2)
   this.speed=faces();this.q=faces()
  }
- step(cells,edges,dt,dx,friction,blocked,passes,budget,wallKey=undefined){
+ // At the start of a planetary tick the deepest sample determines how
+ // many substeps are needed. Gather while that cell is already in cache.
+ // Exchanges, wakes and thaw can all change depth and foam even when
+ // the face layout is unchanged.
+ gather(cells,level){
+  const {h,bed,foam,wet,sea}=this
+  let max=0
+  for(let i=0;i<cells.length;i++){
+   const c=cells[i]
+   if(level&&c.sea)c.h=level(c)
+   if(level)max=Math.max(max,c.h)
+   // A changed bed must invalidate the cached wall even on a dry tick.
+   if(this.wallKey!==undefined&&bed[i]!==c.bed&&this.cells[i]===c)this.wallKey=undefined
+   h[i]=c.h;bed[i]=c.bed;foam[i]=c.foam;wet[i]=c.wet??0;sea[i]=+!!c.sea
+  }
+  return max
+ }
+ step(cells,edges,dt,dx,friction,blocked,passes,budget,wallKey=undefined,gathered=false){
   const n=cells.length,m=edges.length
   if(!n)return
-  this.resize(Math.max(n,Math.ceil(m/2)))
-  const {h,bed,foam,wet,u,v,sea,a,b,axis,speed}=this
+  const size=Math.max(n,Math.ceil(m/2))
+  if(size>this.capacity){this.resize(size);gathered=false}
+  if(!gathered)this.gather(cells)
+  const {h,foam,wet,u,v,a,b,axis,speed}=this
   // PlanetFluids replaces both arrays on reconnection. Only an owner
   // that can identify every barrier change may reuse the face layout.
-  let sameWalls=wallKey!==undefined&&wallKey===this.wallKey&&blocked===this.blocked
+  const sameWalls=wallKey!==undefined&&wallKey===this.wallKey&&blocked===this.blocked
   const sameLayout=cells===this.cells&&edges===this.edges
-  for(let i=0;i<n;i++){
-   const c=cells[i]
-   if(sameWalls&&bed[i]!==c.bed&&(sameLayout||this.cells[i]===c))sameWalls=false
-   c.index=i;h[i]=c.h;bed[i]=c.bed;foam[i]=c.foam;wet[i]=c.wet??0;sea[i]=+!!c.sea
-  }
   if(!sameLayout||!sameWalls){
+   for(let i=0;i<n;i++)cells[i].index=i
    for(let i=0;i<m;i++){
     const e=edges[i]
     a[i]=e.a.index;b[i]=e.b.index;speed[i]=e.speed
