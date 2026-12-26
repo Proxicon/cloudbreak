@@ -1,5 +1,6 @@
 // Timed manoeuvres are part of the saved world. One ship owns a transfer
 // until the final tick. Cargo stays attached until touchdown.
+import {isRoad} from '../src/driving.ts'
 const values=Object.values
 const clamp=x=>Math.min(1,Math.max(0,x))
 const ease=x=>clamp(x)**2*(3-2*clamp(x))
@@ -25,6 +26,7 @@ export function hangar(v,p){
 }
 export function approach(g,v,to,kind,seconds,extra={}){
   check(!v.task,'Manoeuvre in progress')
+  if(fort(v.kind))v.trackSpeed=0
   Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
     task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
 }
@@ -71,6 +73,7 @@ export function startBeam(g,p,v,o,load,enter){
   }
   const top={...pose(v),y:Math.max(v.y,target.y+23)}
   approach(g,v,top,load?'load':'deploy',3.4,{cargo:o.id,site:target,enter:enter?p.id:null})
+  delete o.road
   o.lock=v.id
 }
 // Let a driver bring an occupied vehicle back to the owning Kestrel.
@@ -86,6 +89,7 @@ export function retrieve(g,p,o){
   check(w.floor(o.x,o.z)<=o.y+2,'Move clear of ice or an overhang')
   const q={...pose(o),y:Math.max(o.y,w.water(o.x,o.z))+26}
   approach(g,ship,q,'retrieve',3+Math.min(range(ship,o)/110,7),{cargo:o.id,site:pose(o),operator:p.id})
+  delete o.road
   o.lock=ship.id
 }
 export function cancel(g,v){
@@ -120,7 +124,7 @@ export function dock(g,v){
 }
 export function transport(g,a,before){
   // Include walking pilots and all the passengers and cargo of berthed craft.
-  const objects=[...values(g.s.players).filter(p=>!p.seat&&hangar(before,p)),...values(g.s.fleet).filter(o=>o.docked===a.id||o.kind==='ATV'&&!o.carrier&&hangar(before,o))]
+  const objects=[...values(g.s.players).filter(p=>!p.seat&&hangar(before,p)),...values(g.s.fleet).filter(o=>o.docked===a.id||isRoad(o.kind)&&!o.carrier&&hangar(before,o))]
   for(const o of objects){
     const {x,z}=local(before,o),yaw=o.yaw+a.yaw-before.yaw
     const prior={...pose(o),kind:o.kind}

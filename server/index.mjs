@@ -37,8 +37,8 @@ export async function run(dir,port,origin,options={}){
   const db=store(dir),initial=db.read()
   // Preserve the complete pre-upgrade SQLite database including pilots.
   // Never serve a writable world until VACUUM and the rename have succeeded.
-  const backup=join(dir,'before-planet-fluids.sqlite')
-  if(initial.schema<3&&!existsSync(backup)){
+  const backup=join(dir,initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
+  if(initial.schema<4&&!existsSync(backup)){
     const temp=backup+'.'+token()+'.tmp'
     try{db.backup(temp);await rename(temp,backup)}
     catch(error){db.close();throw error}

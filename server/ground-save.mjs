@@ -1,0 +1,49 @@
+import {isRoad,profiles,validDrive} from '../src/driving.ts'
+import {isGarage} from '../src/garage.ts'
+
+// Garage ownership is implicit. An absent pilot/model key is an unused
+// vehicle, not a second copy waiting at Home.
+export const garageId=(owner,kind)=>owner+'-'+kind
+const keys=Object.entries
+const check=ok=>{if(!ok)throw Error('Invalid ground fleet checkpoint')}
+const bounded=(n,bound)=>Number.isFinite(n)&&Math.abs(n)<=bound
+const pose=q=>q&&bounded(q.x,300000)&&bounded(q.z,300000)&&bounded(q.y,30000)&&Number.isFinite(q.yaw)
+const counter=n=>Number.isSafeInteger(n)&&n>=0
+
+// Also used by the background SQLite writer. Validate before starting the
+// transaction so a corrupt wheel state cannot replace a recoverable world.
+export function groundSchema(s){
+  const calls=s.groundCalls??{}
+  check(typeof calls==='object'&&!Array.isArray(calls))
+  let version=s.groundCalls?4:1
+  for(const [id,v] of keys(s.fleet)){
+    if(v.trackSpeed!==undefined)check(bounded(v.trackSpeed,100))
+    if(!isRoad(v.kind)){check(v.road===undefined);continue}
+    if(!isGarage(v.kind)&&!v.road)continue
+    version=4
+    check(id===v.id&&pose(v)&&counter(v.epoch)&&Number.isInteger(v.planet)&&s.planets[v.planet])
+    if(isGarage(v.kind)){
+      check(Object.hasOwn(s.players,v.owner)&&id===garageId(v.owner,v.kind))
+      check(!v.carrier&&!v.lock&&!v.task&&!v.docked&&!v.inLock)
+      const seats=new Set()
+      for(const p of Object.values(s.players))if(p.seat===id){
+        check(p.planet===v.planet&&counter(p.chair)&&p.chair<profiles[v.kind].seats&&!seats.has(p.chair))
+        check((p.id===v.driver)===(p.chair===0&&!!v.driver))
+        if(p.seatUntil!==undefined)check(counter(p.seatUntil))
+        seats.add(p.chair)
+      }
+      if(v.driver)check(s.players[v.driver]?.seat===id&&seats.has(0))
+    }
+    if(v.road){
+      check(validDrive(v.road,v.kind)&&v.road.x===v.x&&v.road.y===v.y&&v.road.z===v.z)
+    }
+  }
+  for(const [id,call] of keys(calls)){
+    check(Object.hasOwn(s.players,id)&&call&&isGarage(call.kind))
+    check(pose(call.site)&&Number.isInteger(call.planet)&&s.planets[call.planet])
+    check(counter(call.until)&&call.until>s.tick&&call.until<=s.tick+40)
+    const v=s.fleet[garageId(id,call.kind)]
+    check(v?call.source===v.epoch&&!v.driver&&!Object.values(s.players).some(p=>p.seat===v.id):call.source===null)
+  }
+  return version
+}

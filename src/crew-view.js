@@ -1,4 +1,6 @@
 import {eyes,head} from './cutter'
+import {isRoad,profiles} from './driving'
+import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
 import {cutAim} from './cutter-sight'
 import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
@@ -133,7 +135,8 @@ export async function createView(settings={},send,notify){
   let inside=true
   const sea=newSea(),dock=harbour(scene,world,()=>{})
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
-  const clock=motionClock()
+  const clock=motionClock(),treads=tyreWake(scene)
+  const seatRotation=new T.Euler(0,0,0,'YXZ')
   let state,me,map,hydro,previous=performance.now(),yaw=0,pitch=.24,elapsed=0,frames=0
   // Time spent in a background tab is not a GPU stall. Start a fresh
   // sampling window on return and leave the server clock alone.
@@ -180,6 +183,7 @@ export async function createView(settings={},send,notify){
       return {root,...ship,bank:0,wash,gear,shield,quad}
     }
     if(v.kind==='ATV')return createVehicle(scene,0,0,0x489a91,Au)
+    if(isRoad(v.kind))return createGroundModel(scene,v.kind,point(me).distanceTo(v))
     const rig=fleet(scene,[['Anchor','Bubble','Sol','Nova'].indexOf(v.kind)],true)[0]
     if(['Sol','Nova'].includes(v.kind))rig.fire=burners(rig.root,1.45,5.86,2.05,1.17)
     return rig
@@ -224,7 +228,7 @@ export async function createView(settings={},send,notify){
       for(const c of batch)cells.push(c)
       if(changedWorld){
         hour=hourAt(f.sky,f.tick)
-        rubble.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
+        rubble.clear();treads.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
         for(const fx of effects)fx.mesh.visible=false
       }
       // A full checkpoint can replace the tail of a prior save.
@@ -288,6 +292,7 @@ export async function createView(settings={},send,notify){
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
       if(seen.size>128)seen.delete(seen.values().next().value)
+      if(e.type==='groundRift'){audio.groundRift(e);continue}
       if(e.type==='recallRift'){
         sound.play(e.entering?'arrive':'rift','vehicles',.65,1,point(e),1500)
         continue
@@ -325,7 +330,12 @@ export async function createView(settings={},send,notify){
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
-    const range=({Kestrel:46,Alpha:150,Bravo:150,Delta:150,Base:82,Rail:32,Meridian:1150,ATV:9,Anchor:26,Bubble:24,Sol:26,Nova:26})[crew?.kind]||5.8
+    const road=crew&&isRoad(crew.kind)?profiles[crew.kind]:null
+    const range=road?Math.max(9,road.halfLength*4.04):({Kestrel:46,Alpha:150,Bravo:150,Delta:150,Base:82,Rail:32,Meridian:1150,ATV:9,Anchor:26,Bubble:24,Sol:26,Nova:26})[crew?.kind]||5.8
+    const chair=road?(me.chair??(crew.driver===me.id?0:1)):0
+    // Rear passengers use the clear instrument view. The front row sees
+    // the model's actual dashboard, suspension and steering column.
+    const dashboard=inside&&road&&chair<2&&!(crew.kind==='ATV'&&chair)
     const ship=crew?.kind==='Kestrel'
     if(me.transit)yaw=me.yaw
     const suit=crew?.kind==='Sol'||crew?.kind==='Nova'
@@ -348,15 +358,16 @@ export async function createView(settings={},send,notify){
       }
       return muzzle.clone().addScaledVector(direction,aimRange)
     }
-    const height=ship?14:suit?8:crew?.kind==='Anchor'?8:crew?.kind==='Rail'?10:crew?.kind==='ATV'?4:0
+    const height=ship?14:suit?8:crew?.kind==='Anchor'?8:crew?.kind==='Rail'?10:road?road.height*.84:0
     if(!inside&&height){
       const pivot=pos.clone()
-      pivot.y+=ship?2.18:suit?6.2:crew.kind==='Rail'?7:crew.kind==='Anchor'?3.19:3
+      pivot.y+=ship?2.18:suit?6.2:crew.kind==='Rail'?7:crew.kind==='Anchor'?3.19:road.height*.67
       camera.position.copy(pivot).addScaledVector(direction,-range).addScaledVector(up,height)
       if(suit)camera.position.addScaledVector(new T.Vector3(Math.cos(yaw),0,-Math.sin(yaw)),10)
       const forward=ship?3.18:suit?3:crew.kind==='Anchor'?7.54:crew.kind==='Rail'?2.6:0
       pivot.x-=Math.sin(yaw)*forward;pivot.z-=Math.cos(yaw)*forward
-      look.copy(target(pivot))
+      if(road)look.copy(pivot).addScaledVector(direction,range*.29)
+      else look.copy(target(pivot))
     }
     if(ship){
       // Keep both ends of the beam in view without changing the helm's aim.
@@ -378,6 +389,14 @@ export async function createView(settings={},send,notify){
     }else if(inside){
       camera.position.copy(pos)
       camera.position.y+=crew?.kind==='Meridian'?115:eyes[crew?.kind]??eyes.Pilot
+      if(road){
+        // View limits and the horizon stay independent of suspension roll.
+        // The attachment point still follows the selected chair in a turn.
+        const seat=moving.get(crew.id)
+        seatRotation.set(-(seat.drive?.pitch??0),seat.yaw+Math.PI,-(seat.drive?.roll??0))
+        camera.position.fromArray(seatEye(crew.kind,chair))
+          .applyEuler(seatRotation).add(seat.pos)
+      }
       if(ship)camera.position.addScaledVector(direction,12)
       look.copy(camera.position).add(direction)
     }
@@ -405,7 +424,7 @@ export async function createView(settings={},send,notify){
       aimOrigin=pos.clone().add(point(mount).sub(point(crew)))
     }
     camera.lookAt(look);camera.updateMatrixWorld()
-    panelView(inside&&!!crew&&!sight&&!ship,crew?.kind==='Bubble',t,crew?.velocity||0,pos.y,0)
+    panelView(inside&&!!crew&&!sight&&!ship&&!dashboard,crew?.kind==='Bubble',t,crew?.drive?.speed??crew?.velocity??0,pos.y,chair)
     kestrelView(inside&&ship,ship?moving.get(crew.id).speed:0,pos.y)
     renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
     const {x:cx,y:cy,z:cz}=camera.position
@@ -458,7 +477,7 @@ export async function createView(settings={},send,notify){
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
     const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
     shower(world.air(),camera.position,wet||covered||!!(inside&&crew)||world.baseworks.dry(pos.x,pos.y,pos.z))
-    const headlamp=settings.torch&&(!crew||ship||suit)?{local:true,height:ship?5:suit?6:1.6}:null
+    const headlamp=settings.torch&&(!crew||road||ship||suit)?{local:true,height:ship?5:suit?6:road?road.height*.72:1.6}:null
     subView(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
@@ -466,6 +485,9 @@ export async function createView(settings={},send,notify){
     if(!wet&&scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)
     for(const e of state.events)if(e.type==='recallRift'){
       get('rift'+e.ship+e.entering,()=>recallRift(scene)).show(e,t-e.tick*.05,settings.flashes)
+    }
+    for(const e of state.events)if(e.type==='groundRift'&&pos.distanceToSquared(e)<300**2){
+      get('garage-rift-'+e.vehicle+e.entering,()=>groundRift(scene)).show(e,t-e.tick*.05,settings.flashes,e.entering)
     }
     const hauling=state.fleet.filter(v=>v.task?.cargo)
     let strongest=Infinity,wash
@@ -477,7 +499,7 @@ export async function createView(settings={},send,notify){
       const a=get(v.id,()=>model(v))
       a.root.position.copy(m.pos);a.root.rotation.y=m.yaw
       const occludes=!inside&&height&&camera.position.distanceTo(pos)<range*.55
-      a.root.visible=!((inside&&!sight||occludes)&&crew?.id===v.id)
+      a.root.visible=!((inside&&!sight&&!dashboard||occludes)&&crew?.id===v.id)
       if(tow){
         const t0=tow.task,u=T.MathUtils.smoothstep((t*20-t0.start)/t0.duration,t0.kind==='retrieve'?.62:.27,1)
         const top=moving.get(tow.id).pos
@@ -541,9 +563,18 @@ export async function createView(settings={},send,notify){
       a.update?.(d,t,m.walk,!!v.air&&!tow,v.tool||0,!!v.driver,d>120)
       a.fire?.(!!v.air&&!tow,t,v.accent)
       if(v.air&&a.fire)sound.bed('jet','vehicles',.45,1.16,m.pos,120,true,v.id+'pack')
-      if(a.wheels)for(const o of a.wheels)o.rotation.x-=dt*12*m.walk
+      if(isRoad(v.kind)){
+        // Network headings use -Z. Every local model, including the ATV,
+        // has its headlights on +Z. The Kestrel's stowed quad is separate.
+        a.root.rotation.y=m.yaw+Math.PI
+        const seats=[]
+        if(d<54)for(const q of state.pilots)if(q.seat===v.id&&(!dashboard||q.id!==me.id))seats.push(q.chair??(q.id===v.driver?0:1))
+        const detail=quality*.625/Math.tan(camera.fov*Math.PI/360)
+        poseGround(a,v.kind,m.drive,camera.position.distanceTo(m.pos),dt,detail,seats)
+        if(m.drive&&d<80&&!tow)treads.scatter(a,v.kind,m.drive,world,state.planet,dt,low||quality<.85)
+      }
       a.show?.(pos,1,true,0,0,t)
-      if((inside&&!sight||occludes)&&crew?.id===v.id)a.root.visible=false
+      if((inside&&!sight&&!dashboard||occludes)&&crew?.id===v.id)a.root.visible=false
       audio.vehicle(v,m,me,world)
       if(v.kind==='Meridian'&&d<600){
         const lift=get('lift-sign',()=>({root:group(scene)}))
@@ -555,6 +586,7 @@ export async function createView(settings={},send,notify){
         tag(a,m.pos.clone().add(new T.Vector3(0,a.complex?25:6,0)),(v.owner===me.id?'My ':'')+v.kind+(rider?' · '+rider.name:''),rider?.color||'#98d6d7')
       }
     }
+    treads.step(dt)
     scene.userData.downwash=wash
     const walkers=state.pilots.filter(p=>!p.seat&&!p.swim&&!p.transit&&moving.has(p.id))
       .map(p=>{const {x,y,z}=moving.get(p.id).pos;return {id:p.id,x,y,z,jet:p.jet,d:(x-pos.x)**2+(z-pos.z)**2}})
@@ -662,7 +694,7 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
-    window.crewField=()=>({scene,quality})
+    window.crewField=()=>({scene,quality,camera})
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   }

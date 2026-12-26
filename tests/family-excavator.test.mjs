@@ -271,11 +271,11 @@ test('the ATV drives under a five metre ceiling without sinking through the floo
   for(let i=0;i<90;i++){
     input(0)
     game.step()
-    assert.equal(atv.y,95)
+    assert.ok(Math.abs(atv.y-95)<.05,'The suspension must stay on the 95 m cutter floor')
   }
   assert.ok(atv.z<1120)
   const passage=land.passage(atv.x,atv.y,atv.z)
-  assert.equal(passage.top-passage.bottom,5)
+  assert.ok(Math.abs(passage.top-passage.bottom-5)<.001)
 })
 
 test('Anchor waits for its open cut to flood and follows the actual waterline',()=>{

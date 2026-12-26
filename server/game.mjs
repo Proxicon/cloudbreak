@@ -1,3 +1,8 @@
+import {isRoad,profiles,drivePose} from '../src/driving.ts'
+import {isGarage,garageKinds} from '../src/garage.ts'
+import {groundSchema} from './ground-save.mjs'
+import {roadStep,roadExit,bayBlocked,syncRoad,tracks} from './roads.mjs'
+import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.mjs'
 import {sweep} from '../src/swell.ts'
 import {thrust,ascent,flare} from './flight.mjs'
 import {exhaustColour,flameNames} from '../src/ignition.js'
@@ -7,7 +12,7 @@ import {clearPath,divePath,landingFloor} from './clearance.mjs'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
 import {buildAction} from './building.mjs'
 import {moduleFloor,moduleBlocked} from '../src/modules.ts'
-import {stationAction,deckAt,moveDeck,damAccess,rampOccupied,rampStation,fordRun,lockStep,railStep} from './stations.mjs'
+import {stationAction,deckAt,moveDeck,damAccess,rampOccupied,rampStation,lockStep,railStep} from './stations.mjs'
 import {freshRail} from '../src/tracks.ts'
 import {track} from '../src/terrain-data.ts'
 import {dives} from '../src/tides.ts'
@@ -27,7 +32,8 @@ const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 const point=(x,z,planet=0,y=0)=>({x,z,planet,y,yaw:0})
 const maxSeats={Kestrel:5,Bubble:5,Sol:2,ATV:2,Meridian:5,Alpha:5,Bravo:5,Rail:5,Delta:5,Base:1,Anchor:5,Nova:2}
 import {cutterPose,head} from '../src/cutter.ts'
-const speed={Kestrel:62,Bubble:13,Sol:10,ATV:21,Meridian:80,Anchor:21,Nova:12}
+for(const kind of garageKinds)maxSeats[kind]=profiles[kind].seats
+const speed={Kestrel:62,Bubble:13,Sol:10,Meridian:80,Anchor:21,Nova:12}
 const aircraft=v=>v.kind==='Kestrel'||v.kind==='Meridian'
 const fortress=v=>['Alpha','Bravo','Delta'].includes(v.kind)
 const craft=(id,kind,location,owner=null)=>({id,kind,...location,owner,driver:null,claimAt:0,carrier:null,items:[],mode:'surface',epoch:0})
@@ -36,6 +42,7 @@ const check=(ok,msg)=>{if(!ok)throw new Error(msg)}
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
 const neutral={move:0,strafe:0,lift:0,boost:false}
 function hover(v){
+  if(v&&fortress(v))v.trackSpeed=0
   if(v?.kind==='Kestrel')Object.assign(v,{cruise:false,velocity:0,side:0,vertical:0,orbit:0,spool:0,lifting:false,boost:false,pitch:0,bank:0,rollStart:null})
 }
 export function firstWorld(){
@@ -49,6 +56,7 @@ export function firstWorld(){
 
 export class Game {
   constructor(state){
+    groundSchema(state)
     this.s=state
     this.active=new Map()
     this.land=new Map()
@@ -70,6 +78,10 @@ export class Game {
       if(v.kind==='Kestrel'&&!v.manualShield)v.shield=false
       if(v.kind==='Kestrel'&&v.owner)this.equipBoat(v)
       if(v.driver){v.driver=null;v.claimAt=state.tick+300;v.epoch++}
+    }
+    for(const p of values(state.players)){
+      const v=state.fleet[p.seat]
+      if(v&&isGarage(v.kind))p.seatUntil??=state.tick+300
     }
   }
   snapshot(){
@@ -137,7 +149,7 @@ export class Game {
     const w=this.world(q.planet),floor=this.ground(q)
     return Math.abs(floor-q.y)<2&&floor>=w.water(q.x,q.z)-.05&&!values(this.s.players).some(b=>b!==p&&this.active.has(b.id)&&distance(b,q)<1)
   }
-  ground(q,ramps=false){
+  ground(q,ramps=false,context,bed){
     const ark=this.s.fleet.meridian
     const aboard=hangar(ark,q)
     if(aboard){
@@ -147,17 +159,22 @@ export class Game {
     }
     // The carrier floor still supports people beside a docked fortress.
     const land=this.world(q.planet)
-    let y=aboard?ark.y+20:land.passage(q.x,q.y,q.z)?.bottom??land.floor(q.x,q.z)
-    for(const v of values(this.s.fleet)){
+    let y=aboard?ark.y+20:bed??land.passage(q.x,q.y,q.z)?.bottom??land.floor(q.x,q.z)
+    for(const v of context?.platforms??values(this.s.fleet)){
       if(!fortress(v)||distance(v,q)>94)continue
-      y=Math.max(y,v.y+deckAt(v,q,land))
+      y=Math.max(y,v.y+deckAt(v,q,land,context?.ramps))
     }
     if(!q.planet)y=Math.max(y,deckFloor(q.x,q.z,q.y+16)-16)
     for(const b of this.s.planets[q.planet].buildings)if(Math.abs(b.x-q.x)<2&&Math.abs(b.z-q.z)<2)y=Math.max(y,b.y+.6)
-    if(ramps)y=Math.max(y,rampHeight(this,q))
+    if(ramps)y=Math.max(y,rampHeight(this,q,context?.ships))
     return land.p.modules?.length?Math.max(y,moduleFloor(land.p.modules,q.x,q.z,q.y)):y
   }
+  bayBlocked(ship,atv){return bayBlocked(this,ship,atv)}
+  riders(v){
+    return isGarage(v.kind)?values(this.s.players).filter(p=>p.seat===v.id):this.occupants(v)
+  }
   rescue(p){
+    delete p.chair;delete p.seatUntil
     p.seat=null;p.flare=0;p.jet=false;p.swim=false;p.vy=0
     Object.assign(p,this.safe(p.beacon,p)?pos(p.beacon):this.home(p))
   }
@@ -165,11 +182,12 @@ export class Game {
     const p=this.s.players[id]
     check(p&&!this.active.has(id),'Pilot already active')
     const v=this.s.fleet[p.seat]
+    delete p.seatUntil
     if(v&&!v.carrier&&this.occupants(v).length<maxSeats[v.kind]){
       Object.assign(p,pos(v))
       if(!v.driver&&v.last===id){v.driver=id;v.epoch++;v.claimAt=0}
     }else{
-      p.seat=null
+      p.seat=null;delete p.chair
       // Resume swimming, jet flight or a high-altitude exit locally.
       const floor=this.ground(p)
       if(p.y<floor&&!(p.swim&&this.world(p.planet).terrain.height(p.x,p.z)<p.y))p.y=floor
@@ -180,6 +198,7 @@ export class Game {
   disconnect(id){
     const p=this.s.players[id],v=this.s.fleet[p?.seat]
     if(!this.active.delete(id))return
+    if(v&&isGarage(v.kind))p.seatUntil=this.s.tick+300
     if(v?.driver===id){
       hover(v)
       v.last=id;v.driver=null;v.claimAt=this.s.tick+300;v.epoch++
@@ -187,11 +206,12 @@ export class Game {
   }
   take(p,v){
     check(!v.driver&&this.s.tick>=v.claimAt,'Pilot seat reserved')
+    if(isGarage(v.kind))p.chair=0
     v.driver=p.id;v.last=p.id;v.epoch++;v.claimAt=0
   }
   inReach(p,v){
     if(p.seat||!v||v.carrier||v.planet!==p.planet)return false
-    if(v.task||v.lock)return false
+    if(v.task||v.lock||reserved(this,v))return false
     if(v.kind==='Base')return Math.hypot(p.x-26.4,p.z+6.15,p.y-10)<6
     if(v.kind==='Meridian')return hangar(v,p)
     if(fortress(v)){
@@ -202,18 +222,26 @@ export class Game {
   }
   boarding(p){
     const rank=v=>fortress(v)||v.kind==='Meridian'?3:v.owner===p.id?0:1
-    return values(this.s.fleet).filter(v=>this.inReach(p,v)&&this.occupants(v).length<maxSeats[v.kind]&&
+    return values(this.s.fleet).filter(v=>this.inReach(p,v)&&this.riders(v).length<maxSeats[v.kind]&&
       (v.driver||this.occupants(v).length||(!v.owner||v.owner===p.id)&&
         (!v.claimAt||v.last===p.id||this.s.tick>=v.claimAt)))
       .sort((a,b)=>rank(a)-rank(b)||distance(p,a)-distance(p,b)).map(v=>v.id)
   }
   board(p,v){
     check(this.inReach(p,v),'Move closer to board')
-    check(this.occupants(v).length<maxSeats[v.kind],'Full')
+    const riders=this.riders(v)
+    check(riders.length<maxSeats[v.kind],'Full')
     if(!v.driver&&(!v.owner||v.owner===p.id)&&(!v.claimAt||v.last===p.id||this.s.tick>=v.claimAt)){
       if(v.last===p.id)v.claimAt=0
       this.take(p,v)
-    }else check(v.driver||this.occupants(v).length,'Wait for the owner')
+    }else{
+      check(v.driver||this.occupants(v).length,'Wait for the owner')
+      if(isGarage(v.kind)){
+        const chair=[1,2,3].find(i=>i<maxSeats[v.kind]&&!riders.some(q=>q.chair===i))
+        check(chair!==undefined,'Full')
+        p.chair=chair
+      }
+    }
     if(fortress(v)||v.kind==='Meridian'||v.kind==='Base'){
       const {x,z}=local(v,p)
       p.entry={x,z,y:p.y-v.y}
@@ -221,7 +249,10 @@ export class Game {
     p.flare=0;p.jet=false;p.swim=false;p.vy=0
     p.seat=v.id;Object.assign(p,pos(v))
   }
-  exit(p,v){
+  exit(p,v,rescue=false){
+    const landing=isRoad(v.kind)&&roadExit(this,v,p.chair??0)
+    if(isGarage(v.kind)&&!rescue)check(landing,'No room to step out. Park on clear ground or use Return.')
+    delete p.chair;delete p.seatUntil
     const rest=this.occupants(v).filter(q=>q!==p)
     if(v.driver===p.id){
       hover(v)
@@ -236,7 +267,7 @@ export class Game {
         entry={x:1.25,y:16,z:34}
       else entry={...entry,y:level}
     }
-    const q=deck?relative(v,entry.x,entry.y,entry.z):offset(v,aircraft(v)?-12:-6)
+    const q=deck?relative(v,entry.x,entry.y,entry.z):landing||offset(v,aircraft(v)?-12:-6)
     const w=this.world(q.planet)
     if(v.kind==='Kestrel'&&w.passage(v.x,v.y,v.z)){
       // The ramp can face a ledge. Choose the nearest clear place to
@@ -264,11 +295,13 @@ export class Game {
     if(!rest.length)v.claimAt=0
   }
   carry(v){
+    if(isRoad(v.kind))syncRoad(v)
     for(const p of values(this.s.players))if(p.seat===v.id){
       Object.assign(p,pos(v))
       if(!p.visits.includes(v.planet))p.visits.push(v.planet)
     }
-    for(const c of values(this.s.fleet))if(c.carrier===v.id)Object.assign(c,pos(v))
+    if(isRoad(v.kind))return
+    for(const c of values(this.s.fleet))if(c.carrier===v.id){delete c.road;Object.assign(c,pos(v))}
   }
   recall(p,ship,w){
     check(this.parked(ship)&&(!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick),'Ship occupied or reserved')
@@ -366,7 +399,7 @@ export class Game {
     check(sameSeat,'Seat changed')
     if(m.op==='input'){
       check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
-      if(a.held||v&&v.driver!==id)return false
+      if(a.held||v&&v.driver!==id||m.planet!==undefined&&m.planet!==p.planet)return false
       const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
       if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
       a.until=s.tick+7
@@ -375,7 +408,7 @@ export class Game {
         a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
       a.untilCut=a.until
       if(cut)a.charge=null
-      a.input={cut,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      a.input={cut,brake:m.brake===true||m.lift>0,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
       // Camera parallax can change the firing angle without turning the hull.
       if(cut&&m.cutYaw!==undefined){
         a.input.cutYaw=m.cutYaw%(2*Math.PI)
@@ -414,6 +447,8 @@ export class Game {
       return true
     }
     if(p.transit)throw Error('Wait for the pod to stop')
+    if(m.op==='groundCall'){callGround(this,p,m);return true}
+    if(m.op==='groundCancel'){cancelGround(this,p);return true}
     if(m.op==='shuttle'){ride(this,p,m.index);return true}
     if(m.op==='unloadATV'&&!v){
       const quad=behind(this,p,s.fleet[id+'-Kestrel'])
@@ -463,7 +498,7 @@ export class Game {
     }
     else if(m.op==='take'&&v)this.take(p,v)
     else if(m.op==='rescue'){
-      if(v)this.exit(p,v)
+      if(v)this.exit(p,v,true)
       this.rescue(p)
     }else if(m.op==='recall'&&!v){
       this.recall(p,s.fleet[id+'-Kestrel'],w)
@@ -602,6 +637,9 @@ export class Game {
     if(!v&&p.stun>this.s.tick)return
     if(v?.kind==='Base'){v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation;return}
     const steering=v&&fortress(v)
+    const tracked=steering&&!v.air&&!drive.lift&&w.water(t.x,t.z)-w.floor(t.x,t.z)<=1.3
+    if(steering&&(!tracked||drive===neutral||v.ramp||v.rampUntil>this.s.tick))v.trackSpeed=0
+    const track=tracked&&drive!==neutral?tracks(v,w,drive,.05):null
     if(steering&&(drive.move||drive.strafe||drive.lift)){
       if(v.rampUntil>this.s.tick)return
       if(v.ramp){
@@ -610,12 +648,17 @@ export class Game {
       }
       v.movingUntil=this.s.tick+4
     }
-    const yaw=v?.kind==='Meridian'?v.yaw:steering?v.yaw-drive.strafe*.04:drive.yaw??t.yaw,c=Math.cos(yaw),sn=Math.sin(yaw)
+    const yaw=v?.kind==='Meridian'?v.yaw:steering?v.yaw-drive.strafe*.04*(track?.grip??1):drive.yaw??t.yaw,c=Math.cos(yaw),sn=Math.sin(yaw)
     // Every mobile fortress, including a converted Rail, uses the same drivetrain.
-    const drag=v?.kind==='ATV'?1+1.7*Math.max(0,w.water(t.x,t.z)-t.y):1
-    const dt=.05,rate=dt*(steering?9:v?speed[v.kind]:p.jet?(drive.boost?26:20):p.vy< -7?15:5)/drag*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
+
+    const dt=.05,rate=dt*(steering?9:v?speed[v.kind]:p.jet?(drive.boost?26:20):p.vy< -7?15:5)*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
     let dx=rate*(c*drive.strafe-sn*drive.move),dz=-rate*(sn*drive.strafe+c*drive.move),climb=drive.lift*rate
-    if(steering){dx=-rate*sn*drive.move;dz=-rate*c*drive.move}
+    if(steering){
+      const travel=track?track.speed*dt:rate*drive.move
+      dx=-sn*travel;dz=-c*travel
+      // Failed clearance leaves the brakes applied.
+      v.trackSpeed=0
+    }
     if(v?.kind==='Kestrel'){
       // F is a mode switch, independent of the 350 ms steering lease.
       // Brief gaps fly level without boost. Park on a longer stall, then
@@ -640,7 +683,7 @@ export class Game {
       }
     }
     // Retain momentum on snow only while there is a live steering lease.
-    const grip=t.planet===2&&!air&&!boat&&!t.swim?w.local.grip(t.x,t.y,t.z):1
+    const grip=t.planet===2&&!air&&!boat&&!track&&!t.swim?w.local.grip(t.x,t.y,t.z):1
     if(a&&drive!==neutral&&grip<1){
       const k=1-Math.exp(-dt*12*grip)
       const last=a.snow?.actor===t?a.snow:{dx:0,dz:0}
@@ -655,7 +698,7 @@ export class Game {
     }
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
     const tunnel=w.passage(q.x,q.y,q.z)
-    const floor=!v||mech(v.kind)||v.kind==='ATV'?this.ground(q,true):tunnel?.bottom??w.floor(q.x,q.z),water=tunnel?.water??w.water(q.x,q.z)
+    const floor=!v||mech(v.kind)?this.ground(q,true):tunnel?.bottom??w.floor(q.x,q.z),water=tunnel?.water??w.water(q.x,q.z)
     const roof=tunnel?.top??Infinity
     const underground=tunnel||t.y<w.terrain.height(t.x,t.z)||w.passage(t.x,t.y,t.z)||
       (v?.kind==='Kestrel'&&t.y<w.terrain.height(q.x,q.z)-5)
@@ -717,11 +760,7 @@ export class Game {
       v.air=q.y>base+.08
       v.lifting=drive.lift>0
       v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation
-    }else if(v){
-      // The east ford at gate six is 1.2 m deep. Match the solo wading limit.
-      if(water-floor>1.5||floor-t.y>4)return
-      q.y=floor
-    }else{
+    }else if(!v){
       const bed=tunnel?.bottom??w.terrain.height(q.x,q.z)
       const under=p.swim&&water-bed>1&&t.y<water-2&&floor>bed
       const swim=water>bed+1.1&&(floor<water||under)&&t.y<=water+.15
@@ -751,7 +790,7 @@ export class Game {
         }else if(q.y<=floor+.01)p.vy=0
       }
     }
-    if(v?.kind==='ATV'&&hangar(this.s.fleet.meridian,t)&&!hangar(this.s.fleet.meridian,q))return
+
     if(!air&&!tunnel&&(boat||!v&&water>floor+1)&&(!v||a&&!a.held)){
       const current=(x,z)=>{const h=w.water(x,z);return h<=-1000?water:h}
       const drift=w.local.owns(q.x,q.z)?w.local.current(q.x,q.z):null
@@ -767,11 +806,7 @@ export class Game {
         if(!climb||!divePath(w,v,q,climb,this.s.tick))return
       }
     }else if(Number.isFinite(roof)&&!air){
-      // The ATV rides on the floor. Applying the tall vehicle roof clamp
-      // here pushes its wheels below a perfectly passable cutter floor.
-      if(v?.kind==='ATV'){
-        if(roof-floor<3)return
-      }else q.y=Math.min(q.y,roof-(v?9:2))
+      q.y=Math.min(q.y,roof-(v?9:2))
     }
     if(!v&&underground){
       if(q.y<floor-.01||roof-floor<2)return
@@ -793,7 +828,10 @@ export class Game {
       else if(w.local.owns(t.x,t.z))w.local.disturb(t.x,t.z,distance)
       else w.flow?.push(t.x,t.z,t.yaw,distance*.04)
     }
-    if(v?.kind==='ATV')fordRun(this,v,q)
+    if(track){
+      v.trackSpeed=-(dx*sn+dz*c)/dt
+      if(Math.abs(v.trackSpeed)>.1)v.movingUntil=this.s.tick+4
+    }
     if(v&&fortress(v))this.moveDeck(v,q)
     Object.assign(t,q)
     if(v)this.carry(v)
@@ -886,6 +924,17 @@ export class Game {
       else w.cavesStep()
     }
     lockStep(this)
+    // Hold an offline seat briefly, then leave the pilot safely on the
+    // source world. A later recall must never transport an offline rider.
+    for(const p of values(this.s.players)){
+      if(p.seatUntil===undefined||this.s.tick<p.seatUntil||this.active.has(p.id))continue
+      const v=this.s.fleet[p.seat]
+      if(v&&isGarage(v.kind)){
+        if(roadExit(this,v,p.chair))this.exit(p,v)
+        else this.rescue(p)
+        collected=true
+      }
+    }
     for(const v of values(this.s.fleet)){
       if(v.carrier||v.lock||v.inLock||v.docked&&!v.task)continue
       if(v.kind==='Rail'){this.excavate(v,this.active.get(v.driver));railStep(this,v,this.active.get(v.driver));continue}
@@ -895,8 +944,9 @@ export class Game {
         if(fortress(v))this.moveDeck(before,v)
         continue
       }
-      if(v.driver||aircraft(v)||v.kind==='Anchor')this.motion(null,v,this.active.get(v.driver))
+      if(!isRoad(v.kind)&&(v.driver||aircraft(v)||v.kind==='Anchor'))this.motion(null,v,this.active.get(v.driver))
     }
+    roadStep(this)
     for(const [id,a] of this.active){
       const p=this.s.players[id]
       if(p.transit){shuttleStep(this,p);continue}
@@ -922,18 +972,22 @@ export class Game {
       this.events.push({type:'collapse',planet:w.p.id,id:this.s.nextId++,tick:this.s.tick,blocks})
     }
     for(const id of this.scars)if(!this.s.bombs.some(b=>b.salvo===id))this.scars.delete(id)
-    return collected||this.events.some(e=>e.tick===this.s.tick&&['hit','defeat'].includes(e.type))
+    return finishCalls(this,craft)||collected||this.events.some(e=>e.tick===this.s.tick&&['hit','defeat'].includes(e.type))
   }
   frame(id){
     const p=this.s.players[id],here=q=>q.planet===p.planet
     return {tick:this.s.tick,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:this.active.get(id).seq,
-      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}),
+      garage:garageList(this,id),
+      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,
       pickup:this.active.get(id).pickup,boardable:p.seat?[]:this.boarding(p),fleet:values(this.s.fleet).filter(here).map(v=>{
         const pilot=this.s.players[v.driver]??this.s.players[v.owner]
-        return pilot?{...v,accent:exhaustColour(pilot.color,pilot.flame)}:v
+        const {road,...publicVehicle}=v
+        if(road)publicVehicle.drive=drivePose(road)
+        if(pilot)publicVehicle.accent=exhaustColour(pilot.color,pilot.flame)
+        return publicVehicle
       }),items:this.items(p.planet),gallery:this.s.gallery,
       shuttle:canRide(this.s.fleet.meridian,p),quad:!!behind(this,p,this.s.fleet[id+'-Kestrel']),
       dam:damAccess(p,this.s.fleet[p.seat],this.world(p.planet)),ramp:rampStation(this,p),
