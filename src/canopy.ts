@@ -244,10 +244,10 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
         }
         const level=coverage>(inst.level===0?.26:.31)?0:coverage>(inst.level===2?.092:.077)?1:2
         inst.level=level
-        if(level===0)stats.close++
-        else if(level===1)stats.play++
+        const drawn=models.add(pose,variant,level,inst.tint,useCard?card:1-horizon)
+        if(drawn===0)stats.close++
+        else if(drawn===1)stats.play++
         else stats.coarse++
-        models.add(pose,variant,level,inst.tint,useCard?card:1-horizon)
       }
     }
     models.end()

@@ -3,7 +3,7 @@
 const {chromium}=require('playwright')
 const {mkdirSync,writeFileSync}=require('node:fs')
 const assert=require('node:assert/strict')
-const {GAME,WWQA,BASELINE,QUICK,MOTION}=process.env
+const {GAME,WWQA,BASELINE,QUICK,MOTION,SITES}=process.env
 const [renderer='native',quality='balanced']=process.argv.slice(2)
 assert(GAME&&WWQA)
 mkdirSync(WWQA,{recursive:true})
@@ -35,6 +35,7 @@ async function check(){
   const qa=(fn,arg)=>page.evaluate(fn,arg)
   await qa(()=>{const q=cloudbreakQA;q.reset(2841);document.querySelector('#run-clock').checked=false})
   for(const [id,name,x,z,height] of routes){
+   if(SITES&&!SITES.split(',').includes(name))continue
    if(QUICK&&!['woodland','lumina','verdara','coconut'].includes(name))continue
    const site=await qa(([id,x,z])=>{
     const q=cloudbreakQA,t=q.trip
@@ -79,6 +80,8 @@ async function check(){
     console.log(label,JSON.stringify(result))
     assert(result.frames>0)
     assert.equal(result.quality,quality)
+    if(renderer==='native')assert.match(result.graphics,/Gelatin WebGPU/)
+    if(renderer==='webgl')assert.equal(result.backend,'WebGLRenderer')
     if(!BASELINE){
      const f=result.forest
      assert(f.tiles<=797)
@@ -93,7 +96,10 @@ async function check(){
     await capture(name+'-flight',camera(225,113),true)
     await capture(name+'-approach',camera(65,25))
    }
-   await capture(name,camera(h*1.35,height?2.6:20),!pilot)
+   // The ridge target sits downhill from a basalt outcrop. Approach it
+   // from the open valley to avoid framing the back of the rock.
+   const ground=name==='ridge'?camera(42,26,Math.PI):camera(h*1.35,height?2.6:20)
+   await capture(name,ground,!pilot)
    if(!QUICK&&pilot)await capture(name+'-overhead',camera(5,100))
    if(name==='lumina'){
     await qa(()=>cloudbreakQA.setTime(23))

@@ -3,6 +3,7 @@ import * as T from 'three'
 import {q} from './fixture.mjs'
 const {flightProjection}=await import('./qa-projection.mjs')
 const {distantCanopy}=await import('./qa-canopy.mjs')
+const {treeBatches}=await import('./qa-forest-view.mjs')
 const {TerrainData,key}=await import('./qa-terrain-data.mjs')
 const horizon=q.scene.children.find(m=>m.geometry?.parameters?.widthSegments===192)
 assert.ok(horizon)
@@ -47,6 +48,19 @@ const root=find(1538,-3231,110)[0]
 assert.ok(root&&scene.children.some(o=>o.name.startsWith('Forest / ')))
 const {x,z}=root
 assert.deepEqual(find(x,z),[root])
+// A cold camera cut must never drop a tree while its finer mesh is queued.
+const grove=new T.Scene(),staged=treeBatches(grove,false)
+const forms=['oak','beech','birch','larch','spruce','fir']
+for(let frame=0;frame<=forms.length;frame++){
+ staged.begin(0,false,false)
+ const levels=forms.map(species=>staged.add({...root,species},0,0,new T.Color(),0))
+ staged.end()
+ assert.equal(grove.children.filter(m=>m.name.startsWith('Forest / ')).reduce((n,m)=>n+m.count,0),forms.length)
+ if(frame===0)assert.ok(levels.filter(level=>level===0).length<=3)
+ if(frame===forms.length)assert.ok(levels.every(level=>level===0))
+}
+staged.dispose()
+assert.equal(grove.children.length,0)
 trees.reserve([{x,z,r:3}])
 assert.deepEqual(find(x,z),[])
 trees.reserve([])

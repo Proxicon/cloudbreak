@@ -6,7 +6,10 @@ import {crowns,tiles} from './tree-bank.js'
 // disposes returned geometries. No network, canvas or editor dependency.
 export const treeSpecies=Object.keys(crowns)
 export function treeVariants(species:string){return crowns[species]?.length??0}
+// Native decoding avoids a large intermediate string on current browsers.
+const base64=(Uint8Array as typeof Uint8Array & {fromBase64?:(s:string)=>Uint8Array}).fromBase64
 function unpack(s:string){
+  if(base64)return inflateSync(base64(s))
   const raw=atob(s),bytes=new Uint8Array(raw.length)
   for(let i=0;i<bytes.length;i++)bytes[i]=raw.charCodeAt(i)
   return inflateSync(bytes)

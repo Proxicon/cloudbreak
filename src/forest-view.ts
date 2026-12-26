@@ -82,6 +82,7 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     ivy.setMatrixAt(ivy.count++,matrix)
   }
   let frame=0,glow=0,low=false
+  let expanded=0,deadline=0
   let texture:T.DataTexture|undefined
   let surface:ReturnType<typeof treeMaterial>|undefined
   function release(b:Batch){
@@ -105,6 +106,7 @@ export function treeBatches(scene:T.Scene,modern:boolean){
   }
   function begin(time:number,lumina:boolean,shadowsOff:boolean){
     frame++
+    expanded=0
     low=shadowsOff
     if(ivy)ivy.count=0
     const next=lumina?.26:0
@@ -142,8 +144,26 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     return {mesh,fade,last:frame}
   }
   function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number){
-    const id=tree.species+'/'+variant+'/'+level
-    let b=batches.get(id)
+    const form=tree.species+'/'+variant+'/'
+    let id=form+level,b=batches.get(id)
+    // A sudden arrival can expose dozens of cold forms in one frame.
+    // Keep drawing their matching simpler meshes while the bank warms.
+    if(!b&&level<2){
+      const now=performance.now()
+      if(!expanded)deadline=now+3
+      if(expanded>=3||now>=deadline){
+        if(level===0){
+          level=1
+          id=form+level
+          b=batches.get(id)
+        }
+        if(!b){
+          level=2
+          id=form+level
+          b=batches.get(id)
+        }
+      }else expanded++
+    }
     if(!b||b.mesh.count===b.fade.count){
       b=create(tree.species,variant,level,b)
       batches.set(id,b)
@@ -155,6 +175,7 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     mesh.setColorAt(n,tint)
     b.fade.setX(n,fade)
     if(level===0&&tree.seed%4===0&&tree.habitat==='woodland')climber(tree,mesh.geometry)
+    return level
   }
   function end(){
     if(ivy){
