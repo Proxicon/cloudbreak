@@ -238,7 +238,12 @@ export async function createView(settings={},send,notify){
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
         world.restore({ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
       }
-      if(!f.caveOnly)world.baseworks.restore(m.modules||[],append)
+      if(!f.caveOnly){
+        world.baseworks.restore(m.modules||[],append)
+        // A four-metre foundation is separate from the habitat modules.
+        // Reserve its half-diagonal until an undo or dig removes the panel.
+        world.reserveTrees(m.buildings.map(({x,z})=>({x,z,r:3})))
+      }
       if(append&&(batch.length||m.ramps?.length))world.extendCaves(batch,m.ramps)
       if(!f.caveOnly)map=m
     }

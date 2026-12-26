@@ -97,6 +97,19 @@ try{
   const b=await joinPilot(users[1])
   const second=await inspect(b)
   assert.deepEqual(second.trees,first.trees)
+  // A floor panel lands 6 m ahead, 5 m from this trunk and within the
+  // spread of its crown. The occupancy is temporary and is not a terrain cut.
+  for(const action of ['Build','Undo']){
+    await a.bringToFront()
+    await a.keyboard.press('Tab')
+    await a.locator('#options button').filter({hasText:action}).click()
+    const placed=action==='Build'
+    const owner=await inspect(a,placed),visitor=await inspect(b,placed)
+    assert.equal(server.game.s.planets[world].buildings.length,Number(placed))
+    assert.equal(owner.y,first.y)
+    assert.deepEqual(visitor.trees,owner.trees)
+    if(!placed)assert.deepEqual(owner.trees,first.trees)
+  }
   await a.bringToFront()
   await a.keyboard.press('g')
   const local=await inspect(a,true),remote=await inspect(b,true)
