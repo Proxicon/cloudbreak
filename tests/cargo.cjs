@@ -30,7 +30,24 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict')
   assert.deepEqual(await ev(()=>{const s=cloudbreakQA.trip.state;return [s.carrier.slot,s.sea.atvs[0],s.sea.craft[0].place,s.sea.worlds[6].ground.seed]}),[-1,6,6,old])
   console.log('ATV Park Here + cutter anchor after departure PASS')
   await ev(()=>Object.assign(cloudbreakQA.trip.state.carrier,{slot:1,stowed:true}))
-  await tab(2);await key('c');await until(()=>cloudbreakQA.trip.state.sea.craft[1].place===-1)
+  await tab(2);await key('c')
+  // The Home return starts at 18,145 m. At 110 m/s the ship cannot reach
+  // the lock in a 30-second wall timeout. Run the actual approach in fixed
+  // increments as in transit-save74, then watch the handover at normal speed.
+  const descent=await ev(()=>{
+    const {trip,ocean}=cloudbreakQA,keys=new Set()
+    const start=trip.ship.y
+    let ticks=0
+    while(ocean.phase==='approach'&&trip.ship.y>500&&ticks<5000){
+      ocean.step(.04,keys)
+      ticks++
+    }
+    return {start,ticks,end:trip.ship.y,pilot:trip.state.sea.pilot}
+  })
+  console.log('Return from orbit',descent)
+  assert.equal(descent.pilot,1)
+  assert.ok(descent.start>18000&&descent.end<=500&&descent.ticks<5000)
+  await until(()=>cloudbreakQA.trip.state.sea.craft[1].place===-1)
   await warp(6);await reload()
   assert.deepEqual(await ev(()=>{const s=cloudbreakQA.trip.state;return [s.carrier.slot,s.sea.atvs[0],s.sea.craft[0].place,s.sea.craft[1].place,s.visit.seed]}),[1,6,6,-1,old])
   console.log('Second assigned ATV + sub, first ATV + boat still parked PASS')
