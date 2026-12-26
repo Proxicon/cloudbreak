@@ -55,8 +55,9 @@ export function treeModel(species:string,variant:number,detail:0|1|2):T.BufferGe
     color[i*3+1]=2*(((q>>5)&63)/63)**2
     color[i*3+2]=2*((q>>11)/31)**2
   }
+  const tileStart=offset+n*2
   for(let i=0;i<n;i++){
-    const tile=bytes[offset+n*2+i]
+    const tile=bytes[tileStart+i]
     surface[i*2]=((tile%8)*128+.5+bytes[offset+i]*(127/255))/1024
     surface[i*2+1]=((tile>>3)*128+.5+bytes[offset+n+i]*(127/255))/1152
     uv[i*2]=tile<(tiles.length>>1)||tile===tiles.length-1?1:0
@@ -67,6 +68,20 @@ export function treeModel(species:string,variant:number,detail:0|1|2):T.BufferGe
   for(let i=0;i<m;i++){
     last=(last+b.getUint16(offset,true))&65535
     indices[i]=last;offset+=2
+  }
+  // The cluster planes use local X,Z axes, so the stored triangle order
+  // points down. Face their tops upwards or two-sided lighting reverses
+  // the crown normals in flight. Vertical accents and real leaves keep
+  // their own winding, as does every close mesh used by the atlas.
+  if(detail!==0)for(let i=0;i<m;i+=3){
+    if(bytes[tileStart+indices[i]]!==tiles.length-1)continue
+    const a=3*indices[i],b=3*indices[i+1],c=3*indices[i+2]
+    const up=(p[b+2]-p[a+2])*(p[c]-p[a])-(p[b]-p[a])*(p[c+2]-p[a+2])
+    if(up<0){
+      const next=indices[i+1]
+      indices[i+1]=indices[i+2]
+      indices[i+2]=next
+    }
   }
   // Leaf cards share a single tint and normal. Expand from a fixed corner
   // and three small vectors, retaining both the taper and the tilt.

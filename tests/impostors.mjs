@@ -97,6 +97,20 @@ ball.dispose()
 assert.equal(packs.length,4)
 const seen=new Set()
 const map=treeTexture()
+// In a flyover, DoubleSide flips normals for back-facing triangles.
+// A reversed proxy can turn sunlit crowns almost black halfway through
+// the transition, even with identical unlit colours and positions.
+for(const id of ['oak','spruce','dragon','kapok','seaGrape'])for(const level of [0,1,2]){
+  const g=treeModel(id,0,level)
+  const {normals,depth}=capture(g,map.image,bounds(g),viewBasis(3,3))
+  let up=0,pixels=0
+  for(let i=0;i<depth.length;i++)if(depth[i]<=1){
+    up+=normals[3*i+1]
+    pixels++
+  }
+  assert(up/pixels>.35,id+' canopy facing at level '+level)
+  g.dispose()
+}
 for(const pack of packs){
   const bytes=gunzipSync(readFileSync(new URL(pack.url)))
   const cellsPerRow=pack.columns
