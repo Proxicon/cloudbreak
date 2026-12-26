@@ -161,11 +161,12 @@ async function startGame() {
   const vehicleParents=vehicles.map(v=>v.root.parent!);
   const deckParent=vehicleParents[3];
   const headlamp = new THREE.SpotLight('#ffe6b5', 0, 42, 0.46, 0.8, 1.35);
-  headlamp.visible = false;
-  scene.add(headlamp, headlamp.target);
   const overlook = addOverlook(scene);
   const builder = createBuilding(scene, valley.heightAt);
   const homeObjects=scene.children.slice(homeStart);
+  // Keep the same light count on every planet. Adding a spotlight at dusk
+  // forces both Three renderers to rebuild the lit scene's shader programs.
+  scene.add(headlamp, headlamp.target);
   const navigation = createNavigation(
     (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y),valley.ice.top(x,z)), (x,z,y)=>{
       const rail=track(x,z)
@@ -626,7 +627,7 @@ let walkPitch = 0.039;
     aim.classList.toggle('large', mode === 'cannon'||mode==='fortress');
     aim.hidden = !started || paused || wheeled();
     if (!wheeled()) {
-      headlamp.visible = false;
+      headlamp.intensity = 0;
     }
     if (mode !== 'build') builder.update(camera, false, player);
     if (mode === 'build') refreshPieces();
@@ -1516,7 +1517,6 @@ let walkPitch = 0.039;
   function updateHeadlamp(night: number) {
     if(mode==='explore'&&!trip.state.ride&&trip.state.sea.pilot<0&&!trip.state.sky.piloting&&
       (waterAt(player.x,player.y,player.z)>player.y+1.5||Number.isFinite(valley.caves.roof(player.x,player.y,player.z)))){
-      headlamp.visible=true
       headlamp.position.copy(player);headlamp.position.y+=1.46
       headlamp.target.position.set(-Math.sin(walkYaw)*Math.cos(walkPitch),Math.sin(walkPitch),-Math.cos(walkYaw)*Math.cos(walkPitch)).multiplyScalar(12).add(headlamp.position)
       headlamp.intensity=36
@@ -1524,8 +1524,10 @@ let walkPitch = 0.039;
       headlamp.color.setHex(0xd6f7ff)
       return
     }
-    headlamp.visible=wheeled()&&(night>.06||Number.isFinite(valley.caves.roof(player.x,player.y,player.z)))
-    if (!headlamp.visible) return;
+    if (!wheeled() || (night<=.06 && !Number.isFinite(valley.caves.roof(player.x,player.y,player.z)))) {
+      headlamp.intensity=0
+      return
+    }
     headlamp.angle=.46;headlamp.color.setHex(0xffe6b5)
     const root=roads.root()!,p=profiles[roads.active()!.kind]
     root.localToWorld(headlamp.position.set(0,p.height*.44,p.halfLength))
