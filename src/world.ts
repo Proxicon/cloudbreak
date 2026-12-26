@@ -107,7 +107,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const ivyGeo=specimen('ivy'),vineMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
   const crownMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
   crownMat.userData.surface=12;leafMat.userData.surface=12
-  const field=livingField(scene,water,(x,z)=>bare.opened(x,z))
+  const field=livingField(scene,water,bare.opened,bare.exterior)
   // Bake ambient shading into the shared vegetation meshes once.
   function grade(geometry:THREE.BufferGeometry,low:string,high:string){
     const p=geometry.getAttribute('position');
@@ -415,8 +415,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     return null
   }
   function rebuild(touched:Set<string>,impact?:THREE.Vector3,radius=0,openings?:Set<string>){
+    // Ramp-only edits can change rock support without changing the terrain mask.
+    if(touched.size||openings?.size)field.invalidate(touched,impact,radius,openings)
     if(!touched.size)return;
-    field.invalidate(touched,impact,radius,openings)
     lavaRevision++
     for(const id of touched){
       const [x,z]=id.split(',').map(Number)
