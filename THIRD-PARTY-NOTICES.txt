@@ -260,3 +260,17 @@ MIT licence and attribution in public/WeedsJS-LICENSE.txt and vendor/weedsjs/LIC
 animaJS — https://github.com/maxliebscher/animaJS/tree/5ae1bd4d90db70226067cb201e1b4468a5787ac9/src
 Unmodified subset in vendor/animajs/ (bird flight tracks, frame and stride tracks). Cloudbreak-specific rendering and controls live in src/.
 MIT licence and attribution in public/animaJS-LICENSE.txt and vendor/animajs/LICENSE.
+
+TreeGen Studio / ProcThreeTree v2.23.0 (authoring only)
+https://github.com/SamG-Coder/ProcThreeTree/tree/de7c93380248a9ffa7a431aa10d6804c95d64558
+The procedural species and material exports in src/tree-bank.js were made
+with SamG-Coder's TreeGen, then adapted and packed by tools/bake-trees.mjs.
+Cloudbreak supplies species edits, local forms, colours, cluster geometry,
+wind, rendering and placement. No editor, language model, study tables or
+TreeGen program source are bundled. See public/TreeGen-LICENSE.txt.
+The offline mesh reduction step uses meshoptimizer 0.25.0 by Arseny
+Kapoulkine (MIT, https://github.com/zeux/meshoptimizer).
+
+fflate 0.8.3 (MIT) https://github.com/101arrowz/fflate
+The tree mesh decoder uses the fflate module supplied with Three.js.
+See public/fflate-LICENSE.txt for the copyright and licence.
