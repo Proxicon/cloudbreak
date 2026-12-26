@@ -4,7 +4,7 @@ import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked} from '../src/modules.ts'
 import {bore,passage} from '../src/excavation.ts'
-import {network,cellId} from '../src/cave-water.ts'
+import {network,cellId,signature} from '../src/cave-water.ts'
 import {riverX,lakeWidth} from '../src/terrain-data.ts'
 import {mountainFlow} from '../src/headwaters.ts'
 import {homeElevations} from '../src/valley.ts'
@@ -33,6 +33,11 @@ export class Land {
     this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z,undefined,this.iceNodes)
     this.local.shelter=(x,y,z)=>record.modules?.some(m=>m.hp&&m.y>=y-.3&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6)
     this.local.wall=(a,b)=>record.modules?.length&&moduleBlocked(record.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
+    // Airlock leaves move without replacing the panel or changing its open flag.
+    this.local.wallKey=()=>{
+      const parts=record.modules||[]
+      return signature(parts)+';'+parts.filter(m=>m.k===6).map(m=>m.leaf??0).join()
+    }
     if(record.fluids)this.local.restore(record.fluids)
     if(record.id===4){
       this.local.rock.cut(record.fluids?[]:record.caves??[],record.ramps)

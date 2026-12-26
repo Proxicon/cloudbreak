@@ -49,7 +49,7 @@ export class PlanetFluids {
   this.water=new Map();this.restored=0;this.tick=0;this.remainder=0;this.revision=0
   this.input=0;this.output=0;this.precipitation=0
   this.lid=(x,z)=>-Infinity;this.shelter=(x,y,z)=>false
-  this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false
+  this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false;this.wallKey=()=>undefined
   this.occupied=(x,z,y,top)=>this.obstructed(x,z,y,top)
   this.shore=(x,z,t)=>0
   this.solver=new Swash()
@@ -198,7 +198,7 @@ export class PlanetFluids {
   for(const b of targets){b.h+=delta/targets.length;b.foam=Math.min(1,b.foam+delta)}
  }
  connect(){
-  this.edges=[];this.all=[...this.water.values()]
+  this.edges=[];this.all=[...this.water.values()];this.boundary=[]
   const sea=new Map()
   for(const c of this.water.values())for(const [dx,dz] of neighbours){
    const pole=Math.abs(c.z+dz)>this.pole
@@ -206,6 +206,9 @@ export class PlanetFluids {
    const k=cell(x,z)
    let b=this.water.get(k)
    if(!b){
+    // Only an untracked neighbour can start a new patch. Keep the
+    // original traversal order even when several faces are exposed.
+    if(this.boundary.at(-1)!==c)this.boundary.push(c)
     b=sea.get(k)
     if(!b){
      const bed=this.land.height(x,z)
@@ -240,7 +243,7 @@ export class PlanetFluids {
    this.flowing=max>0
    if(!this.flowing){this.revision++;continue}
    const n=Math.max(1,Math.ceil(.1*(Math.sqrt(9.81*max)+6)/1.5))
-   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this)
+   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this,this.wallKey())
    for(const e of this.edges){
     if(e.east){e.a.e=e.speed;e.b.west=e.speed}
     else if(e.pole){
@@ -254,7 +257,7 @@ export class PlanetFluids {
  }
  spread(){
   const next=[]
-  for(const c of this.water.values()){
+  for(const c of this.boundary){
    if(c.h<.001)continue
    for(const [dx,dz] of neighbours){
     const x=c.x+dx,z=c.z+dz
