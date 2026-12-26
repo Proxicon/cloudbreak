@@ -58,6 +58,48 @@ test('molten UVs advect downstream between packets and stop on pause without shi
   assert.equal(scene.children.length,0)
 })
 
+test('molten corners stay continuous across repeats, a late wet neighbour and a reconstructed layer',()=>{
+  const scene=new T.Scene(),view=phaseView(scene),rock=new Basalt({raw:()=>36,height:()=>36})
+  const a=rock.add(2,2,2,8,false,1),b=rock.add(6,2,2.1,8,false,0),c=rock.add(2,2,10,16,false,1)
+  const state={revision:0,water:new Map(),rock}
+  a.u=-3;b.u=-2;b.v=.125;b.heat=.78;c.u=2
+  const tick=dt=>view.update(state,2,2,null,dt)
+  const mesh=scene.getObjectByName('Molten channels')
+  function corner(upper){
+    const {position:p,uv,color}=mesh.geometry.attributes
+    const values=[],tints=new Set()
+    for(let i=0;i<mesh.geometry.drawRange.count;i++){
+      const y=p.getY(i)
+      if(p.getX(i)===4&&p.getZ(i)===4&&(y>9)===upper){
+        values.push([uv.getX(i)-(4+y*.33)/23,uv.getY(i)-(4+y*.78)/23])
+        tints.add(color.getY(i))
+      }
+    }
+    assert.equal(tints.size,1)
+    assert.equal(values.length,upper?2:4)
+    for(const value of values)for(let k=0;k<2;k++){
+      const d=value[k]-values[0][k]
+      assert(Math.abs(d-Math.round(d))<.00001,'corner phase mismatch')
+    }
+    return values[0]
+  }
+  try{
+    for(let i=0;i<150;i++)tick(.05)
+    b.depth=1;rock.revision++
+    tick(.05)
+    const lower=corner(false),upper=corner(true)
+    assert(Math.abs(lower[0]-upper[0])>.1)
+    for(let i=0;i<450;i++){tick(.05);corner(false)}
+    const before=corner(false)
+    rock.restore(rock.rows())
+    tick(0)
+    assert.deepEqual(corner(false),before)
+    for(const s of rock.layers)s.depth=0
+    rock.revision++;tick(.05)
+    assert.equal(mesh.visible,false)
+  }finally{view.dispose()}
+})
+
 test('Inferno reservoirs spill through a submerged passage without flooding the rock above',()=>{
   const rock=new Basalt({raw:()=>38,height:()=>38})
   rock.add(2,2,5,Infinity,true)

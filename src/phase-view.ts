@@ -59,26 +59,86 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
  let prior:PlanetFluids|undefined,version=-1,cx=0,cz=0
  const ink=[0,0,0]
  type Channel=PlanetFluids['rock']['layers'][number]
- const phases=new WeakMap<Channel,{u:number,v:number}>()
- const streams:{cell:Channel,start:number,end:number}[]=[]
+ type Offset={u:number,v:number}
+ type Stream=Offset & {cell:Channel,start:number,end:number,neighbours:Stream[],du:number,dv:number}
+ type Corner=Offset & {low:number,high:number,tiles:Stream[],r:number,g:number,b:number}
+ let streams=new Map<string,Stream>()
+ const corners:Corner[]=[],vertices:(Stream|Corner)[]=[]
  let elapsed=0,stoneVersion=-1,texture:T.Texture|null=null
- // Integrate the last accepted flow between packets. The texture moves
- // downstream because the sample coordinates move against the velocity.
+
+ // The fans do not share vertex indices. Give every copy of a corner
+ // the same displacement, keeping overlapping floors on separate sheets.
+ function joinSurface(){
+  corners.length=vertices.length=0
+  const byPosition=new Map<number,Corner[]>()
+  const {position,color}=liquid.mesh.geometry.attributes
+  for(const tile of streams.values()){
+   const s=tile.cell
+   for(let i=tile.start;i<tile.end;i++){
+    const x=position.getX(i),z=position.getZ(i)
+    if(x===s.x&&z===s.z){vertices[i]=tile;continue}
+    const key=x*200001+z
+    let column=byPosition.get(key)
+    if(!column){column=[];byPosition.set(key,column)}
+    let corner=column.find(c=>c.low<s.high&&c.high>s.low)
+    if(!corner){
+     corner={low:s.low,high:s.high,u:0,v:0,tiles:[],r:0,g:0,b:0}
+     column.push(corner);corners.push(corner)
+    }
+    if(corner.tiles.at(-1)!==tile){
+     corner.low=Math.max(corner.low,s.low);corner.high=Math.min(corner.high,s.high)
+     // First occurrence on each fan is on the top face. Keep the
+     // darker vertices of a vertical spill out of the surface tint.
+     corner.r+=color.getX(i);corner.g+=color.getY(i);corner.b+=color.getZ(i)
+     corner.tiles.push(tile)
+    }
+    vertices[i]=corner
+   }
+  }
+  for(const tile of streams.values()){
+   for(let i=tile.start;i<tile.end;i++){
+    const corner=vertices[i]
+    if(!('tiles' in corner)||corner.tiles.length===1)continue
+    const n=corner.tiles.length
+    if(position.getY(i)>=tile.cell.low)color.setXYZ(i,corner.r/n,corner.g/n,corner.b/n)
+   }
+   for(const s of tile.cell.links){
+    const neighbour=streams.get(layerKey(s))
+    if(neighbour)tile.neighbours.push(neighbour)
+   }
+  }
+ }
+ function layerKey(s:Channel){return s.x+' '+s.z+' '+s.low}
+ // Integrate unwrapped coordinates so a repeat boundary never averages
+ // 0.99 and 0.01 to half a texture. Relax shear between wet neighbours
+ // before sampling the shared edges. The solver's velocities are untouched.
  function animate(dt:number){
   elapsed+=dt
-  if(!streams.length)return
+  if(!streams.size)return
   const {position,uv}=liquid.mesh.geometry.attributes
-  for(const {cell:s,start,end} of streams){
-   let phase=phases.get(s)
-   if(!phase){phase={u:0,v:0};phases.set(s,phase)}
-   const speed=Math.hypot(s.u,s.v)
+  const blend=1-Math.exp(-10*dt)
+  for(const tile of streams.values()){
+   const s=tile.cell,speed=Math.hypot(s.u,s.v)
    const k=Math.min(1,3/Math.max(.01,speed))*dt/23
-   phase.u=(phase.u-s.u*k)%1;phase.v=(phase.v-s.v*k)%1
+   let du=0,dv=0
+   for(const other of tile.neighbours){du+=other.u-tile.u;dv+=other.v-tile.v}
+   const weight=blend/(1+tile.neighbours.length)
    const eddy=.024*Math.max(0,1-speed/.25)
-   const u=phase.u+eddy*Math.sin(elapsed*.84+s.z*.03),v=phase.v+eddy*Math.cos(elapsed*.74+s.x*.03)
-   for(let i=start;i<end;i++){
-    const y=position.getY(i)
-    uv.setXY(i,(position.getX(i)+y*.33)/23+u,(position.getZ(i)+y*.78)/23+v)
+   tile.du=du*weight-s.u*k+eddy*(Math.sin(elapsed*.84+s.z*.03)-Math.sin((elapsed-dt)*.84+s.z*.03))
+   tile.dv=dv*weight-s.v*k+eddy*(Math.cos(elapsed*.74+s.x*.03)-Math.cos((elapsed-dt)*.74+s.x*.03))
+  }
+  for(const tile of streams.values()){tile.u+=tile.du;tile.v+=tile.dv}
+  for(const corner of corners){
+   let u=0,v=0
+   for(const t of corner.tiles){u+=t.u;v+=t.v}
+   corner.u=u/corner.tiles.length;corner.v=v/corner.tiles.length
+  }
+  for(const tile of streams.values()){
+   // Subtract the same whole repeats across a fan, never per vertex.
+   const a=Math.trunc(tile.u),b=Math.trunc(tile.v)
+   for(let i=tile.start;i<tile.end;i++){
+    const y=position.getY(i),p=vertices[i]
+    uv.setXY(i,(position.getX(i)+y*.33)/23+p.u-a,(position.getZ(i)+y*.78)/23+p.v-b)
    }
   }
   uv.needsUpdate=true
@@ -95,11 +155,12 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
   const moved=state!==prior||Math.abs(cx-x)>=48||Math.abs(cz-z)>=48
   if(!moved&&revision===version){animate(dt);return}
   const rebuild=moved||stoneVersion!==state.rock.stoneRevision
+  const previous=state===prior?streams:undefined
   prior=state;version=revision
   if(moved){cx=x;cz=z}
   const rock=state.rock.layers.filter(s=>Math.abs(cx-s.x)<360&&Math.abs(cz-s.z)<360&&!s.source)
   if(rebuild){stone.start(rock.length*36);stoneVersion=state.rock.stoneRevision}
-  streams.length=0;liquid.start(rock.length*36)
+  streams=new Map();liquid.start(rock.length*36)
   for(const s of rock){
    const y=s.low+s.rock
    // Preserve the centre and the collision lip. The edge contracts
@@ -137,11 +198,19 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
      if(top-downstream<.34)return Infinity
      return Math.max(n.low+n.rock,downstream-.18)
     })
-    streams.push({cell:s,start,end:liquid.count})
+    // Preserve motion when a packet reconstructs a layer. A newly wet
+    // patch inherits the phase at its inlet instead of restarting at zero.
+    const key=layerKey(s)
+    let last=previous?.get(key)
+    if(!last)for(const other of s.links){
+     last=previous?.get(layerKey(other))??streams.get(layerKey(other))
+     if(last)break
+    }
+    streams.set(key,{cell:s,start,end:liquid.count,u:last?.u??0,v:last?.v??0,du:0,dv:0,neighbours:[]})
    }
   }
   if(rebuild)stone.finish()
-  liquid.finish();animate(dt)
+  liquid.finish();joinSurface();animate(dt)
   const wet=Array.from(state.water.values()).filter(c=>c.h>.0001&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)
   pools.start(wet.length*12)
   // Pin the centre to the physical depth but meet at a shared corner.
