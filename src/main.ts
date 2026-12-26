@@ -676,6 +676,7 @@ let walkPitch = 0.039;
     element('interaction').hidden = true;
     effects.charge(0);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
+    element('menu-inventory').hidden=!started||!!trip.menu||!!trip.warping||roads.writing
     settings.showModal();
     element('resume').textContent = started ? 'Resume' : 'Explore';
   }
@@ -704,7 +705,8 @@ let walkPitch = 0.039;
     }
   }
 
-  function resume() {
+  function resume(){continuePlay(true)}
+  function continuePlay(lock:boolean) {
     if (settings.open) settings.close();
     confirmBox.hidden = true;
     resetChoice = null;
@@ -719,7 +721,7 @@ let walkPitch = 0.039;
     ignoreClickUntil = performance.now() + 170;
     aim.hidden = wheeled();
     effects.audioStart();
-    capture();
+    if(lock)capture();
   }
 
   function closeMenu() {
@@ -1146,6 +1148,7 @@ let walkPitch = 0.039;
   for (const id of controlIds) element(id).addEventListener('change', updateSettings);
   for (const id of ['settings-button', 'time-button', 'intro-settings']) element(id).addEventListener('click', openMenu);
   element('resume').addEventListener('click',resume)
+  element('menu-inventory').addEventListener('click',()=>{continuePlay(false);openPack()})
   play.addEventListener('click',()=>{if(practice)location.search='';else resume()})
   if(practice){
     for(const id of ['reset','regenerate','import-save','restore-save','export-classic','load-classic'])element(id).hidden=true

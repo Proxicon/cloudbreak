@@ -25,6 +25,11 @@ const icon=(id:string)=>{
     'M2 16 6 9 19 3 27 6 30 14 15 23 2 19Z M6 9 15 12 27 6 M15 12V23'
   return '<svg aria-hidden="true" viewBox="0 0 32 27"><path stroke="#102127" stroke-width="1.3" stroke-linejoin="round" fill="'+color+'" d="'+path+'"/></svg>'
 }
+function surveyLabel(r:Reading){
+  const detail=(r.size??'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
+  if(r.item==='timber'&&detail)return esc(detail[0].toUpperCase()+detail.slice(1))
+  return [r.depth>0?Math.max(1,Math.round(r.depth))+' m deep':'Surface',esc(detail)].filter(Boolean).join(' · ')
+}
 function bearing(p:Point,q:Point){
   const dx=q.x-p.x,dz=q.z-p.z
   return ['N','NE','E','SE','S','SW','W','NW'][(8+Math.round(Math.atan2(dx,-dz)*4/Math.PI))%8]+' · '+Math.round(Math.hypot(dx,dz))+' m'
@@ -91,7 +96,7 @@ export function industryUI(o:Options){
         '<p>'+supplies(buildCost(k,id),w*l)+'</p><button id="kitDeploy" '+(o.canBuild()?'':'disabled')+'>Preview on site</button><p>'+(o.canBuild()?'Drag to extend. Release to pay and place. Match a damaged part to repair it or change material to upgrade.':'Step out on foot to build.')+'</p><small>R rotate · PgUp / Dn height · 5 finish</small>'
     }else{
       readings=[...s.guide??[],...s.scan??[]]
-      left='<h3>Field readings</h3>'+readings.map((v,i)=>'<button class="kitLine" data-pin="'+i+'">'+icon(v.item??'')+'<strong>'+(v.item?name(v.item):'Mineral signal')+'</strong><span>'+bearing(p,v)+' · '+Math.round(v.depth)+' m deep '+esc(v.size??'')+'</span></button>').join('')
+      left='<h3>Field readings</h3>'+readings.map((v,i)=>'<button class="kitLine" data-pin="'+i+'">'+icon(v.item??'')+'<strong>'+(v.item?name(v.item):'Mineral signal')+'</strong><span>'+bearing(p,v)+' · '+surveyLabel(v)+'</span></button>').join('')
       right='<h3>Mineral scanner</h3><p>Look for exposed faces and cave deposits. Select a reading to track its bearing and depth.</p><button id="kitScan">Scan terrain</button> '+(mark?'<button data-clear>Clear bearing</button>':'')+
         '<p>Handheld · 240 m<br>Vehicle · 820 m<br>Orbital · 5.2 km</p><small>Craft upgrades at a forge. Deep scanning identifies minerals and estimates size.</small>'
     }

@@ -577,7 +577,8 @@ $('field-switch').onclick=()=>send('shield')
 function menu(){
   const v=vehicle(),rescue=choose('Return','home','Return to your beacon or the Home fortress.','rescue',{},'Y · Rescue')
   const plasma=choose('Plasma','plasma','Aim with the mouse. Left click to fire.','armPlasma',{},v?'Line of sight':'300 m range')
-  const utilities=sub('Utilities','beacon','Manual lights and protection.',()=>[
+  const utilities=sub('Utilities','beacon','Inventory, lights and protection.',()=>[
+    choose('Inventory','build','Check supplies, scan or craft.','fieldKit',{},'I · Field kit'),
     choose('Torch','beacon','Switch the forward beam '+(settings.torch?'off':'on')+'.',toggleTorch,{},'L · '+(settings.torch?'On':'Off')),
     ...(v?.kind==='Kestrel'?[choose('Shield','surface','Switch the parked Kestrel field '+(v.shield?'off':'on')+'.','shield',{},'Y · '+(v.shield?'On':'Off'))]:[])])
   if(!v)return [
@@ -657,6 +658,11 @@ function selectAction(){
   const a=actions[index]
   sound.play('click')
   if(a.op==='submenu')return openWheel(a.data())
+  if(a.op==='fieldKit'){
+    const focus=restoreMouse
+    closeWheel(false);kit?.open();kitFocus=focus
+    return
+  }
   if(a.op===browse)restoreMouse=false
   closeWheel()
   if(typeof a.op==='function')a.op()
