@@ -28,6 +28,7 @@ import {crewSound} from './crew-sound'
 import * as T from 'three'
 import {WebGPURenderer} from 'three/webgpu'
 import {createWorld} from './world'
+import {compatibilityFlight} from './projection'
 import {harbour} from './harbour'
 import {newSea} from './tides'
 import {TerrainData} from './terrain-data'
@@ -84,6 +85,7 @@ export async function createView(settings={},send,notify){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
+  if(!renderer.engine)compatibilityFlight(scene)
   const clouds=weather(scene,false),shower=weatherAudio(sound)
   const rubble=rockfall(scene,world,sound)
   const subView=dive(scene,world,renderer)
@@ -651,9 +653,23 @@ export async function createView(settings={},send,notify){
       frames=elapsed=0
     }
   }
-  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
+  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
+    // Distinguish a planted tree from an instance submitted on the last frame.
+    window.crewForest=(x,z,r=48)=>{
+      const drawn=[]
+      for(const mesh of scene.children){
+        if(!mesh.visible||mesh.userData.treeLevel===undefined)continue
+        const matrices=mesh.instanceMatrix.array
+        for(let i=0;i<mesh.count*16;i+=16){
+          const u=matrices[i+12],v=matrices[i+14]
+          if((u-x)**2+(v-z)**2<=r*r)drawn.push([u,matrices[i+13],v])
+        }
+      }
+      return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
+    }
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
+  }
   renderer.setAnimationLoop(draw)
   return {cutDirection(kind){
     const pos=moving.get(me?.id)?.pos
