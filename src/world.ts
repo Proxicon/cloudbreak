@@ -383,6 +383,12 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function rebuild(touched:Set<string>,impact?:THREE.Vector3,radius=0,openings?:Set<string>){
     // Ramp-only edits can change rock support without changing the terrain mask.
     if(touched.size||openings?.size)field.invalidate(touched,impact,radius,openings)
+    // A ramp can expose roots without changing any terrain indices.
+    // Refresh nearby trees and cached landing probes across tile edges.
+    if(openings)for(const column of openings){
+      const [i,j]=column.split(',').map(Number)
+      if(!touched.has(key(i>>5,j>>5)))trees.invalidate(i*4+2,j*4+2,10)
+    }
     if(!touched.size)return;
     lavaRevision++
     for(const id of touched){

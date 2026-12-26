@@ -89,7 +89,10 @@ export async function createCinema(){
     {binding:0,resource:{buffer:uniform}},{binding:11,resource:{buffer:grassTargets}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
     {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView},{binding:10,resource:weatherView}])]})
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
-  const treeShadowGroup=bind(treeShadow,true),treeCasters=[],cards=[]
+  // Automatic layouts omit the grass storage buffer in both tree passes.
+  const bindTrees=pipeline=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
+    entries:[{binding:0,resource:{buffer:uniform}}]})
+  const treeShadowGroup=bindTrees(treeShadow),treeCasters=[],cards=[]
   lightCam.coordinateSystem=T.WebGPUCoordinateSystem; lightCam.updateProjectionMatrix()
   const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
   const trackBounds=new T.Sphere()
@@ -243,7 +246,7 @@ export async function createCinema(){
   engine.addRenderPass({id:'cloudbreak-trees',stage:'postOpaque',topology:'triangle-strip',depthWrite:true,
     wgsl:wgsl+'\n'+impostorShader,vertexEntry:'vs_tree_card',fragmentEntry:'fs_tree_card',
     vertexBuffers:[{arrayStride:48,stepMode:'instance',attributes:[0,1,2].map(shaderLocation=>({shaderLocation,format:'float32x4',offset:shaderLocation*16}))}],
-    createResources:({pipeline})=>({group:bind(pipeline,true),pipeline}),
+    createResources:({pipeline})=>({group:bindTrees(pipeline),pipeline}),
     draw:(pass,{resources})=>{
       for(const mesh of cards){
         const {instanceCount,attributes}=mesh.geometry

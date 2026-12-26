@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as pause} from 'node:timers/promises'
 import {chromium} from 'playwright'
+import watchForestGpu from './forest-gpu.cjs'
 import {firstWorld,Game,run} from '../dist-server/index.mjs'
 import {pinHash,store,token} from '../server/storage.mjs'
 
@@ -52,6 +53,7 @@ async function joinPilot(user){
   const page=await browser.newPage({viewport:{width:1100,height:680}})
   page.setDefaultTimeout(90000)
   await page.context().addCookies([{name:'device',value:user.device,url:origin,httpOnly:true,sameSite:'Strict'}])
+  await page.addInitScript(watchForestGpu)
   page.on('pageerror',e=>errors.push(e.message))
   await page.goto(origin+'/?qa&renderer='+encodeURIComponent(renderer)+'&quality='+(process.env.FAMILY_QUALITY||'balanced'))
   await page.getByRole('button',{name:user.name,exact:true}).click()

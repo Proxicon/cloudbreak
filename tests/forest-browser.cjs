@@ -22,6 +22,7 @@ async function check(){
  const errors=[]
  try{
   const page=await browser.newPage({viewport:{width:1280,height:720},...(MOTION?{recordVideo:{dir:WWQA,size:{width:1280,height:720}}}:{})})
+  await page.addInitScript(require('./forest-gpu.cjs'))
   page.on('pageerror',e=>{console.error(e);errors.push(e.message)})
   page.on('console',m=>{
    if(m.type()==='error'||/validation error|shader error|invalid shader|WGSL.*error/i.test(m.text())){
