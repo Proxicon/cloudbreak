@@ -3,7 +3,6 @@ import {cell} from '../src/flow.ts'
 // Reproduce the combined cost of a long-running game with generated terrain.
 // The inland basin is deliberately outside the 200 m observation area.
 export function largeWorld(w,cold){
- cold.p.modules=[0,1,2].map((k,i)=>({k,r:0,x:500+i*12,z:1070,y:12,hp:100,open:false}))
  function caverns(world,target,width){
   let n=world.cells.size
   for(let i=0;n<target;i++){

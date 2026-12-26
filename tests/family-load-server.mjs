@@ -12,7 +12,9 @@ s.planets[4]={id:4,seed:-84477234,changes:[],buildings:[],ice:structuredClone(s.
 const large=process.env.LOAD_LARGE_WORLD==='1'
 if(large){
  if(+size!==0||mode!=='mixed')throw Error('Set LOAD_WORLD=mixed and LOAD_SIZE=0 for the combined fixture')
- s.planets[2]={id:2,seed:-84477232,changes:[],buildings:[],ice:structuredClone(s.planets[0].ice),revision:0}
+ // Seed the room before Game migrates parts and allocates base IDs.
+ const modules=[0,1,2].map((k,i)=>({k,r:0,x:500+i*12,z:1070,y:12,hp:100,open:false}))
+ s.planets[2]={id:2,seed:-84477232,changes:[],buildings:[],modules,ice:structuredClone(s.planets[0].ice),revision:0}
 }
 const seed=new Game(s)
 const roster=Array.from({length:+count},(_,i)=>{
