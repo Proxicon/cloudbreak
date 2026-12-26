@@ -10,7 +10,9 @@ import {drift} from '../src/fronts.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
 import {clearPath,divePath,landingFloor} from './clearance.mjs'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
-import {buildAction} from './building.mjs'
+import {migrate} from './bases.mjs'
+import {industrySchema} from './industry-save.mjs'
+import {industryAction,industryFrame,cutResource,intercept} from './industry.mjs'
 import {moduleFloor,moduleBlocked} from '../src/modules.ts'
 import {stationAction,deckAt,moveDeck,damAccess,rampOccupied,rampStation,lockStep,railStep} from './stations.mjs'
 import {freshRail} from '../src/tracks.ts'
@@ -26,6 +28,7 @@ import {worlds} from '../src/orbital.ts'
 import {canonical,radii} from '../src/globe.ts'
 import {deckFloor,rampFit} from '../src/deck.ts'
 
+const publicSelf=({stock,...pilot})=>pilot
 const values=Object.values
 const distance=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
@@ -57,15 +60,20 @@ export function firstWorld(){
 export class Game {
   constructor(state){
     groundSchema(state)
+    industrySchema(state)
+    migrate(state)
     this.s=state
     this.active=new Map()
     this.land=new Map()
     this.events=[]
+    this.industryEvents=[]
     this.guards=[]
     for(const p of values(state.planets)){
       p.sky??={...morning,tick:state.tick}
-      this.land.set(p.id,new Land(p))
+      this.land.set(p.id,new Land(p,{game:this}))
     }
+    industrySchema(state)
+    state.schema=5
     // Build 25 rendered and flew "rail" as a fortress. Preserve it in place.
     if(state.fleet.rail?.kind==='Rail')state.fleet.rail.kind='Delta'
     state.fleet.train??={...craft('train','Rail',point(-108,148,0,track(-108,148).y)),route:freshRail()}
@@ -94,7 +102,7 @@ export class Game {
       const p=planet(id,-randomInt(1,10000001)*10-id)
       this.s.planets[id]=p
       p.sky={...morning,tick:this.s.tick}
-      this.land.set(id,new Land(p))
+      this.land.set(id,new Land(p,{game:this}))
     }
     return this.land.get(id)
   }
@@ -132,7 +140,7 @@ export class Game {
     const slot=values(this.s.players).length
     check(slot<16,'Pilot roster full')
     check(!values(this.s.players).some(p=>p.name.toLowerCase()===name.toLowerCase()),'Call sign taken')
-    const id=randomUUID(),p={id,name,color,suit,slot,mark:slot+1,seat:null,beacon:null,visits:[0],cooldown:0,discoveries:[]}
+    const id=randomUUID(),p={id,name,color,suit,slot,mark:slot+1,seat:null,beacon:null,visits:[0],cooldown:0,discoveries:[],stock:{}}
     Object.assign(p,this.home(p))
     const ship=craft(id+'-Kestrel','Kestrel',this.freePort(0),id)
     this.s.fleet[ship.id]=ship
@@ -165,8 +173,9 @@ export class Game {
       y=Math.max(y,v.y+deckAt(v,q,land,context?.ramps))
     }
     if(!q.planet)y=Math.max(y,deckFloor(q.x,q.z,q.y+16)-16)
-    for(const b of this.s.planets[q.planet].buildings)if(Math.abs(b.x-q.x)<2&&Math.abs(b.z-q.z)<2)y=Math.max(y,b.y+.6)
+    for(const b of this.s.planets[q.planet].buildings)if(b.hp&&Math.abs(b.x-q.x)<2&&Math.abs(b.z-q.z)<2)y=Math.max(y,b.y+.6)
     if(ramps)y=Math.max(y,rampHeight(this,q,context?.ships))
+    if(!aboard)y=Math.max(y,land.prospect.floor(q.x,q.z,q.y))
     return land.p.modules?.length?Math.max(y,moduleFloor(land.p.modules,q.x,q.z,q.y)):y
   }
   bayBlocked(ship,atv){return bayBlocked(this,ship,atv)}
@@ -463,7 +472,7 @@ export class Game {
     if(v?.lock)throw Error('Tractor engaged · X cancels')
     if(v?.task&&!['exit','rescue'].includes(m.op))throw Error('Manoeuvre in progress')
     if(v?.inLock&&!['exit','rescue'].includes(m.op))throw Error('Lock transit in progress')
-    if(stationAction(this,p,v,m,w,a)||buildAction(this,w,p,m))return true
+    if(stationAction(this,p,v,m,w,a)||industryAction(this,w,p,m,a))return true
     if(m.op==='charge'){
       check(v&&v.driver===id&&(fortress(v)||v.kind==='Base')&&v.tool!==2,'Cannon only')
       a.charge??={tick:s.tick,epoch:v.epoch}
@@ -513,19 +522,11 @@ export class Game {
     }else if(m.op==='collect'&&!v){
       const reason=this.collect(p)
       check(reason===null,reason||'Move within 5 m of a relic')
-    }else if(m.op==='build'&&!v){
-      const q=offset(p,6);q.y=this.ground(q)
-      check(q.y>=w.water(q.x,q.z)&&!w.p.buildings.some(b=>distance(b,q)<4),'Find clear ground')
-      w.p.buildings.push({...q,id:s.nextId++,owner:id});w.p.revision++
-    }else if(m.op==='undo'&&!v){
-      const b=w.p.buildings.at(-1)
-      check(b&&b.owner===id&&distance(b,p)<25,'Only your latest nearby placement can be undone')
-      w.p.buildings.pop();w.p.revision++
     }else if(m.op==='dig'&&!v){
       check(s.tick>=p.cooldown,'Tool charging')
       const q=offset(p,11)
       check(p.planet||distance(q,point(15,33))>24,'Home landing area')
-      if(!w.cut(q.x,q.z,13))w.dig(q.x,q.z,9,6)
+      if(!w.cut(q.x,q.z,13))check(w.dig(q.x,q.z,9,6),'Base protected')
       p.cooldown=s.tick+7
     }else{
       check(v&&v.driver===id,'Driver only')
@@ -625,7 +626,7 @@ export class Game {
     if(tap)a.contact=undefined
     if(this.s.tick>=(a.nextCut??0)){
       a.nextCut=this.s.tick+3
-      const result=w.excavate(pose)
+      const result=cutResource(this,w,this.s.players[t.kind?t.driver:t.id],pose,a)
       if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike;a.strikeRevision=w.p.revision}
       a.contact=result
     }
@@ -706,8 +707,8 @@ export class Game {
     }
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
     const tunnel=w.passage(q.x,q.y,q.z)
-    const floor=!v||mech(v.kind)?this.ground(q,true):tunnel?.bottom??w.floor(q.x,q.z),water=tunnel?.water??w.water(q.x,q.z)
-    const roof=tunnel?.top??Infinity
+    const floor=!v||mech(v.kind)?this.ground(q,true):tunnel?.bottom??w.floor(q.x,q.z),water=w.roomWater(q.x,q.y,q.z,tunnel?.water??w.water(q.x,q.z))
+    const roof=tunnel?.top??w.prospect.roof(q.x,q.y,q.z)
     const underground=tunnel||t.y<w.terrain.height(t.x,t.z)||w.passage(t.x,t.y,t.z)||
       (v?.kind==='Kestrel'&&t.y<w.terrain.height(q.x,q.z)-5)
     if(underground&&floor>t.y+4)return
@@ -825,6 +826,8 @@ export class Game {
         if(w.solid(x,t.y+(q.y-t.y)*f+1.7,z))return
       }
     }
+    if(w.prospect.obstructs(q.x,q.y,q.z,v?2:.4,v?4:1.7)&&
+      !w.prospect.obstructs(t.x,t.y,t.z,v?2:.4,v?4:1.7))return
     if(w.p.modules?.length&&moduleBlocked(w.p.modules,q.x,q.y,q.z,v?2:.4,v?4:1.7))return
     if(v?.kind==='Anchor'&&!tunnel){
       if(!sweep(0,t,t.yaw,q.x,q.z,q.yaw,(x,z)=>w.water(x,z)-w.floor(x,z)>=.77))return
@@ -851,9 +854,10 @@ export class Game {
       // Sweep in short segments so a fast shot cannot tunnel through a ridge.
       const length=Math.min(b.remaining,b.velocity*.05),n=Math.ceil(length/2)
       for(let i=0;i<n;i++){
-        const r=length/n,previous=voidKey(b.x,b.y,b.z)
+        const r=length/n,previous=voidKey(b.x,b.y,b.z),from={x:b.x,y:b.y,z:b.z}
         b.x-=r*Math.cos(b.pitch)*Math.sin(b.yaw);b.z-=r*Math.cos(b.pitch)*Math.cos(b.yaw)
         b.y+=r*Math.sin(b.pitch);b.remaining-=r
+        if(intercept(this,w,b,from,b))return true
         if(hitGuard(this,b,2.55)){
           this.events.push({...b,type:'impact',tick:this.s.tick})
           return true
@@ -871,7 +875,7 @@ export class Game {
               w.terrain.height(b.x-5*Math.sin(b.yaw),b.z-5*Math.cos(b.yaw))>b.y+4))
           const y=wet?h:bore?b.y:w.floor(b.x,b.z)
           this.events.push({...b,y,ice:ice&&!bore,type:wet?'steam':'impact',tick:this.s.tick})
-          if(!wet&&!protectedArea)this.contacts.push(()=>{
+          if(!wet&&!protectedArea&&!w.prospect.solid(b.x,b.y,b.z))this.contacts.push(()=>{
             if(b.arc){
               const burns=w.p.burns??=[]
               if(burns.some(o=>o.until>this.s.tick&&Math.hypot(o.x-b.x,o.z-b.z)<3))return
@@ -895,6 +899,7 @@ export class Game {
       const start=b.y
       b.velocity=b.sub?23:Math.min(265,b.velocity+2.4)
       const drop=b.velocity*.05
+      if(intercept(this,w,b,b,{x:b.x,y:b.y-drop,z:b.z}))return true
       if(w.passage(b.x,start,b.z)){
         for(let d=0;d<=Math.ceil(drop);d++){
           b.y=start-Math.min(d,drop)
@@ -980,7 +985,10 @@ export class Game {
       this.events.push({type:'collapse',planet:w.p.id,id:this.s.nextId++,tick:this.s.tick,blocks})
     }
     for(const id of this.scars)if(!this.s.bombs.some(b=>b.salvo===id))this.scars.delete(id)
-    return finishCalls(this,craft)||collected||this.events.some(e=>e.tick===this.s.tick&&['hit','defeat'].includes(e.type))
+    const industry=this.industryDirty
+    if(industry)this.industryTick=this.s.tick
+    this.industryDirty=false
+    return finishCalls(this,craft)||industry||collected||this.events.some(e=>e.tick===this.s.tick&&['hit','defeat'].includes(e.type))
   }
   frame(id,sharedFleet){
     const p=this.s.players[id],here=q=>q.planet===p.planet
@@ -988,8 +996,8 @@ export class Game {
     const confirmed=hit&&this.s.tick-hit.hitTick<=5&&hit.planet===p.planet&&hit.id===(p.seat??p.id)&&
       hit.epoch===this.s.fleet[p.seat]?.epoch?hit:undefined
     return {tick:this.s.tick,applied:a.applied,confirmed,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:a.seq,
-      garage:garageList(this,id),
-      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?q:{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}),
+      garage:garageList(this,id),industry:industryFrame(this,p,a),
+      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,

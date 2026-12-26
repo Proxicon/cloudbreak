@@ -1,0 +1,199 @@
+import {MAX_STACK,addStock,craft,hitModule,transfer,recipes,missing,stockText} from '../src/industry.ts'
+import {buildAction,useModule} from './building.mjs'
+import {bounds,distance,online,shield,trace} from './bases.mjs'
+import {deckAt} from './stations.mjs'
+import {hangar,local} from './operations.mjs'
+import {validCommand} from './industry-save.mjs'
+
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+const large=kind=>['Alpha','Bravo','Delta','Meridian'].includes(kind)
+const commands=new Set(['placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore'])
+
+function aboard(w,v,p){
+  if(p.seat)return p.planet===v.planet&&p.seat===v.id
+  if(!large(v.kind)||p.jet||p.swim)return false
+  if(v.kind!=='Meridian')return Math.abs(deckAt(v,p,w)-(p.y-v.y))<=.85
+  if(!hangar(v,p))return false
+  const {x,z}=local(v,p),dy=p.y-v.y
+  return Math.abs(dy-20)<.85||x>70&&x<165&&z>185&&(Math.abs(dy-88)<.85||Math.abs(dy-116)<.85)
+}
+function reachable(w,p,q){
+  const from={x:p.x,y:p.y+1.5,z:p.z},to={x:q.x,y:q.y+1.4,z:q.z}
+  if(Math.hypot(from.x-to.x,from.y-to.y,from.z-to.z)>9)return false
+  for(let i=1;i<12;i++){
+    const t=i/12
+    if(w.solid(from.x+(to.x-from.x)*t,from.y+(to.y-from.y)*t,from.z+(to.z-from.z)*t))return false
+  }
+  const hit=trace(w.p,from,to)
+  return !hit||hit.part===q
+}
+function access(g,w,p){
+  const {stores,bases}=g.s.industry
+  const out=[]
+  let stationId,base,best=22
+  if(p.transit)return {stores:out}
+  for(const v of Object.values(g.s.fleet)){
+    if(v.planet!==p.planet||v.carrier||v.task||v.lock||v.inLock||v.kind==='Base'||p.seat&&v.id!==p.seat)continue
+    const on=aboard(w,v,p)
+    if(on&&large(v.kind))stationId='vehicle-'+v.id
+    if(!on&&(p.seat||large(v.kind)||!reachable(w,p,v)))continue
+    const id='vehicle-'+v.id,store=stores[id],shared=!v.owner||!!store?.shared
+    const canShare=v.owner===p.id
+    if(canShare||shared&&(!v.owner||g.active.has(v.owner)))out.push({id,name:v.kind+' locker',stock:store?.stock??{},canShare,shared})
+  }
+  if(!p.seat)for(const list of [w.p.modules,w.p.buildings])if(list)for(const part of list){
+    if(Math.abs(part.x-p.x)>35||Math.abs(part.z-p.z)>35)continue
+    const d=distance(bounds(part),p),b=bases[part.base]
+    if(!b)continue
+    if(d<best){best=d;base={...b,canShare:b.owner===p.id}}
+    if(!part.hp||!online(g,b)||part.k!==11&&part.k!==12||!reachable(w,p,part))continue
+    const mine=b.owner===p.id
+    if(part.k===11&&(mine||b.build||b.shared))stationId=part.uid
+    if(part.k===12&&(mine||b.shared))out.push({id:part.uid,name:'Crate '+part.uid.slice(5),
+      stock:stores[part.uid]?.stock??{},canShare:false,shared:b.shared})
+  }
+  return {stationId,station:!!stationId,base,stores:out}
+}
+
+function sound(g,planet,actor,action,at,item,amount){
+  const {x,y,z}=at
+  const events=g.industryEvents
+  events.push({id:g.s.nextId++,actor,action,x,y,z,planet,item,amount,tick:g.s.tick})
+  if(events.length>64)events.shift()
+}
+export function industryFrame(g,p,a){
+  const w=g.world(p.planet),origin=g.s.fleet[p.seat]??p
+  const {rev,history}=g.s.industry
+  const events=g.industryEvents.filter(e=>g.s.tick-e.tick<13&&e.planet===p.planet&&
+    (e.actor===p.id||Math.hypot(e.x-origin.x,e.y-origin.y,e.z-origin.z)<220))
+  if(a.reading&&(a.reading.planet!==p.planet||a.reading.epoch!==w.resourceEpoch))a.reading=undefined
+  const reading=a.reading
+  const cx=Math.round(origin.x/64)*64,cz=Math.round(origin.z/64)*64
+  const cache=a.resourceView
+  if(!cache||cache.x!==cx||cache.z!==cz||cache.planet!==p.planet||cache.epoch!==w.resourceEpoch){
+    const prospect=w.prospect.nearby({x:cx,y:origin.y,z:cz},g.s.tick/20)
+    a.resourceView={x:cx,z:cz,planet:p.planet,epoch:w.resourceEpoch,prospect}
+  }
+  return {...access(g,w,p),rev,stock:p.stock,receipt:a.receipt??history[p.id]?.at(-1),events,
+    scan:reading?.scan,guide:reading?.guide,scanTick:reading?.tick,
+    prospect:a.resourceView.prospect}
+}
+function scan(g,w,p,m,a){
+  const {tick}=g.s
+  check(tick>=(a.nextScan??0),'Scanner charging')
+  const v=g.s.fleet[p.seat]
+  const tier=p.stock.orbitalScanner&&aboard(w,g.s.fleet.meridian,p)?3:v&&p.stock.vehicleScanner?2:1
+  const origin=v??p
+  a.nextScan=tick+20
+  a.reading={tick,planet:p.planet,epoch:w.resourceEpoch,
+    scan:w.prospect.scan(origin,tier,tick/20,!!p.stock.deepScanner),
+    guide:w.prospect.guide(origin,tick/20)}
+}
+
+export function industryAction(g,w,p,m,a){
+  if(m.op==='useModule'){
+    check(m.planet===p.planet,'Planet changed')
+    check(g.s.tick>=(a.interactAt??0),'Controls cycling')
+    useModule(g,w,p,m)
+    a.interactAt=g.s.tick+3
+    return true
+  }
+  if(!commands.has(m.op)&&m.op!=='scanOre')return false
+  const state=g.s.industry
+  check(m.planet===p.planet,'Planet changed')
+  if(m.op==='scanOre'){scan(g,w,p,m,a);return true}
+  check(validCommand(m.cmd),'Missing command ID')
+  const history=state.history[p.id]??[]
+  const duplicate=history.find(r=>r.cmd===m.cmd)
+  if(duplicate){a.receipt=duplicate;a.replayed=m.seq;return true}
+  check(m.rev===state.rev,'Supplies or access changed · check and confirm again')
+  a.industryTimes=(a.industryTimes??[]).filter(t=>t>g.s.tick-20)
+  check(a.industryTimes.length<8,'Wait a moment')
+  const {base,stores,stationId}=access(g,w,p)
+  const store=stores.find(s=>s.id===m.container)
+  if(m.container!=null&&m.container!=='')check(store,'Storage out of range or locked')
+  const bags=[p.stock]
+  if(store)bags.push(store.stock)
+  let action,message,at=g.s.fleet[p.seat]??p
+  if(m.op==='shareBase'){
+    check(base?.canShare&&m.base===base.id&&typeof m.shared==='boolean'&&typeof m.build==='boolean','Only the nearby owner may grant access')
+    Object.assign(state.bases[base.id],{shared:m.shared,build:m.build})
+    message='Base access updated'
+  }else if(m.op==='shareStore'){
+    check(store?.canShare&&typeof m.shared==='boolean','Only the vehicle owner may share storage')
+    store.shared=m.shared
+    message='Locker access updated'
+  }else if(m.op==='transferStock'){
+    check(store&&typeof m.take==='boolean'&&typeof m.item==='string'&&
+      transfer(m.take?store.stock:p.stock,m.take?p.stock:store.stock,m.item,m.amount),'Check material and quantity')
+    action='transfer';message='Supplies moved'
+  }else if(m.op==='craft'){
+    check(typeof m.recipe==='string'&&Object.hasOwn(recipes,m.recipe),'Choose a recipe')
+    const recipe=recipes[m.recipe]
+    check(recipe.field||stationId&&stationId===m.stationId,'Station unavailable · move closer or board the ship')
+    check(craft(bags,m.recipe,!!stationId),'Need '+(stockText(missing(bags,recipe.cost))||'space in inventory'))
+    action=m.recipe.endsWith('Scanner')?'craft':'smelt'
+    message='Made '+stockText(recipe.out)
+  }else{
+    ;({action,message,at}=buildAction(g,w,p,m,bags))
+    w.graph=undefined;w.p.revision++
+  }
+  if(store&&m.op!=='shareBase'&&m.op!=='removeModule'&&m.op!=='undoModule')
+    state.stores[store.id]={stock:store.stock,shared:store.shared}
+  if(action)sound(g,p.planet,p.id,action,at)
+  a.receipt={cmd:m.cmd,message}
+  history.push(a.receipt)
+  if(history.length>32)history.shift()
+  state.history[p.id]=history
+  state.rev++
+  a.industryTimes.push(g.s.tick)
+  return true
+}
+
+export function cutResource(g,w,p,pose,a){
+  const now=g.s.tick/20,hit=w.prospect.target(pose,now)
+  if(hit){
+    if(trace(w.p,{x:pose.x,y:pose.y+pose.eye,z:pose.z},hit))return 'Clear the line of sight'
+    if(shield(g,w.p,hit,hit.r))return 'Base protected'
+    if(hit.health===1&&(p.stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Inventory full'
+    const result=w.prospect.strike(hit,now)
+    if(!result)return 'Target unavailable'
+    if(result.rows.length)w.append(result.rows)
+    const {amount,finished,item}=result
+    if(amount)check(addStock(p.stock,item,amount),'Invalid material yield')
+    const action=hit.kind==='ore'?finished?'fracture':'mine':finished?'fell':'chop'
+    sound(g,w.p.id,p.id,action,hit,item,amount)
+    w.saveProspect()
+    g.industryDirty=true
+    return 'cut'
+  }
+  const result=w.excavate(pose)
+  if(result==='cut'&&pose.strike){
+    const [x,y,z]=pose.strike
+    const yieldStone=g.s.tick>=(a.stoneAt??0)&&(p.stock.stone??0)<MAX_STACK
+    if(yieldStone){
+      addStock(p.stock,'stone',1)
+      a.stoneAt=g.s.tick+10
+      sound(g,w.p.id,p.id,'collect',{x,y,z},'stone',1)
+      g.industryDirty=true
+    }
+  }
+  return result
+}
+
+export function intercept(g,w,shot,from,to){
+  const hit=trace(w.p,from,to)
+  if(!hit)return false
+  const {at,part}=hit
+  Object.assign(shot,at)
+  g.events.push({...shot,type:'impact',tick:g.s.tick})
+  if(!online(g,g.s.industry.bases[part.base]))return true
+  const damaged=hitModule(part,shot.power)
+  sound(g,w.p.id,shot.shooter,part.hp?'hit':'breach',at)
+  if(damaged){
+    w.p.revision++
+    if(!part.hp){w.graph=undefined;g.s.industry.rev++}
+    g.industryDirty=true
+  }
+  return true
+}

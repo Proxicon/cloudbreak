@@ -1,3 +1,4 @@
+import {industrySchema} from './industry-save.mjs'
 import {groundSchema} from './ground-save.mjs'
 import {packCaves,unpackCaves} from './cave-runs.mjs'
 import { DatabaseSync } from 'node:sqlite'
@@ -32,7 +33,7 @@ function encode(world){
       if(latest.size<p.ramps.length)planets[id]={...planets[id],ramps:[...latest.values()]}
     }
   }
-  return JSON.stringify({...world,planets,schema:Math.max(world.schema,groundSchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))})
+  return JSON.stringify({...world,planets,schema:Math.max(world.schema,groundSchema(world),industrySchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))})
 }
 
 export function store(dir,initial){
@@ -57,7 +58,7 @@ export function store(dir,initial){
     const saved=db.prepare('SELECT * FROM world WHERE id=1').get()
     if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
     const state=JSON.parse(saved.data)
-    if(![1,2,3,4].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+    if(![1,2,3,4,5].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
     for(const p of Object.values(state.planets)){
       if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
       if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
@@ -66,6 +67,7 @@ export function store(dir,initial){
       if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)
     }
     if(groundSchema(state)>state.schema)throw Error('Unversioned ground fleet')
+    if(industrySchema(state)>state.schema)throw Error('Unversioned industry')
     return state
   }
   const write=db.prepare('UPDATE world SET data=?, checksum=? WHERE id=1')

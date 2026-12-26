@@ -1,3 +1,4 @@
+import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
@@ -38,8 +39,11 @@ export async function run(dir,port,origin,options={}){
   const db=store(dir),initial=db.read()
   // Preserve the complete pre-upgrade SQLite database including pilots.
   // Never serve a writable world until VACUUM and the rename have succeeded.
-  const backup=join(dir,initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
-  if(initial.schema<4&&!existsSync(backup)){
+  const copies=initial.schema<5?['before-industry.sqlite']:[]
+  if(initial.schema<4)copies.push(initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
+  for(const file of copies){
+    const backup=join(dir,file)
+    if(existsSync(backup))continue
     const temp=backup+'.'+token()+'.tmp'
     try{db.backup(temp);await rename(temp,backup)}
     catch(error){db.close();throw error}
@@ -64,9 +68,10 @@ export async function run(dir,port,origin,options={}){
     try{db.save(game.snapshot(),profile);saved=game.s.tick;saveMs=performance.now()-before}
     catch(e){stopped=true;console.error('Save failed. Stopping simulation.',e.code);throw e}
   }
-  // Combat starts and world checkpoints share the background writer. Bound
-  // the queue to one active write plus the newest requested world. Inventory,
-  // identity and seat changes still commit synchronously before publication.
+  // Hits can coincide on every simulation step. Flush them through the
+  // existing single writer, keeping one active checkpoint plus a request
+  // for the latest state. Manual inventory, identity and seat changes still
+  // commit synchronously. No socket may acknowledge uncommitted gains.
   let worker,writing,dirty=false,closing=false
   const sent=new Map()
   function periodic(){
@@ -78,7 +83,7 @@ export async function run(dir,port,origin,options={}){
         writing.resolve()
         writing=undefined
         if(m.tick>saved){saved=m.tick;saveMs=m.ms}
-        // The next two-second boundary coalesces rapid bursts.
+        if(!closing&&!stopped&&game.industryTick>saved)periodic()
       })
       worker.on('error',err=>{
         stopped=true
@@ -116,6 +121,17 @@ export async function run(dir,port,origin,options={}){
       }
     }
     worker.postMessage({...game.s,planets},transfer)
+  }
+  function publicationBarrier(){
+    const tick=game.industryTick
+    if(tick>saved)return committed(tick)
+  }
+  async function committed(tick){
+    while(saved<tick&&!closing&&!stopped){
+      if(!writing)periodic()
+      await writing.promise
+    }
+    if(saved<tick)throw Error('Checkpoint unavailable')
   }
   function drop(id){
     const ws=clients.get(id)
@@ -186,6 +202,8 @@ export async function run(dir,port,origin,options={}){
       db.approve(key,label(data.name));cookie(res,'device',key,31536000)
     }else if(data.op==='revoke'){
       db.revoke(data.id);invalidate(s=>digest(s.device)===data.id)
+    }else if(data.op==='claimBase'){
+      claimBase(game.s,data.base,data.id);save();broadcast()
     }else if(data.op==='recover'){
       game.recover(data.id);save()
     }else if(['create','reset'].includes(data.op)){
@@ -201,7 +219,7 @@ export async function run(dir,port,origin,options={}){
         invalidate(s=>s.id===data.id);save({id:data.id,pin})
       }
     }
-    return {devices:db.devices(),pilots:game.pilots(),recoverable:Object.values(game.s.fleet).filter(v=>v.carrier&&!v.owner).map(v=>v.id)}
+    return {devices:db.devices(),pilots:game.pilots(),bases:listBases(game.s),recoverable:Object.values(game.s.fleet).filter(v=>v.carrier&&!v.owner).map(v=>v.id)}
   }
   const http=createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
@@ -268,14 +286,23 @@ export async function run(dir,port,origin,options={}){
     // Ballistic paths do not turn in flight. Keep new shots at full rate,
     // then stagger corrections at 5 Hz. Impacts are still sent immediately.
     if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)
+    if(!reset&&ws.scanTick===f.industry.scanTick){
+      delete f.industry.scan
+      delete f.industry.guide
+    }
+    ws.scanTick=f.industry.scanTick
+    const resources=f.industry.prospect
+    if(!reset&&ws.resources===resources)delete f.industry.prospect
+    else ws.resources=resources
     ws.fleet(f,reset,publicFleet?.wire)
     if(reset||ws.rev!==p.revision){
-      const {flood,caves=[],ramps=[],streams,fluids,...full}=p
+      const {flood,caves=[],ramps=[],streams,fluids,prospect,...full}=p
       // Skip unrelated map and building work only if every revision since
       // this socket's last delivery was an append. Mixed changes stay atomic.
       const delta=!reset&&(ws.caves<caves.length||ws.grades<ramps.length)&&ws.edits===p.changes.length&&
         p.revision-ws.rev===land.appended-ws.appended
       const map=delta?{seed:p.seed,revision:p.revision}:full
+      if(!delta)map.buildings=p.buildings.filter(b=>b.hp)
       if(delta)f.caveOnly=true
       ws.appended=land.appended
       const gradeOffset=reset?0:ws.grades||0
@@ -345,11 +372,11 @@ export async function run(dir,port,origin,options={}){
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.record=s;ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
-      ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames))
+      ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames),undefined,publicationBarrier)
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
-      ws.on('error',()=>ws.terminate())
+      ws.on('error',()=>{if(clients.get(s.id)===ws)drop(s.id);else ws.terminate()})
       // Only the newest steering state is used on a fixed step. A stalled
       // connection can deliver seconds of old poses together. Never let
       // those spend the action allowance, or a sync loop rebuild maps per packet.
@@ -378,6 +405,7 @@ export async function run(dir,port,origin,options={}){
             return
           }
           if(game.action(s.id,msg)){
+            if(msg.op==='scanOre'||game.active.get(s.id)?.replayed===msg.seq){ws.publish(false,new Map());return}
             if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op))dirty=true
             else save()
             broadcast()
@@ -439,6 +467,9 @@ export async function run(dir,port,origin,options={}){
       return
     }
     if(draining){draining=0;frozen=false;next=performance.now()+50;report()}
+    // A WebSocket in CLOSING has stopped accepting controls. Do not
+    // leave its seats or forts exposed during the close handshake.
+    for(const [id,ws] of clients)if(ws.readyState!==1)drop(id)
     let n=0
     while(performance.now()>=next&&n++<5){
       const start=performance.now()
@@ -446,7 +477,10 @@ export async function run(dir,port,origin,options={}){
       for(const w of game.land.values()){
         if(!w.solver&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
       }
-      if(game.step())save() // commit automatic pickups before broadcasting them
+      if(game.step()){
+        if(game.industryTick===game.s.tick)periodic()
+        else save() // automatic pickups and seat changes
+      }
       next+=50
       // Skip obsolete poses when catching up, retaining the newest edits.
       if(n===5||performance.now()<next)broadcast()

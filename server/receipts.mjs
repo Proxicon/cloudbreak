@@ -31,7 +31,7 @@ export function receipts(){
 // Compression and socket writes can take longer than a tick. Keep one write
 // in flight per pilot. Build the next delta only when the previous one left
 // the queue, so skipped poses never consume terrain offsets or fluid credit.
-export function snapshotWriter(ws,encode,now=()=>performance.now()){
+export function snapshotWriter(ws,encode,now=()=>performance.now(),beforeSend){
   let writing=false,again=false,reset=false
   let started=0,compressed=true,nextPlain=0
   function sent(error){
@@ -53,10 +53,18 @@ export function snapshotWriter(ws,encode,now=()=>performance.now()){
       ?Buffer.byteLength(data):0
     compressed=!size||size>16384
     if(!compressed)nextPlain=at+1000*size/65536
-    started=at
     again=reset=false
     writing=true
-    ws.send(data,{compress:compressed},sent)
+    const send=()=>{
+      if(ws.readyState!==1)return
+      started=now()
+      ws.send(data,{compress:compressed},sent)
+    }
+    // Freeze this exact encoded frame. Newer requests can coalesce, but
+    // must not consume new deltas or show stock before SQLite confirms it.
+    const pending=beforeSend?.()
+    if(pending)pending.then(send,sent)
+    else send()
   }
   return publish
 }

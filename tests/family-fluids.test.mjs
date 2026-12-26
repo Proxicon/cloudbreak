@@ -247,7 +247,7 @@ test('the first family upgrade keeps the old database and persists graded therma
  const saved=store(dir)
  try{
   const next=saved.read()
-  assert.equal(next.schema,3)
+  assert.equal(next.schema,5)
   assert.equal(next.planets[4].fluids.lava[0][6],2)
   next.planets[4].fluids.lava[0][6]=Infinity
   assert.throws(()=>saved.save(next),/invalid planetary fluids/)
