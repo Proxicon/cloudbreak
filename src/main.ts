@@ -618,6 +618,7 @@ let walkPitch = 0.039;
     cameraInitialized = false;
     pressed.clear();
     element('mode-title').textContent = modeTitles[mode];
+    element('mode-block').classList.toggle('driving',wheeled())
     element('key-guide').innerHTML = modesHelp[mode];
     element('build-panel').hidden = next !== 'build';
     element('interaction').hidden = true;
@@ -1483,7 +1484,7 @@ let walkPitch = 0.039;
     } else if (mode === 'rover') {
       const b=roads.active()!
       element('mode-title').textContent=b.kind+' · '+Math.round(Math.abs(b.speed)*3.6)+' km/h'
-      element('travel-status').textContent=!b.grounded?'Airborne':b.slip>.65?'Wheel slip':b.wet>.8?'Wet ground':'Tab · G Ground fleet'
+      element('travel-status').textContent=!b.grounded?'Airborne':b.slip>.65?'Wheel slip':b.wet>.8?'Wet ground':'P Park · Y Rescue'
     } else if (mode === 'atv') {
       const [gx,gz]=fordRun.goal();
       dot(gx,gz,'#67ffda',2.5);
@@ -1567,7 +1568,9 @@ let walkPitch = 0.039;
   function inspect(name:string|null,view:number[]|null=null){
     if(name&&!['wheel','underside','chase','seat','ramp','deck'].includes(name))return false
     if(name&&name!=='deck'&&name!=='ramp'&&!roads.active())return false
-    if(view&&(view.length<6||!view.every(Number.isFinite)))return false
+    if(view&&(view.length<6||view.length>7||!view.every(Number.isFinite)||
+      Math.hypot(view[0]-view[3],view[1]-view[4],view[2]-view[5])<1e-6||
+      view.length===7&&(view[6]<=0||view[6]>=180)))return false
     if(previousLens===null)previousLens=camera.fov
     debugView=view
     inspection=name
@@ -1749,7 +1752,7 @@ let walkPitch = 0.039;
     }
     if(mode==='atv'&&(trip.away||trip.pickup)){
       element('mode-title').textContent='Expedition ATV • '+Math.round(Math.abs(speed)*3.6)+' km/h'
-      element('key-guide').textContent='WASD Drive   Space Brake   E Step off   C Call ship   P Park here   Y Rescue'
+      element('key-guide').textContent='WASD Drive   Space Brake   K View   E Exit   C Ship   P Park   Y Rescue'
     }
     const riding=mode==='atv'&&!inside?vehicles[vehicleSlot]?.root:undefined
     const water=waterAt(player.x,player.y,player.z)

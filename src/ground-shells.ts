@@ -96,6 +96,9 @@ function cabin(g:T.Group,bottom:Station,top:Station,near:boolean,curve:number){
  }
 }
 
+// Keep both dials within the narrower family lens. The back of the pod
+// is embedded in the dash on all three cabin shapes.
+const gaugeY=-.27,gaugeZ=.574
 function seats(g:T.Group,kind:RoadKind){
  for(let i=0;i<profiles[kind].seats;i++){
   const [x,y,z]=seatEye(kind,i)
@@ -105,13 +108,13 @@ function seats(g:T.Group,kind:RoadKind){
   for(const s of sides)line(g,nickel,[[x+s*.29,y-.76,z+.2],[x+s*.31,y-.62,z-.14],[x+s*.27,y-.3,z-.18]],.042)
   if(i===0){
    line(g,carbon,[[x,y-.395,z+.49],[x,y-.512,z+.82]],.047)
-   panel(g,nickel,.129,y-.365,z+.542,.499,.203,.129,.048)
-   panel(g,joint,.129,y-.365,z+.469,.438,.174,.039,.018)
+   panel(g,nickel,.129,y+gaugeY,z+gaugeZ+.106,.499,.203,.129,.048)
+   panel(g,joint,.129,y+gaugeY,z+gaugeZ+.033,.438,.174,.039,.018)
    for(const s of sides){
-    ring(g,Au,.129+s*.099,y-.365,z+.444,.07,.8)
+    ring(g,Au,.129+s*.099,y+gaugeY,z+gaugeZ+.008,.07,.8)
     for(let j=-4;j<=4;j++){
      const a=j*.52
-     strip(g,j===-4?red:ice,.129+s*.099+Math.sin(a)*.054,y-.365+Math.cos(a)*.054,z+.442,.007,.013,.005).rotation.z=-a
+     strip(g,j===-4?red:ice,.129+s*.099+Math.sin(a)*.054,y+gaugeY+Math.cos(a)*.054,z+gaugeZ+.006,.007,.013,.005).rotation.z=-a
     }
    }
   }
@@ -139,7 +142,7 @@ export function cockpit(root:T.Group,kind:RoadKind){
  root.add(steering)
  const needles=sides.map(s=>{
   const pivot=layer(root,s>0?'Speed':'Load')
-  pivot.position.set(.129+s*.099,y-.365,z+.436)
+  pivot.position.set(.129+s*.099,y+gaugeY,z+gaugeZ)
   strip(pivot,0xffb75a,0,.022,0,.006,.047,.004)
   return pivot
  })
@@ -177,7 +180,10 @@ export function tyre(kind:RoadKind,near:boolean){
    const o=part(g,c,new T.LatheGeometry(path,segments))
    o.rotation.z=pi/2
   }
-  tube(joint,[[.72,.45],[.86,.49],[.965,.67],[.95,.82],[.78,.916],[.53,.951],[-.53,.951],[-.78,.916],[-.95,.82],[-.965,.67],[-.86,.49],[-.72,.45],[.72,.45]],near?44:12)
+  // The driving mesh rolls on the tyre itself once the tread blocks
+  // disappear. Keep the outer diameter and the contact patch unchanged.
+  const crown=near?.951:1
+  tube(joint,[[.72,.45],[.86,.49],[.965,.67],[.95,.82],[.78,.916],[.53,crown],[-.53,crown],[-.78,.916],[-.95,.82],[-.965,.67],[-.86,.49],[-.72,.45],[.72,.45]],near?44:16)
   tube(nickel,[[.8,0],[.78,.32],[.88,.43],[.93,.51],[.82,.53],[-.82,.53],[-.84,.32],[-.84,0]],near?30:12)
   tube(Au,[[.94,.423],[.98,.442],[.984,.489],[.90,.494]])
   const bladeCount=kind==='Springbok'?5:kind==='Kudu'?7:9
@@ -269,7 +275,6 @@ function fender(g:T.Group,s:number,z:number,near:boolean){
  if(near)line(g,carbon,edge,.013,false,false)
 }
 
-
 // A long glazed four-door cabin, short bonnet and squared arch extensions.
 function kudu(g:T.Group,near:boolean){
  const n=near?32:14
@@ -350,7 +355,7 @@ function springbok(g:T.Group,near:boolean){
   line(g,Ti,[[s*.907,.921,-1.15],[s*.648,1.062,-1.853],[s*.659,1.031,-2.512]],.096)
   if(!near)continue
   line(g,carbon,[[s*.842,1.947,-1.082],[s*.066,1.268,-1.023],[-s*.778,1.003,-.986]],.052)
-  line(g,Au,[[s*.116,1.463,.907],[s*.137,1.316,1.68],[s*.189,1.338,2.384]],.02)
+  line(g,Au,[[s*.116,1.46,.907],[s*.119,1.456,.981],[s*.13,1.449,1.276],[s*.147,1.342,1.79],[s*.189,1.332,2.384]],.02,false,false)
   panel(g,carbon,s*1.121,1.251,-.932,.056,.221,.369,.028).rotation.x=-.163
   for(let j=0;j<4;j++)panel(g,nickel,s*1.16,1.247,-1.065+.078*j,.048,.199,.028,.011).rotation.x=-.163
   const pipe=part(g,joint,new T.CylinderGeometry(.086,.086,.097,16),s*.656,1.031,-2.539)
@@ -372,7 +377,6 @@ function springbok(g:T.Group,near:boolean){
   line(g,carbon,[[-.572,1.079,-2.469],[0,.86,-2.736],[.572,1.079,-2.469]],.074)
  }
 }
-
 
 // A forward observation pod over the first axle. Shingled equipment bays
 // over the other two axles give the rover its low, ridged back.
@@ -450,7 +454,7 @@ export function distant(kind:RoadKind){
    panel(g,buggy?carbon:frost,0,p.height-.14,(a+b-.316)/2,w*1.66,.144,b-a-.786,0)
   }
   for(const s of sides)for(const z of p.axles){
-   const o=part(g,joint,new T.CylinderGeometry(r,r,(p.halfWidth-p.track)*2,10),p.track*s,r,z)
+   const o=part(g,joint,new T.CylinderGeometry(r,r,(p.halfWidth-p.track)*2,12),p.track*s,r,z)
    o.rotation.z=pi/2
   }
   return finish(g)
@@ -484,4 +488,3 @@ export function linkage(spring:boolean){
   return finish(g)
  })
 }
-

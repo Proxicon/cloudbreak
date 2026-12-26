@@ -16,7 +16,8 @@ import {receiveWater} from './crew-water.js'
 const $=id=>document.getElementById(id)
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value}
 const logbook=$('logbook')
-const settings={weatherQuality:'medium',alwaysRun:true,quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:matchMedia('(prefers-reduced-motion: reduce)').matches,master:sound.previous}
+const lessMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
+const settings={weatherQuality:'medium',alwaysRun:true,quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:lessMotion,reducedMotion:lessMotion,master:sound.previous}
 try{Object.assign(settings,JSON.parse(localStorage.getItem('crew-settings')))}catch{}
 if(!['low','medium','high'].includes(settings.weatherQuality))settings.weatherQuality='medium'
 const mix=mountMixer($('master'))

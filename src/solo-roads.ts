@@ -137,10 +137,11 @@ export function soloRoads(options:Options){
         if(m)m.root.visible=false
         continue
       }
-      if(!m){m=createGroundModel(scene,v.kind);models.set(v.kind,m)}
+      const distance=Math.hypot(b.x-player.x,b.y-player.y,b.z-player.z)
+      if(!m){m=createGroundModel(scene,v.kind,distance);models.set(v.kind,m)}
       const o=m.root
       o.visible=true;o.position.set(b.x,b.y,b.z);o.rotation.y=b.yaw
-      poseGround(m,v.kind,b,player.distanceTo(o.position),dt,detail,Number(v.kind===data.rider&&!inside))
+      poseGround(m,v.kind,b,distance,dt,detail,Number(v.kind===data.rider&&!inside))
     }
     const b=active(),m=quad>=0?quads[quad]:data.rider?models.get(data.rider):null
     if(b&&m)wake.scatter(m,b.kind,b,world,trip.planet,dt,detail<.6)

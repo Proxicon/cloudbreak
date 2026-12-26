@@ -27,18 +27,19 @@ const short=!!process.env.MATRIX
    const data=await qa(()=>{
     const q=cloudbreakQA,s=q.state(),b=q.roads.active()
     const times=q.frames().sort((a,b)=>a-b)
-    return {backend:s.pacing.graphics,quality:s.quality,seed:s.seed,planet:q.trip.planet,hour:s.hour,
+    return {backendType:s.backend,backend:s.pacing.graphics,quality:s.quality,seed:s.seed,planet:q.trip.planet,hour:s.hour,
      eye:s.camera,lens:q.camera.fov,direction:q.camera.getWorldDirection(q.camera.position.clone()).toArray(),
      scale:s.pixelRatio,triangles:s.render.triangles,calls:s.render.drawCalls??s.render.calls,refresh:s.pacing.shadowRefreshes,
      memory:s.memory,frames:times.length,fps:Math.round(1000*times.length/times.reduce((a,b)=>a+b,0)),p95:times[Math.floor(.95*times.length)],
      kind:b?.kind,contacts:b?.contacts,travel:b?.travel,speed:b?.speed,position:s.at}
    })
+   assert.equal(data.backendType,({native:'WebGPUBackend',compat:'WebGLBackend',webgl:'WebGLRenderer'})[renderer],data.backend)
    assert.equal(data.quality,quality)
    assert(data.eye.every(Number.isFinite)&&data.direction.every(Number.isFinite))
    assert(data.frames>0)
    if(quality==='low')assert.equal(data.refresh,0)
    report.push({label,...data})
-   console.log(label,data.backend,data.frames,data.fps,data.p95)
+   console.log(label,data.backendType,data.backend,data.frames,data.fps,data.p95)
    await page.screenshot({path:prefix+label+'.jpg',quality:92,timeout:45000})
   }
   await qa(()=>{const q=cloudbreakQA;q.setTime(10.6);document.querySelector('#run-clock').checked=false})
@@ -85,16 +86,18 @@ const short=!!process.env.MATRIX
     await qa(()=>{
      const q=cloudbreakQA,b=q.roads.active()
      q.roads.move(b.x,b.y+18,b.z,b.yaw)
-     q.roads.view('underside')
+     if(!q.roads.view('underside'))throw Error('underside camera unavailable')
     })
     await capture(kind+'-underside')
     await page.waitForFunction(()=>cloudbreakQA.roads.active().grounded)
    }
    await qa(()=>cloudbreakQA.roads.view(null))
+   const refresh=await qa(()=>cloudbreakQA.state().pacing.shadowRefreshes)
    await page.keyboard.down('w')
    await capture(kind+'-driving',short?480:900)
    await page.keyboard.up('w')
    assert(Math.abs(report.at(-1).speed)>.2,'no motion in '+kind)
+   if(quality!=='low')assert(report.at(-1).refresh>refresh,'shadows unchanged while driving '+kind)
    await page.keyboard.down('Space')
    await page.waitForFunction(()=>Math.abs(cloudbreakQA.roads.active().speed)<.2)
    await page.keyboard.up('Space')
@@ -111,7 +114,8 @@ const short=!!process.env.MATRIX
      q.frameView(null);q.jumpTo(b.x+36,q.sample(b.x+36,b.z),b.z)
      q.frameView([b.x+24,b.y+12,b.z+32,b.x,b.y+1.2,b.z,48])
     })
-    await capture(kind+'-distant')
+    await page.waitForTimeout(240)
+    await capture(kind+'-distant',450)
     await qa(()=>cloudbreakQA.frameView(null))
    }
   }
@@ -119,4 +123,3 @@ const short=!!process.env.MATRIX
   fs.writeFileSync(prefix+'report.json',JSON.stringify(report,null,2))
  }catch(e){console.error(errors);throw e}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
-

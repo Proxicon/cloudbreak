@@ -1,6 +1,4 @@
 import {eyes,head} from './cutter'
-import {isRoad,profiles} from './driving'
-import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
 import {cutAim} from './cutter-sight'
 import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
@@ -8,6 +6,8 @@ import {weather} from './weather'
 import {exhaustColour} from './ignition.js'
 import {afloat} from './swell'
 import {motionClock,recordPose,samplePose} from './crew-motion.js'
+import {isRoad,profiles} from './driving'
+import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
 import {kestrelMount,volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
@@ -340,11 +340,16 @@ export async function createView(settings={},send,notify){
     if(me.transit)yaw=me.yaw
     const suit=crew?.kind==='Sol'||crew?.kind==='Nova'
     const look=pos.clone();look.y+=ship?7:suit?5.6:crew?range*.105:1.55
-    const direction=new T.Vector3(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch))
+    // Input keeps its free-look offset from the newest heading. Reapply it
+    // to the rendered pose so the screen turns with the wheels between packets.
+    const seat=road?moving.get(crew.id):null
+    const heading=seat?yaw+seat.yaw-crew.yaw:yaw
+    const tilt=inside&&seat?T.MathUtils.clamp(pitch+(seat.drive?.pitch??0)*(settings.reducedMotion?.4:.8),-1.5,1.5):pitch
+    const direction=new T.Vector3(-Math.sin(heading)*Math.cos(tilt),Math.sin(tilt),-Math.cos(heading)*Math.cos(tilt))
     camera.position.copy(look).addScaledVector(direction,-range)
     // Look over the vehicle along the same line as the server muzzles.
     // Sample contact distance separately so looking around remains smooth.
-    const up=new T.Vector3(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))
+    const up=new T.Vector3(Math.sin(heading)*Math.sin(tilt),Math.cos(tilt),Math.cos(heading)*Math.sin(tilt))
     // A range sample may be cached. A muzzle position must never survive
     // a frame or a change of seat, particularly while flying in the cabin.
     aimSeat=crew?.id
@@ -392,7 +397,6 @@ export async function createView(settings={},send,notify){
       if(road){
         // View limits and the horizon stay independent of suspension roll.
         // The attachment point still follows the selected chair in a turn.
-        const seat=moving.get(crew.id)
         seatRotation.set(-(seat.drive?.pitch??0),seat.yaw+Math.PI,-(seat.drive?.roll??0))
         camera.position.fromArray(seatEye(crew.kind,chair))
           .applyEuler(seatRotation).add(seat.pos)
@@ -429,7 +433,7 @@ export async function createView(settings={},send,notify){
     renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
     const {x:cx,y:cy,z:cz}=camera.position
     const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
-    sound.begin(state.planet,camera.position,Math.cos(yaw),-Math.sin(yaw),wet?1:0)
+    sound.begin(state.planet,camera.position,Math.cos(heading),-Math.sin(heading),wet?1:0)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
     cutters(state.cutters||[],me.seat||me.id,settings.flashes,low,moving)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
@@ -694,7 +698,7 @@ export async function createView(settings={},send,notify){
     }
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
-    window.crewField=()=>({scene,quality,camera})
+    window.crewField=()=>({scene,quality})
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   }

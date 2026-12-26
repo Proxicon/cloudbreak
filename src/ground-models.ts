@@ -95,16 +95,21 @@ export function poseGround(rig:Rig,kind:RoadKind,drive:DrivePose|null|undefined,
  const near=mode===0
  const pitch=drive?.pitch??0,roll=drive?.roll??0
  root.rotation.set(-pitch,root.rotation.y,-roll,'YXZ')
+ // Parked fleet members reuse the previous suspension matrices.
+ let changed=d.mode!==mode
  for(let i=0;i<wheels.length;i++){
-  const o=wheels[i]
-  o.position.y=p.radius+(drive?.travel[i]??0)
-  o.rotation.set(drive?.spin??0,o.position.z>0?drive?.steer??0:0,0,'YXZ')
+  const o=wheels[i],height=p.radius+(drive?.travel[i]??0)
+  const spin=drive?.spin??0,steer=o.position.z>0?drive?.steer??0:0
+  if(o.position.y===height&&o.rotation.x===spin&&o.rotation.y===steer)continue
+  changed=true
+  o.position.y=height
+  o.rotation.set(spin,steer,0,'YXZ')
  }
  if(mode===2){
   if(!d.far){d.far=distant(kind);root.add(d.far)}
  }else{
   const a=near?(d.close??=assemble(rig,kind,true)):(d.play??=assemble(rig,kind,false))
-  articulate(a,wheels,kind,near)
+  if(changed)articulate(a,wheels,kind,near)
   if(a.controls){
    const {steering,needles}=a.controls
    steering.rotation.z=2.74*(drive?.steer??0)
@@ -177,10 +182,9 @@ export function groundRift(parent:T.Object3D){
  }}
 }
 
-
 // One bounded pool per scene for all driven vehicles. Only actual contacts
 // shed particles. Landing, loose powder and the ford use the same wheel pose.
-type Surface={water:(x:number,z:number)=>number,grip:(x:number,y:number,z:number)=>number,heightAt:(x:number,z:number)=>number}
+type Surface={caves:{level:(x:number,y:number,z:number)=>number},heightAt:(x:number,z:number)=>number}
 export function tyreWake(scene:T.Scene){
  const life=.51,budget=72
  const mat=new T.MeshBasicMaterial({transparent:true,opacity:.51,depthWrite:false})
@@ -203,8 +207,8 @@ export function tyreWake(scene:T.Scene){
     const o=rig.wheels[j]
     p.copy(o.position);p.y-=profiles[kind].radius
     p.applyQuaternion(key.quaternion).add(key.position)
-    const water=world.water(p.x,p.z),wet=water>p.y+.046
-    const snow=planet===2&&world.grip(p.x,p.y,p.z)<1
+    const water=world.caves.level(p.x,p.y,p.z),wet=water>p.y+.046&&water<p.y+1.7
+    const snow=drive.powder
     if(!wet&&!snow&&(Math.abs(p.y-world.heightAt(p.x,p.z))>.44||planet!==1&&drive.slip<.2))continue
     const g=pool[head++%budget],s=Math.sign(o.position.x)
     g.p.copy(p);g.p.y=(wet?water:p.y)+.062;g.age=0
@@ -229,4 +233,3 @@ export function tyreWake(scene:T.Scene){
   }
  }
 }
-
