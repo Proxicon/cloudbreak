@@ -2,6 +2,8 @@
 
 Cloudbreak is a solo and family multiplayer exploration and engineering game. Drive a mobile fortress, fly between seven worlds, dive, reshape terrain and watch water fill the channels you cut. **Beacon Falls** is the current Gelatin edition. The game lives at the root of this repository. The title still says *Cloudbreak Ford*.
 
+Press **I** to survey, smelt and build. Follow the [first workshop guide](MINING.md) to mine a giant deposit, grow timber and share a fortified base.
+
 ## Play on a new PC
 
 Use a current desktop Edge or Chrome with hardware acceleration enabled, a keyboard and a mouse. Windows with Edge is the tested configuration. A WebGPU-capable GPU and driver give the full ocean effects. A WebGL 2 path is available on other hardware.

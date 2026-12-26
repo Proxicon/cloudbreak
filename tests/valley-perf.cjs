@@ -86,7 +86,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
    await measure('dig',7800,async()=>p.evaluate(()=>cloudbreakQA.damage(710,320,145,79)))
    const profiler=process.env.PROFILE_VALLEY&&await p.context().newCDPSession(p)
    if(profiler){await profiler.send('Profiler.enable');await profiler.send('Profiler.start')}
-   await measure('flood',9200,async()=>p.evaluate(()=>cloudbreakQA.ocean.action('KeyI','explore',0)))
+   await measure('flood',9200,async()=>p.evaluate(()=>cloudbreakQA.ocean.action('Backslash','explore',0)))
    if(profiler){
     const {profile}=await profiler.send('Profiler.stop')
     const top=profile.nodes.sort((a,b)=>b.hitCount-a.hitCount).slice(0,18)

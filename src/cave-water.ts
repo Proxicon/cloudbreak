@@ -15,7 +15,7 @@ const edge=(x:number,y:number,z:number,axis:number)=>[x,y,z,axis].join()
 function walls(parts:Module[]){
   const blocked=new Set<string>()
   for(const m of parts){
-    if(!m.hp||m.open||[3,7,8,9].includes(m.k))continue
+    if(!m.hp||m.open||[3,7,8,9,11,12].includes(m.k))continue
     const cap=m.k===0||m.k===2
     const [dx,dz]=dirs[m.r]
     const axis=cap?1:dx?0:2
@@ -508,5 +508,5 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
 }
 
 export function signature(parts:Module[]){
-  return parts.map(m=>[m.x,m.y,m.z,m.r,m.k,m.hp,+m.open].join()).join('|')
+  return parts.map(m=>[m.x,m.y,m.z,m.r,m.k,+!!m.hp,+m.open].join()).join('|')
 }

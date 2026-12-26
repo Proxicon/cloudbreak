@@ -1486,7 +1486,7 @@ export function expedition(
           .join('') +
         '</section>' +
         (menu==='space'?(resetting?'Securing backup…':resetPreview>0?
-          'Regenerate '+worlds[resetPreview]+'? Lose '+s.sea.worlds[resetPreview].ground.count+' edits, '+(s.sea.worlds[resetPreview].ground.modules?.length??0)+' modules, caves, pads and surveyed terrain. B Evacuate fleet and regenerate • Esc Cancel':
+          'Regenerate '+worlds[resetPreview]+'? Lose '+s.sea.worlds[resetPreview].ground.count+' edits, '+(s.sea.worlds[resetPreview].ground.modules?.length??0)+' modules, caves, pads and surveyed terrain. Empty any crates first. B Evacuate fleet and regenerate • Esc Cancel':
           'Arrows + Enter • R Regenerate selected planet • Esc Close') :menu === 'gallery'?'E to close':'Arrows + Enter or number keys • M close');
       if(panel.dataset.screen!==markup){panel.dataset.screen=markup;panel.innerHTML=markup;if(menu==='space')space.icons()}
     }

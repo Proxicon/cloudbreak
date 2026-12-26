@@ -32,7 +32,7 @@ export function roadField(g,planet){
     const floor=g.ground({x,y,z,planet},true,context,bed)
     const deck=floor>bed+.02
     const ice=!deck&&!room&&floor<=w.ice(x,z)
-    const water=room?.water??w.water(x,z)
+    const water=w.roomWater(x,y,z,room?.water??w.water(x,z))
     const pack=!deck&&w.local.lookup(x,z)
     const unstable=ice&&w.p.ice.floes.some(f=>(x-f[0])**2+(z-f[1])**2<f[2]**2)
     const lava=planet===4&&!deck&&floor<16&&w.local.rock.floor(x,z,y)<floor-.01&&
@@ -88,6 +88,8 @@ function driverFor(g,v,field,body){
     clear(x,y,z,yaw){
       const q={x,y,z,yaw,planet}
       if(aboard&&!hangar(ark,q))return false
+      if(w.prospect.obstructs(x,y,z,cfg.halfWidth,cfg.height)&&
+         !w.prospect.obstructs(body.x,body.y,body.z,cfg.halfWidth,cfg.height))return false
       if(w.p.modules?.length&&moduleBlocked(w.p.modules,x,y,z,cfg.halfWidth,cfg.height))return false
       for(const p of people){
         if(!sameHeight(q,p,cfg.height)||distance(q,p)>cfg.halfLength+1)continue

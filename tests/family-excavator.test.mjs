@@ -180,7 +180,7 @@ test('a tap between ticks cuts once in an already extensive Home on foot and in 
     const db=store(folder,{admin:'unused',world:game.s})
     const state=db.read()
     db.close()
-    assert.equal(state.schema,2)
+    assert.equal(state.schema,5)
     const loaded=new Game(state).world(0)
     assert.equal(loaded.cells.size,count)
     assert.deepEqual(loaded.p.caves[rows.length-1],rows.at(-1))

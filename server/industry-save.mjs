@@ -1,0 +1,53 @@
+import {validProspect} from '../src/prospect-save.ts'
+import {validStock,materials,maxHP} from '../src/industry.ts'
+import {members} from './bases.mjs'
+
+const validId=(s,prefix)=>typeof s==='string'&&new RegExp('^'+prefix+'-[1-9][0-9]{0,15}$').test(s)
+const object=o=>o&&typeof o==='object'&&!Array.isArray(o)
+const check=ok=>{if(!ok)throw Error('Invalid mining and construction checkpoint')}
+export const validCommand=cmd=>typeof cmd==='string'&&/^[a-zA-Z0-9_-]{8,64}$/.test(cmd)
+
+// Also called by the asynchronous checkpoint writer. IDs are global so a
+// planet transfer cannot accidentally expose a crate on a different planet.
+export function industrySchema(s){
+  if(s.industry===undefined){
+    check(s.schema<5&&!Object.values(s.players).some(p=>p.stock!==undefined)&&
+      !Object.values(s.planets).some(w=>w.prospect!==undefined||members(w).some(m=>m.base||m.uid||m.material)))
+    return 1
+  }
+  const i=s.industry
+  const pilot=id=>typeof id==='string'&&Object.hasOwn(s.players,id)
+  check(object(i)&&object(i.bases)&&object(i.stores)&&object(i.history)&&Number.isSafeInteger(i.rev)&&i.rev>=0)
+  for(const p of Object.values(s.players))check(validStock(p.stock))
+  for(const [id,b] of Object.entries(i.bases))check(validId(id,'base')&&b?.id===id&&
+    (b.owner===null||pilot(b.owner))&&typeof b.shared==='boolean'&&typeof b.build==='boolean'&&
+    Number.isInteger(b.planet)&&s.planets[b.planet]&&Number(id.slice(5))<s.nextId)
+  const seen=new Set(),crates=new Set(),assigned=new Set()
+  for(const w of Object.values(s.planets)){
+    check(validProspect(w.prospect)&&w.prospect.seed===w.seed)
+    // Old quick foundations were uncapped. Limit new placements in buildAction.
+    check(Array.isArray(w.buildings)&&
+      (w.modules===undefined||Array.isArray(w.modules)&&w.modules.length<=4096))
+    for(const m of members(w)){
+      check(validId(m.uid,'part')&&!seen.has(m.uid)&&Number(m.uid.slice(5))<s.nextId&&
+        i.bases[m.base]?.planet===w.id&&[m.x,m.y,m.z].every(x=>Number.isFinite(x)&&Math.abs(x)<=300000)&&
+        (m.owner==null||pilot(m.owner))&&Number.isInteger(m.hp)&&m.hp>=0&&m.hp<=maxHP(m.material)&&
+        (m.material===undefined||typeof m.material==='string'&&Object.hasOwn(materials,m.material)))
+      if(m.k!==undefined)check(Number.isInteger(m.k)&&m.k>=0&&m.k<=12&&Number.isInteger(m.r)&&m.r>=0&&m.r<4)
+      if(m.k===12)crates.add(m.uid)
+      seen.add(m.uid);assigned.add(m.base)
+    }
+  }
+  check(assigned.size===Object.keys(i.bases).length)
+  for(const [id,v] of Object.entries(i.stores))check((crates.has(id)||id.startsWith('vehicle-')&&Object.hasOwn(s.fleet,id.slice(8)))&&
+    validStock(v?.stock)&&typeof v.shared==='boolean')
+  for(const [id,history] of Object.entries(i.history)){
+    check(pilot(id)&&Array.isArray(history)&&history.length<=32)
+    const commands=new Set()
+    for(const r of history){
+      check(validCommand(r?.cmd)&&!commands.has(r.cmd)&&typeof r.message==='string'&&r.message.length<=128)
+      commands.add(r.cmd)
+    }
+  }
+  return 5
+}

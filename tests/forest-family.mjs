@@ -32,9 +32,12 @@ async function fixture(){
     game.world(world)
     // run() rebuilds terrain from this record before either pilot connects.
     game.s.planets[world].seed=site.seed
+    game.s.planets[world].prospect={seed:site.seed,ore:[],trees:[]}
   }
   const users=['Alder','Cedar'].map((name,i)=>{
     const pilot=game.create(name,i?'#ff7755':'#3388ee',i)
+    // This occupancy check buys one quick foundation. Harvests are covered separately.
+    if(!i)pilot.stock.stone=1
     // Facing north. The first pilot's dig lands 11 m ahead at the tree.
     Object.assign(pilot,{planet:world,x:site.x+3*i,z:site.z+11,y:0,yaw:0})
     return {id:pilot.id,name,device:token(),pin:String(randomInt(1000,10000))}
@@ -108,6 +111,7 @@ try{
     const placed=action==='Build'
     const owner=await inspect(a,placed),visitor=await inspect(b,placed)
     assert.equal(server.game.s.planets[world].buildings.length,Number(placed))
+    assert.equal(server.game.s.players[users[0].id].stock.stone,undefined)
     assert.equal(owner.y,first.y)
     assert.deepEqual(visitor.trees,owner.trees)
     if(!placed)assert.deepEqual(owner.trees,first.trees)

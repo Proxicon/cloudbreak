@@ -151,10 +151,19 @@ try{
   await a.keyboard.press('g')
   await received(b,m=>m?.changes.length===1,'dig on passenger screen')
   await b.bringToFront()
+  // This scenario isolates the old quick-build action. Mining has its own two-client rehearsal.
+  const builder=Object.values(server.game.s.players).find(p=>p.name==='Vesper')
+  // A permanent slab must not occupy the moving fortress deck.
+  const prior={x:builder.x,y:builder.y,z:builder.z,yaw:builder.yaw}
+  Object.assign(builder,{x:360,z:0,y:server.game.world(0).floor(360,0),yaw:0})
+  builder.stock.stone=1
+  await b.waitForFunction(()=>window.crewReport().industry.stock.stone===1)
   await b.keyboard.press('Tab')
   await b.locator('#options button').filter({hasText:'Build'}).click()
   await b.waitForFunction(()=>document.querySelector('#wheel').hidden)
   await received(a,m=>m?.buildings.length===1,'foundation on pilot screen')
+  assert.equal(builder.stock.stone,undefined)
+  Object.assign(builder,prior)
   await a.bringToFront()
   await a.keyboard.press('e')
   await a.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Pilot'))

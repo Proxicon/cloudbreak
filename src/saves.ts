@@ -4,8 +4,11 @@ import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
+import {validSupplies,maxHP,materials,type Supplies} from './industry'
+import {validProspect} from './prospect-save'
 export type Playground = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+  industry?: Supplies;
   garage?: GarageSave;
   expedition?: import('./expedition').State;
   savedAt: number;
@@ -33,7 +36,8 @@ export function valid(s: unknown): s is Playground {
     v.length === 3 &&
     v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < (a.version>=6 || a.version===2 ? 300000 : 10000));
   if (
-    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7 && a.version !== 8 && a.version !== 9) ||
+    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7 && a.version !== 8 && a.version !== 9 && a.version !== 10) ||
+    (a.version===10&&!validSupplies(a.industry)) ||
     !Number.isInteger(a.seed) ||
     (a.weatherTime!==undefined&&(!Number.isFinite(a.weatherTime)||a.weatherTime<0||a.weatherTime>1e10)) ||
     !Number.isFinite(a.hour) ||
@@ -133,6 +137,22 @@ export function valid(s: unknown): s is Playground {
            !Array.isArray(v.visited)||!v.visited.every(n=>idx(n,0,255))||!v.damage||typeof v.damage!=='object'||
            !valid({...a,version:2,world:v.ground,seed:v.ground.seed}))return rejectField('away terrain')
       }
+      if(a.version===10){
+        const crates=new Set<string>()
+        const places: [number,unknown][]=[[0,a.world],[place,e.visit],...Object.entries(m.worlds).map(([id,v]):[number,unknown]=>[+id,v.ground])]
+        for(const [id,g] of places){
+          const parts=(g as {modules?:import('./modules').Module[]}|null)?.modules
+          if(parts==null)continue
+          if(!Array.isArray(parts))return rejectField('stored buildings')
+          for(const part of parts)if(part?.k===12){
+            const key='crate-'+id+'-'+part.uid
+            if(crates.has(key))return rejectField('duplicate storage crate')
+            crates.add(key)
+          }
+        }
+        for(const id of Object.keys(a.industry!.stores))
+          if(id.startsWith('crate-')&&!crates.has(id))return rejectField('missing storage crate')
+      }
       if(a.version>=6){
         const sky=e.sky
         if(sky.piloting&&(m.pilot>=0||e.carrier.rider>=0)||sky.dispatch&&!e.summon||
@@ -141,7 +161,7 @@ export function valid(s: unknown): s is Playground {
         for(const k of locations)if(k&&k>0&&k!==place&&!m.worlds[k])return rejectField('carrier planet')
       }
       for(const k of [...m.craft.map(v=>v.place),...m.atvs.filter((_,i)=>i!==e.carrier.slot)])if(k>0&&k!==place&&!m.worlds[k])return rejectField('vehicle planet')
-      if(a.version===9&&!validGarage(a.garage,e,place,a.vehicles))return rejectField('ground fleet')
+      if((a.version===9||a.version===10&&a.garage!==undefined)&&!validGarage(a.garage,e,place,a.vehicles))return rejectField('ground fleet')
     }
     const r = e.rail;
     const onTrack = (x: number, z: number) =>
@@ -183,6 +203,7 @@ export function valid(s: unknown): s is Playground {
   const world = a.world as {
       seed: number;
       count: number;
+      prospect?:import("./prospect-save").ProspectState;
       modules?:import("./habitat").Module[];
       ice?:import('./pack').IceState;
       gradeVersion?:number;ramps?:import("./cutter").Grade[];
@@ -212,7 +233,11 @@ export function valid(s: unknown): s is Playground {
     (world.ice!==undefined&&(!world.ice||world.ice.version!==1||
       [world.ice.cuts,world.ice.floes,world.ice.waves].some((list,i)=>!Array.isArray(list)||list.length>100000||
         list.some(a=>!Array.isArray(a)||a.length!==(i===1?5:3)||!a.every(n=>Number.isFinite(n)&&Math.abs(n)<1e8)||a[2]<=0||a[2]>2048))))||
-    (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||![m.x,m.y,m.z,m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>10||m.r<0||m.r>3||typeof m.open!=='boolean'||![0,100].includes(m.hp))))||
+    (world.prospect!==undefined&&(!validProspect(world.prospect)||world.prospect.seed!==world.seed))||
+    (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||![m.x,m.y,m.z,m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>12||m.r<0||m.r>3||typeof m.open!=='boolean'||
+      m.material!==undefined&&(typeof m.material!=='string'||!Object.hasOwn(materials,m.material))||
+      (m.k>=11||m.uid!==undefined)&&(!m.uid||typeof m.uid!=='string'||!/^[0-9a-f-]{36}$/.test(m.uid))||
+      m.hp<0||m.hp>maxHP(m.material))))||
     (world.gradeVersion!==undefined&&world.gradeVersion!==1)||(world.ramps!==undefined&&!validGrades(world.ramps))||
     (world.caves!==undefined&&(!Array.isArray(world.caves)||world.caves.length>soloCellLimit||world.caves.some(c=>!Array.isArray(c)||c.length!==4||!c.slice(0,3).every(n=>Number.isInteger(n)&&Math.abs(n)<80000)||!Number.isFinite(c[3]))))||
     world.seed !== a.seed ||
@@ -332,6 +357,7 @@ export async function createSaves(status: (text: string) => void,practice=false)
   }
   return {
     async beforeWater(value:Playground){
+      if(value.version<10)await writeOnce('before-mining',value)
       if(value.version<9)await writeOnce('before-ground-fleet',value)
       if(value.version<=7&&!(value.world as {fluids?:unknown}).fluids)await writeOnce('before-planet-fluids',value)
       if(!(value.world as {waterVersion?:number}).waterVersion)await writeOnce('frontier-before-water',value)

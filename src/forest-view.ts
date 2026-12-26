@@ -57,7 +57,7 @@ function treeMaterial(modern:boolean, map:T.DataTexture, glow:number){
 // boundaries. Capacity grows geometrically. Cold batches age out after travel.
 export function treeBatches(scene:T.Scene,modern:boolean){
   const batches=new Map<string,Batch>()
-  const matrix=new T.Matrix4()
+  const matrix=new T.Matrix4(),fall=new T.Matrix4(),axis=new T.Vector3()
   let ivy:T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>|undefined
   // Fit the climber to the bark at the base of the actual close model.
   function climber(tree:ForestTree, geometry:T.BufferGeometry){
@@ -143,7 +143,7 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     scene.add(mesh)
     return {mesh,fade,last:frame}
   }
-  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number){
+  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number,tilt=0,angle=0){
     const form=tree.species+'/'+variant+'/'
     let id=form+level,b=batches.get(id)
     // A sudden arrival can expose dozens of cold forms in one frame.
@@ -171,10 +171,17 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     const mesh=b.mesh,n=mesh.count++,h=tree.height
     const c=h*Math.cos(tree.yaw),s=h*Math.sin(tree.yaw)
     matrix.set(c,0,s,tree.x, 0,h,0,tree.y, -s,0,c,tree.z, 0,0,0,1)
+    if(tilt){
+      // Rotate the complete crown and trunk about the cut hinge in world
+      // space. Leave the base ring at the stump, including on a hillside.
+      const a=Math.sin(angle),b=Math.cos(angle),u=Math.sin(tilt)*.72
+      matrix.setPosition(0,0,0).premultiply(fall.makeRotationAxis(axis.set(b,0,-a),tilt))
+      matrix.setPosition(tree.x-u*a,tree.y+.72*(1-Math.cos(tilt)),tree.z-u*b)
+    }
     mesh.setMatrixAt(n,matrix)
     mesh.setColorAt(n,tint)
     b.fade.setX(n,fade)
-    if(level===0&&tree.seed%4===0&&tree.habitat==='woodland')climber(tree,mesh.geometry)
+    if(!tilt&&level===0&&tree.seed%4===0&&tree.habitat==='woodland')climber(tree,mesh.geometry)
     return level
   }
   function end(){

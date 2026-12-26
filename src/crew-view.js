@@ -159,6 +159,15 @@ export async function createView(settings={},send,notify){
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
   const clock=motionClock(),treads=tyreWake(scene)
   const seatRotation=new T.Euler(0,0,0,'YXZ')
+  world.baseworks.setClearance(m=>{
+    if(world.protectedSite(m.x,m.z))return false
+    if(state?.fleet?.some(v=>isRoad(v.kind)&&!v.carrier&&Math.abs(v.y-m.y)<6&&
+      Math.hypot(v.x-m.x+.3*(v.vx||0),v.z-m.z+.3*(v.vz||0))<(m.k>=11?3.5:7.5)))return false
+    const h=world.caves.floor(m.x,m.z,m.y+.5)
+    if(h>m.y+.8)return false
+    if(m.k>=11&&world.caves.solid(m.x,m.y+1,m.z))return false
+    return Math.abs(h-m.y)<=2||world.baseworks.save().some(q=>q.hp&&q.x===m.x&&q.z===m.z&&Math.abs(q.y-m.y)<=6)
+  })
   let state,me,map,hydro,previous=performance.now(),yaw=0,pitch=.24,elapsed=0,frames=0
   // Time spent in a background tab is not a GPU stall. Start a fresh
   // sampling window on return and leave the server clock alone.
@@ -313,6 +322,8 @@ export async function createView(settings={},send,notify){
       }
     }
     driver.observe(f,player,f.fleet.find(v=>v.id===player.seat))
+    if(f.industry?.prospect)world.prospect.sync(f.industry.prospect)
+    world.industryTime(f.tick/20)
     state=f;me=player
     const present=new Set()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
@@ -761,7 +772,7 @@ export async function createView(settings={},send,notify){
       return null
     }
     window.crewField=()=>({scene,quality})
-    window.crewReport=(x,z)=>({stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+    window.crewReport=(x,z)=>({industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   }
   if(renderer.isWebGLRenderer){

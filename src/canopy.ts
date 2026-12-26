@@ -16,11 +16,12 @@ type Tile = {cx:number, cz:number, trees:Instance[], bounds:T.Sphere}
 type Scar = {x:number,z:number,t:number}
 type Cover = {x:number,y:number,z:number,r:number}
 type Reservation = {x:number,z:number,r:number}
+type Harvest = {growth:(t:ForestTree)=>number,draw:(t:ForestTree)=>{scale:number,tilt:number,angle:number}|undefined}
 type Blocked = (x:number,z:number,r:number)=>boolean
 
 // One grid for every view. A tile owns only stable planting records. Draw
 // batches can change every frame without disturbing gameplay or neighbours.
-export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
+export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harvest?:Harvest){
   const tiles=new Map<string,Tile>()
   // Repeated landing probes and a parked fortress may be outside the camera grid.
   const probes=new Map<string,Tile>()
@@ -48,9 +49,12 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
     homeX=homeZ=Infinity
     world=-1
   }
-  function exclude(x:number,z:number,r:number){
+  function reserved(x:number,z:number,r:number){
     for(const q of reservations)if((q.x-x)**2+(q.z-z)**2<(q.r+r)**2)return true
-    return blocked?.(x,z,r)??false
+    return false
+  }
+  function exclude(x:number,z:number,r:number){
+    return reserved(x,z,r)||(blocked?.(x,z,r)??false)
   }
   function reserve(list:Reservation[]){
     if(reservations.length===list.length&&list.every((p,i)=>{
@@ -138,13 +142,13 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
     stats.queued=queue.length
   }
   // Queries do not depend on what is visible, loaded or in the shadow pass.
-  function nearby(x:number,z:number,r:number,data:TerrainData,cleared:ReadonlySet<string>,visit:(t:ForestTree)=>boolean){
+  function nearby(x:number,z:number,r:number,data:TerrainData,cleared:ReadonlySet<string>,visit:(t:ForestTree)=>boolean,includeFelled=false){
     for(let i=Math.floor((x-r)/128);i<=Math.floor((x+r)/128);i++)
       for(let j=Math.floor((z-r)/128);j<=Math.floor((z+r)/128);j++){
         const tile=probe(data,cleared,i,j)
         for(const instance of tile.trees){
           const t=instance.tree
-          if(!cleared.has(t.cell)&&(x-t.x)**2+(z-t.z)**2<=r*r&&visit(t))return true
+          if(!cleared.has(t.cell)&&(x-t.x)**2+(z-t.z)**2<=r*r&&(includeFelled||!harvest||harvest.growth(t)>0)&&visit(t))return true
         }
       }
     return false
@@ -155,7 +159,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
       const dx=t.x-p.x,dz=t.z-p.z,u=dx*c-dz*s,v=dx*s+dz*c
       if(u>=-51.24&&u<=45.36&&v>=-37&&v<=57)cleared.add(t.cell)
       return false
-    })
+    },true)
   }
   // Each fire overlaps at most four 32 m squares. Avoid testing every
   // distant tree against all the player's active burns every frame.
@@ -205,7 +209,8 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
         const d2=flat+(t.y+t.height*.5-eye.y)**2
         const far=range*(t.landmark?1:.92)
         if(d2>far*far||cleared.size&&cleared.has(t.cell))continue
-        const live=recovery(t)
+        const state=harvest?.draw(t)
+        const live=recovery(t)*(state?.scale??1)
         if(live<=0)continue
         if(rain&&flat<32**2)branches.push({x:t.x,y:t.y+t.height*live*.88,z:t.z,r:t.crown*live})
         const h=t.height*live
@@ -237,14 +242,14 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
         pose.landmark=t.landmark;pose.seed=t.seed;pose.key=t.key
         pose.cell=t.cell;pose.crown=t.crown;pose.scale=t.scale;pose.trunk=t.trunk
         if(t.landmark)stats.landmarks++
-        const useCard=card>0&&cards.add(pose,variant,card*horizon,inst.tint)
+        const useCard=!state?.tilt&&card>0&&cards.add(pose,variant,card*horizon,inst.tint)
         if(useCard){
           stats.distant++
           if(card===1)continue
         }
         const level=coverage>(inst.level===0?.26:.31)?0:coverage>(inst.level===2?.092:.077)?1:2
         inst.level=level
-        const drawn=models.add(pose,variant,level,inst.tint,useCard?card:1-horizon)
+        const drawn=models.add(pose,variant,level,inst.tint,useCard?card:1-horizon,state?.tilt,state?.angle)
         if(drawn===0)stats.close++
         else if(drawn===1)stats.play++
         else stats.coarse++
@@ -258,7 +263,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
     probes.clear()
     dirty=true
   }
-  return {step,draw,reset,invalidate,invalidateTerrain,invalidateStructures,crush,reserve,nearby,recovery,
+  return {step,draw,reset,exclude,reserved,invalidate,invalidateTerrain,invalidateStructures,crush,reserve,nearby,recovery,
     scorch,
     dispose(){reset();models.dispose();cards.dispose();delete scene.userData.forestStats}}
 }

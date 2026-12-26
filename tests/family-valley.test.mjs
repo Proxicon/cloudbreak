@@ -119,11 +119,16 @@ test('dam controls stay local, lock carries both boat passengers, submarine ligh
   assert.equal(copy.s.fleet[sub.id].lamps,false)
 })
 test('module slots, repairs, shared doors and owner-only removal and undo',()=>{
-  const {g,p,b,act}=scenario()
-  Object.assign(p,{x:243,y:24,z:0});Object.assign(b,{x:249,y:24,z:1})
+  const {g,p,b,act:send}=scenario()
+  let counter=0
+  const act=(op,data={},who=p)=>send(op,{planet:0,cmd:'construct-'+counter++,rev:g.frame(who.id).industry.rev,...data},who)
+  g.world(0).terrain.height=()=>24
+  Object.assign(p,{x:243,y:24,z:0,stock:{stone:2,iron:1}});Object.assign(b,{x:249,y:24,z:1})
   const part={x:252,y:24,z:0,k:4,r:1}
   act('placeModule',part)
   const list=g.s.planets[0].modules
+  assert.throws(()=>act('useModule',{},b),/locked/)
+  act('shareBase',{base:list[0].base,shared:false,build:true})
   act('useModule',{},b)
   assert.equal(list[0].open,true)
   assert.throws(()=>act('removeModule',part,b),/your own/)
