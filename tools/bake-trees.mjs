@@ -7,7 +7,7 @@ import {resolve,dirname} from 'node:path'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {deflateRawSync} from 'node:zlib'
-import {Vector3 as V,Color} from 'three'
+import {Vector3 as V,Color,Triangle} from 'three'
 
 const revision='de7c93380248a9ffa7a431aa10d6804c95d64558'
 const root=resolve(process.argv[2])
@@ -128,6 +128,71 @@ function simplify(mesh,v,budget){
   return {points,index}
 }
 
+// A reduced branch can end short of its leaf spray. Start at the biggest
+// unsupported gap, then let nearby leaves fork from the new twig. Measure
+// against the bark surface, not just the remaining, widely spaced vertices.
+function connectTips(g){
+  const faces=[],tips=[]
+  for(let i=0;i<g.index.length;i+=3){
+    const a=g.points[g.index[i]],b=g.points[g.index[i+1]],c=g.points[g.index[i+2]]
+    const tri=new Triangle(a.p,b.p,c.p)
+    // Tiny slivers left after an edge collapse often disappear against
+    // the sky. The support must itself be thick enough to read as wood.
+    const longest=Math.max(a.p.distanceTo(b.p),b.p.distanceTo(c.p),c.p.distanceTo(a.p))
+    if(2*tri.getArea()>.00045*longest)faces.push({tri,a,b,c,...box([a,b,c])})
+  }
+  const q=new V(),weights=new V()
+  for(let i=0;i<g.cards.length;i+=4){
+    const [a,b,c,d]=g.cards.slice(i,i+4)
+    // The stem enters the opaque portion of the leaf just above its base.
+    const p=a.p.clone().lerp(b.p,.5).lerp(q.copy(c.p).lerp(d.p,.5),.16)
+    const tip={p,wind:.84*a.wind+.16*c.wind,dist:Infinity}
+    for(const {tri,min,max,a,b,c} of faces){
+      const r=tip.dist
+      if(min.x>p.x+r||max.x<p.x-r||min.y>p.y+r||max.y<p.y-r||min.z>p.z+r||max.z<p.z-r)continue
+      tri.closestPointToPoint(p,q)
+      const dist=q.distanceTo(p)
+      if(dist>=tip.dist)continue
+      tip.dist=dist
+      if(dist<.025)break
+      tri.getBarycoord(q,weights)
+      tip.base=q.clone();tip.color=a.c
+      tip.start=weights.x*a.wind+weights.y*b.wind+weights.z*c.wind
+    }
+    if(tip.base&&tip.dist>=.025)tips.push(tip)
+  }
+  let count=0
+  while(count<120){
+    let end
+    for(const tip of tips)if(tip.dist>=.025&&(!end||tip.dist>end.dist))end=tip
+    if(!end)break
+    const {p,base,dist,start,wind,color}=end
+    const axis=p.clone().sub(base).normalize()
+    const x=new V(Math.abs(axis.y)>.95?1:0,1,0).cross(axis).normalize()
+    const y=new V().crossVectors(axis,x)
+    const first=g.points.length
+    for(let j=0;j<6;j++){
+      const angle=j*2*Math.PI/3
+      const n=x.clone().multiplyScalar(Math.cos(angle)).addScaledVector(y,Math.sin(angle))
+      const pos=j<3?base.clone().addScaledVector(axis,-.0015):p.clone()
+      pos.addScaledVector(n,j<3?Math.min(.0037,.002+.014*dist):.0013)
+      g.points.push({p:pos,n,c:color,u:.3+.1*(j%3),v:j<3?.3:.8,wind:j<3?start:wind,leaf:false})
+    }
+    for(let j=0;j<3;j++){
+      const a=first+j,b=first+(j+1)%3
+      g.index.push(a,b,a+3,b,b+3,a+3)
+    }
+    count++
+    for(const tip of tips){
+      if(tip.dist<.025)continue
+      const t=clamp(q.copy(tip.p).sub(base).dot(axis)/dist)
+      const gap=q.copy(base).lerp(p,t).distanceTo(tip.p)
+      if(gap>=tip.dist)continue
+      tip.dist=gap;tip.base=q.clone();tip.start=start+(wind-start)*t;tip.color=color
+    }
+  }
+  return count
+}
 
 // The representative colour is mask-weighted so thin needles are not
 // washed out by the texture padding.
@@ -239,6 +304,10 @@ function levelMesh(model,key,h,form,level){
       g.index.push(i,i+1,i+3,i,i+3,i+2)
     }
   }else groups(g,f,level===1?122:14,palette(leaf))
+  if(level===0&&g.cards&&!palms.has(key)&&key!=='fanTree'&&key!=='willow'){
+    g.barkCount=g.points.length
+    g.twigs=connectTips(g)
+  }
   accents(g,key,f,level)
   return g
 }
@@ -319,20 +388,25 @@ function bake(key,form){
   const fronds=palms.has(key)||key==='fanTree'?createMeshLOD(t,.000025):undefined
   const meshes=[0,1,2].map(level=>levelMesh(level&&fronds?fronds:model,key,h,form,level))
   if(fronds)fronds.dispose()
-  const {min,max}=box(meshes[0].points.concat(meshes[0].cards??[]))
+  // A connecting stem cannot resize the crown or either lower level.
+  const near=meshes[0]
+  const natural=near.points.slice()
+  if(near.twigs)natural.splice(near.barkCount,6*near.twigs)
+  const {min,max}=box(natural.concat(near.cards??[]))
   const top=max.y
   min.y=0
   for(const g of meshes)for(const pt of g.points.concat(g.cards??[]))pt.p.clamp(min,max).divideScalar(top)
   const packed=meshes.map(g=>pack(g,tile))
   const counts=meshes.map(g=>g.index.length/3+(g.cards?.length??0)/2)
-  const meta={key,form,species,id:preset.id,seed:t.recipe.seed,input,metres:h*top,factor,counts,sha256:sum(packed.join(''))}
+  const meta={key,form,species,id:preset.id,seed:t.recipe.seed,input,metres:h*top,factor,counts,twigs:meshes[0].twigs??0,sha256:sum(packed.join(''))}
   console.log(key,form,t.stats.triangles,'>',counts.join('/'),Math.round(packed.join('').length/1024)+'KiB')
   model.dispose();t.dispose()
   return {packed,meta}
 }
-const pilot=process.argv.includes('--pilot')
+const tips=process.argv.includes('--tips')
+const pilot=tips||process.argv.includes('--pilot')
 const catalogue={},notes=[]
-for(const key of pilot?keys.slice(0,5):keys){
+for(const key of tips?['pohutukawa','beech']:pilot?keys.slice(0,5):keys){
   catalogue[key]=[]
   for(let form=0;form<2;form++){
     const {packed,meta}=bake(key,form)

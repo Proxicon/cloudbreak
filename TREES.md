@@ -21,7 +21,13 @@ node tools/verify-trees.mjs (Join-Path $author 'trees.json')
 node tools/bake-impostors.mjs
 ```
 
-The [converter](tools/bake-trees.mjs) checks the source revision and reads named recipes through TreeGen's Three.js API. Its first five recipes exercise a broadleaf, a conifer, a palm, a Lumina crown and a buttressed trunk. The pilot writes `pilot-trees.js` and `pilot.json` beside the checkout. The full command generates the game bank and a local `trees.json` with names, IDs, seeds, edits, original size, triangle counts and checksums. Compare per-form SHA-256 values between two runs with the same toolchain. Retain the JSON and raw exports locally. Regenerate the impostors whenever the near geometry or materials change.
+The [converter](tools/bake-trees.mjs) checks the source revision and reads named recipes through TreeGen's Three.js API. Its first five recipes exercise a broadleaf, a conifer, a palm, a Lumina crown and a buttressed trunk. The pilot writes `pilot-trees.js` and `pilot.json` beside the checkout. Use `--tips` in place of `--pilot` to preview the two crown attachment test species in those same files. The full command generates the game bank and a local `trees.json` with names, IDs, seeds, edits, original size, twig and triangle counts and checksums. Compare per-form SHA-256 values between two runs with the same toolchain. Retain the JSON and raw exports locally. Regenerate the impostors whenever the near geometry or materials change.
+
+## Check the ends of branches
+
+After reducing the wood, the converter fills the widest remaining gaps between bark and leaf bases with up to 120 tapered twigs per near tree. Each uses six triangles, inherits bark colour and follows the motion of its endpoints. Palms, the traveller’s tree and weeping willow keep their fronds or hanging sprays. No leaf moves to meet the new wood.
+
+Inspect flowering pōhutukawa against the sky and the outer tips of European beech. The verifier samples a point 16% of the way up each textured card and checks its distance to the closest bark triangle. On the four fixed test forms, 624 of 16,909 samples originally exceeded 4% of the tree height. The corrected meshes have none above that threshold. This geometric check complements a visual review in wind, since very thin stems can still disappear at reduced resolution.
 
 ## Review a source model
 
