@@ -4,6 +4,19 @@ import {axleForce,createDrive,drivePose,drivingGravity,closingImpulse,profiles,s
   stepDrives,stopCorrection,trackStep,validDrive} from '../src/driving.ts'
 import {findGarageSite,garageKinds,validGarageSite} from '../src/garage.ts'
 import {circuits} from '../src/globe.ts'
+import {routeTiming} from './route-timing.mjs'
+
+test('frame timing counts unique completions, keeps precision and reports unsupported GPU timings',()=>{
+  const timing=routeTiming()
+  for(const ms of [10,12,16.7,33])timing.frame(ms,1)
+  const r=timing.report()
+  assert.equal(r.late,1)
+  assert.equal(r.wall.p99,33)
+  assert.equal(r.gpu,null)
+  timing.result(4,15)
+  timing.result(4,15)
+  assert.equal(timing.report().gpu.count,1)
+})
 
 const near=(a,b,e=.001)=>assert.ok(Math.abs(a-b)<=e,`${a} outside ${b} ± ${e}`)
 const flat=()=>({floor:0})
