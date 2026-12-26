@@ -12,17 +12,26 @@ const out=process.env.WWQA,game=process.env.GAME
 assert(out&&game,'Point WWQA at an evidence folder and GAME at the staged index URL')
 mkdirSync(out,{recursive:true})
 const family=process.argv.includes('family')
-const errors=[],stats=[]
+const errors=[],stats=[],graphics=[],packets=[]
 const browser=await chromium.launch({channel:'msedge'})
 let server,dir
 try{
   const page=await browser.newPage({viewport:{width:1000,height:600}})
+  page.on('websocket',socket=>socket.on('framereceived',()=>packets.push(performance.now())))
   page.on('pageerror',e=>errors.push(e.message))
   await page.addInitScript(()=>{
     localStorage.setItem('gelatin-mix-v1',JSON.stringify({music:0,previous:.56}))
     localStorage.setItem('gelatin-preferences-v1',JSON.stringify({quality:'balanced',drag:true}))
     const connect=AudioNode.prototype.connect
     window.audioTap=[]
+    window.intervals=[]
+    let last=0
+    function measure(now){
+      if(last&&window.listen)window.intervals.push(now-last)
+      last=now
+      requestAnimationFrame(measure)
+    }
+    requestAnimationFrame(measure)
     AudioNode.prototype.connect=function(dest,...args){
       if(dest===this.context.destination&&this instanceof DynamicsCompressorNode){
         const capture=this.context.createScriptProcessor(2048,2,1)
@@ -40,7 +49,8 @@ try{
   })
   const key=page.keyboard,ev=(fn,arg)=>page.evaluate(fn,arg),wait=ms=>page.waitForTimeout(ms)
   async function capture(label,ms,expected){
-    await ev(()=>{window.audioTap=[];window.listen=true})
+    packets.length=0
+    await ev(()=>{window.audioTap=[];window.intervals=[];window.listen=true})
     await page.waitForFunction(duration=>window.audioTap.length>=window.outputRate*duration/1000,ms,
       {polling:45,timeout:20000})
     const data=await ev(()=>{
@@ -56,10 +66,18 @@ try{
       let raw=''
       const view=new Uint8Array(pcm.buffer)
       for(let j=0;j<view.length;j+=8192)raw+=String.fromCharCode(...view.subarray(j,j+8192))
-      return {raw:btoa(raw),r,rms:Math.sqrt(energy/s.length),peak,events:a.events.map(x=>x.key),
+      return {raw:btoa(raw),intervals:window.intervals,r,rms:Math.sqrt(energy/s.length),peak,events:a.events.map(x=>x.key),
         failed:a.failed,loops:a.loops.map(k=>k.split('-').at(-1)),theme:a.theme}
     })
-    const {raw,r,...state}=data
+    const {raw,r,intervals,...state}=data
+    const quantiles=a=>{
+      a.sort((a,b)=>a-b)
+      return {count:a.length,p95:a[Math.floor(a.length*.95)],p99:a[Math.floor(a.length*.99)]}
+    }
+    const frames=quantiles(intervals)
+    const fps=1000*frames.count/intervals.reduce((a,b)=>a+b,0)
+    const gaps=quantiles(packets.slice(1).map((t,i)=>t-packets[i]))
+    graphics.push({label,fps,frames,gaps})
     const samples=Buffer.from(raw,'base64')
     const wav=Buffer.alloc(44)
     wav.write('RIFF');wav.writeUInt32LE(samples.length+36,4);wav.write('WAVEfmt ',8)
@@ -132,8 +150,8 @@ try{
     const password=token(),port=+(process.env.FAMILY_PORT||4893),origin='http://127.0.0.1:'+port
     const db=store(dir,{admin:await pinHash(password),world:firstWorld()});db.close()
     server=await run(dir,port,origin,{dist:'dist'})
-    const g=server.game
-    await page.goto(origin+'/?qa&renderer='+(process.env.FAMILY_RENDERER||'native')+'&quality=balanced')
+    const g=server.game,quality=process.env.FAMILY_QUALITY||'balanced'
+    await page.goto(origin+'/?qa&renderer='+(process.env.FAMILY_RENDERER||'native')+'&quality='+quality)
     await page.click('#manage');await page.fill('#pass',password);await page.fill('#callsign','Station')
     await page.click('#parent .launch')
     await page.waitForFunction(()=>document.querySelector('#status').textContent==='Ready')
@@ -144,6 +162,9 @@ try{
     await page.click('#back');await page.getByRole('button',{name:'Echo',exact:true}).click()
     await page.fill('#pin',pin);await page.click('#join')
     await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.fps)
+    const settings=await ev(()=>{const {backend,low}=crewReport();return {backend,low}})
+    assert.equal(settings.low,quality==='low')
+    graphics.push(settings)
     const p=Object.values(g.s.players)[0],other=g.create('Ridge','#99aa88',1)
     g.connect(other.id)
     const locate=(pilot,x,z)=>Object.assign(pilot,{x,y:g.world(0).floor(x,z),z,vy:0,planet:0})
@@ -156,6 +177,7 @@ try{
     const v=Object.values(g.s.fleet).find(v=>v.kind==='Kudu')
     assert(v,'remote arrival')
     await capture('remote-empty',1280,'empty')
+    await page.screenshot({path:join(out,'arrival.jpg')})
     locate(other,v.x+3,v.z)
     act('board',{target:v.id});act('resume')
     const input=setInterval(()=>act('input',{move:1,strafe:0,lift:0,yaw:0,pitch:0}),130)
@@ -176,6 +198,7 @@ try{
     act('resume')
     const ride=setInterval(()=>act('input',{move:1,strafe:0,lift:0,yaw:0,pitch:0}),130)
     try{await capture('family-cabin',2320,'kududrive')}finally{clearInterval(ride)}
+    await page.screenshot({path:join(out,'cabin.jpg')})
     act('hold');await wait(450)
     await key.press('e');await wait(620)
     act('exit')
@@ -184,7 +207,7 @@ try{
   }
   assert.deepEqual(errors,[])
 }finally{
-  writeFileSync(join(out,family?'family.json':'solo.json'),JSON.stringify({stats,errors},null,2))
+  writeFileSync(join(out,family?'family.json':'solo.json'),JSON.stringify({stats,graphics,errors},null,2))
   await browser.close()
   if(server)await server.close()
   if(dir)rmSync(dir,{recursive:true,force:true})
