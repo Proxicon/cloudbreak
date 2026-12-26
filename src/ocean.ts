@@ -16,7 +16,9 @@ export const journal=[
 ]
 export function reef(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<typeof createWorld>,trip:ReturnType<typeof expedition>,p:T.Vector3,notify:(s:string)=>void,save:()=>void){
  const root=group(scene),shoal=group(root),ruins=group(root),bed=w.heightAt,sea=w.water
- const beam=new T.PointLight(0x85fff6,146,52,1.4);root.add(beam)
+ const beam=new T.PointLight(0x85fff6,146,52,1.4)
+ // Match the on-foot lighting used by the first frame and shader warm-up.
+ beam.visible=false;root.add(beam)
  const fish=Array.from({length:18},(_,i)=>{
   const body=group(shoal),type=i<5?0:i<13?1:i===17?3:2
   body.name=journal[type][0]+' '+i

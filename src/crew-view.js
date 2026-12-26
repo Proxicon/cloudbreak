@@ -44,8 +44,8 @@ import {creature,field} from './guardians'
 import {starship} from './starship'
 import {explorer} from './explorer'
 import {sound} from './audio'
-import {relic,group} from './models'
-import {panel,Ti,Au,carbon} from './forge'
+import {relic,group,piece} from './models'
+import {panel,Ti,Au,carbon,windowBlue,softCube} from './forge'
 
 const point=q=>new T.Vector3(q.x,q.y,q.z)
 async function graphics(){
@@ -342,7 +342,9 @@ export async function createView(settings={},send,notify){
     display(state,me,map)
     const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
     for(const [id,m] of moving)samplePose(m,time,dt,id===me.id||id===me.seat?world.caves:null)
-    const beamsNow=driver.draw(now,dt,state,me,crew,moving,space,pose)
+    // A callback's frame timestamp can predate an input dispatched just
+    // before drawing. Sample the local history on its own input clock.
+    const beamsNow=driver.draw(performance.now(),dt,state,me,crew,moving,space,pose)
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
@@ -682,6 +684,16 @@ export async function createView(settings={},send,notify){
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
     window.crewReport=()=>({driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
+  if(renderer.isWebGLRenderer){
+    // A cut can expose rock and another pilot for the first time together.
+    // Prepare their shared programs and the fleet reflection map before
+    // joining. These meshes use the game caches and are never drawn.
+    lights(null,camera.position)
+    const samples=new T.Group()
+    samples.add(new T.Mesh(softCube,world.caves.stone))
+    for(const c of [Ti,windowBlue,0x0102fe])piece(samples,c,0,0,0,1,1,1)
+    await renderer.compileAsync(samples,camera,scene)
+  }
   renderer.setAnimationLoop(draw)
   return {driver,cutDirection(kind){
     const pos=moving.get(me?.id)?.pos
