@@ -1,6 +1,8 @@
 import {phaseSound} from './phase-sound.js'
 import {strongest} from './scene-audio'
 import {sound} from './audio'
+import {isRoad} from './driving'
+import {warmGround,groundRiftSound,contactSound,driveSound,ignition,trackSound} from './drive-sound'
 import {damX,damZ,riverX,shore,biome} from './terrain-data'
 
 const themes=['home','ember','frost','lumina','inferno','verdara','ocean']
@@ -18,6 +20,8 @@ export function crewSound(){
   function sample(f,me,store){
     if(me.seat!==seat){
       const kind=f.fleet.find(v=>v.id===me.seat)?.kind
+      if(isRoad(kind))warmGround(kind)
+      else sound.warm(['roadgate','wheelstart','pwrstart','trackbrake'])
       const bank=({Sol:'mech servo jet boost titanorb flare',Nova:'mech servo jet boost titanorb flare',
         Anchor:'boat anchororb wake',Kestrel:'lift hover landing boost wingorb orbcast orbfall',
         Bubble:'trimvalve trimpump trimwash trimstop scan wingorb',Rail:'horn brake clack railorb',ATV:'quad brake wingorb',
@@ -42,6 +46,13 @@ export function crewSound(){
     for(const v of f.fleet){
       const q=before.fleet.find(o=>o.id===v.id)
       if(!q)continue
+      const emitter=v.id===me.seat?undefined:v
+      if(isRoad(v.kind)){
+        if(!!v.driver!==!!q.driver)ignition(v.kind,!!v.driver,emitter)
+        if(v.drive&&q.drive&&v.planet===q.planet&&!v.carrier)contactSound(v.drive,q.drive,v.kind,emitter)
+      }
+      if(Math.abs(q.trackSpeed)>.12&&Math.abs(v.trackSpeed)<=.12&&!v.air&&!v.afloat)
+        play('trackbrake','vehicles',.58,.94,emitter,185)
       if(v.kind==='Kestrel'){
         const at=v.id===me.seat?undefined:v
         if(!!v.shield!==!!q.shield)play(v.shield?'fieldrise':'fielddrop','vehicles',.9,1,at,245)
@@ -156,6 +167,11 @@ export function crewSound(){
     if(!v.driver&&!v.route?.calling&&v.kind!=='Kestrel')return
     const k=v.kind,a=m.walk,p=v.id===me.seat?undefined:m.pos
     const loop=(key,g,rate,range=210)=>bed(key,'vehicles',g,rate,p,range,true,v.id+key)
+    if(isRoad(k)){
+      if(v.driver&&v.drive&&!v.carrier&&!v.task)driveSound(v.id,k,v.drive,p)
+      return
+    }
+    if(v.trackSpeed&&!v.air&&!v.afloat)trackSound(v.id,v.trackSpeed,a,p)
     if(k==='Sol'||k==='Nova'){
       if(!v.air&&a>.02)loop('servo',.11+.09*a,.68+.16*a,88)
       return
@@ -173,7 +189,7 @@ export function crewSound(){
       if(h<42)loop('vectorwash',(.36+.45*thrust)*(1-h/42)*spin,.77+.28*thrust,200)
       if(v.cruise)loop('cruiserush',.43*speed+.37*(v.orbit||0),.91+.38*(v.orbit||0),520)
     }else{
-      const cue=({Anchor:'boat',Bubble:'sub',Meridian:'fusion',ATV:'atv',Rail:'rail'})[k]||'fortress'
+      const cue=({Anchor:'boat',Bubble:'sub',Meridian:'fusion',Rail:'rail'})[k]||'fortress'
       loop(cue,.34+.23*a,.86+.31*a)
       if(k==='Bubble'&&trim.has(v.id)){
         loop('trimpump',.49,trim.get(v.id).rate,115)
@@ -182,7 +198,7 @@ export function crewSound(){
       if(k==='Bubble'&&Number.isFinite(w.caves.roof(v.x,v.y,v.z))&&w.caves.level(v.x,v.y,v.z)>v.y)
         loop('cavewash',.29+.25*a,.86+.29*a,85)
       if(k==='Anchor')loop('wake',.52*a,.82+.26*a)
-      if(k==='ATV'||cue==='fortress'&&!v.air)loop(w.water(v.x,v.z)>v.y+.3?'floatdrive':'tread',.49*a,1.04)
+      if(cue==='fortress'&&!v.air)loop(w.water(v.x,v.z)>v.y+.3?'floatdrive':'tread',.49*a,1.04)
     }
   }
   function pack(p,m,me){
@@ -191,5 +207,5 @@ export function crewSound(){
     bed('jet','vehicles',.23+.1*load,.84+.13*load,at,115,!!at,'packwash'+p.id)
     bed('packburn','vehicles',.71+.3*load,1.06+.42*load,at,135,!!at,'pack'+p.id)
   }
-  return {reset,sample,scene,vehicle,pack}
+  return {reset,sample,scene,vehicle,pack,groundRift:e=>groundRiftSound(e,e.entering)}
 }
