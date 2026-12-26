@@ -39,6 +39,19 @@ export function offshoreDrift(id){
  return id===2?{u:.26,v:.15}:{u:.15,v:-.18}
 }
 
+// Commit the live face and both checkpoint directions in one traversal.
+function writeFaces(edges,speeds){
+ for(let i=0;i<edges.length;i++){
+  const e=edges[i],speed=speeds[i]
+  e.speed=speed
+  if(e.east){e.a.e=speed;e.b.west=speed}
+  else if(e.pole){
+   if(e.a.z>0){e.a.s=speed;e.b.s=-speed}
+   else{e.b.north=speed;e.a.north=-speed}
+  }else{e.a.s=speed;e.b.north=speed}
+ }
+}
+
 // One finite store per exposed 4 m square. Only a neighbour outside the
 // edited catchment with a naturally submerged bed can supply the ocean.
 export class PlanetFluids {
@@ -52,7 +65,7 @@ export class PlanetFluids {
   this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false;this.wallKey=()=>undefined
   this.occupied=(x,z,y,top)=>this.obstructed(x,z,y,top)
   this.shore=(x,z,t)=>0
-  this.solver=new Swash()
+  this.solver=new Swash(writeFaces)
   this.edges=[];this.all=[];this.dirty=false;this.climate=new Map();this.interval=-1
  }
  owns(x,z){return this.id===6||this.id===2||this.id===0&&!home(x,z)}
@@ -219,7 +232,9 @@ export class PlanetFluids {
    }else if(pole?x<c.x:dx+dz<0)continue
    const east=dx!==0,sign=dx+dz>0
    const a=sign?c:b
-   const speed=a.sea?(east?c.west:c.north):(east?a.e:a.s)
+   // A mirrored north face is stored in both north slots. The signed
+   // speed belongs to c, just as it does for an untracked neighbour.
+   const speed=a.sea||pole&&dz<0?(east?c.west:c.north):(east?a.e:a.s)
    this.edges.push({a,b:sign?b:c,east,pole,speed:speed??0})
   }
   this.dirty=false
@@ -244,13 +259,6 @@ export class PlanetFluids {
    if(!this.flowing){this.revision++;continue}
    const n=Math.max(1,Math.ceil(.1*(Math.sqrt(9.81*max)+6)/1.5))
    this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this,this.wallKey())
-   for(const e of this.edges){
-    if(e.east){e.a.e=e.speed;e.b.west=e.speed}
-    else if(e.pole){
-     if(e.a.z>0){e.a.s=e.speed;e.b.s=-e.speed}
-     else{e.b.north=e.speed;e.a.north=-e.speed}
-    }else{e.a.s=e.speed;e.b.north=e.speed}
-   }
    if(this.tick%5===0)this.spread()
    this.revision++
   }
@@ -259,11 +267,15 @@ export class PlanetFluids {
   const next=[]
   for(const c of this.boundary){
    if(c.h<.001)continue
+   // A new patch needs a bed at or above sea level and below this
+   // head. Skip submerged banks without caching terrain across edits.
+   const head=c.bed+c.h-.0001
+   if(head<=.6)continue
    for(const [dx,dz] of neighbours){
     const x=c.x+dx,z=c.z+dz
     if(this.lookup(x,z)||!this.owns(x,z))continue
     const bed=this.land.height(x,z)
-    if(bed>=.6&&bed<c.bed+c.h-.0001)next.push([x,z])
+    if(bed>=.6&&bed<head)next.push([x,z])
    }
   }
   for(const [x,z] of next)this.ensure(x,z)

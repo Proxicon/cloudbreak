@@ -266,7 +266,12 @@ try{
   const first=samples.find(s=>s.at>=start.at+offset)
   const last=samples.find(s=>s.at>=start.at+offset+60000)
   const seconds=(last.at-first.at)/1000
-  rates.push({tick:(last.tick-first.tick)/seconds,water:(last.water-first.water)/seconds,cave:(last.cave-first.cave)/seconds,lava:(last.lava-first.lava)/seconds})
+  const rate={tick:(last.tick-first.tick)/seconds,water:(last.water-first.water)/seconds,cave:(last.cave-first.cave)/seconds,lava:(last.lava-first.lava)/seconds}
+  if(process.env.LOAD_LARGE_WORLD==='1'){
+   rate.frostWater=(last.cold.completed-first.cold.completed)/seconds
+   rate.frostPressure=(last.cold.pressureSteps-first.cold.pressureSteps)/seconds
+  }
+  rates.push(rate)
  }
  const {front,below,filled,volume}=answers
  const results={mode,count,duration,size,front,below,filled,volume,high,maxPending,coldPending,stepP95,maxStep,start,end,viewers,samples,rates,errors:errors.slice(0,10)}
@@ -283,6 +288,7 @@ try{
  assert(end.tick-start.tick>=duration*19.8)
  for(const rate of rates){
   assert(rate.tick>=19.8,JSON.stringify(rate))
+  if(process.env.LOAD_LARGE_WORLD==='1')assert(rate.frostWater>=9.9&&rate.frostPressure>=4.95,JSON.stringify(rate))
   if(mode!=='inferno')assert(rate.water>=9.9&&rate.cave>=4.95,JSON.stringify(rate))
   if(mode!=='home')assert(rate.lava>=9.9,JSON.stringify(rate))
  }

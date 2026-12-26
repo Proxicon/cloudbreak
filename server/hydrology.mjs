@@ -84,9 +84,9 @@ parentPort.on('message',async message=>{
     transfers.length=0
     parentPort.postMessage({heads,transfers:amounts},[heads.buffer,amounts.buffer])
   }else{
-    const local=localPacket(land.local),editsThrough=message.jobs.at(-1).editsThrough
+    const local=localPacket(land.local,message.shore),editsThrough=message.jobs.at(-1).editsThrough
     if(local)buffers.push(local.rows.buffer)
-    const flood=land.flow?.packet()
+    const flood=land.flow?.mirrorPacket(message.surface)
     if(flood)buffers.push(flood.cells.buffer)
     parentPort.postMessage({heads,local,editsThrough,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }

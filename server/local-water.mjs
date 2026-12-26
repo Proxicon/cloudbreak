@@ -3,9 +3,10 @@ import {cell} from '../src/planet-fluids.js'
 // The coordinator advances the finite shore, snow and cave system together.
 // Publish one completed batch to the game. Use doubles for all face speeds
 // and budgets, without transferring the solver graph or allocating row arrays.
-export function localPacket(local){
+export function localPacket(local,storage){
   if(!local.water.size)return
-  const rows=new Float64Array(local.water.size*15)
+  const size=local.water.size*15
+  const rows=storage?.length===size?storage:new Float64Array(size)
   let i=0
   for(const c of local.water.values()){
     rows[i++]=c.x;rows[i++]=c.z;rows[i++]=c.bed;rows[i++]=c.h
@@ -16,15 +17,30 @@ export function localPacket(local){
   const {tick,remainder,input,output,precipitation}=local
   return {tick,remainder,input,output,precipitation,rows}
 }
+// Rows are append-only between restores. The game can add a cell in a
+// different order from the worker when an edit is in flight, so verify both
+// coordinates before using a cached row. Rebuild after any save restore.
+const mirrors=new WeakMap()
 export function receiveLocal(local,packet,editsPending){
   const {rows,tick,remainder,input,output,precipitation}=packet
   Object.assign(local,{tick,remainder,input,output,precipitation})
-  for(let i=0;i<rows.length;i+=15){
-    const x=rows[i],z=rows[i+1],key=cell(x,z)
-    let c=local.water.get(key)
-    if(!c){
-      c={x,z,bed:rows[i+2]}
-      local.water.set(key,c)
+  let mirror=mirrors.get(local)
+  if(!mirror||mirror.map!==local.water||mirror.restored!==local.restored){
+    mirror={map:local.water,restored:local.restored,cells:[]}
+    mirrors.set(local,mirror)
+  }
+  const cells=mirror.cells
+  for(let i=0,n=0;i<rows.length;i+=15,n++){
+    const x=rows[i],z=rows[i+1]
+    let c=cells[n]
+    if(!c||c.x!==x||c.z!==z){
+      const key=cell(x,z)
+      c=local.water.get(key)
+      if(!c){
+        c={x,z,bed:rows[i+2]}
+        local.water.set(key,c)
+      }
+      cells[n]=c
     }
     // A later dig has already lowered the collision surface on the game
     // thread. Its water volume is unchanged until that edit reaches us.

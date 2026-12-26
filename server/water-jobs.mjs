@@ -56,6 +56,9 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     job.queued=performance.now()
     queue.push(job)
   }
+  // The game has applied these full snapshots before the next dispatch.
+  // Give the worker their backing storage back, never a checkpoint buffer.
+  let shore,surface
   function dispatch(){
     if(busy||!queue.length)return
     busy=true
@@ -65,10 +68,16 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     pressureBatch=jobs.filter(j=>j.cave).length
     through=jobs.at(-1)
     started=performance.now()
-    worker.postMessage({jobs},jobs.filter(j=>j.runs).map(j=>j.runs.buffer))
+    const buffers=jobs.filter(j=>j.runs).map(j=>j.runs.buffer)
+    if(shore)buffers.push(shore.buffer)
+    if(surface)buffers.push(surface.buffer)
+    worker.postMessage({jobs,shore,surface},buffers)
+    shore=surface=undefined
   }
   worker.on('message',({heads,flood,spills,rooms,roomEpoch,local,editsThrough})=>{
     if(local)receiveLocal(land.local,local,editsThrough<p.changes.length)
+    shore=local?.rows
+    surface=flood?.cells
     if(rooms&&roomEpoch===epoch&&panels===panelKey()){
       let dirty=false
       for(let i=0;i<rooms.length;i++)for(const field of ['fill','cycle','leaf']){

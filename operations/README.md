@@ -79,6 +79,7 @@ After a clean build, run `node tests/family-load.mjs` from the checkout. It crea
 | `WWQA`, `LOAD_LABEL` | Existing absolute evidence directory and a unique filename stem for JSON and captures |
 | `LOAD_WORLD` | `home`, `inferno` or `mixed` |
 | `LOAD_SIZE` | Set to 223 for 1,939,496 additional Home cave rows. Set to 22 for a smaller worker run. |
+| `LOAD_LARGE_WORLD` | Use 1 with `LOAD_WORLD=mixed`, `LOAD_SIZE=0`, `LOAD_COUNT=16`, `LOAD_WARM=42` and at least 225 measured seconds. Adds a generated 590,525-cell Home flood, two cave networks and finite shores on Home and Frostfall. Both workers must drain before measurement and sustain the per-minute water and pressure targets. |
 | `LOAD_COUNT`, `LOAD_BROWSERS` | Total pilots from 3 through 16 and the number of rendered pilots within that total |
 | `LOAD_WARM`, `LOAD_SECONDS` | Warm-up and measured seconds. Use at least 608 measured seconds per planet and 1808 for the split soak. |
 | `LOAD_RTT` | Comma-separated round-trip delays in milliseconds, assigned cyclically. Rotate the first two values between runs. |

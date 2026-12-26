@@ -5,7 +5,7 @@ import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked} from '../src/modules.ts'
 import {bore,passage} from '../src/excavation.ts'
 import {network,cellId,signature} from '../src/cave-water.ts'
-import {riverX,lakeWidth} from '../src/terrain-data.ts'
+import {riverX,lakeWidth,shore} from '../src/terrain-data.ts'
 import {mountainFlow} from '../src/headwaters.ts'
 import {homeElevations} from '../src/valley.ts'
 import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
@@ -100,8 +100,7 @@ export class Land {
   }
   surfaceStep(){
     this.spills.length=0
-    this.flow.step(this.spills,this.seconds)
-    this.spills.length=Math.min(this.spills.length,1280)
+    this.flow.step(this.spills,this.seconds,1280)
   }
   noteHead(i){
     this.dirtyBlocks.add(i>>>10);this.unsavedHeads.add(i)
@@ -203,6 +202,8 @@ export class Land {
   water(x,z){
     if(this.local.owns(x,z))return this.local.level(x,z)
     if(this.p.id)return -10000
+    // The ocean boundary in level() overrides both inland samples.
+    if(z>=shore(x)-26)return .6
     return level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),this.streams.sample(x,z)))
   }
   surface(x,z,tick){

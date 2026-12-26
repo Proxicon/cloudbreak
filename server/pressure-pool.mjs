@@ -1,5 +1,7 @@
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
+import {cell} from '../src/flow.ts'
+import {homeRegion} from '../src/globe.ts'
 import {pressureSurfaces} from './local-water.mjs'
 import {packCaves} from './cave-runs.mjs'
 
@@ -35,7 +37,7 @@ function partition(rows,n){
 // Resolve the entire incoming footprint before choosing a solver. Leading
 // rows often arrive first when travelling north or west. Assigning those
 // rows to lane zero prematurely forced a full rebuild on the next row.
-export function extendOwners(owners,rows,offset,assign=()=>0){
+export function extendOwners(owners,rows,offset,assign=()=>0,assigned){
   const fresh=new Set()
   for(let i=offset;i<rows.length;i++){
     const k=column(rows[i])
@@ -54,7 +56,10 @@ export function extendOwners(owners,rows,offset,assign=()=>0){
       owner=near
     }
     owner??=assign(keys)
-    for(const k of keys)owners.set(k,owner)
+    for(const k of keys){
+      owners.set(k,owner)
+      assigned?.(k,owner)
+    }
   }
   return true
 }
@@ -62,9 +67,18 @@ export function extendOwners(owners,rows,offset,assign=()=>0){
 // A new island should not default to the busiest lane. When a bridge
 // changes ownership, rebuild only the lanes that actually exchange rows.
 // Preserve journal order in each, including a newly inserted older row.
-export function distributor(lanes){
+export function distributor(lanes,home=true){
   let owners,offset=0
   const n=lanes.length
+  // The graph samples and exchanges at the centre of each 4 m column.
+  // Use the basin's rounding here (including negative half cells), once
+  // per column, rather than walking the whole flood every pressure tick.
+  const surfaceKeys=lanes.map(()=>[])
+  function assigned(key,lane){
+    if(!home)return
+    const u=Math.round(key/160001),x=4*u+2,z=4*(key-u*160001)+2
+    if(homeRegion(x,z))surfaceKeys[lane].push(cell(x,z))
+  }
   function distribute(rows){
     const load=lanes.map(l=>l.ids.length)
     function assign(keys){
@@ -73,14 +87,15 @@ export function distributor(lanes){
       return id
     }
     const reset=new Set()
-    if(!owners||!extendOwners(owners,rows,offset,assign)){
+    if(!owners||!extendOwners(owners,rows,offset,assign,assigned)){
       const next=partition(rows,n)
-      if(owners){
-        for(const [key,to] of next){
-          const from=owners.get(key)
-          if(from!==undefined&&from!==to){reset.add(from);reset.add(to)}
-        }
-      }else for(let i=0;i<n;i++)reset.add(i)
+      for(const keys of surfaceKeys)keys.length=0
+      if(!owners)for(let i=0;i<n;i++)reset.add(i)
+      for(const [key,to] of next){
+        assigned(key,to)
+        const from=owners?.get(key)
+        if(from!==undefined&&from!==to){reset.add(from);reset.add(to)}
+      }
       owners=next
     }
     const add=lanes.map(()=>[])
@@ -92,27 +107,42 @@ export function distributor(lanes){
       add[lane].push(row)
     }
     offset=rows.length
-    return {owners,updates:add.map((batch,i)=>({reset:reset.has(i),runs:batch.length?packCaves(batch,0,true):undefined}))}
+    return {owners,surfaceKeys,updates:add.map((batch,i)=>({reset:reset.has(i),runs:batch.length?packCaves(batch,0,true):undefined}))}
   }
   return distribute
+}
+
+// Wet slots are append-only. Zero is a real, depleted slot, whereas an
+// absent slot still uses the natural river or sea level. Only the coordinator
+// steps the basin and tracks its inflow and outflow.
+export function pressureSurface(flow,keys){
+  let cells,n=0
+  for(const key of keys){
+    const depth=flow.depthAt(key)
+    if(depth===undefined)continue
+    cells??=new Float64Array(keys.length*2)
+    cells[n++]=key
+    cells[n++]=depth
+  }
+  if(n)return {ticks:flow.ticks,inflow:0,outflow:0,cells:cells.subarray(0,n)}
 }
 
 export function pressurePool(initial,n){
   const lanes=Array.from({length:n},()=>{
     const worker=new Worker(new URL('./hydrology.mjs',import.meta.url),{workerData:{pressure:true}})
-    worker.postMessage({initial:{...initial,fluids:undefined}})
+    worker.postMessage({initial:{...initial,fluids:undefined,flood:undefined}})
     return {worker,ids:[]}
   })
-  const distribute=distributor(lanes)
+  const distribute=distributor(lanes,initial.id===0)
   return {
     async advance(job,land,rows,changed){
-      const {updates,owners}=distribute(rows)
-      const surface=job.cave&&land.flow?land.flow.packet():undefined
+      const {updates,owners,surfaceKeys}=distribute(rows)
       const shores=job.cave&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
       const replies=await Promise.all(lanes.map(async({worker},i)=>{
+        const surface=job.cave&&land.flow?pressureSurface(land.flow,surfaceKeys[i]):undefined
         const local={...job,...updates[i],surface,offshore:shores[i]}
         const reply=once(worker,'message')
-        worker.postMessage({jobs:[local]},[local.runs,local.offshore].filter(Boolean).map(a=>a.buffer))
+        worker.postMessage({jobs:[local]},[local.runs,local.offshore,surface?.cells].filter(Boolean).map(a=>a.buffer))
         return (await reply)[0]
       }))
       // Commit in stable order, never in OS completion order. Lanes saw

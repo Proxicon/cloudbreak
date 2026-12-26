@@ -8,8 +8,8 @@ export function flux(h,drop,velocity,dt,dx){
 export function limiter(depth,discharge,dt,dx){
  return discharge>0?Math.min(1,depth*dx/(dt*discharge)):1
 }
-export function ageFoam(value,dt){
- const a=Math.max(0,value)*Math.exp(-dt/6)
+export function ageFoam(value,dt,decay=Math.exp(-dt/6)){
+ const a=Math.max(0,value)*decay
  return Math.min(1.9,Math.max(0,a-.06*dt*a*a))
 }
 // Keep the face order and double precision of the checkpoint. Gather the
@@ -17,6 +17,7 @@ export function ageFoam(value,dt){
 // contiguous arrays. No view, cursor or scratch buffer enters the save.
 export class Swash {
  capacity=0
+ constructor(writeFaces){this.writeFaces=writeFaces}
  resize(n){
   if(n<=this.capacity)return
   this.capacity=Math.ceil(n*1.25)
@@ -53,32 +54,40 @@ export class Swash {
    if(wallKey!==undefined){this.cells=cells;this.edges=edges;this.blocked=blocked}
   }
   const ratio=dt/dx,cap=.45/ratio,drag=1+dt*friction,decay=Math.exp(-dt/6)
+  // Face speeds drive the next pass. Cell currents are sampled only
+  // after the final pass, including the reversed face across a pole.
+  u.fill(0,0,n);v.fill(0,0,n)
   for(let pass=0;pass<passes;pass++){
+   const last=pass+1===passes
    scale.fill(0,0,n);delta.fill(0,0,n);transport.fill(0,0,n);div.fill(0,0,n)
-   u.fill(0,0,n);v.fill(0,0,n)
    for(let i=0;i<m;i++){
     const l=a[i],r=b[i],sill=Math.max(bed[l],bed[r])
-    const depth=Math.max(bed[l]+h[l],bed[r]+h[r])-sill
+    const left=bed[l]+h[l],right=bed[r]+h[r]
+    const depth=Math.max(left,right)-sill
     if(depth<=0||!axis[i]){speed[i]=q[i]=0;continue}
-    const drop=bed[l]+h[l]-bed[r]-h[r]
+    // Retain the subtraction order for exact replay over shallow sills.
+    const drop=left-bed[r]-h[r]
     const velocity=flux(depth,drop,speed[i],dt,dx)/drag
     const from=velocity>0?l:r
-    const available=Math.min(h[from],h[from]+bed[from]-sill)
+    const available=Math.min(h[from],(velocity>0?left:right)-sill)
     speed[i]=available<=0?0:Math.min(cap,Math.max(-cap,velocity))
     q[i]=speed[i]*Math.max(0,available)
     scale[from]+=Math.abs(q[i])
    }
    for(let i=0;i<n;i++)scale[i]=limiter(h[i],scale[i],dt,dx)
    for(let i=0;i<m;i++){
-    if(!q[i])continue
-    const l=a[i],r=b[i],from=q[i]>0?l:r
-    speed[i]*=scale[from];q[i]*=scale[from]
-    const volume=q[i]*ratio,carried=foam[from]*speed[i]*ratio
+    const amount=q[i]
+    if(!amount)continue
+    const l=a[i],r=b[i],from=amount>0?l:r
+    const gain=scale[from],velocity=speed[i]*gain
+    speed[i]=velocity
+    const volume=amount*gain*ratio,carried=foam[from]*velocity*ratio
     delta[l]-=volume;delta[r]+=volume
     transport[l]-=carried;transport[r]+=carried
-    div[l]+=speed[i]/dx;div[r]-=speed[i]/dx
-    if(axis[i]===1){u[l]+=speed[i]*.5;u[r]+=speed[i]*.5}
-    else{v[l]+=speed[i]*.5;v[r]+=(axis[i]<0?-.5:.5)*speed[i]}
+    div[l]+=velocity/dx;div[r]-=velocity/dx
+    if(!last)continue
+    if(axis[i]===1){u[l]+=velocity*.5;u[r]+=velocity*.5}
+    else{v[l]+=velocity*.5;v[r]+=(axis[i]<0?-.5:.5)*velocity}
    }
    for(let i=0;i<n;i++){
     if(!sea[i])h[i]=Math.max(0,h[i]+delta[i])
@@ -86,7 +95,7 @@ export class Swash {
      if(delta[i]<0)budget.input-=16*delta[i]
      else budget.output+=16*delta[i]
     }
-    foam[i]=ageFoam(foam[i]+transport[i]+dt*Math.max(0,-div[i]-.5),dt)
+    foam[i]=ageFoam(foam[i]+transport[i]+dt*Math.max(0,-div[i]-.5),dt,decay)
     wet[i]=h[i]>.0001?1:wet[i]*decay
    }
   }
@@ -94,7 +103,8 @@ export class Swash {
    const c=cells[i]
    c.h=h[i];c.foam=foam[i];c.wet=wet[i];c.u=u[i];c.v=v[i]
   }
-  for(let i=0;i<m;i++)edges[i].speed=speed[i]
+  if(this.writeFaces)this.writeFaces(edges,speed)
+  else for(let i=0;i<m;i++)edges[i].speed=speed[i]
  }
 }
 
