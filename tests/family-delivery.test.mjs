@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {distributor} from '../server/pressure-pool.mjs'
-import {receipts} from '../server/receipts.mjs'
+import {receipts,snapshotWriter} from '../server/receipts.mjs'
 import {surfaceLink,waterStream} from '../server/water-link.mjs'
 import {basin,cell} from '../src/flow.ts'
 import {receiveWater} from '../src/crew-water.js'
@@ -10,6 +10,45 @@ import {localDrive} from '../src/crew-drive.js'
 import {nearby,receiveNearby} from '../src/fluid-link.js'
 import {PlanetFluids} from '../src/planet-fluids.js'
 import {Game,firstWorld} from '../dist-server/index.mjs'
+
+test('a slow snapshot writer sends only the latest pose and retains a requested full sync',()=>{
+  const writes=[],encoded=[]
+  const ws={readyState:1,bufferedAmount:0,send(data,done){writes.push({data,done})},
+    terminate(){this.readyState=3}}
+  let tick=0
+  const publish=snapshotWriter(ws,full=>{
+    encoded.push(tick)
+    return {tick,full}
+  })
+  publish(true)
+  for(tick=1;tick<=200;tick++)publish(tick===90)
+  // The map and the pose can both change after the last tick was requested.
+  assert.deepEqual(encoded,[0])
+  assert.equal(writes.length,1)
+  writes.shift().done()
+  assert.deepEqual(writes[0].data,{tick:201,full:true})
+  tick++
+  publish()
+  writes.shift().done()
+  assert.deepEqual(writes[0].data,{tick:202,full:false})
+  publish()
+  ws.readyState=3
+  writes.shift().done()
+  assert.deepEqual(encoded,[0,201,202])
+  assert.equal(writes.length,0)
+})
+
+test('a failed snapshot write closes only its own connection',()=>{
+  let closed=0,sent=0,complete
+  const ws={readyState:1,bufferedAmount:0,send(data,done){sent++;complete=done},
+    terminate(){closed++;this.readyState=3}}
+  const publish=snapshotWriter(ws,()=>1)
+  publish()
+  publish()
+  complete(new Error('write failed'))
+  assert.equal(closed,1)
+  assert.equal(sent,1)
+})
 
 test('joining two galleries does not restart an unrelated pressure volume',()=>{
  const lanes=Array.from({length:3},()=>({ids:[]}))

@@ -1,4 +1,4 @@
-import {receipts} from './receipts.mjs'
+import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
 import {caveColumns} from '../src/crew-caves.js'
@@ -243,8 +243,7 @@ export async function run(dir,port,origin,options={}){
     serverNoContextTakeover:false,clientNoContextTakeover:true,concurrencyLimit:2,
     zlibDeflateOptions:{level:3}
   }})
-  function sendState(ws,force=false){
-    if(ws.readyState!==1||ws.bufferedAmount>512000)return
+  function snapshot(ws,force){
     if(ws.resync&&game.s.tick>=ws.nextSync)force=true
     if(force){
       ws.resync=false
@@ -324,7 +323,7 @@ export async function run(dir,port,origin,options={}){
     if(ws.window&&land.waterSample)f.waterSample=land.waterSample
     f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
     if(f.queued&&existsSync(flag('retrying')))f.retrying=true
-    ws.send(JSON.stringify(f))
+    return JSON.stringify(f)
   }
   http.on('upgrade',(req,socket,head)=>{
     socket.on('error',()=>socket.destroy())
@@ -334,6 +333,7 @@ export async function run(dir,port,origin,options={}){
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.record=s;ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
+      ws.publish=snapshotWriter(ws,force=>snapshot(ws,force))
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
@@ -358,7 +358,7 @@ export async function run(dir,port,origin,options={}){
           }
           if(msg.op==='sync'){
             ws.resync=true
-            if(++syncs<=2)sendState(ws,true)
+            if(++syncs<=2)ws.publish(true)
             return
           }
           if(msg.op!=='input'&&msg.op!=='hold'&&msg.op!=='resume'&&++commands>45){
@@ -368,13 +368,13 @@ export async function run(dir,port,origin,options={}){
           if(game.action(s.id,msg)){
             if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op))dirty=true
             else save()
-            for(const other of clients.values())sendState(other)
+            for(const other of clients.values())other.publish()
           }
         }catch(e){
           ws.send(JSON.stringify({error:e instanceof SyntaxError||e instanceof TypeError?'Invalid message':e.message}))
         }
       })
-      sendState(ws,true)
+      ws.publish(true)
     })
   })
   const heartbeat=setInterval(()=>{
@@ -437,7 +437,7 @@ export async function run(dir,port,origin,options={}){
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
       // Skip obsolete poses when catching up, retaining the newest edits.
-      if(n===5||performance.now()<next)for(const ws of clients.values())sendState(ws)
+      if(n===5||performance.now()<next)for(const ws of clients.values())ws.publish()
       if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%40===0)periodic()
       maxMs=Math.max(maxMs,performance.now()-start)
       if(game.s.tick%20===0)report()

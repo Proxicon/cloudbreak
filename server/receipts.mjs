@@ -27,3 +27,26 @@ export function receipts(){
     get bytes(){return bytes}
   }
 }
+
+// Compression and socket writes can take longer than a tick. Keep one write
+// in flight per pilot. Build the next delta only when the previous one left
+// the queue, so skipped poses never consume terrain offsets or fluid credit.
+export function snapshotWriter(ws,encode){
+  let writing=false,again=false,reset=false
+  function sent(error){
+    writing=false
+    if(error){ws.terminate();return}
+    if(again)publish()
+  }
+  function publish(full=false){
+    if(ws.readyState!==1)return
+    reset||=full
+    if(writing){again=true;return}
+    if(ws.bufferedAmount>512000)return
+    const data=encode(reset)
+    again=reset=false
+    writing=true
+    ws.send(data,sent)
+  }
+  return publish
+}
