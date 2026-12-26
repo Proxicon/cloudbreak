@@ -1,7 +1,7 @@
 // Periodic materials for the landscape. R stores mineral height, GB its
 // derivatives and A stores the thin walls between neighbouring foam cells.
 // Generate once per device. No map downloads or allocations in the render loop.
-function minerals(){
+export function minerals(){
  function rand(x,y,s){
    let z=Math.imul(x,12582917)^Math.imul(y,8388617)^Math.imul(s,13527863)
    z=Math.imul(z^(z>>>16),0x45d9f3b)
@@ -27,6 +27,20 @@ function minerals(){
    return Math.sqrt(next)-Math.sqrt(d)
  }
  return {rand,field,seam}
+}
+
+// A feathered puff with broken edges. Both renderers sample the same mask.
+export function dustMask(n){
+ const {field}=minerals(),data=new Uint8Array(n*n*4)
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const a=(x+.5)/n,b=(y+.5)/n,i=(x+y*n)*4
+  const d=4*((a-.5)**2+(b-.5)**2)
+  const billow=.54*field(a,b,4,93)+.29*field(a,b,8,71)+.17*field(a,b,32,13)
+  const t=Math.max(0,1-d)
+  data[i]=data[i+1]=data[i+2]=255
+  data[i+3]=255*Math.min(1,t*t*Math.max(0,billow*2.2-.42))
+ }
+ return data
 }
 
 // The same warped fracture field, with luminous cracks and nearly cold

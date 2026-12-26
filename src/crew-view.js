@@ -653,7 +653,7 @@ export async function createView(settings={},send,notify){
   }
   if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
-      frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
+      dust:scene.userData.dustStats,frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   renderer.setAnimationLoop(draw)
   return {cutDirection(kind){
     const pos=moving.get(me?.id)?.pos

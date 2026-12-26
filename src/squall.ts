@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {discharge} from './discharge.js'
+import {grit} from './grit.js'
 import {createPrecipitationField,precipitationBudgets} from '../vendor/allweatherjs/precipitation-core.js'
 import type {climate} from './climate'
 import type {sound} from './audio'
@@ -47,7 +48,7 @@ export function weatherAudio(mixer:Pick<typeof sound,'play'|'bed'>){
  }
 }
 
-export function squall(scene:T.Scene,ground:(x:number,z:number,canopy?:boolean)=>number,sheltered:(x:number,y:number,z:number)=>boolean,modern=false){
+export function squall(scene:T.Scene,ground:(x:number,z:number,canopy?:boolean)=>number,sheltered:(x:number,y:number,z:number)=>boolean,modern=false,dustFloor=ground){
  const heights=new Map<number,number>()
  const make=(quality:string)=>createPrecipitationField({quality,groundAt:(x=0,z=0)=>{
   const i=Math.round(x/2),j=Math.round(z/2),key=i*1048576+j
@@ -66,13 +67,28 @@ export function squall(scene:T.Scene,ground:(x:number,z:number,canopy?:boolean)=
  const rings=layer('Rain impacts',new T.RingGeometry(.8,1,9).rotateX(-Math.PI/2),precipitationBudgets.high.impacts,0xddefff)
  rings.material.side=T.DoubleSide
  const lightning=discharge(scene,ground,modern)
+ let dust:ReturnType<typeof grit>|undefined
+ const stats=scene.userData.dustStats={grit:0,columns:0,flakes:0}
  const matrix=new T.Matrix4()
  function draw(eye:T.Vector3,dt:number,air:Air,light:boolean,inside=false){
   for(const mesh of [rain,snow,rings]){mesh.count=0;mesh.visible=false}
   const visible=falling(air,eye.y)
   const wet=visible>0&&air.rain+air.snow+air.dust>=.01
-  const covered=inside||(air.strike!==null||wet)&&sheltered(eye.x,eye.y,eye.z)
+  const ember=air.planet===1
+  const covered=inside||(air.strike!==null||wet||ember)&&sheltered(eye.x,eye.y,eye.z)
   lightning.draw(eye,air,covered)
+  dust?.clear()
+  stats.grit=stats.columns=stats.flakes=0
+  // A moving dust column can be seen from clear air. Never gate it on
+  // precipitation at the observer or also feed Ember dust into Flurries.
+  if(ember){
+   if(!covered&&air.wind>0&&(wet||air.devils.length)){
+    dust??=grit(scene,dustFloor)
+    const samples=scene.userData.cloudSamples??6
+    Object.assign(stats,dust.draw(eye,air,light||samples<=6?0:samples<20?1:2))
+   }
+   return
+  }
   if(covered||!wet)return
   heights.clear()
   const samples=scene.userData.cloudSamples??6
@@ -103,6 +119,7 @@ export function squall(scene:T.Scene,ground:(x:number,z:number,canopy?:boolean)=
    }
    mesh.instanceMatrix.needsUpdate=mesh.visible=mesh.count>0
   }
+  stats.flakes=snow.count
  }
- return {draw,dispose(){lightning.dispose();for(const o of [rain,snow,rings]){scene.remove(o);o.dispose();o.material.dispose();o.geometry.dispose()}}}
+ return {draw,dispose(){dust?.dispose();lightning.dispose();for(const o of [rain,snow,rings]){scene.remove(o);o.dispose();o.material.dispose();o.geometry.dispose()}}}
 }

@@ -2,6 +2,7 @@ import {createWeather,presets} from '../vendor/allweatherjs/weather.js'
 
 import {climates,forecast} from './regions.js'
 import {fronts} from './fronts.js'
+import {dustDevils} from './dust.js'
 // Weather drives the visible cloud deck. The planet clock and wind controls
 // still belong to the game. Do not run a second sun, audio or lightning loop.
 const skies:Array<[keyof typeof presets,number]>=[
@@ -12,6 +13,7 @@ export function climate(scene:import('three').Scene){
  let seed:number,model:ReturnType<typeof createWeather>
  const air=scene.userData.atmosphere={
   x:0,z:0,cover:.42,fog:0,tint:0xffffff,time:0,flash:0,planet:0,radius:53000,seed:0,
+  devils:[] as ReturnType<typeof dustDevils>,wind:1,daylight:1,
   base:510,top:860,form:.75,layout:climates[0],heating:0,dawn:0,sourceY:0,name:'fair',
   ...fronts(0,53000,0,0,0)
  }
@@ -39,6 +41,10 @@ export function climate(scene:import('three').Scene){
   const dawn=Math.max(0,1-Math.abs(hour-6)/2.5)
   Object.assign(air,local,{seed:world,radius,planet:id,layout:climates[id],heating:.06*wave,dawn})
   air.time=t
+  air.wind=wind
+  air.daylight=Math.min(1,Math.max(.09,(Math.sin((hour-6)*Math.PI/12)+.16)*1.6))
+  if(id===1)air.devils=dustDevils(local.near,t,wind)
+  else air.devils.length=0
   // Keep a little scattered light in the sky. The bolt and its cloud
   // provide the local illumination, independent of the solar clock.
   if(reduced)air.strike=null

@@ -27,7 +27,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(204)
+  const frame=new Float32Array(208)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
@@ -323,6 +323,7 @@ export async function createCinema(){
     scene.userData.discharge?.foot.toArray(frame,192)
     scene.userData.discharge?.channel.toArray(frame,196)
     scene.userData.cloudPulse?.toArray(frame,200)
+    scene.userData.precipitationVeil?.toArray(frame,204)
     air?.near?.slice(0,4).forEach(({x,z,r,strength,scale},i)=>{
       frame.set([x,z,r,strength],148+4*i)
       frame[164+i]=scale

@@ -19,6 +19,102 @@ const {disturbance,livingField,specimen}=await import('../src/field.ts')
 const {squall,weatherAudio}=await import('../src/squall.ts')
 const {TerrainData,habitatAt,key}=await import('../src/terrain-data.ts')
 const {radii}=await import('../src/globe.ts')
+const {climate}=await import('../src/climate.ts')
+
+test('Ember dust lifts from terrain and follows the same front across cameras and a late join',()=>{
+ const scene=new T.Scene(),sample=climate(scene),join=climate(new T.Scene())
+ const front=(model,x,z,t,wind=1)=>model(-2001,1,12,0,wind,t,x,z,radii[1],false,t)
+ const first=front(sample,0,0,120).devils.find(d=>d.key==='-2001/0/0/0')
+ assert.ok(first?.strength>.9)
+ const {x,z,key}=first
+ const late=front(join,x+400,z+460,120)
+ assert.equal(late.dust,0)
+ assert.deepEqual(late.devils.find(d=>d.key===key),first)
+ const wrap=front(sample,x+222000,z,120).devils.find(d=>d.key===key)
+ assert.ok(Math.abs(wrap.x-x-222000)<1e-6)
+ assert.equal(wrap.z,z)
+ let ground=20,inside=false
+ const field=squall(scene,()=>ground,()=>inside)
+ const eye=new T.Vector3(x+400,124,z+460)
+ const draw=air=>field.draw(eye,.05,air,false)
+ const count=name=>scene.getObjectByName(name)?.count??0
+ const pose=name=>{
+  const mesh=scene.getObjectByName(name)
+  return mesh.instanceMatrix.array.slice(0,mesh.count*16)
+ }
+ draw(late)
+ assert.ok(count('Dust devils')>0)
+ assert.equal(count('Ember grit'),0)
+ eye.set(x+30,27,z+50)
+ const at=t=>draw(front(sample,eye.x,eye.z,t))
+ at(120)
+ const column=pose('Dust devils'),grit=pose('Ember grit')
+ assert.equal(count('Flurries'),0)
+ assert.ok(grit.length>0&&column.every(Number.isFinite)&&grit.every(Number.isFinite))
+ for(let i=0;i<=100;i++)at(115+i/20)
+ assert.deepEqual(pose('Dust devils'),column)
+ assert.deepEqual(pose('Ember grit'),grit)
+ // The same strand must curve toward the horizon with the terrain. Use
+ // a distant camera so the first strand is not hidden by the close fade.
+ eye.set(x+720,42,z)
+ at(120)
+ const flat=pose('Dust devils')
+ eye.y=300;at(120)
+ const projected=pose('Dust devils')
+ const arc=Math.hypot(flat[12]-eye.x,flat[14]-eye.z)/radii[1]
+ assert.ok(Math.abs((radii[1]+flat[13])*Math.cos(arc)-radii[1]-projected[13])<.001)
+ eye.set(x+30,27,z+50)
+ ground+=2
+ at(120)
+ assert.ok(Math.abs(pose('Dust devils')[13]-column[13]-2)<1e-4)
+ const clear=()=>{for(const name of ['Ember grit','Dust devils','Blowing dust'])assert.equal(count(name),0)}
+ ground=NaN;at(120);clear()
+ ground=22;inside=true;at(120);clear()
+ inside=false;draw(front(sample,x,z,120,0));clear()
+ at(120);assert.ok(count('Dust devils')>0)
+ draw({...scene.userData.atmosphere,planet:4,dust:1});clear()
+ assert.ok(count('Flurries')>0)
+ field.dispose()
+ assert.equal(scene.children.length,0)
+})
+
+test('an excluded patch under one flank cannot supply grit to a passing vortex',()=>{
+ const scene=new T.Scene(),eye=new T.Vector3(0,4,0)
+ const field=squall(scene,()=>20,()=>false,false,x=>x>3?NaN:0)
+ const air={planet:1,time:93,seed:-2001,wind:1,flow:{x:1,z:0,gust:1},daylight:1,dust:.3,snow:0,rain:0,
+  devils:[{x:0,z:0,height:55,radius:6,phase:1,strength:1}],strike:null}
+ field.draw(eye,.016,air,false)
+ const mesh=scene.getObjectByName('Ember grit')
+ assert.ok(mesh.count>0)
+ for(let j=0;j<mesh.count;j++)assert.ok(mesh.instanceMatrix.array[16*j+12]<=3)
+ field.dispose()
+})
+
+test('wind carries ground grit downwind through a rising and settling arc',()=>{
+ const scene=new T.Scene(),eye=new T.Vector3(0,1,0)
+ const field=squall(scene,()=>0,()=>false)
+ const capture=time=>{
+  field.draw(eye,.02,{planet:1,time,seed:-2001,wind:1,flow:{x:1,z:0,gust:.9},daylight:1,
+   dust:1,snow:0,rain:0,devils:[],strike:null},false)
+  const m=scene.getObjectByName('Ember grit'),points=new Map()
+  for(let i=0;i<m.count;i++){
+   const [x,y,z]=m.instanceMatrix.array.slice(16*i+12,16*i+15)
+   points.set(z,{x,y})
+  }
+  return points
+ }
+ const a=capture(15),b=capture(15.04)
+ let up=0,down=0
+ for(const [z,p] of a){
+  const q=b.get(z)
+  if(!q||q.x<p.x)continue
+  assert.ok(q.x>p.x&&q.y>0)
+  if(q.y>p.y)up++
+  if(q.y<p.y)down++
+ }
+ assert.ok(up>10&&down>10)
+ field.dispose()
+})
 
 test('all baked varieties are finite, coloured, indexed geometry',()=>{
  for(const name of Object.keys(specimens)){

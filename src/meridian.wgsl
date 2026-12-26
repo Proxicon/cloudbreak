@@ -5,7 +5,7 @@ struct Frame {
   beam:vec4f, axis:vec4f, atmosphere:vec4f, cloudTint:vec4f,
   cells:array<vec4f,4>, scales:vec4f, weather:vec4f,
   helmet:vec4f, suit:vec4f, paint:vec4f, deck:vec4f, chart:vec4f,
-  strikeFoot:vec4f, strikeChannel:vec4f, cloudPulse:vec4f,
+  strikeFoot:vec4f, strikeChannel:vec4f, cloudPulse:vec4f, precipitationVeil:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -347,25 +347,32 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     alpha+=v*(1.-alpha);
     colour=mix(colour,mix(top,vec3f(2.75,.58,.58),dusk*.62)*day,v*front/max(.001,alpha));
   }
-  // Integrate the rain column only as far as the first opaque hit.
-  // Distant showers stay visible against sky, water and terrain alike.
+  // Limit the same eight samples to low drifting dust on Ember. The chart
+  // carries the front even when the observer is standing in still air.
+  let layer=f.precipitationVeil;
+  let dust=layer.x>0.;
+  let roof=select(a,(layer.y-origin.y)/dy,dust);
   let floorT=(-30.-origin.y)/dy;
-  let shaftStart=max(0.,min(floorT,a));
-  let shaftEnd=min(limit,max(floorT,a));
+  let shaftStart=max(0.,min(floorT,roof));
+  let shaftEnd=min(limit,max(floorT,roof));
   if(shaftEnd>shaftStart){
     let step=(shaftEnd-shaftStart)/8.;
     var depth=0.;
     for(var i=0.;i<8.;i+=1.){
       let t=shaftStart+(i+.5)*step;
       let p=origin+dir*t;
-      let rate=localSky(p.xz+vec2f(.107,-.03)*p.y).a;
-      let drift=.72+.28*noise((p.xz+wind)*.014);
+      let sky=localSky(select(p.xz+vec2f(.107,-.03)*p.y,p.xz,dust));
+      let rate=sky.a;
+      var drift:f32;
+      if(dust){drift=1.-smoothstep(.19,.62+.26*sky.b+.12*sky.g,p.y/layer.y);}
+      else{drift=.72+.28*noise((p.xz+wind)*.014);}
       depth+=rate*step*drift*smoothstep(45.,360.,t)*(1.-smoothstep(.7*reach,reach,t));
     }
-    let veil=(1.-exp(-depth*.00082))*select(1.,1.-alpha,dy<0.);
+    let veil=(1.-exp(-depth*layer.z))*select(1.,1.-alpha,dy<0.);
     alpha+=veil*(1.-alpha);
     let tint=select(vec3f(.25,.32,.44),vec3f(.69,.78,.93),f.flags.w==2.);
-    colour=mix(colour,tint*f.cloudTint.rgb*day,veil/max(alpha,.001));
+    let shade=select(tint*f.cloudTint.rgb*day,vec3f(.74,.37,.14)*layer.w,dust);
+    colour=mix(colour,shade,veil/max(alpha,.001));
   }
   if(alpha<.001){discard;}
   return vec4f(colour,alpha*(1.-smoothstep(3250.,5750.,origin.y)));

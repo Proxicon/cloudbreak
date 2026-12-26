@@ -73,6 +73,7 @@ export function compatibilityFlight(scene:T.Scene){
     const [radius,scale,limit]=params
     const fade=T.MathUtils.smoothstep(eye.y,55,260)
     scene.traverseVisible(o=>{
+      if(o.userData.projectedDust)return
       if(o.userData.strikeOrigin){
         // Keep the bolt and its lights registered to the same ground point.
         center.copy(o.userData.strikeOrigin)

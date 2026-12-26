@@ -37,7 +37,7 @@ The regional weather and diving update adds six locally generated and edited Sta
 | `finedrops` | Environment | Fine droplets crossfade into the heavier rain loop between the fringe and core of a shower. |
 | `farpeal` | Environment | Beyond 1.2 km the thunderclap has a longer, rolling tail. Both parts use the same strike and acoustic delay. |
 | `snowdrift` | Environment | Frostfall snow has a light whistle that rises with gusts. |
-| `gritwind` | Environment | Listen for grains sweeping past in a dust or ash cell on Ember or Inferno. |
+| `gritwind` | Environment | Listen for grains sweeping past in a dust or ash cell on Ember or Inferno. Ember’s gusts and compact dust devils show that same wind. Individual grain flights are silent and add no separate loop. |
 | `cavewash` | Vehicles | The propeller gains a hollow underwater echo beneath a submerged roof. Surface, exit or leave range to retire the loop. |
 | `skyselect` | Interface | Each change of the local weather quality selector produces one short click. |
 

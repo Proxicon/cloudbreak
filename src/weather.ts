@@ -84,6 +84,9 @@ export function weather(scene:T.Scene,modern:boolean){
  const cover=uniform(1),map=cloudField(),wind=uniform(new T.Vector2()),samples=uniform(16),light=uniform(new T.Color()),shade=uniform(new T.Color())
  const pulse=uniform(new T.Vector4(0,0,0,0))
  scene.userData.cloudPulse=pulse.value
+ // Ember flag, dust ceiling (m), extinction per metre and daylight.
+ const veil=uniform(new T.Vector4(0,260,.00082,1))
+ scene.userData.precipitationVeil=veil.value
  const deck=uniform(new T.Vector4()),region=uniform(new T.Vector4()),update=weatherChart()
  const chart=new T.DataTexture(null,chartSize,chartSize)
  chart.minFilter=chart.magFilter=T.LinearFilter
@@ -91,13 +94,13 @@ export function weather(scene:T.Scene,modern:boolean){
  scene.userData.cloudField=map.image.data
  const opt={side:T.BackSide,transparent:true,depthWrite:false,fog:false}
  const mat=modern?new MeshBasicNodeMaterial({...opt,depthTest:false}):new T.ShaderMaterial({...opt,
- uniforms:{field:{value:map},pulse,wind,deck,region,samples,light,shade,cover,chart:{value:chart}},
+ uniforms:{field:{value:map},pulse,wind,deck,region,veil,samples,light,shade,cover,chart:{value:chart}},
  vertexShader:`varying vec3 ray;void main(){vec4 w=modelMatrix*vec4(position,1.);ray=w.xyz-cameraPosition;gl_Position=projectionMatrix*viewMatrix*w;gl_Position.z=0.;}`,
  fragmentShader:`uniform highp sampler3D field;
  uniform sampler2D chart;
  uniform float samples,cover;
  uniform vec3 light,shade;
- uniform vec4 deck,region,pulse;
+ uniform vec4 deck,region,pulse,veil;
  uniform vec2 wind;
  varying vec3 ray;
  uniform mat4 projectionMatrix;
@@ -150,17 +153,30 @@ export function weather(scene:T.Scene,modern:boolean){
   alpha+=v*(1.-alpha);colour=mix(colour,light,v*front/max(alpha,.001));
   start=min(start,veilT);
  }
- float floorT=(-30.-cameraPosition.y)/dy,low=max(0.,min(a,floorT)),high=min(reach,max(a,floorT));
+ // Wind carries dust across the ground. Let the moving chart lift the
+ // haze over the storm core and feather its edges well below the deck.
+ bool dust=veil.x>0.;
+ float roof=dust?(veil.y-cameraPosition.y)/dy:a;
+ float floorT=(-30.-cameraPosition.y)/dy,low=max(0.,min(roof,floorT)),high=min(reach,max(roof,floorT));
  if(high>low){
-  float stride=(high-low)/8.,depth=0.;
+  float stride=(high-low)/8.,depth=0.,first=high;
   for(int i=0;i<8;i++){
    float t=low+(float(i)+.5)*stride;
    vec3 p=cameraPosition+dir*t;
-   depth+=skyAt(p.xz+vec2(.107,-.03)*p.y).a*stride*smoothstep(45.,360.,t)*(1.-smoothstep(.7*reach,reach,t));
+   vec4 sky=skyAt(dust?p.xz:p.xz+vec2(.107,-.03)*p.y);
+   float rate=sky.a;
+   if(dust){
+    rate*=1.-smoothstep(.19,.62+.26*sky.b+.12*sky.g,p.y/veil.y);
+    // WebGL has one depth for the whole layer. Ease in the leading
+    // occupied interval so grazing a front cannot jump a full stride.
+    first=min(first,mix(high,t-.5*stride,smoothstep(0.,.06,rate)));
+   }
+   depth+=rate*stride*smoothstep(45.,360.,t)*(1.-smoothstep(.7*reach,reach,t));
   }
-  float v=(1.-exp(-depth*.00082))*(dy<0.?1.-alpha:1.);
-  alpha+=v*(1.-alpha);colour=mix(colour,shade,v/max(.001,alpha));
-  if(v>.001)start=min(start,low+90.);
+  float v=(1.-exp(-depth*veil.z))*(dy<0.?1.-alpha:1.);
+  vec3 tint=dust?vec3(.74,.37,.14)*veil.w:shade;
+  alpha+=v*(1.-alpha);colour=mix(colour,tint,v/max(.001,alpha));
+  if(v>.001)start=min(start,dust?max(low+90.,first):low+90.);
  }
  if(alpha<.001)discard;
  vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*dir*max(start,4.),1.);
@@ -210,16 +226,22 @@ export function weather(scene:T.Scene,modern:boolean){
   const front=dy.lessThan(0).select(float(1),alpha.oneMinus()).toVar()
   alpha.addAssign(wisps.mul(alpha.oneMinus()))
   colour.assign(mix(colour,light,wisps.mul(front).div(alpha.max(.001))))
-  const ground=cameraPosition.y.add(30).negate().div(dy),low=ground.min(a).max(0)
-  const stride=ground.max(a).min(limit).sub(low).max(0).div(8),shaft=float(0).toVar()
+  const dust=veil.x.greaterThan(0),roof=dust.select(veil.y.sub(cameraPosition.y).div(dy),a)
+  const ground=cameraPosition.y.add(30).negate().div(dy),low=ground.min(roof).max(0)
+  const stride=ground.max(roof).min(limit).sub(low).max(0).div(8),shaft=float(0).toVar()
   Loop(8,({i})=>{
    const t=low.add(i.toFloat().add(.5).mul(stride))
-   const pos=cameraPosition.xz.add(dir.xz.mul(t)).add(vec2(.107,-.03).mul(cameraPosition.y.add(dir.y.mul(t))))
-   shaft.addAssign(atlas.sample(pos.sub(region.xy).mul(region.z).add(.5).clamp(.008,.992)).level(float(0)).a.mul(stride).mul(t.smoothstep(45,360)).mul(t.div(reach).smoothstep(.7,1).oneMinus()))
+   const p=cameraPosition.add(dir.mul(t))
+   const pos=dust.select(p.xz,p.xz.add(vec2(.107,-.03).mul(p.y)))
+   const sky=atlas.sample(pos.sub(region.xy).mul(region.z).add(.5).clamp(.008,.992)).level(float(0)).toVar()
+   const loft=p.y.div(veil.y).smoothstep(.19,sky.b.mul(.26).add(.62).add(sky.g.mul(.12))).oneMinus()
+   const rate=dust.select(sky.a.mul(loft),sky.a)
+   shaft.addAssign(rate.mul(stride).mul(t.smoothstep(45,360)).mul(t.div(reach).smoothstep(.7,1).oneMinus()))
   })
-  const rain=shaft.mul(-.00082).exp().oneMinus().mul(dy.lessThan(0).select(alpha.oneMinus(),float(1))).toVar()
+  const rain=shaft.mul(veil.z.negate()).exp().oneMinus().mul(dy.lessThan(0).select(alpha.oneMinus(),float(1))).toVar()
   alpha.addAssign(rain.mul(alpha.oneMinus()))
-  return vec4(mix(colour,shade,rain.div(alpha.max(.001))),alpha.mul(cover))
+  const tint=dust.select(vec3(.74,.37,.14).mul(veil.w),shade.rgb)
+  return vec4(mix(colour,tint,rain.div(alpha.max(.001))),alpha.mul(cover))
  })()
  mat.userData.surface=24
  const cloud=new T.Mesh(new T.BoxGeometry(2,2,2),mat)
@@ -234,9 +256,9 @@ export function weather(scene:T.Scene,modern:boolean){
   if(version!==data.version){
    chart.image.data=data.data;chart.needsUpdate=true;version=data.version
    scene.userData.weatherChart=data
-   const [base,depth,x,z,,,veil]=air.layout
+   const [base,depth,x,z,,,cirrusGain]=air.layout
    scene.userData.cloudDeck=deck.value.set(base,depth,x,z).toArray()
-   scene.userData.cloudRegion=region.value.set(data.x,data.z,1/chartSpan,veil).toArray()
+   scene.userData.cloudRegion=region.value.set(data.x,data.z,1/chartSpan,cirrusGain).toArray()
   }
   const steps=quality==='low'?6:quality==='high'?22:13
   scene.userData.cloudSamples=steps
@@ -244,6 +266,8 @@ export function weather(scene:T.Scene,modern:boolean){
   cloud.visible=cover.value>0;cloud.position.copy(camera.position);cloud.scale.setScalar(20)
   wind.value.set(air.x,air.z);samples.value=steps
   const sun=Math.sin((hour-6)*Math.PI/12),day=clamp((sun+.18)*2.4,.07,1)
+  const ember=air.planet===1
+  veil.value.set(+ember,260,ember ? .0004*T.MathUtils.smoothstep(air.wind??1,0,.65) : .00082,day)
   light.value.set(0xffbd89).lerp(new T.Color(air?.tint??0xfffaf0),clamp(sun*2,0,1)).multiplyScalar(day*1.1)
   shade.value.set(0x635377).lerp(new T.Color(0x788caa),clamp(sun*2,0,1)).multiplyScalar(day).addScalar(air?.flash??0)
  }

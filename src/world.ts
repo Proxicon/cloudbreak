@@ -347,7 +347,14 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(canopy)for(const b of branches)if((x-b.x)**2+(z-b.z)**2<b.r*b.r)y=Math.max(y,b.y)
     return y
   },
-    (x,y,z)=>y<water(x,z)||Number.isFinite(caves.roof(x,y,z))||baseworks.dry(x,y,z),modern)
+    (x,y,z)=>y<water(x,z)||Number.isFinite(caves.roof(x,y,z))||baseworks.dry(x,y,z),modern,
+    (x,z)=>{
+      // A rain collector (roof, canopy or moving deck) cannot emit grit.
+      const y=data.height(x,z)
+      if(y<=water(x,z)||baseworks.dry(x,y+.2,z)||bare.opened(x,z))return NaN
+      for(const deck of decks)if(deck.overHull(x,z))return NaN
+      return y
+    })
   const skyModel=climate(scene)
   const birdGeo=swallowFlight(),birdMat=new THREE.MeshBasicMaterial({color:'#293f4d',side:THREE.DoubleSide});const birds=Array.from({length:12},()=>{const b=new THREE.Mesh(birdGeo[0],birdMat);scene.add(b);return b;});let time=0,windTime=0;
   let baseFog=.0012,weatherTime=0
