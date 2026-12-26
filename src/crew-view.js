@@ -316,6 +316,21 @@ export async function createView(settings={},send,notify){
         fx.mesh.visible=true;fx.mesh.position.copy(e);fx.mesh.material.color.set(wet?0xd5faff:0xf6bb72)
       }
   }
+  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
+    // Distinguish a planted tree from an instance submitted on the last frame.
+    window.crewForest=(x,z,r=48)=>{
+      const drawn=[]
+      for(const mesh of scene.children){
+        if(!mesh.visible||mesh.userData.treeLevel===undefined)continue
+        const matrices=mesh.instanceMatrix.array
+        for(let i=0;i<mesh.count*16;i+=16){
+          const u=matrices[i+12],v=matrices[i+14]
+          if((u-x)**2+(v-z)**2<=r*r)drawn.push([u,matrices[i+13],v])
+        }
+      }
+      return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
+    }
+  }
   function draw(now){
     const measured=Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured);previous=now
     if(!state)return
@@ -658,23 +673,9 @@ export async function createView(settings={},send,notify){
       frames=elapsed=0
     }
   }
-  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
-    // Distinguish a planted tree from an instance submitted on the last frame.
-    window.crewForest=(x,z,r=48)=>{
-      const drawn=[]
-      for(const mesh of scene.children){
-        if(!mesh.visible||mesh.userData.treeLevel===undefined)continue
-        const matrices=mesh.instanceMatrix.array
-        for(let i=0;i<mesh.count*16;i+=16){
-          const u=matrices[i+12],v=matrices[i+14]
-          if((u-x)**2+(v-z)**2<=r*r)drawn.push([u,matrices[i+13],v])
-        }
-      }
-      return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
-    }
+  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
     window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
-  }
   renderer.setAnimationLoop(draw)
   return {cutDirection(kind){
     const pos=moving.get(me?.id)?.pos

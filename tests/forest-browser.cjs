@@ -9,7 +9,7 @@ assert(GAME&&WWQA)
 mkdirSync(WWQA,{recursive:true})
 const prefix=WWQA+'/'+renderer+'-'+quality+'-'
 const routes=[
- [0,'woodland',-634,722,16],[0,'ridge',1538,-3231,19],[0,'coast',2295,3440,10],
+ [0,'woodland',-634,722,16],[0,'ridge',1551,-3185,17],[0,'coast',2295,3440,10],
  [0,'bank',675,-1183,14],[0,'grassland',628,-1295,8],
  [1,'ember',580,-480],[2,'frostfall',580,-480],
  [3,'lumina',757,-377,15],[3,'hollow',776,-409,17],[3,'lumina-frontier',2195,-522,14],
