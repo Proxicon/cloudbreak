@@ -76,7 +76,7 @@ export async function createView(settings={},send,notify){
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
   const low=(new URLSearchParams(location.search).get('quality')||settings.quality)==='low'
   renderer.shadowMap.enabled=!low;renderer.shadowMap.type=T.PCFShadowMap
-  let quality=low?.65:1
+  let quality=low?.65:1,urgentDetail=false
   function resize(){
     camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(devicePixelRatio,1.25,Math.sqrt(2100000/(innerWidth*innerHeight)))*quality)
@@ -155,6 +155,12 @@ export async function createView(settings={},send,notify){
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
   const clock=motionClock()
   let state,me,map,hydro,previous=performance.now(),yaw=0,pitch=.24,elapsed=0,frames=0
+  // Time spent in a background tab is not a GPU stall. Start a fresh
+  // sampling window on return and leave the server clock alone.
+  let resumed=false
+  document.addEventListener('visibilitychange',()=>{
+    resumed=true;elapsed=frames=0
+  })
   const trackRoot=group(scene),tracks=railway(trackRoot,world.heightAt)
   const race=createFordRun(scene,world.heightAt)
   const diver=new T.Vector3(),trip={state:{sea},finds:Array.from({length:18},()=>new T.Object3D())}
@@ -338,7 +344,8 @@ export async function createView(settings={},send,notify){
       }
   }
   function draw(now){
-    const measured=Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured);previous=now
+    const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
+    previous=now;resumed=false
     if(!state)return
     display(state,me,map)
     const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
@@ -584,7 +591,7 @@ export async function createView(settings={},send,notify){
       .map(p=>{const {x,y,z}=moving.get(p.id).pos;return {id:p.id,x,y,z,jet:p.jet,d:(x-pos.x)**2+(z-pos.z)**2}})
       .sort((a,b)=>a.d-b.d)
     world.landscapes(camera,dt,low,quality<.85,walkers,
-      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship)
+      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgentDetail)
     for(const p of state.pilots)if(p.transit){
       const a=get('pod'+p.id,()=>pod(scene))
       a.root.position.copy(moving.get(p.id).pos);a.root.rotation.y=p.yaw
@@ -678,13 +685,18 @@ export async function createView(settings={},send,notify){
       const fps=frames/elapsed
       renderer.domElement.dataset.fps=fps.toFixed(1)
       const next=T.MathUtils.clamp(quality+(fps<30?-.15:fps<40?-.1:fps>56?.05:0),low?.5:.55,low?.72:1)
+      // From 1.0 the first severe cut lands exactly on .85. Hold the
+      // grass request until scale changes again, including stable windows.
+      if(next!==quality)urgentDetail=fps<30&&next<quality
       if(next!==quality){quality=next;resize()}
       frames=elapsed=0
     }
   }
-  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
+  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
+    window.crewField=()=>({scene,quality})
     window.crewReport=()=>({driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
+  }
   if(renderer.isWebGLRenderer){
     // A cut can expose rock and another pilot for the first time together.
     // Prepare their shared programs and the fleet reflection map before

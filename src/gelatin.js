@@ -1,4 +1,5 @@
 import {flightProjection} from './projection'
+import {grassSlots,grassSlotSize} from './grass'
 // Gelatin owns the canvas, camera projection, sky, HDR frame graph and GPU submission.
 // The existing procedural assemblies are retained as CPU geometry and pose data.
 import * as T from 'three'
@@ -29,6 +30,10 @@ export async function createCinema(){
   const camera=new OrbitCameraController()
   const frame=new Float32Array(204)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+  // One immutable destination per swath, shared across tiles, views and shadows.
+  // Keep the standard vertex layout for all geometry, including non-grass.
+  const grassTargets=device.createBuffer({size:Object.keys(grassSlots).length*grassSlotSize*48,
+    usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST})
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
   const module=device.createShaderModule({code:wgsl})
@@ -75,7 +80,7 @@ export async function createCinema(){
   let cloudSource,weatherVersion
   const emptyColor=device.createTexture({size:[1,1],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()
   const bind=(pipeline,solid=false,color=emptyColor,bed=depth)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-    {binding:0,resource:{buffer:uniform}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
+    {binding:0,resource:{buffer:uniform}},{binding:11,resource:{buffer:grassTargets}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
     {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView},{binding:10,resource:weatherView}])]})
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
   lightCam.coordinateSystem=T.WebGPUCoordinateSystem; lightCam.updateProjectionMatrix()
@@ -106,6 +111,16 @@ export async function createCinema(){
     const dynamic=g.userData.liveVertices!==undefined
     const grew=dynamic&&count>(data.used??0)
     data.used=count
+    if(at.grassPosition&&!data.grass){
+      if(count>grassSlotSize)throw Error('Grass destination exceeds its slot')
+      // WGSL arrays of three vec3f fields use a 16-byte stride per field.
+      const packed=new Float32Array(count*12)
+      for(const [field,a] of [at.grassPosition,at.grassNormal,at.grassColor].entries()){
+        for(let i=0;i<count;i++)packed.set(a.array.subarray(i*3,i*3+3),i*12+field*4)
+      }
+      queue.writeBuffer(grassTargets,g.userData.grassSlot*grassSlotSize*48,packed)
+      data.grass=true
+    }
     const list=[at.position,at.normal,at.color,g.index]
     for(let i=0;i<4;i++){
       const a=list[i]
@@ -228,6 +243,8 @@ export async function createCinema(){
     const c=o.userData.sea?unit:m.color??unit
     const glow=(m.emissive?.getHSL(hsl).l??0)*(m.emissiveIntensity??0)
     const kind=g.userData.discharge?27:g.attributes.foamFade?10:o.isLineSegments||o.isPoints||m.fog===false&&m.isMeshBasicMaterial&&o.renderOrder!==-30?9:o.renderOrder===-30?6:o.userData.sea?4:o.userData.flowing?15:m.userData.surface??(m.isMeshBasicMaterial||o.isSprite?3:0)
+    const grass=g.attributes.grassBlend?.array
+    const targetOffset=grass?g.userData.grassSlot*grassSlotSize:0
     for(let j=0;j<count;j++){
       let matrix=o.matrixWorld
       if(o.isInstancedMesh){o.getMatrixAt(j,tmp);matrix=mat.multiplyMatrices(o.matrixWorld,tmp)}
@@ -247,6 +264,9 @@ export async function createCinema(){
       const offset=used++*24,a=o.instanceColor?.array
       records.set(matrix.elements,offset)
       records[offset+3]=fade
+      // Two unused components of the affine matrix carry the interpolation
+      // weight and vertex offset. No extra upload or instance per blade.
+      if(grass){records[offset+7]=grass[j];records[offset+11]=targetOffset}
       records[offset+16]=c.r*(a?.[3*j]??1)
       records[offset+17]=c.g*(a?.[3*j+1]??1)
       records[offset+18]=c.b*(a?.[3*j+2]??1)
