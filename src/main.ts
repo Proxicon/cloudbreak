@@ -1542,7 +1542,10 @@ let walkPitch = 0.039;
     lastFrame = now;
     updateTool(dt)
     if(player.y<7500)valley.tick(player.x,player.z);
+    const previousLevel=budget.level
     adjustResolution(elapsed);
+    // A further downgrade while grass is still easing must also shed work.
+    const urgentDetail=budget.level>previousLevel&&budget.level>=2
     if (query.has('qa') && elapsed > 0) {
       frameTimes.push(elapsed);
       if (frameTimes.length > 12000) frameTimes.shift();
@@ -1693,7 +1696,7 @@ let walkPitch = 0.039;
     clouds(camera,dt,hour,prefs.weatherQuality)
     const onFoot=mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0&&!swim
     const jet=trip.state.sea.pilot===4
-    valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit)
+    valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit,false,urgentDetail)
     valley.lightFocus(debugView?camera.position:player)
     details(scene,camera,budget.level)
     updateShadows()

@@ -73,6 +73,18 @@ Run `node --test tests/lightning.test.mjs` for the channel and timing checks. Wi
 
 With the same environment, `node tests/field-flight.cjs` measures bending in the rendered grass and `node tests/landscape-return.cjs` records three Verdara and Home round trips. Use `node tests/deep-spill.mjs` to step the 185 m and 2,080 m cuts. With `GAME` and `WWQA` set, it also loads the solver checkpoint in Edge to inspect the spill from 111 m. To investigate a slow valley replay, enable `PROFILE_OVERLAP=1` alongside `STRESS_VALLEY=1` in a separate run so CPU profiling stays out of matched timings.
 
+### Grass transitions
+
+Cloudbreak draws a whole tuft per instance. Each tuft changes shape over the last 6 m and 9 m before its two detail switches. The first change leaves 26 blades and the second leaves 10. Shape, colour and normals reach the next mesh before the switch. Automatic adjustments move both distances together. Critical slowdowns can request immediate relief. The controls affect presentation only.
+
+Run `node --test tests/grass-reference.mjs` for the [worked reference cases](https://blueprintbin.com/grass-rendering--maxliebscher-weedsjs). The game keeps its own terrain, distances and planting pattern. Run `node tests/living-landscapes.mjs` and `node tests/pacing.mjs` to check the actual game logic.
+
+For each build set `GAME` to the staged index URL and use a fresh `WWQA` directory per run. Set `GRASS_ROOT=675.1361083984375,-775.3858032226562` and `GRASS_RISE=0.3` for the same meadow route on seed 2841.
+
+- Run `node tests/grass-transitions.cjs native balanced timing` on the ordinary production build. Use `motion` in a separate run for the clip. Repeat for `compat` and `webgl` as needed. Check the actual backend, resolution and pacing in each report.
+- Run `node tests/grass-pressure.cjs native` to replay controlled frame intervals at a fixed camera. Use `node tests/family-grass.mjs` with `FAMILY_EVIDENCE`, `FAMILY_RENDERER` and `FAMILY_QUALITY` for a temporary family world. These checks simulate pressure and cannot measure throughput.
+- For a pixel comparison, use the same script from the feature checkout in each source directory. Run `node tests/grass-transitions.cjs build` with the script path adjusted for older revisions. Serve `dist-grass-qa` separately with `pnpm exec vite preview --outDir dist-grass-qa --host 127.0.0.1 --port 4190 --strictPort`. Set `GAME` to that index, `GRASS_CONTROL=1`, `GRASS_DETAIL=light` and `GRASS_STEP=0.5`. Run `node tests/grass-transitions.cjs native balanced capture` to compare the same view with one tuft shown and hidden. The paired Edge crops end in `-shown.png` and `-hidden.png`. Keep diagnostic builds out of releases and unset the controls before measuring performance.
+
 | Command | Purpose |
 | --- | --- |
 | `pnpm dev` | Run Vite with live updates on 127.0.0.1:5173 with separate browser storage. |
