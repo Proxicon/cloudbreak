@@ -113,7 +113,8 @@ export async function createView(settings={},send,notify){
     return true
   }
   const pose=(kind,t,yaw,pitch)=>head(kind)&&cutterPose(kind,t,yaw,pitch)
-  const cutters=beams(scene,sound,world.caves,camera)
+  const tools=group(scene)
+  const cutters=beams(tools,sound,world.caves,camera)
   const previews=new Set(),drops=new Set(),reticle=document.querySelector('.reticle')
   let nextPreview=0,feedback
   function predict(op,seq,v,yaw,pitch,focus){
@@ -693,6 +694,7 @@ export async function createView(settings={},send,notify){
     samples.add(new T.Mesh(softCube,world.caves.stone))
     for(const c of [Ti,windowBlue,0x0102fe])piece(samples,c,0,0,0,1,1,1)
     await renderer.compileAsync(samples,camera,scene)
+    await renderer.compileAsync(tools,camera,scene)
   }
   renderer.setAnimationLoop(draw)
   return {driver,cutDirection(kind){

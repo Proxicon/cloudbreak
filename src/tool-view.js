@@ -44,6 +44,9 @@ function fragments(scene,camera){
   function batch(geometry,material,count){
     const mesh=new T.InstancedMesh(geometry,material,count)
     mesh.visible=mesh.frustumCulled=false
+    // Allocate the colour attribute before shader preparation. The first
+    // confirmed strike should only fill the existing instance buffers.
+    mesh.setColorAt(0,tint)
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(mesh)
     const pool={mesh,slots:Array.from({length:count},()=>({end:0})),cursor:0}
