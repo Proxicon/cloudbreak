@@ -1,15 +1,16 @@
 // Metres per 50 ms family step. The browser only integrates into a
 // temporary pose. Collision, drag, tools and world changes stay on the host.
 const dt=1/20
-const speed={Kestrel:62,Bubble:13,Sol:10,ATV:21,Meridian:80,Anchor:21,Nova:12}
-export function displacement(t,drive,steering=false,drag=1){
+const speed={Kestrel:62,Bubble:13,Sol:10,Meridian:80,Anchor:21,Nova:12}
+export function displacement(t,drive,steering=false,track){
   const air=t.kind==='Kestrel'||t.kind==='Meridian'
-  const yaw=t.kind==='Meridian'?t.yaw:steering?t.yaw-drive.strafe*.04:drive.yaw??t.yaw
+  const yaw=t.kind==='Meridian'?t.yaw:steering?t.yaw-drive.strafe*.04*(track?.grip??1):drive.yaw??t.yaw
   const c=Math.cos(yaw),sn=Math.sin(yaw)
   const base=steering?9:t.kind?speed[t.kind]:t.jet?(drive.boost?26:20):t.vy< -7?15:5
-  const rate=dt*base/drag*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
+  const rate=dt*base*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
   const side=steering?0:drive.strafe
-  return {yaw,c,sn,dx:rate*(c*side-sn*drive.move),dz:-rate*(sn*side+c*drive.move),climb:drive.lift*rate}
+  const travel=track?track.speed*dt:drive.move*rate
+  return {yaw,c,sn,dx:rate*c*side-sn*travel,dz:-rate*sn*side-c*travel,climb:drive.lift*rate}
 }
 
 const approach=(from,to,step)=>from+Math.max(-step,Math.min(step,to-from))

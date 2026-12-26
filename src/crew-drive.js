@@ -36,16 +36,17 @@ export function localDrive(){
       return list
     }
     const active=moving.get(id),rider=moving.get(p.id)
-    if(active&&rider&&(!v||!['Rail','Base','Meridian'].includes(kind))){
+    // Keep suspension and track poses on the server timeline. Cutter
+    // previews and hit confirmations still apply to every vehicle.
+    if(active&&rider&&(!v||['Kestrel','Bubble','Sol','Nova','Anchor'].includes(kind))){
       const target={...t}
-      const steering=['Alpha','Bravo','Delta'].includes(kind)
       let blocked=false
       const start=now-200
       for(let i=0;i<history.length;i++){
         const sample=history[i]
         let ms=Math.min(50,(history[i+1]?.now??now)-Math.max(start,sample.now))
         if(ms<=0)continue
-        const {yaw,c,sn,...d}=displacement(target,sample,steering)
+        const {yaw,c,sn,...d}=displacement(target,sample)
         if(kind==='Kestrel'){
           target.pitch=target.cruise?sample.pitch:0
           d.climb=thrust(target,sample,target.cruise)

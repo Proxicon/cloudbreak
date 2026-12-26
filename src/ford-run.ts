@@ -54,7 +54,14 @@ export function createFordRun(scene:THREE.Scene,height:(x:number,z:number)=>numb
     });
     posts.instanceMatrix.needsUpdate=posts.instanceColor!.needsUpdate=true;
   }
-  return {reset,update,goal:()=>gates[target],status:(p:THREE.Vector3)=>{
+  // Use the accepted driven segment only. A parking correction or a
+  // relocation across the starting line must never count as a gate.
+  const crossing=new THREE.Vector3()
+  function driven(x0:number,z0:number,x:number,z:number,notify:(s:string)=>void){
+    previousX=x0;previousZ=z0
+    update(1/60,crossing.set(x,0,z),notify)
+  }
+  return {reset,update,driven,goal:()=>gates[target],status:(p:THREE.Vector3)=>{
     const [x,z]=gates[target];
     return target?'Ford Run '+target+'/8 · '+time.toFixed(1)+' s':'Ford Run · Start eastbound · '+Math.round(Math.hypot(x-p.x,z-p.z))+' m';
   }};

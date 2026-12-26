@@ -4,6 +4,7 @@ import {createPlantContacts} from '../vendor/weedsjs/contacts.js'
 import {colonies,specimens} from './specimens.js'
 import {biome,clamp,habitatAt,hash,key,planet,riverX,shore,smooth,track,type TerrainData} from './terrain-data'
 import {homeRegion} from './globe'
+import {rockLift} from './rock-contact'
 import {grassMaterial} from './grass-material'
 import {grassDetail,grassSlots} from './grass'
 
@@ -11,7 +12,7 @@ type Species=keyof typeof specimens
 type Blade='meadow'|'painterly'|'lawn'
 type Kind=Species|Blade|'stubble'|'fringe'
 type Actor={id:string,x:number,y:number,z:number,jet?:boolean}
-type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color}
+type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color,seat?:RockSeat}
 type Tile={x:number,z:number,bounds:T.Sphere,stems:Stem[],a:number,b:number}
 type Wake={x:number,z:number,until:number,duration:number}
 type Flow={x:number,z:number,gust:number}
@@ -144,7 +145,58 @@ export function disturbance(){
  return {at,jet,step,reset(){marks.clear();previous.clear();actors.clear()}}
 }
 
-export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false){
+type Exterior=(gx:number,gz:number)=>T.Vector3[][]|undefined
+type RockSeat={faces:T.Vector3[][],plane:number,scale:number,y:number}
+
+// A full-size field rock reaches less than one cell beyond its centre.
+// Keep just the visible ground under it, including the surviving cave lip.
+function rockSeat(p:Stem,data:TerrainData,exterior?:Exterior):RockSeat{
+ const {x,z,size}=p,faces:T.Vector3[][]=[]
+ const radius=Math.SQRT2*size // verified against the baked horizontal radii
+ const point=(i:number,j:number)=>new T.Vector3(i*4,data.vertex(i,j),j*4)
+ let plane=0,gentle=true
+ for(let j=Math.floor((z-radius)/4);j<=Math.floor((z+radius)/4);j++)
+  for(let i=Math.floor((x-radius)/4);i<=Math.floor((x+radius)/4);i++){
+   const skin=exterior?.(i,j)
+   if(skin){faces.push(...skin);gentle=false;continue}
+   const u=x-i*4,v=z-j*4,edge=(u+v-4)*Math.SQRT1_2
+   if(u>=0&&u<=4&&v>=0&&v<=4)plane=Math.min(u,4-u,v,4-v,Math.abs(edge))*Math.SQRT1_2
+   const b=point(i,j+1),c=point(i+1,j)
+   if(edge<=radius)faces.push([point(i,j),b,c])
+   if(edge>=-radius)faces.push([c,b,point(i+1,j+1)])
+  }
+ // If all slopes agree within .014, the ground differs from the tangent
+ // by at most .014 × sqrt(2) × scale. Scaling a full solve then changes
+ // burial by at most .04 × scale, well inside the embedded part.
+ if(gentle&&faces.every(([a,b,c])=>{
+   // Both grid triangles have an axis-aligned corner, at a or c.
+   const lower=a.x===b.x
+   const dx=(c.y-(lower?a.y:b.y))*.25
+   const dz=((lower?b.y:c.y)-a.y)*.25
+   return (dx-p.dx)**2+(dz-p.dz)**2<=.014**2
+ }))plane=size
+ return {faces,plane,scale:0,y:0}
+}
+
+// Scale about the soil, never the elevated mesh origin. The spires in a
+// formation share a buried base. Lifting the whole group at the highest
+// point of a slope would expose the roots of its downhill columns.
+export function fieldRockY(p:Stem,geometry:T.BufferGeometry,scale:number,data:TerrainData,exterior?:Exterior){
+ if(p.kind==='basalt'||p.kind==='hoodoo'||p.kind==='tsingy')return p.y+.28*scale
+ const seat=p.seat??=rockSeat(p,data,exterior)
+ // Inside one triangle the support height relative to the root scales
+ // linearly. A ridge can change the point of contact during the fade.
+ const sample=scale<=seat.plane?seat.plane:scale
+ if(sample!==seat.scale){
+  seat.scale=sample
+  // Embed 17% of the 1.65 high prototype, including at distance.
+  seat.y=rockLift(geometry,p.x,p.z,p.yaw,sample,seat.faces,.28*sample)
+  if(seat.plane>=p.size)seat.faces.length=0
+ }
+ return scale===sample?seat.y:p.y+(seat.y-p.y)*scale/sample
+}
+
+export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false,exterior?:Exterior){
  const tiles=new Map<string,Tile>(),pools=new Map<Kind,T.InstancedMesh>()
  const grass=grassMaterial(modern),lod=grassDetail()
  const wake=disturbance(),delta=new T.Vector2(),m=new T.Matrix4()
@@ -233,7 +285,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     const size=.18+rand(7)**3*(barren?1.54:.76)
     // Keep high-detail formations in clusters. Most of the scatter is gravel.
     const kind=size>.69&&patch>.39?outcrops[id]:!barren&&wet>.49&&shade>.22&&size>.37?'moss':'stone'
-    add(kind,size,new T.Color(swatch[id]).multiplyScalar(1.3),y+.28*size)
+    add(kind,size,new T.Color(swatch[id]).multiplyScalar(1.3))
     continue
    }
    if(barren||!id&&area==='Sunrise Coast'&&home&&y<2.8)continue
@@ -331,15 +383,17 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     const fringe=reduced&&d>mid
     const mesh=pool(fringe?'fringe':reduced?'stubble':kind)
     if(mesh.count>=mesh.instanceMatrix.count)continue
+    const h=size*fade
+    const origin=rock?fieldRockY(p,mesh.geometry,h,data,exterior):y
+    if(!Number.isFinite(origin))continue
     const i=mesh.count++,ca=Math.cos(yaw),sa=Math.sin(yaw)
-    let span=grass?1:size*fade
+    let span=grass?1:h
     if(grass&&!fringe){
      const blend=reduced?smooth(mid-9,mid,d):smooth(near-6,near,d)
      mesh.geometry.attributes.grassBlend.setX(i,blend)
      if(blend>0)stats.blending++
      if(reduced)span+=.1*blend
     }else if(fringe)span=1.1
-    const h=size*fade
     const dx=grass?p.dx:0,dz=grass?p.dz:0
     let vx=0,vz=0
     if(!rigid(kind)){
@@ -354,7 +408,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     }
     const vertical=h/Math.sqrt(1+vx*vx+vz*vz)
     m.set(ca*span,vx*vertical,sa*span,x,
-     (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,y,
+     (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,origin,
      -sa*span,vz*vertical,ca*span,z,0,0,0,1)
     mesh.setMatrixAt(i,m);mesh.setColorAt(i,tint)
     stats.stems++
@@ -383,13 +437,15 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    if(openings){
     for(const column of openings){
      const [i,j]=column.split(',').map(Number)
-     tiles.delete(key(i>>1,j>>1))
+     // The next 4 m cell can hold a rock that overhangs this opening.
+     for(let a=(i-1)>>1;a<=((i+1)>>1);a++)
+      for(let b=(j-1)>>1;b<=((j+1)>>1);b++)tiles.delete(key(a,b))
     }
     return
    }
    for(const [k,{x,z}] of tiles){
     if(impact&&radius>0&&(x-impact.x)**2+(z-impact.z)**2>(radius+12)**2)continue
-    for(const a of [-6,6])for(const b of [-6,6])
+    for(const a of [-10,10])for(const b of [-10,10])
      if(touched.has(key(Math.floor((x+a)/128),Math.floor((z+b)/128))))tiles.delete(k)
    }
   },dispose(){

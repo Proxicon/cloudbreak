@@ -38,8 +38,8 @@ export async function run(dir,port,origin,options={}){
   const db=store(dir),initial=db.read()
   // Preserve the complete pre-upgrade SQLite database including pilots.
   // Never serve a writable world until VACUUM and the rename have succeeded.
-  const backup=join(dir,'before-planet-fluids.sqlite')
-  if(initial.schema<3&&!existsSync(backup)){
+  const backup=join(dir,initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
+  if(initial.schema<4&&!existsSync(backup)){
     const temp=backup+'.'+token()+'.tmp'
     try{db.backup(temp);await rename(temp,backup)}
     catch(error){db.close();throw error}
@@ -125,7 +125,7 @@ export async function run(dir,port,origin,options={}){
     if(!clients.size)emptySince=Date.now()
     if(!stopped){
       // Keep a seat handover and the final departure durable immediately.
-      // A passenger or walker disconnect has no ownership change to publish.
+      // This includes the timed seat reservation of a garage passenger.
       if(released||!clients.size)save()
       else{
         ws.record.departed=game.s.tick
@@ -243,20 +243,32 @@ export async function run(dir,port,origin,options={}){
     serverNoContextTakeover:false,clientNoContextTakeover:true,concurrencyLimit:2,
     zlibDeflateOptions:{level:3}
   }})
-  function snapshot(ws,force){
+  function broadcast(){
+    // Only synchronous writes share this pass's public vehicle poses.
+    // A queued writer will build its next snapshot from the latest state.
+    const frames=new Map()
+    for(const ws of clients.values())ws.publish(false,frames)
+  }
+  function snapshot(ws,force,frames){
     if(ws.resync&&game.s.tick>=ws.nextSync)force=true
     if(force){
       ws.resync=false
       ws.nextSync=game.s.tick+10
     }
-    const f=game.frame(ws.id),p=game.s.planets[f.planet]
+    const planet=game.s.players[ws.id].planet
+    let publicFleet=frames?.get(planet)
+    const f=game.frame(ws.id,publicFleet?.fleet),p=game.s.planets[f.planet]
+    if(frames&&!publicFleet){
+      publicFleet={fleet:f.fleet,wire:f.fleet.map(v=>JSON.stringify(v))}
+      frames.set(planet,publicFleet)
+    }
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const travel=ws.planet!==p.id
     const reset=force||travel||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
     // Ballistic paths do not turn in flight. Keep new shots at full rate,
     // then stagger corrections at 5 Hz. Impacts are still sent immediately.
     if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)
-    ws.fleet(f,reset)
+    ws.fleet(f,reset,publicFleet?.wire)
     if(reset||ws.rev!==p.revision){
       const {flood,caves=[],ramps=[],streams,fluids,...full}=p
       // Skip unrelated map and building work only if every revision since
@@ -333,7 +345,7 @@ export async function run(dir,port,origin,options={}){
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.record=s;ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
-      ws.publish=snapshotWriter(ws,force=>snapshot(ws,force))
+      ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames))
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
@@ -368,7 +380,7 @@ export async function run(dir,port,origin,options={}){
           if(game.action(s.id,msg)){
             if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op))dirty=true
             else save()
-            for(const other of clients.values())other.publish()
+            broadcast()
           }
         }catch(e){
           ws.send(JSON.stringify({error:e instanceof SyntaxError||e instanceof TypeError?'Invalid message':e.message}))
@@ -437,7 +449,7 @@ export async function run(dir,port,origin,options={}){
       if(game.step())save() // commit automatic pickups before broadcasting them
       next+=50
       // Skip obsolete poses when catching up, retaining the newest edits.
-      if(n===5||performance.now()<next)for(const ws of clients.values())ws.publish()
+      if(n===5||performance.now()<next)broadcast()
       if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%40===0)periodic()
       maxMs=Math.max(maxMs,performance.now()-start)
       if(game.s.tick%20===0)report()

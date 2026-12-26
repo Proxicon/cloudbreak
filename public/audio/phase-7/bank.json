@@ -1026,6 +1026,139 @@
    ],
    "loop": false,
    "score": false
+  },
+  "kududrive": {
+   "files": [
+    "kududrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "bokdrive": {
+   "files": [
+    "bokdrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "pangodrive": {
+   "files": [
+    "pangodrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "quadload": {
+   "files": [
+    "quadload-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "trackload": {
+   "files": [
+    "trackload-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "tyreskid": {
+   "files": [
+    "tyreskid-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "tyregrit": {
+   "files": [
+    "tyregrit-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "snowroll": {
+   "files": [
+    "snowroll-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "axlehit": {
+   "files": [
+    "axlehit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "brushhit": {
+   "files": [
+    "brushhit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "roadgate": {
+   "files": [
+    "roadgate-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wheelstart": {
+   "files": [
+    "wheelstart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wheelstop": {
+   "files": [
+    "wheelstop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "roadwet": {
+   "files": [
+    "roadwet-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "drivelift": {
+   "files": [
+    "drivelift-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "pwrstart": {
+   "files": [
+    "pwrstart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "pwrstop": {
+   "files": [
+    "pwrstop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "trackbrake": {
+   "files": [
+    "trackbrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "climbgrip": {
+   "files": [
+    "climbgrip-0.ogg"
+   ],
+   "loop": true,
+   "score": false
   }
  }
 }

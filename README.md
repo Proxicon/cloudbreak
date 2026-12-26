@@ -23,6 +23,12 @@ After building once, use `pnpm start` again or double-click **Play Gelatin.cmd**
 
 The initial install needs access to the package registry. All game assets and sounds needed to play are included or generated locally. Play does not require an AI model, a separate Gelatin installation, a database server or a connection to the Git host.
 
+### Take a drive
+
+Stand on firm ground on any planet and open **Tab → Ground fleet**. In solo, **G** opens that page from the fleet book. Pick **Kudu**, **Springbok** or **Pangolin**. Everyone starts with all three. Allow two seconds for the rift, or press **X** to cancel. Your existing ATV and ship bays stay with the ship.
+
+Approach the vehicle and press **E**. Use **W/S** to drive or reverse, **A/D** to steer and **Space** to brake. **K** changes the camera. Stop and use **E** to step out. For the best grip, slow down before turning on ice. Try the same ridge on Lumina and Ocean World to feel the difference in airtime. The [ground fleet guide](DRIVING.md) covers seats, calls, recovery and testing.
+
 ### First flight
 
 - Choose **Fly to the falls** or open the [practice flight with saving off](http://127.0.0.1:4173/?falls). Follow the rivers to Beacon Reservoir.
@@ -68,6 +74,10 @@ pnpm start
 ## Development
 
 Use `node tests/living-landscapes.mjs` and `node --test tests/planet-effects.test.mjs` for field and weather checks. For a staged Edge run set `GAME` to the local index URL and `WWQA` to a new capture folder. Run `node tests/landscapes.cjs native balanced` with `PLANETS=1` for the extended route. Set `MATRIX=1` for the short pass and repeat for native, compat and webgl on each preset. Use `node tests/weather-save.cjs` with `PREVIOUS_DIST` pointing at the prior build to rehearse a rollback in a disposable profile.
+
+For decorative rocks, run `node tests/rock-contact.mjs` and `node tests/field.mjs` to check mesh contact and excavated terrain. Run `node tests/family-rocks.mjs` after a build to check support through digging and reconnect with two disposable pilots. Set `FAMILY_EVIDENCE` to a new folder to retain captures.
+
+To compare rendered placement, run `node tests/rock-screen.cjs native` with `GAME` pointing at the previous build, `WWQA` set to an empty folder and `ROCK_BASELINE=1`. Unset `ROCK_BASELINE`, set `ROCK_REFERENCE` to that folder, point `GAME` and `WWQA` at the new build and a fresh folder, and repeat. The survey counts gaps over 1 mm where the whole mesh fits a single terrain triangle and its scale exceeds 0.03. Near, play and far captures use the live camera. The diagnostic close-up replays the recorded far transform to make small gaps visible.
 
 Run `node --test tests/lightning.test.mjs` for the channel and timing checks. With the same Edge setup, run `node tests/lightning-browser.cjs native` and repeat with `compat` and `webgl`. Set `MATRIX=1` to cover all graphics and weather choices. Use a separate `WWQA` folder and `BASELINE=1` when capturing the old build. The test holds the first Home strike on seed 2841 at fixed offsets from contact, including the leader at −58 ms and the first repeat at +200 ms. Compare the recorded backend, camera and resolution scale before pairing images.
 

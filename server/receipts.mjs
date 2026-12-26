@@ -39,12 +39,12 @@ export function snapshotWriter(ws,encode,now=()=>performance.now()){
     if(error){ws.terminate();return}
     if(again)publish()
   }
-  function publish(full=false){
+  function publish(full=false,frames){
     if(ws.readyState!==1)return
     reset||=full
     if(writing){again=true;return}
     if(ws.bufferedAmount>512000)return
-    const data=encode(reset)
+    const data=encode(reset,frames)
     // If a compressed write took over a tick, let one small waiting
     // correction through without deflate. Space these by wire size so a
     // slow link never switches the whole stream to uncompressed traffic.

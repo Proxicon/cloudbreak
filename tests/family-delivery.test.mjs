@@ -288,3 +288,22 @@ test('next frame motion and beam predict no impact, respect walls and reset on h
  assert.deepEqual(draw(164,true),[])
  assert.equal(driver.stats.depth,0)
 })
+
+test('wheel and track poses stay authoritative while local cutter feedback is immediate',()=>{
+ for(const kind of ['ATV','Kudu','Springbok','Pangolin','Alpha','Bravo','Delta']){
+  const driver=localDrive(),p={id:1,seat:2,planet:0},v={id:2,driver:1,kind,epoch:3,x:1,y:2,z:3}
+  const f={tick:2,planet:0,cutters:[]}
+  const moving=new Map([[1,{pos:new Vector3(4,5,6)}],[2,{pos:new Vector3(7,8,9)}]])
+  driver.observe(f,p,v)
+  driver.input(4,{...drive,cut:true},100)
+  const draw=at=>driver.draw(at,.016,f,p,v,moving,()=>assert.fail(kind+' used flat prediction'),()=>({}))
+  assert.equal(draw(116)[0].preview,true)
+  f.applied={seq:4,tick:2}
+  f.confirmed={id:2,epoch:3,press:4,hitTick:2,contact:true}
+  driver.observe(f,p,v)
+  assert.equal(draw(132)[0].echo,true)
+  assert.deepEqual(draw(148),[])
+  assert.deepEqual(moving.get(2).pos.toArray(),[7,8,9])
+  assert.deepEqual(moving.get(1).pos.toArray(),[4,5,6])
+ }
+})

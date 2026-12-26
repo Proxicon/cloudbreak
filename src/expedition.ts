@@ -889,6 +889,7 @@ export function expedition(
       store.wall=(a,b)=>!!g.modules?.length&&moduleBlocked(g.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
       store.shelter=(x,y,z)=>g.modules?.some(m=>m.hp&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6&&m.y>y-.3)??false
       store.occupied=(x,z)=>s.sea.craft.some(c=>c.place===id&&Math.hypot(c.x-x,c.z-z)<15)||
+        parkedGround(x,z,id)||
         !!g.modules?.some(m=>m.hp&&Math.abs(m.x-x)<8&&Math.abs(m.z-z)<8)
       absent.set(g,store)
     }
@@ -1488,7 +1489,7 @@ export function expedition(
   }
   restore();
   const api = {
-    groundVehicles:(_check:(x:number,z:number)=>void)=>{},
+    groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},
     preparePlanet:space.prepare,wild,model:m.ship,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
     get warping(){return jumping>=0},
@@ -1556,9 +1557,9 @@ export function expedition(
   world.protect((x,z,y,top)=>Math.hypot(ship.x-x,ship.z-z)<17&&ship.y>=y-7&&ship.y<top+10||
     ark.here()&&fortress.overHull(x,z,3)||s.sea.craft.some(c=>c.place===place&&Math.hypot(c.x-x,c.z-z)<10&&c.y>=y-6&&c.y<top+5)||
     parkedGround(x,z))
-  function parkedGround(x:number,z:number){
+  function parkedGround(x:number,z:number,planet=place){
     let occupied=false
-    api.groundVehicles((a,b)=>{if(Math.hypot(a-x,b-z)<5)occupied=true})
+    api.groundVehicles((a,b)=>{if(Math.hypot(a-x,b-z)<5)occupied=true},planet)
     return occupied
   }
   return api;
