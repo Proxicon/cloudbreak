@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {ring,line,oval,panel,Ti,carbon,nickel,Au,ice,batch} from './forge'
 import {sound} from './audio'
-import {parts,side,gate,step,H,ds,label,face,slot,sealRooms,floodRooms,moduleBlocked,moduleFloor,type Module,type Transfer} from './modules'
+import {parts,side,gate,step,H,tread,ds,label,face,slot,sealRooms,floodRooms,moduleBlocked,moduleFloor,type Module,type Transfer} from './modules'
 export {parts,floodRooms,moduleBlocked,type Module,type Transfer} from './modules'
 import {materials,spanParts,buildCost,hitModule,maxHP,spend,stockText,missing,total,type Stock,type Span} from './industry'
 
@@ -97,9 +97,18 @@ function model(m:Module){
     if(k===7)for(let i=0;i<24;i++)block(nickel,0,(i+1)*.25-.13,5.75-i*.5,5,.26,.51)
     else block(nickel,0,2.84,0,10,.3,Math.hypot(12,6)).rotation.x=Math.atan(.5)
   }else{
-    const y=k===2?6:k===9&&m.open?6:0
+    const y=k===2?6:k===9&&m.open?6:tread(m)
     block(carbon,0,y-.3,0,11.98,.48,11.98)
-    for(let i=-1;i<=1;i++)block(k===9?Au:grade?coat:nickel,i*3.99,y-.06,0,3.96,.12,11.96)
+    if(k===0&&grade){
+      for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+        const tone=new T.Color(coat).multiplyScalar(1-.055*((i+3*j+5)%3)).getHex()
+        block(tone,i*3.99,y-.06,j*3.99,3.96,.12,3.96)
+      }
+      for(const x of [-1,1])for(const z of [-1,1]){
+        block(carbon,x*5.54,y-.027,z*5.48,.53,.065,.16)
+        block(Au,x*5.54,y-.016,z*5.48,.33,.059,.077)
+      }
+    }else for(let i=-1;i<=1;i++)block(k===9?Au:grade?coat:nickel,i*3.99,y-.06,0,3.96,.12,11.96)
     if(k===9)for(const a of [-1,1])block(ice,a*5.75,3,0,.25,6,.25)
   }
   batch(g)
@@ -321,7 +330,7 @@ export function habitat(scene:T.Scene){
       ghost.visible=true
       ghost.scale.set(index>=11?3.2:11.97+12*(w-1),wall?6:index>=11?1.6:.3,wall?.5:index>=11?1.72:11.97+12*(h-1))
       ghost.rotation.y=pick.r*Math.PI/2
-      ghost.position.set(pick.x+(wall?6*a:0)+6*(-b*(w-1)+a*(h-1)),pick.y+(wall?3:index===2?6:index>=11?.8:0),pick.z+(wall?6*b:0)+6*(a*(w-1)+b*(h-1)))
+      ghost.position.set(pick.x+(wall?6*a:0)+6*(-b*(w-1)+a*(h-1)),pick.y+(wall?3:index===2?6:index>=11?.8:tread({...target,material})),pick.z+(wall?6*b:0)+6*(a*(w-1)+b*(h-1)))
       let detail='',ok=false
       obstruction.visible=false
       const grade=index>=11?'timber':index===3?'iron':material

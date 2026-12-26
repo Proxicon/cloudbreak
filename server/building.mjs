@@ -100,7 +100,7 @@ function conflict(a,b){
   if(side(a.k)||side(b.k))return side(a.k)&&side(b.k)&&Math.abs(a.y-b.y)<6&&slot({...a,y:b.y})===slot(b)
   if(a.x!==b.x||a.z!==b.z)return false
   if(centre(a.k)&&centre(b.k))return Math.abs(a.y-b.y)<6
-  if((a.k===0||a.k===2)&&(b.k===0||b.k===2))return Math.abs(bounds(a).y-bounds(b).y)<6
+  if((a.k===0||a.k===2)&&(b.k===0||b.k===2))return Math.abs((a.y+(a.k===2?6:0))-(b.y+(b.k===2?6:0)))<6
   return a.k===b.k&&Math.abs(a.y-b.y)<6
 }
 function joined(g,w,p,parts){

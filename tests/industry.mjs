@@ -1,4 +1,5 @@
 import {test} from 'node:test'
+import {moduleFloor} from '../src/modules.ts'
 import assert from 'node:assert/strict'
 import {craft,transfer,addStock,validSupplies,validStock,buildCost,spanParts,materials,hitModule,missing,spend,MAX_STACK} from '../src/industry.ts'
 
@@ -54,6 +55,9 @@ test('walls follow every orientation, pay by length and retain partial health un
     const walls=spanParts(selection)
     assert.equal(new Set(walls.map(({x,z})=>[x,z].join())).size,5)
     assert.equal(spanParts({...selection,k:2,length:5}).length,25)
+    const floors=spanParts({...selection,k:0,length:5})
+    assert.equal(moduleFloor(floors,12,-12,-17),-16.82)
+    assert.equal(moduleFloor([{...floors[0],material:undefined}],12,-12,-17),-17)
     assert.throws(()=>spanParts({...selection,k:11}))
     assert.throws(()=>spanParts({...selection,length:2}))
     assert.throws(()=>spanParts({...selection,width:6}))

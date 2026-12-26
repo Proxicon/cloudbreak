@@ -1,4 +1,4 @@
-import {side,ds,moduleBlocked} from '../src/modules.ts'
+import {side,ds,moduleBlocked,tread} from '../src/modules.ts'
 
 // All base queries use the occupied part of the bay, including the face
 // offset. The protection distance is from the nearest point, not the pivot.
@@ -13,7 +13,7 @@ export function bounds(m){
   if(k>=11)return {x,y:y+.725,z,w:a?.88:1.6,h:.725,d:a?1.6:.88}
   if(k===3)return {x,y:y+5.8,z,w:.55,h:.2,d:.55}
   if(k===7||k===8||k===9)return {x,y:y+3,z,w:6,h:3,d:6}
-  return {x,y:y+(k===2?6:0)-.25,z,w:6,h:.25,d:6}
+  return {x,y:y+(k===2?6:tread(m))-.25,z,w:6,h:.25,d:6}
 }
 export function distance(a,b){
   const x=Math.max(0,Math.abs(a.x-b.x)-a.w-(b.w??0))
