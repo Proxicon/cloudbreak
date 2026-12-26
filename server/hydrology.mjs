@@ -64,7 +64,14 @@ function exchange(x,z,request,head){
 async function advance(job){
   const {hydro,cave,edits,runs,parts:updated,reset,surface}=job
   if(reset){cells.length=0;land.cells.clear();land.graph=undefined}
-  if(updated){land.p.modules=parts=updated;land.graph=undefined}
+  if(updated){
+    land.p.modules=parts=updated
+    land.graph=undefined
+    // Only the room solver calls passage(). Avoid a second coordinate
+    // map for millions of rows on planets with no pumps or doors.
+    if(!parts.length)land.cells.clear()
+    else if(!pressure&&!land.cells.size)for(const c of cells)land.cells.set(cellId(...c),c)
+  }
   if(job.cuts){land.p.ice.cuts=job.cuts;land.iceNodes?.clear()}
   if(job.floes)land.p.ice.floes=job.floes
   if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
@@ -76,7 +83,7 @@ async function advance(job){
   if(runs)for(let n=0;n<runs.length;n+=5){
     for(let j=0;j<runs[n+4];j++){
       const row=[runs[n],runs[n+1]+j,runs[n+2],runs[n+3]]
-      if(!pressure)land.cells.set(cellId(...row),row)
+      if(!pressure&&parts.length)land.cells.set(cellId(...row),row)
       if(land.graph)land.graph.append(row)
       else cells.push(row)
     }
@@ -130,6 +137,8 @@ async function handle(message){
     land=new Land(message.initial,{mirror:true})
     if(workerData?.shore)land.flow=land.streams=undefined
     if(message.parallelShore&&land.flow&&land.local.water.size)shore=shoreLane(message.initial)
+    // The worker owns mutable grids now. Never retain a second startup snapshot.
+    delete land.p.flood;delete land.p.fluids;delete land.p.streams
     return
   }
   if(workerData?.shore)return advanceShore(message)
