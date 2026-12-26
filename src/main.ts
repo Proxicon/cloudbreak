@@ -791,6 +791,9 @@ let walkPitch = 0.039;
 
   function mountRover(kind:GarageKind) {
     if(!roads.mount(kind))return false
+    // The rift or parking prompt can still be visible after a quick re-entry.
+    notice.textContent=''
+    toastTime=0
     vehicleSlot=-1
     speed=0
     showRoute=false
