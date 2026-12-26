@@ -651,9 +651,19 @@ export async function createView(settings={},send,notify){
       frames=elapsed=0
     }
   }
-  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa'))
-    window.crewReport=()=>({feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
+    // Instance order changes as field tiles stream. Identify the same stone by its map position.
+    function stoneAt(x,z){
+      const mesh=scene.getObjectByName('Habitat · stone')
+      if(!mesh?.visible)return null
+      const a=mesh.instanceMatrix.array
+      for(let i=0;i<mesh.count*16;i+=16)
+        if(Math.abs(a[i+12]-x)<.002&&Math.abs(a[i+14]-z)<.002)return a[i+13]
+      return null
+    }
+    window.crewReport=(x,z)=>({stoneY:x===undefined?undefined:stoneAt(x,z),feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
+  }
   renderer.setAnimationLoop(draw)
   return {cutDirection(kind){
     const pos=moving.get(me?.id)?.pos

@@ -41,7 +41,44 @@ fs.mkdirSync(out,{recursive:true})
   await qa(()=>{cloudbreakQA.weatherTime(150);cloudbreakQA.setTime(15.5)})
   await capture('rain',[x+55,h+2,z+6,x+48,h+4,z-30])
   await capture('front',[x+10,535,z,x,70,z-1050])
-  if(process.env.MATRIX)return assert.deepEqual(errors,[])
+  if(process.env.MATRIX){
+   // Same seeded Home stone as the two-pilot cutter test. Its neighbours
+   // may change slots as tiles load. Follow it by horizontal position.
+   const rock=await qa(()=>{
+    const q=cloudbreakQA,x=-270.94311,z=319.28423,y=q.bedAt(x,z)
+    // Keep the pilot to the side of the camera path.
+    q.weatherTime(0);q.setTime(11.6);q.jumpTo(x+5,q.bedAt(x+5,z+8)+1,z+8)
+    return {x,y,z}
+   })
+   const observe=async(name,distance)=>{
+    const view=await qa(({x,y,z,d})=>{
+     const q=cloudbreakQA
+     return [x+d,Math.max(y+.68,q.bedAt(x+d,z)+(d>10?6:1)),z-.3,x,y+.42,z]
+    },{...rock,d:distance})
+    await capture(name,view)
+    const pose=await qa(({x,z})=>{
+     const mesh=cloudbreakQA.scene.getObjectByName('Habitat · stone')
+     if(!mesh?.visible)return
+     const a=mesh.instanceMatrix.array
+     for(let i=0;i<mesh.count*16;i+=16){
+      if(Math.hypot(a[i+12]-x,a[i+14]-z)<.002)
+       return {scale:a[i+5],y:a[i+13],shadow:mesh.castShadow}
+     }
+    },rock)
+    assert.ok(pose,name+' stone missing')
+    if(quality==='low')assert.equal(pose.shadow,false)
+    console.log(name+'-pose',JSON.stringify(pose))
+    return pose
+   }
+   const near=await observe('rock-near',3)
+   await qa(()=>{cloudbreakQA.setTime(17.7);document.querySelector('#run-clock').checked=true})
+   const play=await observe('rock-play',8)
+   assert.equal(near.y,play.y)
+   const far=await observe('rock-far',quality==='low'?97:131)
+   assert.ok(far.scale>0&&far.scale<near.scale)
+   assert.ok(far.y<near.y,'distant stone still at full height')
+   return assert.deepEqual(errors,[])
+  }
   await qa(()=>{cloudbreakQA.weatherTime(0);cloudbreakQA.setTime(12)})
   await qa(([x,z])=>cloudbreakQA.damage(x,z,51,185),[x,z])
   await capture('lip',[x,111,z+20,x,0,z],100)
