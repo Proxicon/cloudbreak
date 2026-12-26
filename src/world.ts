@@ -17,6 +17,8 @@ import {setGlobe} from './projection'
 import {bendSurface} from './projection'
 import {MeshStandardNodeMaterial} from 'three/webgpu'
 import {distantCanopy} from './canopy'
+import {Prospect,type Hit,type ProspectState} from './prospect'
+import {prospectView} from './prospect-view'
 import {islandGroves} from './coast'
 import {mountainFlow} from './headwaters'
 import {ravine} from './ravine'
@@ -66,12 +68,23 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     const phases=phaseView(scene,bare.floor)
     let parked=(x:number,z:number,y:number,top:number)=>false
     const exchange=(x:number,z:number,q:number,head?:number)=>local.owns(x,z)?local.exchange(x,z,q,head):!planet(data.seed)?flow.exchange(x,z,q,head):0
-    const caves={...bare,
-      floor:(x:number,z:number,y:number)=>Math.max(bare.floor(x,z,y),local.rock.floor(x,z,y),y>=ice.bottom?ice.top(x,z):-Infinity),
-      roof:(x:number,y:number,z:number)=>Math.min(bare.roof(x,y,z),y<ice.bottom&&ice.top(x,z)>ice.bottom?ice.bottom:Infinity),
-      solid:(x:number,y:number,z:number)=>bare.solid(x,y,z)||ice.solid(x,y,z)||!!local.rock.solid(x,y,z)
-    }
     let cleared=new Set<string>();
+    const substrate=(x:number,y:number,z:number)=>bare.solid(x,y,z)||ice.solid(x,y,z)||!!local.rock.solid(x,y,z)
+    const prospect:Prospect=new Prospect({
+      data:()=>data,solid:substrate,opened:bare.opened,cleared:()=>cleared,wet:water,fits:bare.fits,
+      dug:(i,j,k)=>bare.passages(i,k)?.has(j)??false,liquid:bare.liquid,
+      forest:(x,z,r)=>trees.exclude(x,z,r),
+      wall:(x,y,z)=>baseworks.blocked(x,y-.15,z,.05,.3),
+      occupied:(x,y,z,r)=>parked(x,z,y-r,y+r),
+      blocked:(x,y,z,r)=>trees.reserved(x,z,r)||baseworks.save().some(m=>
+        m.hp&&Math.abs(m.y-y)<r+7&&(m.x-x)**2+(m.z-z)**2<(r+9)**2)
+    })
+    const mining=prospectView(scene,prospect)
+    const caves={...bare,
+      floor:(x:number,z:number,y:number)=>Math.max(bare.floor(x,z,y),local.rock.floor(x,z,y),prospect.floor(x,z,y),y>=ice.bottom?ice.top(x,z):-Infinity),
+      roof:(x:number,y:number,z:number)=>Math.min(bare.roof(x,y,z),prospect.roof(x,y,z),y<ice.bottom&&ice.top(x,z)>ice.bottom?ice.bottom:Infinity),
+      solid:(x:number,y:number,z:number)=>substrate(x,y,z)||prospect.solid(x,y,z)
+    }
   const lava=magma(scene)
   let lavaRevision=0
   let coastRevision=0
@@ -182,7 +195,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       if(m.hp&&(m.x-x)**2+(m.z-z)**2<(r+7)**2&&Math.abs(m.y-data.height(x,z))<16)return true
     }
     return false
-  })
+  },mining)
   function forestNear(x:number,z:number,r:number){
     const result:import('./forest').ForestTree[]=[]
     trees.nearby(x,z,r,data,cleared,t=>{result.push(t);return false})
@@ -447,7 +460,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
    fieldView.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
    decks=surfaces
    branches.length=0
+   mining.begin(eye,low)
    trees.draw(camera,fieldView,cleared,windTime,low,light,branches,scene.userData.atmosphere?.rain>0&&eye.y<230)
+   if(mining.end()&&!low)original.refreshShadows()
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
    const casterChanged=field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying,Number.isFinite(bare.roof(eye.x,eye.y,eye.z)),urgent)
    if(casterChanged&&!low)original.refreshShadows()
@@ -504,7 +519,20 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     return {planet:id,body,level,bed,swell,height:Math.min(ceiling,level+swell),current:motion.current(x,y,z),ceiling,lid,
       support,grip:local.grip(x,y,z),snow:id===2?local.snowDepth(x,z):0,wetness:c?.wet??(level>bed?1:0)}
   }
-  return {forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:wilds.obstructs,exchange,homeExchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
+  return {prospect,industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
+    strikeResource(hit:Hit,now:number){
+      if(authoritative)return
+      const result=prospect.strike(hit,now)
+      if(!result)return
+      edits++
+      if(result.rows.length){
+        const openings=new Set<string>()
+        lavaRevision++
+        rebuild(bare.receive(result.rows,[],openings),undefined,-1,openings)
+      }
+      return result
+    },
+    forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:(x:number,y:number,z:number,r:number,h:number)=>wilds.obstructs(x,y,z,r,h)||prospect.obstructs(x,y,z,r,h),exchange,homeExchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
     settled:()=>!busy&&!result&&[...want.entries()].every(([k,v])=>!redraw.has(k)&&chunks.get(k)?.step===v.step),
     ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
     // A server edit already chose the seabed or the ice and advanced the water.
@@ -543,9 +571,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(relight){p.needsUpdate=true;lightHorizon()}
     }
     original.refreshShadows();return {before,after:data.height(point.x,point.z)};},
-    reset(seed:number){field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
-    snapshot:()=>({waterVersion:1,fluids:local.save(),ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
-    restore(saved:{fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
+    reset(seed:number){field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
+    snapshot:()=>({prospect:prospect.save(),waterVersion:1,fluids:local.save(),ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
+    restore(saved:{prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
       local=localState();coating=observed=-1
       local.restore(saved.fluids)
       if(!authoritative&&planet(data.seed)===4)local.rock.cut(saved.fluids?[]:saved.caves??[],saved.ramps)
@@ -558,6 +586,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
           }
         }
       }
+      if(!authoritative)prospect.restore(saved.prospect,saved.caves,saved.modules)
       baseworks.restore(saved.modules);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);caves.restore(saved.caves,saved.ramps);edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN;rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]));refreshHorizon();},
     crush(position:THREE.Vector3,yaw:number){trees.crush(position,yaw,data,cleared);const sin=Math.sin(yaw),cos=Math.cos(yaw);for(const c of chunks.values()){if(Math.hypot(c.cx*128+64-position.x,c.cz*128+64-position.z)>180)continue;c.group.traverse(o=>{if(!(o instanceof THREE.InstancedMesh))return;const positions=o.userData.positions as {x:number;z:number;visible:boolean}[];positions.forEach((p,i)=>{if(!p.visible)return;const dx=p.x-position.x,dz=p.z-position.z,x=dx*cos-dz*sin,z=dx*sin+dz*cos;if(x < -51.24||x>45.36||z < -37||z>57)return;cleared.add(key(Math.floor(p.x/4),Math.floor(p.z/4)));trees.invalidate(p.x,p.z);p.visible=false;dummy.position.set(p.x,-50,p.z);dummy.scale.setScalar(0);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix);o.instanceMatrix.needsUpdate=true;});});}},
     stats:()=>({water:flow.stats(),edits,regions:256,tiles:chunks.size,pending:Number(busy),editedChunks:Object.keys(data.edits).length,samples:[...chunks.values()].reduce((n,c)=>n+c.mesh.geometry.getAttribute('position').count,0)}),
@@ -579,6 +608,6 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       rebuild(bare.receive(rows,profiles,openings),undefined,-1,openings)
     },
     pause(value:boolean){paused=value;},refreshShadows:original.refreshShadows,
-    dispose(){phases.dispose();shower.dispose();field.dispose();lava.dispose();ice.dispose();motion.dispose();wilds.dispose();distant.dispose();trees.dispose();worker.terminate();for(const k of [...chunks.keys()])drop(k);original.dispose();scene.remove(ground,river,horizon,...birds);flow.dispose();for(const a of [waterNormal,horizonGeometry,terrainMat,rockGeo,rockMat,waterMat,...birdGeo,birdMat])a.dispose();}
+    dispose(){mining.dispose();phases.dispose();shower.dispose();field.dispose();lava.dispose();ice.dispose();motion.dispose();wilds.dispose();distant.dispose();trees.dispose();worker.terminate();for(const k of [...chunks.keys()])drop(k);original.dispose();scene.remove(ground,river,horizon,...birds);flow.dispose();for(const a of [waterNormal,horizonGeometry,terrainMat,rockGeo,rockMat,waterMat,...birdGeo,birdMat])a.dispose();}
   };
 }
