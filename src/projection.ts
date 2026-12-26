@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { MeshStandardNodeMaterial } from 'three/webgpu'
-import { attribute, cameraPosition, modelWorldMatrix, positionLocal, uniform, vec3, vec4 } from 'three/tsl'
+import { cameraPosition, modelWorldMatrix, positionLocal, uniform, vec3, vec4 } from 'three/tsl'
 
 import {radii} from './globe'
 let radius=radii[0]
@@ -13,19 +13,10 @@ export function flightProjection(y:number){
 const globe=uniform(new T.Vector4())
 // Terrain and water store world positions with at most a tile translation.
 // Apply the same camera-relative curvature in both Three compatibility paths.
-export function bendSurface(m:T.MeshStandardMaterial|MeshStandardNodeMaterial,trees=false){
+export function bendSurface(m:T.MeshStandardMaterial|MeshStandardNodeMaterial){
   if(m instanceof MeshStandardNodeMaterial){
     const offset=modelWorldMatrix.mul(vec4(0,0,0,1)).xyz
-    let p=positionLocal.add(offset)
-    if(trees){
-      const h=attribute('rootHeight','float')
-      const uv=attribute('uv','vec2')
-      const root=vec3(uv.x,h.abs(),uv.y)
-      const d=root.xz.sub(cameraPosition.xz).length()
-      const start=h.greaterThan(0).select(495,338)
-      const weight=d.smoothstep(start,start.mul(1.45)).mul(d.smoothstep(1150,1740).oneMinus())
-      p=root.add(p.sub(root).mul(weight))
-    }
+    const p=positionLocal.add(offset)
     const delta=p.xz.sub(cameraPosition.xz),r=delta.length().max(.001)
     const angle=r.div(globe.x).min(globe.z)
     const height=p.y.mul(angle.smoothstep(globe.z.mul(.91),globe.z).oneMinus())
@@ -36,19 +27,13 @@ export function bendSurface(m:T.MeshStandardMaterial|MeshStandardNodeMaterial,tr
   }else{
     const old=m.onBeforeCompile
     const key=m.customProgramCacheKey()
-    m.customProgramCacheKey=()=>key+'-curve-'+trees
+    m.customProgramCacheKey=()=>key+'-curve'
     m.onBeforeCompile=function(shader,renderer){
       old.call(this,shader,renderer)
       shader.uniforms.globe=globe
-      const canopy=trees?`
-        vec3 root=vec3(uv.x,abs(rootHeight),uv.y);
-        float start=rootHeight>0.?495.:338.;
-        float d=length(root.xz-cameraPosition.xz);
-        surface=mix(root,surface,smoothstep(start,start*1.45,d)*(1.-smoothstep(1150.,1740.,d)));`:''
-      shader.vertexShader='uniform vec4 globe;\n'+(trees?'attribute float rootHeight;\n':'')+
+      shader.vertexShader='uniform vec4 globe;\n'+
         shader.vertexShader.replace('#include <project_vertex>',`
         vec3 surface=transformed+modelMatrix[3].xyz;
-        ${canopy}
         vec2 delta=surface.xz-cameraPosition.xz;
         float r=max(.001,length(delta)),a=min(r/globe.x,globe.z);
         float rad=globe.x+surface.y*(1.-smoothstep(.91*globe.z,globe.z,a));
@@ -89,7 +74,7 @@ export function compatibilityFlight(scene:T.Scene){
           }
           return
         }
-        if([1,2,13,16].includes(mat?.userData.surface))return
+        if([1,2,13,16,32,33].includes(mat?.userData.surface))return
         if(o instanceof T.InstancedMesh){
           if(!o.boundingSphere)o.computeBoundingSphere()
           center.copy(o.boundingSphere!.center)

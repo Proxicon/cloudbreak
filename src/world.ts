@@ -3,7 +3,6 @@ import {phaseView,snowTint,coastTint} from './phase-view'
 import {magma} from './magma'
 import {squall} from './squall'
 import {livingField,specimen} from './field'
-import {leaves as broadleaf} from './grove'
 import {climate} from './climate'
 import {icePack,type IceState} from './pack'
 import {amplitude,crest} from './swell'
@@ -22,7 +21,7 @@ import {islandGroves} from './coast'
 import {mountainFlow} from './headwaters'
 import {ravine} from './ravine'
 import {lakeWidth} from './terrain-data'
-import {breeze,trunk,swallowFlight} from './growth'
+import {swallowFlight} from './growth'
 import {riverSkin} from './river-skin';
 import {planet,surfaceColor,track,groundTint} from './terrain-data';
 import * as THREE from 'three';
@@ -35,26 +34,6 @@ import {createValley} from './valley';
 import {TerrainData,terrainMesh,LIMITS,shore,key,hash,biome,riverX,type Edits} from './terrain-data';
 type Chunk={group:THREE.Group;mesh:THREE.Mesh;step:number;cx:number;cz:number};
 type MeshData=ReturnType<typeof terrainMesh>&{cx:number;cz:number;step:number;generation:number};
-// Shared asymmetric branch whorls give each pine a broken silhouette.
-function pine(){
-  const points:number[]=[];
-  for(let tier=0;tier<4;tier++){
-    const y=-4.3+tier*2.02,r=4-tier*.7;
-    const ring=Array.from({length:9},(_,i)=>{
-      const a=i*Math.PI*2/9+tier*1.68;
-      const reach=r*(.68+.42*hash(i,tier,901));
-      return [Math.cos(a)*reach,y+hash(i,tier,321)*1.4,Math.sin(a)*reach];
-    });
-    for(let i=0;i<9;i++){
-      const a=ring[i],b=ring[(i+1)%9],u=(a[0]+b[0])*.5,v=(a[2]+b[2])*.5
-      const tip=[u*1.23,y-.22+hash(i,53,tier),v*1.23],neck=[u*.52,y+2.28,v*.52]
-      points.push(...a,...neck,...tip,...tip,...neck,...b,...a,.23*tier,y+4.2,-.12*tier,...b)
-    }
-  }
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.computeVertexNormals();
-  return g;
-}
 export function createWorld(scene:THREE.Scene,seed:number,modern=false,authoritative=false) {
   const original=createValley(scene,seed,authoritative),ground=new THREE.Group(); ground.name='Streamed 256-region world';scene.add(ground);
   original.ground.visible=false;const scatter=scene.getObjectByName('Ground scatter and saltbush');if(scatter)scatter.visible=false;
@@ -100,29 +79,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const terrainMat=new (modern?MeshStandardNodeMaterial:THREE.MeshStandardMaterial)({vertexColors:true,roughness:.95,map:((original.ground.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).map});
   terrainMat.userData.surface=1
   bendSurface(terrainMat)
-  const leafWind=breeze(modern,0x52784a,.38,-4,9,1.42)
-  const trunkGeo=trunk(),leafGeo=pine(),rockGeo=specimen('stone')
-  const trunkMat=new THREE.MeshStandardMaterial({color:'#645344',roughness:1}),leafMat=leafWind.mat,rockMat=new THREE.MeshStandardMaterial({color:'#ded4c7',roughness:1})
-  const crownGeo=broadleaf(true,true)
-  const ivyGeo=specimen('ivy'),vineMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
-  const crownMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
-  crownMat.userData.surface=12;leafMat.userData.surface=12
+  const rockGeo=specimen('stone')
+  const rockMat=new THREE.MeshStandardMaterial({color:'#ded4c7',roughness:1,vertexColors:true})
   const field=livingField(scene,water,(x,z)=>bare.opened(x,z))
-  // Bake ambient shading into the shared vegetation meshes once.
-  function grade(geometry:THREE.BufferGeometry,low:string,high:string){
-    const p=geometry.getAttribute('position');
-    geometry.computeBoundingBox();
-    const {min,max}=geometry.boundingBox!;
-    const colors=new THREE.BufferAttribute(new Float32Array(p.count*3),3);
-    const base=new THREE.Color(low),tip=new THREE.Color(high),shade=new THREE.Color();
-    for(let i=0;i<p.count;i++){
-      shade.copy(base).lerp(tip,(p.getY(i)-min.y)/(max.y-min.y));
-      colors.setXYZ(i,shade.r,shade.g,shade.b);
-    }
-    geometry.setAttribute('color',colors);
-  }
-  grade(leafGeo,'#8d8994','#f3ffbd');
-  leafMat.vertexColors=rockMat.vertexColors=true;
   rockMat.userData.surface=25
   const dummy=new THREE.Object3D();
   const horizonGeometry=new THREE.PlaneGeometry(6144,6144,192,192);horizonGeometry.rotateX(-Math.PI/2);
@@ -217,7 +176,21 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   worker.onmessage=e=>{busy=false;if(e.data.generation===generation)result=e.data;};
   worker.onerror=e=>{console.error('Terrain worker',e.message);busy=false;};
   function dummyMatrix(){dummy.updateMatrix();return dummy.matrix;}
-  const trees=distantCanopy(scene,modern)
+  const trees=distantCanopy(scene,modern,(x,z,r)=>{
+    if(bare.opened(x,z))return true
+    for(const m of baseworks.save()){
+      if(m.hp&&(m.x-x)**2+(m.z-z)**2<(r+7)**2&&Math.abs(m.y-data.height(x,z))<16)return true
+    }
+    return false
+  })
+  function forestNear(x:number,z:number,r:number){
+    const result:import('./forest').ForestTree[]=[]
+    trees.nearby(x,z,r,data,cleared,t=>{result.push(t);return false})
+    return result
+  }
+  function treeOccupied(x:number,z:number,r:number){
+    return trees.nearby(x,z,r+18,data,cleared,t=>(x-t.x)**2+(z-t.z)**2<(r+t.crown)**2)
+  }
   const grove=islandGroves(),wilds=frontier()
   function vegetation(chunk:Chunk) {
     if(!homeRegion(chunk.cx*128+64,chunk.cz*128+64)||planet(data.seed)&&Math.max(Math.abs(chunk.cx),Math.abs(chunk.cz))>16){
@@ -225,38 +198,29 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     if(!planet(data.seed)&&grove(chunk.group,chunk.cx,chunk.cz,chunk.step===4,(x,z)=>data.height(x,z),cleared))return
     if(planet(data.seed)||chunk.step!==4)return;
-    const trunks=new THREE.InstancedMesh(trunkGeo,trunkMat,20),leaves=new THREE.InstancedMesh(leafGeo,leafMat,20),rocks=new THREE.InstancedMesh(rockGeo,rockMat,15),crowns=new THREE.InstancedMesh(crownGeo,crownMat,21);
-    const vines=new THREE.InstancedMesh(ivyGeo,vineMat,4)
-    let t=0,r=0,c=0,l=0,wood=0,v=0;
+    const rocks=new THREE.InstancedMesh(rockGeo,rockMat,15)
+    const positions:{x:number,z:number,visible:boolean}[]=[]
+    let r=0,wood=0
     for(let i=0;i<35;i++){
       const x=chunk.cx*128+hash(i,chunk.cx,data.seed+chunk.cz)*128,z=chunk.cz*128+hash(i+70,chunk.cz,data.seed+chunk.cx)*128,y=data.height(x,z),base=data.raw(x,z);if(track(x,z).d<20||y<.7||biome(x,z)==='Beacon Reservoir'&&y<22)continue;
       if(Math.hypot(x,z)<290||Math.abs(y-base)>2||Math.abs(x-155)<80||Math.abs(z-65)<80||Math.abs(x-riverX(z))<45)continue;
-      if(biome(x,z)==='Woodland'&&wood<20) {
-        const scale=.7+hash(i,82,data.seed)*.9,yaw=hash(i,134,data.seed)*6.28
-        const tint=new THREE.Color().setHSL(.22+hash(i,10,data.seed)*.115,.25,.61+hash(i,22,data.seed)*.2)
-        if(i%3===0){
-          dummy.position.set(x,y-.13,z);dummy.rotation.set(0,yaw,0)
-          dummy.scale.setScalar(scale*.84)
-          crowns.setColorAt(c,tint);crowns.setMatrixAt(c++,dummyMatrix())
-        }else{
-          dummy.position.set(x,y+3.4*scale,z);dummy.rotation.set(0,yaw,0)
-          dummy.scale.setScalar(scale);trunks.setMatrixAt(t++,dummyMatrix())
-          dummy.position.set(x,y+7.6*scale,z);dummy.rotation.set(.035,yaw,.04)
-          dummy.scale.set(scale,scale*(.96+.26*hash(i,1,data.seed)),scale)
-          leaves.setColorAt(l,tint);leaves.setMatrixAt(l++,dummyMatrix())
-        }
-        if(v<4&&hash(i,chunk.cz,chunk.cx+22)<.24){
-          dummy.position.set(x,y-.09,z+.48*scale)
-          dummy.scale.set(.68*scale,1.12*scale,.74)
-          dummy.rotation.set(-.08,0,0)
-          vines.setMatrixAt(v++,dummyMatrix())
-        }
-        wood++
-      } else if(r<15) {dummy.position.set(x,y+.45,z);dummy.rotation.set(.2,hash(i,42,data.seed)*6,.3);dummy.scale.set(1.1+hash(i,31,data.seed)*1.6,.58+hash(i,32,data.seed)*.87,1+hash(i,33,data.seed)*.64);dummy.updateMatrix();rocks.setMatrixAt(r++,dummy.matrix);}
+      // Preserve the former rock sequence, including woodland exclusions.
+      if(biome(x,z)==='Woodland'&&wood<20){wood++;continue}
+      if(r>=15)break
+      const visible=!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))
+      positions.push({x,z,visible})
+      dummy.position.set(x,y+.45,z);dummy.rotation.set(.2,hash(i,31,data.seed)*6,.3)
+      dummy.scale.set(1.1+hash(i,32,data.seed)*1.6,.58+hash(i,33,data.seed)*.87,1+hash(i,34,data.seed))
+      if(!visible)dummy.scale.setScalar(0)
+      rocks.setMatrixAt(r++,dummyMatrix())
     }
-    for(const mesh of [trunks,leaves,crowns,rocks])mesh.userData.fadeDistance=510
-    trunks.count=t;leaves.count=l;rocks.count=r;crowns.count=c;vines.count=v;vines.userData.fadeDistance=159
-    for(const mesh of [trunks,leaves,rocks,crowns,vines]){const positions:{x:number;z:number;visible:boolean}[]=[];for(let i=0;i<mesh.count;i++){const a=mesh.instanceMatrix.array;const x=a[i*16+12],z=a[i*16+14],visible=!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)));positions.push({x,z,visible});if(!visible){dummy.position.set(x,-50,z);dummy.scale.setScalar(0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);}}mesh.userData.positions=positions;mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.castShadow=true;chunk.group.add(mesh);}
+    if(!r){rocks.dispose();return}
+    rocks.count=r
+    rocks.userData.fadeDistance=510
+    rocks.userData.positions=positions
+    rocks.computeBoundingSphere()
+    rocks.castShadow=true
+    chunk.group.add(rocks)
   }
   function drop(k:string){const c=chunks.get(k);if(!c)return;wilds.unload(k);ground.remove(c.group);c.mesh.dispose();c.mesh.geometry.dispose();c.group.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose();});chunks.delete(k);horizonDirty=true;}
   function install(m:MeshData){const k=key(m.cx,m.cz);if(want.get(k)?.step!==m.step)return;drop(k);caves.cut(m.cx,m.cz,m.step,m.indices);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(m.positions,3));geometry.setAttribute('color',new THREE.BufferAttribute(m.colors,3));geometry.setIndex(new THREE.BufferAttribute(m.indices,1));geometry.setAttribute('normal',new THREE.BufferAttribute(m.normals,3));const uvs=new Float32Array(m.positions.length/3*2);for(let i=0;i<uvs.length/2;i++){uvs[i*2]=m.positions[i*3]/12;uvs[i*2+1]=m.positions[i*3+2]/12;}geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,terrainMat);mesh.castShadow=m.step===4;mesh.receiveShadow=true;const group=new THREE.Group();group.add(mesh);const c={group,mesh,step:m.step,cx:m.cx,cz:m.cz};vegetation(c);chunks.set(k,c);ground.add(group);}
@@ -275,7 +239,10 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   // Multiple shots in one tile coalesce. Only the current generation
   // can install geometry, and stale completions leave the request queued.
   const redraw=new Set<string>()
-  function tick(x:number,z:number){if(paused)return;select(x,z);surveyStep();ice.stream(x,z);caves.stream(x,z);trees.step(x,z,data,cleared);if(result){
+  function tick(x:number,z:number){if(paused)return;select(x,z);surveyStep();ice.stream(x,z);caves.stream(x,z);
+    trees.invalidateStructures(baseworks.save())
+    trees.step(x,z,data,cleared)
+    if(result){
       const k=key(result.cx,result.cz)
       if(!chunks.has(k))horizonDirty=true
       redraw.delete(k)
@@ -386,7 +353,6 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     waterMat.color.copy(midnight).lerp(noon,sunLevel);
     clock.value=time
     windTime+=dt*wind
-    leafWind.now.value=windTime
     scene.userData.windTime=windTime
     for(const c of chunks.values()){
       if(c.step!==4)continue
@@ -420,7 +386,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     lavaRevision++
     for(const id of touched){
       const [x,z]=id.split(',').map(Number)
-      trees.invalidate(x*128,z*128)
+      trees.invalidate(x*128+64,z*128+64,68)
     }
     if(openings){
       // A cave append changes only the index mask. Keep the installed
@@ -474,21 +440,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
    fieldView.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
    decks=surfaces
    branches.length=0
-   if(scene.userData.atmosphere?.rain>0&&eye.y<230){
-    for(const c of chunks.values()){
-     if(Math.abs(eye.x-128*c.cx-64)>86||Math.abs(eye.z-128*c.cz-64)>86)continue
-     for(const mesh of c.group.children){
-      if(!(mesh instanceof THREE.InstancedMesh)||(mesh.geometry!==leafGeo&&mesh.geometry!==crownGeo))continue
-      const a=mesh.instanceMatrix.array
-      for(let i=0;i<mesh.count*16;i+=16){
-       const x=a[i+12],z=a[i+14]
-       if(Math.abs(eye.x-x)>20||Math.abs(eye.z-z)>20||!a[i+5])continue
-       const pine=mesh.geometry===leafGeo
-       branches.push({x,z,y:a[i+13]+(pine?2:11)*a[i+5],r:(pine?2.1:4.7)*a[i+5]})
-      }
-     }
-    }
-   }
+   trees.draw(camera,fieldView,cleared,windTime,low,light,branches,scene.userData.atmosphere?.rain>0&&eye.y<230)
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
    field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying,Number.isFinite(bare.roof(eye.x,eye.y,eye.z)))
   }
@@ -513,6 +465,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function scorch(patches:{x:number,z:number,t:number}[]){
     if(!patches.length&&!previousScars)return
     previousScars=patches.length
+    trees.scorch(patches)
     for(const chunk of chunks.values())for(const obj of chunk.group.children){
       if(!(obj instanceof THREE.InstancedMesh)||obj.geometry===rockGeo||!obj.userData.positions)continue
       const info=obj.userData
@@ -543,7 +496,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     return {planet:id,body,level,bed,swell,height:Math.min(ceiling,level+swell),current:motion.current(x,y,z),ceiling,lid,
       support,grip:local.grip(x,y,z),snow:id===2?local.snowDepth(x,z):0,wetness:c?.wet??(level>bed?1:0)}
   }
-  return {protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:wilds.obstructs,exchange,homeExchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
+  return {forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:wilds.obstructs,exchange,homeExchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
     settled:()=>!busy&&!result&&[...want.entries()].every(([k,v])=>!redraw.has(k)&&chunks.get(k)?.step===v.step),
     ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
     // A server edit already chose the seabed or the ice and advanced the water.
@@ -557,7 +510,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       if(!fromServer&&!planet(data.seed)&&Math.abs(point.z-damZ)<radius+12&&Math.abs(point.x-damX)<115+radius)breach(hyd,Math.min(210,2*Math.sqrt(Math.max(0,radius**2-Math.max(0,Math.abs(point.z-damZ)-12)**2))));const before=data.height(point.x,point.z);const remote=planet(data.seed)||!homeRegion(point.x,point.z);const previous=remote||fromServer?[]:flow.before(point.x,point.z,radius);const touched=data.deform(point.x,point.z,radius,depth);const half=Math.PI*radii[planet(data.seed)]
     const seam=Math.abs(point.x)+radius+4>=half||Math.abs(point.z)+radius+4>=half/2
     rebuild(touched,seam?undefined:point,radius);if(touched.size){
-    if(seam)spill=undefined
+    if(seam){spill=undefined;trees.invalidateTerrain()}
     else if(!remote)spill?.edit(point.x,point.z,radius)
     edits++;
     ice.invalidate(point.x,point.z,radius);
@@ -598,7 +551,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         }
       }
       baseworks.restore(saved.modules);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);caves.restore(saved.caves,saved.ramps);edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN;rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]));refreshHorizon();},
-    crush(position:THREE.Vector3,yaw:number){const sin=Math.sin(yaw),cos=Math.cos(yaw);for(const c of chunks.values()){if(Math.hypot(c.cx*128+64-position.x,c.cz*128+64-position.z)>180)continue;c.group.traverse(o=>{if(!(o instanceof THREE.InstancedMesh))return;const positions=o.userData.positions as {x:number;z:number;visible:boolean}[];positions.forEach((p,i)=>{if(!p.visible)return;const dx=p.x-position.x,dz=p.z-position.z,x=dx*cos-dz*sin,z=dx*sin+dz*cos;if(x < -51.24||x>45.36||z < -37||z>57)return;cleared.add(key(Math.floor(p.x/4),Math.floor(p.z/4)));trees.invalidate(p.x,p.z);p.visible=false;dummy.position.set(p.x,-50,p.z);dummy.scale.setScalar(0);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix);o.instanceMatrix.needsUpdate=true;});});}},
+    crush(position:THREE.Vector3,yaw:number){trees.crush(position,yaw,data,cleared);const sin=Math.sin(yaw),cos=Math.cos(yaw);for(const c of chunks.values()){if(Math.hypot(c.cx*128+64-position.x,c.cz*128+64-position.z)>180)continue;c.group.traverse(o=>{if(!(o instanceof THREE.InstancedMesh))return;const positions=o.userData.positions as {x:number;z:number;visible:boolean}[];positions.forEach((p,i)=>{if(!p.visible)return;const dx=p.x-position.x,dz=p.z-position.z,x=dx*cos-dz*sin,z=dx*sin+dz*cos;if(x < -51.24||x>45.36||z < -37||z>57)return;cleared.add(key(Math.floor(p.x/4),Math.floor(p.z/4)));trees.invalidate(p.x,p.z);p.visible=false;dummy.position.set(p.x,-50,p.z);dummy.scale.setScalar(0);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix);o.instanceMatrix.needsUpdate=true;});});}},
     stats:()=>({water:flow.stats(),edits,regions:256,tiles:chunks.size,pending:Number(busy),editedChunks:Object.keys(data.edits).length,samples:[...chunks.values()].reduce((n,c)=>n+c.mesh.geometry.getAttribute('position').count,0)}),
     receiveFlood:flow.receive,
     excavate(pose:import("./cutter").Pose){
@@ -618,6 +571,6 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       rebuild(bare.receive(rows,profiles,openings),undefined,-1,openings)
     },
     pause(value:boolean){paused=value;},refreshShadows:original.refreshShadows,
-    dispose(){phases.dispose();shower.dispose();field.dispose();lava.dispose();ice.dispose();motion.dispose();wilds.dispose();distant.dispose();trees.dispose();worker.terminate();for(const k of [...chunks.keys()])drop(k);original.dispose();scene.remove(ground,river,horizon,...birds);flow.dispose();for(const a of [waterNormal,horizonGeometry,terrainMat,trunkGeo,leafGeo,rockGeo,trunkMat,leafMat,rockMat,waterMat,...birdGeo,birdMat,crownMat,crownGeo,ivyGeo,vineMat])a.dispose();}
+    dispose(){phases.dispose();shower.dispose();field.dispose();lava.dispose();ice.dispose();motion.dispose();wilds.dispose();distant.dispose();trees.dispose();worker.terminate();for(const k of [...chunks.keys()])drop(k);original.dispose();scene.remove(ground,river,horizon,...birds);flow.dispose();for(const a of [waterNormal,horizonGeometry,terrainMat,rockGeo,rockMat,waterMat,...birdGeo,birdMat])a.dispose();}
   };
 }

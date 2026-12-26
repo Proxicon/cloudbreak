@@ -1,109 +1,264 @@
-import {bendSurface} from './projection'
-import {MeshStandardNodeMaterial} from 'three/webgpu'
 import * as T from 'three'
-import {TerrainData,biome,shore,track,hash,key,planet,riverX} from './terrain-data'
-import {springs,streamZ} from './headwaters'
+import { forestTile, type ForestTree } from './forest'
+import { createImpostors } from './impostors'
+import { treeBatches } from './forest-view'
+import { treeVariants } from './tree-models'
+import { flightProjection } from './projection'
+import { key, planet, type TerrainData } from './terrain-data'
 
-// Visual only. Batch distant crowns separately so the terrain worker and
-// collision chunks can keep their small working set, even in fast flight.
-export function distantCanopy(scene:T.Scene,modern:boolean) {
-  const material=new (modern?MeshStandardNodeMaterial:T.MeshStandardMaterial)({vertexColors:true,roughness:1,side:T.DoubleSide})
-  material.userData.surface=16
-  bendSurface(material,true)
-  const tiles=new Map<string,T.Mesh|null>()
-  const span=384
-  let last='',queue:number[][]=[]
-  function drop(id:string){
-    const m=tiles.get(id)
-    if(m){scene.remove(m);m.geometry.dispose()}
-    tiles.delete(id)
-  }
+type Instance = {
+  tree: ForestTree
+  variant: number
+  tint: T.Color
+  level: 0 | 1 | 2
+}
+type Tile = {cx:number, cz:number, trees:Instance[], bounds:T.Sphere}
+type Scar = {x:number,z:number,t:number}
+type Cover = {x:number,y:number,z:number,r:number}
+type Reservation = {x:number,z:number,r:number}
+type Blocked = (x:number,z:number,r:number)=>boolean
+
+// One grid for every view. A tile owns only stable planting records. Draw
+// batches can change every frame without disturbing gameplay or neighbours.
+export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked){
+  const tiles=new Map<string,Tile>()
+  // Repeated landing probes and a parked fortress may be outside the camera grid.
+  const probes=new Map<string,Tile>()
+  const models=treeBatches(scene,modern)
+  const cards=createImpostors(scene,modern)
+  const sphere=new T.Sphere(),eye=new T.Vector3()
+  const queue:{cx:number,cz:number,d:number}[]=[]
+  let homeX=Infinity,homeZ=Infinity,world=-1,dirty=true
+  const scars=new Map<string,Scar[]>()
+  let reservations:Reservation[]=[]
+  const stats={tiles:0,queued:0,close:0,play:0,coarse:0,distant:0,landmarks:0}
+  scene.userData.forestStats=stats
+  let buildings:(Reservation & {y:number})[]=[]
   function reset(){
-    for(const id of tiles.keys())drop(id)
-    last='';queue=[]
+    models.reset()
+    cards.reset()
+    tiles.clear()
+    probes.clear()
+    scars.clear()
+    reservations=[]
+    buildings=[]
+    for(const key of Object.keys(stats) as (keyof typeof stats)[])stats[key]=0
+    queue.length=0
+    dirty=true
+    homeX=homeZ=Infinity
+    world=-1
   }
-  function invalidate(x:number,z:number){
-    const id=key(Math.floor(x/span),Math.floor(z/span))
-    if(tiles.has(id)){drop(id);last=''}
+  function exclude(x:number,z:number,r:number){
+    for(const q of reservations)if((q.x-x)**2+(q.z-z)**2<(q.r+r)**2)return true
+    return blocked?.(x,z,r)??false
   }
-  function make(a:number,b:number,data:TerrainData,cleared:Set<string>){
-    const pos:number[]=[],colors:number[]=[],indices:number[]=[],roots:number[]=[],floor:number[]=[]
-    for(let cx=a*3;cx<a*3+3;cx++)for(let cz=b*3;cz<b*3+3;cz++){
-      const ridge=cz< -17&&cz> -35&&cx>5&&cx<18
-      const grove=ridge||Math.abs(cz*128+64-shore(cx*128+64)+197)<510
-      const spring=springs[cz*128+64> -2978?0:cz*128+64> -3608?1:2]
-      let placed=0
-      for(let i=0;i<(grove?78:35);i++){
-        // Use the same deterministic roots as the full size trees.
-        const x=(cx+(grove?hash(i,cz,cx+2087):hash(i,cx,data.seed+cz)))*128
-        const z=(cz+(grove?hash(cx,i,cz+767):hash(i+70,cz,data.seed+cx)))*128
-        if(track(x,z).d<20||cleared.has(key(Math.floor(x/4),Math.floor(z/4))))continue
-        if(grove){
-          if((ridge?Math.abs(z-streamZ(x,spring)):shore(x)-z)<(ridge?47:44)+6*Math.sin(x*.14+z*.23))continue
-        }else if(biome(x,z)!=='Woodland'||Math.abs(x-155)<80||Math.abs(z-65)<80||Math.abs(x-riverX(z))<45)continue
-        const y=data.height(x,z)
-        if(y<(ridge?23:grove?2.33:.7)||Math.abs(y-data.raw(x,z))>2)continue
-        if(grove&&Math.abs(data.height(x+2,z)-y)+Math.abs(data.height(x,z-2)-y)>3.94)continue
-        if(!grove&&(Math.hypot(x,z)<290||placed++>=20))continue
-        const v=hash(cx*128+i,cz,98),u=hash(cx,cz,i+924)
-        const pine=!grove&&i%3!==0
-        const h=grove?9+v*13:(pine?12.5:11)*(.7+hash(i,82,data.seed)*.9),r=h*(pine?.295:.39)
-        const start=pos.length/3
-        function add(dx:number,dy:number,dz:number,shade:number){
-          pos.push(x+dx,y+dy,z+dz)
-          // Sign encodes which near LOD this crown replaces.
-          roots.push(x,z);floor.push(grove?y:-y)
-          colors.push((.027+.049*u)*shade,(.112+.094*u)*shade,(.055-.018*u)*shade)
+  function reserve(list:Reservation[]){
+    if(reservations.length===list.length&&list.every((p,i)=>{
+      const q=reservations[i]
+      return q.x===p.x&&q.z===p.z&&q.r===p.r
+    }))return
+    for(const p of [...list,...reservations])invalidate(p.x,p.z,p.r+22)
+    reservations=list
+  }
+  function invalidateStructures(list:ReadonlyArray<{x:number,y:number,z:number,hp:number}>){
+    if(!list.length&&!buildings.length)return
+    let n=0,different=false
+    for(const m of list)if(m.hp){
+      const old=buildings[n++]
+      if(!old||old.x!==m.x||old.z!==m.z||old.y!==m.y)different=true
+    }
+    if(!different&&n===buildings.length)return
+    for(const q of buildings)invalidate(q.x,q.z,q.r)
+    buildings=[]
+    for(const m of list)if(m.hp){
+      buildings.push({x:m.x,y:m.y,z:m.z,r:32})
+      invalidate(m.x,m.z,32)
+    }
+  }
+  function invalidate(x:number,z:number,r=0){
+    for(let i=Math.floor((x-r)/128);i<=Math.floor((x+r)/128);i++)
+      for(let j=Math.floor((z-r)/128);j<=Math.floor((z+r)/128);j++)
+        {
+          const id=key(i,j)
+          probes.delete(id)
+          if(tiles.delete(id))dirty=true
         }
-        // A shaded skirt and offset shoulders keep a crown rounded from
-        // overhead. Keep a dark trunk under the skirt instead of a second tip.
-        add(.09*r,h,.07*r,1.25)
-        add(0,.25*h,0,.28)
-        const slices=6
-        for(let j=0;j<slices;j++){
-          const theta=j*2*Math.PI/slices+u*6.28
-          const size=r*(.77+.36*hash(i,j,cz)),dx=size*Math.cos(theta),dz=size*Math.sin(theta)
-          const upper=pine?.46:.77
-          add(dx*upper,h*((pine?.67:.81)+.1*hash(cx,i,j)),dz*upper,.84+.32*hash(i,10,j))
-          add(dx,h*((pine?.31:.46)+.1*hash(i,21,j)),dz,.48+.29*hash(j,i,cz))
-          const m=start+2+j*2,n=start+2+(j+1)%slices*2
-          indices.push(start,n,m,m,n,n+1,m,n+1,m+1,start+1,m+1,n+1)
+  }
+  function probe(data:TerrainData,cleared:ReadonlySet<string>,cx:number,cz:number){
+    const id=key(cx,cz)
+    const cached=tiles.get(id)??probes.get(id)
+    if(cached)return cached
+    const tile=sample(data,cleared,cx,cz)
+    if(probes.size>=64)probes.delete(probes.keys().next().value!)
+    probes.set(id,tile)
+    return tile
+  }
+  function sample(data:TerrainData,cleared:ReadonlySet<string>,cx:number,cz:number){
+    const trees:Instance[]=[]
+    let floor=Infinity,top=-Infinity
+    for(const tree of forestTile(data,cx,cz,cleared,exclude)){
+      floor=Math.min(floor,tree.y)
+      top=Math.max(top,tree.y+tree.height)
+      const tone=.82+.32*((tree.seed>>>8)&255)/255
+      const warmth=((tree.seed>>>16)&255)/255-.5
+      const tint=new T.Color(tone*(1+warmth*.22),tone,tone*(1-warmth*.24))
+      trees.push({tree,tint,variant:tree.seed%treeVariants(tree.species),level:2})
+    }
+    const bounds=new T.Sphere(new T.Vector3(cx*128+64,trees.length?(floor+top)*.5:0,cz*128+64),
+      trees.length?Math.hypot(116,(top-floor)*.5):0)
+    return {cx,cz,trees,bounds}
+  }
+  function step(x:number,z:number,data:TerrainData,cleared:ReadonlySet<string>){
+    world=planet(data.seed)
+    if(world===1||world===2||world===4)return
+    const cx=Math.floor(x/128),cz=Math.floor(z/128)
+    if(dirty||cx!==homeX||cz!==homeZ){
+      homeX=cx;homeZ=cz;dirty=false
+      queue.length=0
+      for(const [id,tile] of tiles){
+        if((tile.cx-cx)**2+(tile.cz-cz)**2>16*16)tiles.delete(id)
+      }
+      for(let i=-15;i<=15;i++)for(let j=-15;j<=15;j++){
+        const d=i*i+j*j
+        if(d<=225&&!tiles.has(key(cx+i,cz+j)))queue.push({cx:cx+i,cz:cz+j,d})
+      }
+      queue.sort((a,b)=>b.d-a.d)
+    }
+    // Keep the landing tile ready. Bound work on a fast flight or a large cut.
+    const until=performance.now()+1.4
+    for(let n=0;n<18&&queue.length;n++){
+      const p=queue[queue.length-1]
+      if(n>0&&p.d>1&&performance.now()>=until)break
+      queue.pop()
+      const id=key(p.cx,p.cz)
+      tiles.set(id,probes.get(id)??sample(data,cleared,p.cx,p.cz))
+      probes.delete(id)
+    }
+    stats.tiles=tiles.size
+    stats.queued=queue.length
+  }
+  // Queries do not depend on what is visible, loaded or in the shadow pass.
+  function nearby(x:number,z:number,r:number,data:TerrainData,cleared:ReadonlySet<string>,visit:(t:ForestTree)=>boolean){
+    for(let i=Math.floor((x-r)/128);i<=Math.floor((x+r)/128);i++)
+      for(let j=Math.floor((z-r)/128);j<=Math.floor((z+r)/128);j++){
+        const tile=probe(data,cleared,i,j)
+        for(const instance of tile.trees){
+          const t=instance.tree
+          if(!cleared.has(t.cell)&&(x-t.x)**2+(z-t.z)**2<=r*r&&visit(t))return true
         }
-        add(-.11*r,-.16,0,.21);add(.11*r,-.16,0,.22);add(0,h*.48,.1*r,.27)
-        indices.push(start+14,start+15,start+16)
+      }
+    return false
+  }
+  function crush(p:T.Vector3,yaw:number,data:TerrainData,cleared:Set<string>){
+    const s=Math.sin(yaw),c=Math.cos(yaw)
+    nearby(p.x,p.z,78,data,cleared,t=>{
+      const dx=t.x-p.x,dz=t.z-p.z,u=dx*c-dz*s,v=dx*s+dz*c
+      if(u>=-51.24&&u<=45.36&&v>=-37&&v<=57)cleared.add(t.cell)
+      return false
+    })
+  }
+  // Each fire overlaps at most four 32 m squares. Avoid testing every
+  // distant tree against all the player's active burns every frame.
+  function scorch(patches:Scar[]){
+    scars.clear()
+    for(const p of patches){
+      for(let i=Math.floor((p.x-3.17)/32);i<=Math.floor((p.x+3.17)/32);i++)
+        for(let j=Math.floor((p.z-3.17)/32);j<=Math.floor((p.z+3.17)/32);j++){
+          const id=key(i,j),group=scars.get(id)
+          if(group)group.push(p)
+          else scars.set(id,[p])
+        }
+    }
+  }
+  function recovery(t:ForestTree){
+    if(!scars.size)return 1
+    const group=scars.get(key(Math.floor(t.x/32),Math.floor(t.z/32)))
+    if(group)for(const p of group)if((p.x-t.x)**2+(p.z-t.z)**2<10)return T.MathUtils.smoothstep(p.t,113,160)
+    return 1
+  }
+  const pose={} as ForestTree
+  function draw(camera:T.Camera,frustum:T.Frustum,cleared:ReadonlySet<string>,time:number,
+                low:boolean,light:boolean,branches:Cover[],rain:boolean){
+    eye.copy(camera.position)
+    const native=!!scene.userData.nativeOcean
+    const [radius,,limit]=flightProjection(eye.y)
+    const bend=T.MathUtils.smoothstep(eye.y,55,260)
+    const range=low?1190:light?1430:1790
+    // Vertical screen fraction remains meaningful looking directly down.
+    const focal=camera.projectionMatrix.elements[5]*.5
+    const budget=low?.67:light?.81:1
+    stats.close=stats.play=stats.coarse=stats.distant=stats.landmarks=0
+    models.begin(time,world===3,low)
+    cards.begin(camera)
+    if(eye.y<range+480)for(const tile of tiles.values()){
+      if(!tile.trees.length)continue
+      const center=tile.bounds.center
+      const horizontal=(eye.x-center.x)**2+(eye.z-center.z)**2
+      if(horizontal>(range+120)**2)continue
+      if(horizontal>230*230){
+        sphere.copy(tile.bounds)
+        sphere.radius+=bend*horizontal/(1.8*radius)
+        if(!frustum.intersectsSphere(sphere))continue
+      }
+      for(const inst of tile.trees){
+        const t=inst.tree,dx=t.x-eye.x,dz=t.z-eye.z,flat=dx*dx+dz*dz
+        const d2=flat+(t.y+t.height*.5-eye.y)**2
+        const far=range*(t.landmark?1:.92)
+        if(d2>far*far||cleared.size&&cleared.has(t.cell))continue
+        const live=recovery(t)
+        if(live<=0)continue
+        if(rain&&flat<32**2)branches.push({x:t.x,y:t.y+t.height*live*.88,z:t.z,r:t.crown*live})
+        const h=t.height*live
+        const sink=Math.min(.34,.014*h)
+        let x=t.x,y=t.y-sink,z=t.z
+        // Three's terrain bends about the camera. Curve a complete tree
+        // around the same anchor. Gelatin performs this in its vertex shader.
+        if(bend&&flat>1){
+          const r=Math.sqrt(flat),angle=Math.min(limit,r/radius)
+          const height=y*(1-T.MathUtils.smoothstep(angle,limit*.91,limit))
+          const k=bend*((radius+height)*Math.sin(angle)/r-1)
+          x+=dx*k;z+=dz*k
+          y+=bend*((radius+height)*Math.cos(angle)-radius-y)
+        }
+        if(d2>90*90||low){
+          sphere.center.set(x,y+.5*h,z)
+          sphere.radius=Math.max(.65*h,t.crown*1.22)
+          if(!frustum.intersectsSphere(sphere))continue
+        }
+        const d=Math.max(1,Math.sqrt(d2))
+        const coverage=h*focal/d*budget*(t.landmark?1.24:1)
+        const variant=inst.variant
+        // A landmark keeps its individual silhouette deeper into the view.
+        const card=T.MathUtils.smoothstep(.063-coverage,0,.019)
+        const horizon=1-T.MathUtils.smoothstep(d,far*.82,far)
+        // One scratch pose. The receiving batches copy its fields immediately.
+        pose.x=native?t.x:x;pose.y=native?t.y-sink:y;pose.z=native?t.z:z
+        pose.height=h;pose.yaw=t.yaw;pose.species=t.species;pose.habitat=t.habitat
+        pose.landmark=t.landmark;pose.seed=t.seed;pose.key=t.key
+        pose.cell=t.cell;pose.crown=t.crown;pose.scale=t.scale;pose.trunk=t.trunk
+        if(t.landmark)stats.landmarks++
+        const useCard=card>0&&cards.add(pose,variant,card*horizon,inst.tint)
+        if(useCard){
+          stats.distant++
+          if(card===1)continue
+        }
+        const level=coverage>(inst.level===0?.26:.31)?0:coverage>(inst.level===2?.092:.077)?1:2
+        inst.level=level
+        if(level===0)stats.close++
+        else if(level===1)stats.play++
+        else stats.coarse++
+        models.add(pose,variant,level,inst.tint,useCard?card:1-horizon)
       }
     }
-    if(!pos.length)return null
-    const g=new T.BufferGeometry()
-    g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
-    g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-    g.setAttribute('uv',new T.Float32BufferAttribute(roots,2))
-    g.setAttribute('rootHeight',new T.Float32BufferAttribute(floor,1))
-    g.setIndex(indices);g.computeVertexNormals();g.computeBoundingSphere()
-    const mesh=new T.Mesh(g,material)
-    mesh.name='Distant treetops';scene.add(mesh)
-    return mesh
+    models.end()
+    cards.end()
   }
-  function step(x:number,z:number,data:TerrainData,cleared:Set<string>){
-    if(planet(data.seed))return
-    const a=Math.floor(x/span),b=Math.floor(z/span),center=key(a,b)
-    if(center!==last){
-      const keep=new Set<string>()
-      last=center;queue=[]
-      for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++){
-        if(i*i+j*j>45)continue
-        const id=key(a+i,b+j)
-        keep.add(id)
-        if(!tiles.has(id))queue.push([a+i,b+j,i*i+j*j])
-      }
-      queue.sort((u,v)=>v[2]-u[2])
-      for(const id of tiles.keys())if(!keep.has(id))drop(id)
-    }
-    const until=performance.now()+1.35
-    for(let i=0;queue.length&&i<5&&performance.now()<until;i++){
-      const [a,b]=queue.pop()!
-      tiles.set(key(a,b),make(a,b,data,cleared))
-    }
+  function invalidateTerrain(){
+    tiles.clear()
+    probes.clear()
+    dirty=true
   }
-  return {step,invalidate,reset,dispose(){reset();material.dispose()}}
+  return {step,draw,reset,invalidate,invalidateTerrain,invalidateStructures,crush,reserve,nearby,recovery,
+    scorch,
+    dispose(){reset();models.dispose();cards.dispose();delete scene.userData.forestStats}}
 }

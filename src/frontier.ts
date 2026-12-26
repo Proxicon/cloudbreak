@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {specimen} from './field'
-import {leaves} from './grove'
+import {rosette} from './grove'
 import {hash,key,planet,type TerrainData} from './terrain-data'
 
 const strata=[0xa49579,0xd0784c,0xafddef,0xaf8cef,0x775457,0xa5a490,0x68b2b1]
@@ -31,7 +31,7 @@ function outcrop(near:boolean){
  return g
 }
 export function frontier(){
- const forms=[outcrop(false),outcrop(true),leaves(true,false),leaves(true,true),leaves(false,true)]
+ const forms=[outcrop(false),outcrop(true),rosette()]
  const stoneTypes=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] as const
  const formations=new Map<string,T.BufferGeometry>()
  function formation(id:number){
@@ -56,11 +56,11 @@ export function frontier(){
  function populate(group:T.Group,cx:number,cz:number,near:boolean,data:TerrainData,cleared:Set<string>){
   const id=planet(data.seed),seed=data.seed^Math.imul(cx,71387)^Math.imul(cz,27749)
   const random=(i:number,j:number)=>hash(i,j,seed)
-  const woodland=id===5||!id||id===3
-  for(let kind=0;kind<(near?3:2);kind++){
-   if(kind===1&&!woodland||kind===2&&(id===1||id===2||id===4))continue
-   const n=kind===0?10:kind===1?id===5?30:12:22
-   const geometry=!kind&&near&&random(51,88)<.16?formation(id):forms[kind===2?4:2*kind+Number(near)]
+  // Retain the original seed stream for stones (0) and rosettes (2).
+  for(let kind=0;kind<(near?3:1);kind+=2){
+   if(kind===2&&(id===1||id===2||id===4))continue
+   const n=kind===0?10:22
+   const geometry=!kind&&near&&random(51,88)<.16?formation(id):forms[kind===2?2:Number(near)]
    const mesh=new T.InstancedMesh(geometry,kind?leaf:mineral,n)
    const positions:Rock[]=[]
    const feature=random(51,88)<.16
@@ -69,7 +69,7 @@ export function frontier(){
     const x=cx*128+(spire?64+Math.cos(i*2.4)*i*4:random(i,kind+41)*124+2)
     const z=cz*128+(spire?64+Math.sin(i*2.4)*i*4:random(i,kind+13)*124+2)
     const y=data.height(x,z)
-    if(id===2&&y<1||id===4&&y<16||(id===0||id===6)&&y<(id===6&&kind!==1?-85:1)||cleared.has(key(Math.floor(x/4),Math.floor(z/4)))||
+    if(id===2&&y<1||id===4&&y<16||(id===0||id===6)&&y<(id===6?-85:1)||cleared.has(key(Math.floor(x/4),Math.floor(z/4)))||
        Math.abs(data.raw(x,z)-y)>2||Math.abs(data.height(x+3,z-2)-y)>3)continue
     const size=(.48+random(i,66)*.88)*(spire?5:kind===0?1.8:1)
     dummy.position.set(x,y-.15,z);dummy.rotation.set(.06*random(i,11),random(i,76)*6.28,0)
@@ -82,7 +82,7 @@ export function frontier(){
    }
    if(!positions.length){mesh.dispose();continue}
    if(!kind)ridges.set(key(cx,cz),positions)
-   mesh.count=positions.length;mesh.name=kind?'Frontier canopy':'Mineral ridge'
+   mesh.count=positions.length;mesh.name=kind?'Frontier rosettes':'Mineral ridge'
    mesh.userData.positions=positions;mesh.castShadow=near;mesh.receiveShadow=true
    mesh.computeBoundingSphere();group.add(mesh)
   }

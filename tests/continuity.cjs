@@ -85,11 +85,11 @@ const dir=process.env.WWQA+'/', mode=process.env.MODE||'', preset=process.env.QU
   await snap('return')
   const end=await page.evaluate(()=>{
     const q=cloudbreakQA,s=q.state()
-    return {altitude:q.trip.ship.y,trees:q.scene.children.filter(o=>o.name==='Distant treetops').length,
+    return {altitude:q.trip.ship.y,trees:q.scene.userData.forestStats.tiles,
       terrain:s.world.tiles,edits:s.world.edits,water:s.world.water}
   })
   console.log('manual controls',end)
-  assert.ok(end.trees>0&&end.trees<=169)
+  assert.ok(end.trees>0&&end.trees<=797)
   assert.equal(end.edits,1)
   assert.deepEqual(errors.slice(0,3),[])
  }finally{await browser.close()}
