@@ -103,7 +103,8 @@ function driverFor(g,v,field,body){
         if(depth>0){
           // A rollout or a legacy position can start inside. Permit escape
           // without allowing an approach through the nose or a side wall.
-          if(depth<=overlap(local(s,body)))continue
+          const old=local(s,body)
+          if(overlap(old)>0&&at.x**2+(at.z-2)**2>=old.x**2+(old.z-2)**2)continue
           if(v.kind!=='ATV'||Math.abs(at.x)>1.8||at.z< -3||s.task||s.lock||
             values(g.s.fleet).some(o=>o.kind==='ATV'&&o.carrier===s.id))return false
         }
