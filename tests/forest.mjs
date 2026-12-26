@@ -14,6 +14,8 @@ registerHooks({
   }
 })
 const {forestTile}=await import('../src/forest.ts')
+const {islandGroves}=await import('../src/coast.ts')
+const THREE=await import('three')
 const {TerrainData,key,track,riverX,shore,biome}=await import('../src/terrain-data.ts')
 const {radii}=await import('../src/globe.ts')
 const create=seed=>new TerrainData(seed,new Float32Array(289*265))
@@ -71,6 +73,26 @@ test('real terrain supports distinct mixes in all eleven habitats',()=>{
     if(t.key.startsWith('6:'))assert.ok(t.y>10&&Math.abs(t.x-42)>185)
   }
   for(const cz of [14,-23])assert.ok(forestTile(islands,7,cz,empty).length>0)
+})
+
+test('ridge roots avoid basalt reaching from the adjacent tile, even before it streams',()=>{
+  const land=create(2841),trees=forestTile(land,12,-26,empty)
+  // The old larch stood just east of x=1536. The offending rock belongs to
+  // the western tile, so check against its actual triangles independently.
+  const x=1538.4,z=-3231.3
+  assert.ok(!trees.some(t=>Math.hypot(t.x-x,t.z-z)<1))
+  const group=new THREE.Group()
+  islandGroves()(group,11,-26,true,(x,z)=>land.height(x,z),empty)
+  const rock=group.getObjectByName('Gorge basalt')
+  const ray=new THREE.Raycaster()
+  function overhead(x,z){
+    ray.set(new THREE.Vector3(x,land.height(x,z)+80,z),new THREE.Vector3(0,-1,0))
+    return ray.intersectObject(rock).some(h=>h.distance<80)
+  }
+  assert.ok(overhead(x,z))
+  const stand=trees.concat(forestTile(land,12,-25,empty))
+  assert.ok(stand.some(t=>t.cell==='387,-797')&&stand.every(t=>!overhead(t.x,t.z)))
+  assert.deepEqual(forestTile(land,12,-26,new Set(['383,-808'])),trees)
 })
 
 test('barren worlds, the launch shelf, dive route, sand and submerged islands stay clear',()=>{

@@ -3,6 +3,58 @@ import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js'
 import * as T from 'three'
 import {springs,streamZ} from './headwaters'
 import {hash,shore,track} from './terrain-data'
+
+function groveTile(cx:number,cz:number){
+  return cz>=21?Math.abs(cz*128+64-shore(cx*128+64)+197)<=510:cz< -17&&cz> -35&&cx>5&&cx<18
+}
+
+// Only the unedited footprints are shared. Clearing or exposing a stone must
+// not make a tree appear on the next visit or change with terrain detail.
+function basaltSites(cx:number,cz:number){
+  const sites=[]
+  const spring=springs[cz*128+64> -2978?0:cz*128+64> -3608?1:2]
+  for(let i=0;i<196;i++){
+    const x=(cx+hash(i,cz,cx+419))*128,z=(cz+hash(cx,i,cz+68))*128
+    const d=z<0?Math.abs(z-streamZ(x,spring)):Math.abs(z-shore(x))
+    if(z<0?(d>95||d<14||x>spring.x+154||x<880):(d>180||hash(i,cx,87)<(d<26?.74:.82)))continue
+    if(track(x,z).d<15)continue
+    const a=hash(i,cx,14),r=z<0?Math.min((d-12)*.368,1.6+8.8*a*a):.24+(d>37?7.4:2.77)*a*a
+    const yaw=hash(i,cx,5)*6.28
+    sites.push({i,x,z,r,yaw,sx:r*(1.47+.64*a),sz:r*1.21,c:Math.cos(yaw),s:Math.sin(yaw)})
+  }
+  return sites
+}
+const rocks=new Map<string,ReturnType<typeof basaltSites>>()
+function rockSites(cx:number,cz:number){
+  const id=cx+','+cz
+  let list=rocks.get(id)
+  if(!list){
+    list=basaltSites(cx,cz)
+    if(rocks.size>=128)rocks.delete(rocks.keys().next().value!)
+    rocks.set(id,list)
+  }
+  return list
+}
+
+export function basaltAt(x:number,z:number,root:number){
+  // A large stone has a 22 m long axis plus its sloping foot and root margin.
+  // Check across a tile boundary even when that tile has no rendered stones.
+  if(z<2650&&(x<850||x>2020||z< -4080||z> -2500)||z>4180)return false
+  for(let i=Math.floor((x-30)/128);i<=Math.floor((x+30)/128);i++){
+    for(let j=Math.floor((z-30)/128);j<=Math.floor((z+30)/128);j++){
+      if(!groveTile(i,j))continue
+      for(const b of rockSites(i,j)){
+        const dx=x-b.x,dz=z-b.z
+        if(Math.abs(dx)>30||Math.abs(dz)>30)continue
+        const u=(dx*b.c-dz*b.s)/(1.23*b.sx+root)
+        const v=(dx*b.s+dz*b.c)/(1.38*b.sz+root)
+        if(u*u+v*v<1)return true
+      }
+    }
+  }
+  return false
+}
+
 export function islandGroves(){
  const original=new T.IcosahedronGeometry(1,4)
  original.deleteAttribute('normal');original.deleteAttribute('uv')
@@ -26,23 +78,18 @@ export function islandGroves(){
  material.userData.surface=11
  const dummy=new T.Object3D()
  return (group:T.Group,cx:number,cz:number,fine:boolean,bed:(x:number,z:number)=>number,cleared:Set<string>)=>{
-   if(cz<21&&!(cz< -17&&cz> -35&&cx>5&&cx<18))return false
-   if(cz>0&&Math.abs(cz*128+64-shore(cx*128+64)+197)>510)return false
+   if(!groveTile(cx,cz))return false
    const spring=springs[cz*128+64> -2978?0:cz*128+64> -3608?1:2]
    if(fine){
      const stones=new T.InstancedMesh(boulder,basalt,466)
      let n=0
      const roots:{x:number,z:number,visible:boolean}[]=[]
-     for(let i=0;i<196;i++){
-       const x=(cx+hash(i,cz,cx+419))*128,z=(cz+hash(cx,i,cz+68))*128
-       const d=z<0?Math.abs(z-streamZ(x,spring)):Math.abs(z-shore(x))
-       if(z<0?(d>95||d<14||x>spring.x+154||x<880):(d>180||hash(i,cx,87)<(d<26?.74:.82)))continue
+     for(const {i,x,z,r,yaw,sx,sz} of rockSites(cx,cz)){
        const y=bed(x,z)
-       if(track(x,z).d<15||y<(z<0?23:-3)||cleared.has(Math.floor(x/4)+','+Math.floor(z/4)))continue
-       const a=hash(i,cx,14),r=z<0?Math.min((d-12)*.368,1.6+8.8*a*a):.24+(d>37?7.4:2.77)*a*a
+       if(y<(z<0?23:-3)||cleared.has(Math.floor(x/4)+','+Math.floor(z/4)))continue
        dummy.position.set(x,y-(z<0?.33:.28)*r,z)
-       dummy.rotation.set(.36*hash(i,4,cz)-.2,hash(i,cx,5)*6.28,.29*hash(i,6,cx)-.14)
-       dummy.scale.set(r*(1.47+.64*a),r*(.62+hash(i,cz,90)*.93),r*1.21);dummy.updateMatrix()
+       dummy.rotation.set(.36*hash(i,4,cz)-.2,yaw,.29*hash(i,6,cx)-.14)
+       dummy.scale.set(sx,r*(.62+hash(i,cz,90)*.93),sz);dummy.updateMatrix()
        roots.push({x,z,visible:true});stones.setMatrixAt(n++,dummy.matrix)
      }
      // Pebble clusters break up the join between the flood grid and the bank.

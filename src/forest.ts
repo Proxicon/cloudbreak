@@ -1,4 +1,5 @@
 import {homeRegion,radii} from './globe'
+import {basaltAt} from './coast'
 import {springs,streamZ} from './headwaters'
 import {biome,damX,damZ,habitatAt,hash,key,lakeWidth,planet,riverX,shore,track,type TerrainData} from './terrain-data'
 
@@ -215,6 +216,7 @@ export function forestTile(data:TerrainData,cx:number,cz:number,cleared:Readonly
       const landmark=hash(s.u,s.v,seed+507)<.055
       const scale=landmark?1.38:.65+.55*hash(s.u,s.v,seed+706)
       const trunk=foot*scale,crown=width*scale
+      if(home&&basaltAt(u,v,trunk))continue
       if((id===3||id===5)&&landmarkAt(id,seed,u,v,trunk))continue
       const ground=x===u&&z===v?y:data.height(x,z)
       if(blocked?.(x,z,crown)||!acceptsGround(data,x,z,ground,trunk,blocked))continue
