@@ -157,7 +157,7 @@ export const waterBudget=8192
 export function waterStream(){
   const surface=surfaceLink()
   let caves=waterLink()
-  let pending='',preferCaves=false,version=0,part=0,revision
+  let pending='',preferCaves=false,version=0,part=0,revision,appended,edits,rows
   function pressure(frame,land,pilot){
     if(!pending){
       const data={tick:frame.tick}
@@ -165,11 +165,12 @@ export function waterStream(){
       if(!data.waterHeads)return
       delete data.tick
       data.waterVersion=++version
-      data.waterRevision=revision=land.p.revision
+      revision=land.p.revision
+      appended=land.appended;edits=land.p.changes.length;rows=land.p.caves
       part=0
       const encoded=JSON.stringify(data)
       if(encoded.length<=waterBudget){
-        Object.assign(frame,data)
+        Object.assign(frame,data,{waterRevision:revision})
         return
       }
       pending=encoded
@@ -181,7 +182,22 @@ export function waterStream(){
   }
   return (frame,land,pilot,reset,fast=false)=>{
     if(pending&&land.p.revision!==revision){
-      pending='';caves=waterLink();frame.waterDiscard=true
+      // A receipt window may span several map packets. Use the same
+      // append-only invariant as sendState, including revisions we skipped.
+      // Existing row indices still address the same cells. The enclosing
+      // fragment carries the revision of the compatible map at delivery.
+      if(!reset&&rows===land.p.caves&&edits===land.p.changes.length&&
+         land.p.revision-revision===land.appended-appended){
+        revision=land.p.revision;appended=land.appended
+      }else{
+        pending='';caves=waterLink();frame.waterDiscard=true
+      }
+    }
+    // Keep surface credit separate from partial pressure receipts.
+    // If the surface has no changes, use the slot for another fragment.
+    if(fast&&pending&&!preferCaves){
+      surface(frame,land,pilot,reset,true)
+      if(frame.flood){preferCaves=true;return}
     }
     if((fast||preferCaves)&&!reset)pressure(frame,land,pilot)
     if((!frame.waterPart&&!frame.waterHeads)||fast&&!frame.waterPart)surface(frame,land,pilot,reset,fast)

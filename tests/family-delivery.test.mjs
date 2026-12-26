@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {Vector3} from 'three'
 import {distributor} from '../server/pressure-pool.mjs'
 import {receipts} from '../server/receipts.mjs'
-import {surfaceLink} from '../server/water-link.mjs'
+import {surfaceLink,waterStream} from '../server/water-link.mjs'
 import {basin,cell} from '../src/flow.ts'
 import {receiveWater} from '../src/crew-water.js'
 import {localDrive} from '../src/crew-drive.js'
@@ -56,6 +56,50 @@ test('a live front overtakes an unfinished bank without stale depth replay',()=>
   assert.equal(seen.get(next),3)
  }
  assert.equal(seen.size,5000)
+})
+
+test('continuous excavation cannot starve a fragmented pressure layout or the surface',()=>{
+ const send=waterStream(),read=receiveWater(),credit=receipts()
+ const caves=Array.from({length:5000},(_,i)=>[i%100,0,Math.floor(i/100),i%2+.25])
+ const p={revision:1,caves,changes:[]},pilot={x:0,y:0,z:0}
+ const flow={ticks:0,nearby:()=>({cells:[cell(0,0),flow.ticks],ticks:flow.ticks}),
+  depthAt:k=>k===cell(0,0)?flow.ticks:undefined}
+ const land={p,flow,spills:[],wetRows:new Set(caves.keys()),wetRevision:1,appended:0}
+ let parts=0,surface=0,complete=false
+ for(let tick=1;tick<=40;tick++){
+  flow.ticks=tick
+  const frame={tick}
+  if(tick%3===0){
+   frame.caveOnly=true
+   frame.map={revision:++p.revision};frame.editOffset=0
+   caves.push([1,-tick,0,-10000])
+   land.appended++
+  }
+  send(frame,land,pilot,false,true)
+  if(!frame.waterPart&&!frame.flood)continue
+  assert(!frame.waterDiscard)
+  if(frame.waterPart)assert.equal(frame.waterIndex,parts++)
+  if(frame.flood&&parts)surface++
+  frame.waterBase=credit.base
+  frame.waterUpdate=credit.send(8192,!frame.waterPart||!!frame.waterEnd||!!frame.flood)
+  const ack=read(frame,pilot)
+  assert(ack&&credit.ack(frame.waterUpdate,ack.applied,true))
+  if(frame.waterEnd){
+   assert.equal(frame.waterRevision,p.revision)
+   assert.deepEqual(frame.waterHeads,[.25,1.25])
+   assert.equal(frame.waterRuns.length,15000)
+   complete=true
+   break
+  }
+ }
+ assert(complete&&parts>3&&surface>=2)
+ // A change that was not a journal append still invalidates the base.
+ const other=waterStream()
+ const start={tick:1};other(start,land,pilot,false,true)
+ assert(start.waterPart)
+ p.revision++
+ const next={tick:2};other(next,land,pilot,false,true)
+ assert(next.waterDiscard)
 })
 
 test('part credit is distinct from acceptance of a complete version',()=>{
