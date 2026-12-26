@@ -35,6 +35,25 @@ function shot(g,p,power=4){
   g.s.bombs.push(b)
 }
 
+test('pre-industry worlds keep every quick foundation above the new placement limit',()=>{
+  const {g,a}=family(),s=g.s
+  s.schema=4
+  delete s.industry
+  for(const p of Object.values(s.players))delete p.stock
+  const w=s.planets[0]
+  delete w.prospect
+  w.buildings=Array.from({length:4097},(_,i)=>({
+    id:s.nextId++,owner:a.id,x:360+4*(i%65),z:4*Math.floor(i/65),y:2,yaw:0,planet:0
+  }))
+  const migrated=new Game(structuredClone(s))
+  const restored=new Game(structuredClone(migrated.snapshot()))
+  const parts=restored.s.planets[0].buildings
+  assert.equal(parts.length,4097)
+  assert.equal(new Set(parts.map(part=>part.uid)).size,4097)
+  assert.ok(parts.every(part=>part.owner===a.id&&part.hp===100&&part.base===parts[0].base))
+  assert.equal(restored.s.industry.bases[parts[0].base].owner,null)
+})
+
 test('old mixed-builder forts stay locked until claimed, including breaches and retained builder credits',async t=>{
   const {g,a,b}=family(),s=g.s
   delete s.industry

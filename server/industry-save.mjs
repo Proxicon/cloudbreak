@@ -25,7 +25,8 @@ export function industrySchema(s){
   const seen=new Set(),crates=new Set(),assigned=new Set()
   for(const w of Object.values(s.planets)){
     check(validProspect(w.prospect)&&w.prospect.seed===w.seed)
-    check(Array.isArray(w.buildings)&&w.buildings.length<=4096&&
+    // Old quick foundations were uncapped. Limit new placements in buildAction.
+    check(Array.isArray(w.buildings)&&
       (w.modules===undefined||Array.isArray(w.modules)&&w.modules.length<=4096))
     for(const m of members(w)){
       check(validId(m.uid,'part')&&!seen.has(m.uid)&&Number(m.uid.slice(5))<s.nextId&&

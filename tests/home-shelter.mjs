@@ -395,4 +395,42 @@ if(!process.argv.includes('--family'))test('fresh solo Home • empty pack to se
   assert.ok(read().station)
   sealed(habitat.save())
   route.report('solo',start,simulation)
+
+  // The player earned three spare ore. Park one in the ship locker so
+  // the workbench must consume the last two directly from the crate.
+  transfer(true,1)
+  q.fortress()
+  const locker=read().stores.find(s=>s.id==='locker-Alpha').id
+  const storeOre=(container,amount)=>assert.match(
+    industry.execute('transferStock',{container,item:'ironOre',amount,take:false}),/^Stored/)
+  storeOre(locker,1)
+  go(centre)
+  storeOre(crate,2)
+  const full=structuredClone(q.snapshot())
+  assert.equal(q.checkpointIssue(full),'')
+  q.restore(full)
+  assert.deepEqual(read().stores.find(s=>s.id===crate).stock,{ironOre:2})
+  assert.equal(read().stock.ironOre,undefined)
+  function dismantle(){
+    habitat.configure(12,'timber')
+    habitat.update(p,new Vector3(.5,-Math.sqrt(.6875),-.25),q.caves.floor)
+    assert.equal(habitat.target.x,-48)
+    assert.equal(habitat.target.z,-60)
+    let message=''
+    habitat.place(p,v=>{message=v},true)
+    return message
+  }
+  assert.match(dismantle(),/Empty the crate/)
+  assert.match(industry.execute('craft',{container:crate,recipe:'iron'}),/^Made/)
+  assert.equal(read().stock.iron,1)
+  assert.deepEqual(read().stores.find(s=>s.id===crate).stock,{})
+  dismantle()
+  const cleared=structuredClone(q.snapshot())
+  assert.ok(!cleared.world.modules.some(m=>m.k===12))
+  assert.ok(!Object.hasOwn(cleared.industry.stores,crate))
+  assert.deepEqual(cleared.industry.stores[locker],{ironOre:1})
+  assert.equal(q.checkpointIssue(cleared),'')
+  const orphan=structuredClone(cleared)
+  orphan.industry.stores[crate]={ironOre:1}
+  assert.equal(q.checkpointIssue(orphan),'missing storage crate')
 })

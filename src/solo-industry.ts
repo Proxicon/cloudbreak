@@ -104,7 +104,12 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       time+=dt;world.industryTime(time)
       if(world.prospect.step(time))active=true
     },
-    snapshot:():Supplies|undefined=>active?structuredClone({time,stock,stores}):undefined,
+    snapshot():Supplies|undefined{
+      if(!active)return
+      // A recipe or building can spend the last stack before the crate is dismantled.
+      const filled=Object.entries(stores).filter(([,bag])=>Object.keys(bag).length>0)
+      return structuredClone({time,stock,stores:Object.fromEntries(filled)})
+    },
     restore(value?:Supplies){
       const state=value&&structuredClone(value)
       stock=state?.stock??{};stores=state?.stores??{};time=state?.time??0;active=!!state
