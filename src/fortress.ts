@@ -187,8 +187,16 @@ export function createFortress(scene:THREE.Scene,world:World){
   // Only the road wheels and their lower belt run deflect. The upper
   // deck remains a level frame for pilots, cargo, ramps and berthed ships.
   const stroke=new Float32Array(20)
+  const sampledAt=new THREE.Vector3()
+  let sampledYaw=NaN,sampledStow=false,pollIn=0
   function suspension(dt:number,stowed:boolean){
-    const at=root.position,s=Math.sin(root.rotation.y),c=Math.cos(root.rotation.y)
+    // This is visual deflection only. The hull and deck continue sampling
+    // every physics step. Recheck parked shoes periodically for terrain edits.
+    const at=root.position,yaw=root.rotation.y
+    pollIn-=dt
+    if(dt>0&&pollIn>0&&stowed===sampledStow&&yaw===sampledYaw&&sampledAt.distanceToSquared(at)<.000004)return false
+    sampledAt.copy(at);sampledYaw=yaw;sampledStow=stowed
+    const s=Math.sin(yaw),c=Math.cos(yaw)
     const k=dt?1-Math.exp(-dt*11):1
     let changed=false
     for(let i=0;i<20;i++){
@@ -199,6 +207,7 @@ export function createFortress(scene:THREE.Scene,world:World){
       stroke[i]+=(h-stroke[i])*k
       changed=true
     }
+    pollIn=changed?0:.2
     return changed
   }
   function tracks(){
@@ -427,8 +436,10 @@ export function createFortress(scene:THREE.Scene,world:World){
     const rampBusy=rampOpen||rampAngle>.009;
     const at=root.position,c=Math.cos(root.rotation.y),s=Math.sin(root.rotation.y)
     let grade=0,grip=0
-    const afloat=world.water(at.x,at.z)-world.heightAt(at.x,at.z)>1.35
-    if(!air&&!inHangar&&!afloat&&(requesting||speed)){
+    const rolling=!air&&!inHangar&&(requesting||speed!==0)
+    const water=rolling?world.water(at.x,at.z):-Infinity
+    const afloat=rolling&&water-world.heightAt(at.x,at.z)>1.35
+    if(rolling&&!afloat){
       for(const a of [-55*scaleX,48*scaleX])for(const b of [-27,48]){
         const x=at.x+a*c+b*s,z=at.z-a*s+b*c
         const floor=world.caves.floor(x,z,at.y)
@@ -436,7 +447,7 @@ export function createFortress(scene:THREE.Scene,world:World){
         grip+=world.grip(x,floor,z)*.25
       }
     }else grip=1
-    const drag=1+Math.max(0,world.water(at.x,at.z)-at.y)*.21
+    const drag=1+Math.max(0,water-at.y)*.21
     if(afloat)speed=THREE.MathUtils.damp(speed,brake?0:forward*(forward<0?12:26)/drag,brake?12:1.4,dt)
     else speed=trackStep(speed,forward,brake||rampBusy,grade,grip,dt,26/drag,12/drag)
     load=air||inHangar||rampBusy||brake?0:Math.min(1,Math.abs(forward)*(.45+Math.max(0,grade*forward)*2.4)+Math.abs(steer)*.3)

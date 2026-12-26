@@ -501,7 +501,7 @@ let walkPitch = 0.039;
      onDeck?fortress.root.visible:trip.state.sea.atvs[i]===trip.planet||c.slot===i
     if(loaded){
       if(v.root.parent!==scene)scene.add(v.root)
-      poseGround(v,'ATV',null,0,0,1,0)
+      if(v.root.visible)poseGround(v,'ATV',null,player.distanceTo(trip.ship),0,1,0)
      v.root.position.copy(trip.port(0,1));v.root.position.y+=.8;v.root.rotation.y=trip.state.yaw+Math.PI
     }
    })
