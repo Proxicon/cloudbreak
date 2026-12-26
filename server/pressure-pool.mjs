@@ -73,7 +73,7 @@ export function distributor(lanes,home=true){
   // The graph samples and exchanges at the centre of each 4 m column.
   // Use the basin's rounding here (including negative half cells), once
   // per column, rather than walking the whole flood every pressure tick.
-  const surfaceKeys=lanes.map(()=>[])
+  let surfaceKeys=lanes.map(()=>[])
   function assigned(key,lane){
     if(!home)return
     const u=Math.round(key/160001),x=4*u+2,z=4*(key-u*160001)+2
@@ -89,7 +89,7 @@ export function distributor(lanes,home=true){
     const reset=new Set()
     if(!owners||!extendOwners(owners,rows,offset,assign,assigned)){
       const next=partition(rows,n)
-      for(const keys of surfaceKeys)keys.length=0
+      surfaceKeys=lanes.map(()=>[])
       if(!owners)for(let i=0;i<n;i++)reset.add(i)
       for(const [key,to] of next){
         assigned(key,to)
@@ -127,19 +127,48 @@ export function pressureSurface(flow,keys){
   if(n)return {ticks:flow.ticks,inflow:0,outflow:0,cells:cells.subarray(0,n)}
 }
 
+// Each coordinator owns one append-only basin until shutdown. Track the
+// intersection incrementally: most cave columns never touch a finite
+// surface. Repartitioning replaces the lane key arrays and resets the index.
+export function pressureIndex(){
+  let columns,offset=0,seen=0
+  const owned=new Set(),wet=[]
+  return (flow,keys)=>{
+    if(keys!==columns){
+      columns=keys;offset=0;seen=flow.wetCount
+      owned.clear();wet.length=0
+    }
+    for(;seen<flow.wetCount;seen++){
+      const k=flow.wetKey(seen)
+      if(owned.has(k))wet.push(k)
+    }
+    for(;offset<keys.length;offset++){
+      const k=keys[offset]
+      owned.add(k)
+      if(flow.depthAt(k)!==undefined)wet.push(k)
+    }
+    return pressureSurface(flow,wet)
+  }
+}
+
 export function pressurePool(initial,n){
   const lanes=Array.from({length:n},()=>{
     const worker=new Worker(new URL('./hydrology.mjs',import.meta.url),{workerData:{pressure:true}})
     worker.postMessage({initial:{...initial,fluids:undefined,flood:undefined}})
-    return {worker,ids:[]}
+    return {worker,ids:[],index:pressureIndex()}
   })
   const distribute=distributor(lanes,initial.id===0)
+  let offshore=false,columns,previous=0
   return {
     async advance(job,land,rows,changed){
       const {updates,owners,surfaceKeys}=distribute(rows)
-      const shores=job.cave&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
-      const replies=await Promise.all(lanes.map(async({worker},i)=>{
-        const surface=job.cave&&land.flow?pressureSurface(land.flow,surfaceKeys[i]):undefined
+      if(columns!==owners||previous!==owners.size){
+        columns=owners;previous=owners.size
+        offshore=!land.flow||surfaceKeys.reduce((sum,keys)=>sum+keys.length,0)<owners.size
+      }
+      const shores=job.cave&&offshore&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
+      const replies=await Promise.all(lanes.map(async({worker,index},i)=>{
+        const surface=job.cave&&land.flow?index(land.flow,surfaceKeys[i]):undefined
         const local={...job,...updates[i],surface,offshore:shores[i]}
         const reply=once(worker,'message')
         worker.postMessage({jobs:[local]},[local.runs,local.offshore,surface?.cells].filter(Boolean).map(a=>a.buffer))

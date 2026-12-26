@@ -52,6 +52,12 @@ function writeFaces(edges,speeds){
  }
 }
 
+// Mirrored northern faces store the signed speed on the owner's north
+// side. Re-read the saved directions even when the link itself survives.
+function faceSpeed(owner,a,east,pole){
+ return (a.sea||pole&&owner.z<0?(east?owner.west:owner.north):(east?a.e:a.s))??0
+}
+
 // One finite store per exposed 4 m square. Only a neighbour outside the
 // edited catchment with a naturally submerged bed can supply the ocean.
 export class PlanetFluids {
@@ -211,9 +217,40 @@ export class PlanetFluids {
   for(const b of targets){b.h+=delta/targets.length;b.foam=Math.min(1,b.foam+delta)}
  }
  connect(){
-  this.edges=[];this.all=[...this.water.values()];this.boundary=[]
+  const prior=this.all,edges=this.edges,boundary=this.boundary,starts=this.starts
+  const count=this.water.size
+  this.all=[...this.water.values()]
+  // Growth appends cells. An interior square already has four tracked
+  // neighbours, so neither its links nor their order can change. Check
+  // the full prefix before reuse in case a restore replaced the store.
+  let retained=starts?starts.length-1:0
+  if(retained>count)retained=0
+  for(let i=0;i<retained;i++)if(prior[i]!==this.all[i]){retained=0;break}
+  this.starts=new Int32Array(count+1)
+  this.edges=[];this.boundary=[]
   const sea=new Map()
-  for(const c of this.water.values())for(const [dx,dz] of neighbours){
+  let outer=0
+  for(let i=0;i<count;i++){
+   const c=this.all[i]
+   this.starts[i]=this.edges.length
+   if(i<retained){
+    if(boundary[outer]!==c){
+     for(let j=starts[i];j<starts[i+1];j++){
+      const e=edges[j]
+      e.speed=faceSpeed(c,e.a,e.east,e.pole)
+      this.edges.push(e)
+     }
+     continue
+    }
+    outer++
+   }
+   this.connectBoundary(c,sea)
+  }
+  this.starts[count]=this.edges.length
+  this.dirty=false
+ }
+ connectBoundary(c,sea){
+  for(const [dx,dz] of neighbours){
    const pole=Math.abs(c.z+dz)>this.pole
    const [x,z]=this.wrap(c.x+dx,c.z+dz)
    const k=cell(x,z)
@@ -232,12 +269,8 @@ export class PlanetFluids {
    }else if(pole?x<c.x:dx+dz<0)continue
    const east=dx!==0,sign=dx+dz>0
    const a=sign?c:b
-   // A mirrored north face is stored in both north slots. The signed
-   // speed belongs to c, just as it does for an untracked neighbour.
-   const speed=a.sea||pole&&dz<0?(east?c.west:c.north):(east?a.e:a.s)
-   this.edges.push({a,b:sign?b:c,east,pole,speed:speed??0})
+   this.edges.push({a,b:sign?b:c,east,pole,speed:faceSpeed(c,a,east,pole),axis:undefined})
   }
-  this.dirty=false
  }
  step(dt,time,hour,wind=1){
   if(!this.water.size&&!this.rock.layers.length)return

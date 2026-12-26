@@ -21,6 +21,7 @@ export class Swash {
  resize(n){
   if(n<=this.capacity)return
   this.capacity=Math.ceil(n*1.25)
+  this.wallKey=undefined
   const cells=()=>new Float64Array(this.capacity)
   const faces=()=>new Float64Array(this.capacity*2)
   this.h=cells();this.bed=cells();this.delta=cells();this.scale=cells()
@@ -38,17 +39,24 @@ export class Swash {
   const {h,bed,delta,scale,foam,wet,transport,div,u,v,sea,a,b,axis,speed,q}=this
   // PlanetFluids replaces both arrays on reconnection. Only an owner
   // that can identify every barrier change may reuse the face layout.
-  let reuse=wallKey!==undefined&&wallKey===this.wallKey&&cells===this.cells&&edges===this.edges&&blocked===this.blocked
+  let sameWalls=wallKey!==undefined&&wallKey===this.wallKey&&blocked===this.blocked
+  const sameLayout=cells===this.cells&&edges===this.edges
   for(let i=0;i<n;i++){
    const c=cells[i]
-   if(bed[i]!==c.bed)reuse=false
+   if(sameWalls&&bed[i]!==c.bed&&(sameLayout||this.cells[i]===c))sameWalls=false
    c.index=i;h[i]=c.h;bed[i]=c.bed;foam[i]=c.foam;wet[i]=c.wet??0;sea[i]=+!!c.sea
   }
-  if(!reuse){
+  if(!sameLayout||!sameWalls){
    for(let i=0;i<m;i++){
     const e=edges[i]
     a[i]=e.a.index;b[i]=e.b.index;speed[i]=e.speed
-    axis[i]=blocked?.(e.a,e.b)?0:e.east?1:e.pole?-2:2
+    // Only PlanetFluids retains interior face objects when the boundary
+    // grows. Fresh faces always sample the current barrier geometry.
+    if(this.writeFaces&&sameWalls&&e.axis!==undefined)axis[i]=e.axis
+    else{
+     axis[i]=blocked?.(e.a,e.b)?0:e.east?1:e.pole?-2:2
+     if(this.writeFaces)e.axis=axis[i]
+    }
    }
    this.wallKey=wallKey
    if(wallKey!==undefined){this.cells=cells;this.edges=edges;this.blocked=blocked}

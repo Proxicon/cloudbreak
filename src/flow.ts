@@ -40,7 +40,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
   const coastalCell:boolean[]=[],channels:boolean[]=[], neighbors:number[]=[], water:number[]=[], incoming:number[]=[]
   const coastWater:number[]=[],interior:number[]=[]
   const active=1,resting=2
-  let hasResting=false
+  let trackRest=false
   let ticks=0, supplied=0, inflow=0,outflow=0,coastal=false
 
   function slot(k:number) {
@@ -77,15 +77,12 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
         (source===natural&&x<12&&x> -178&&wall(x,z,u,v))
       neighbors[a++]=blocked?-2:slot(j)
     }
-    // A wet slot remains tracked even when its volume drops to zero.
-    // Four such neighbours need no dry, sea, wall or coastal checks.
-    if(!coastalCell[i]&&depth[neighbors[a-4]]>=0&&depth[neighbors[a-3]]>=0&&
-      depth[neighbors[a-2]]>=0&&depth[neighbors[a-1]]>=0)interior[i]=active
   }
   // An inland cell which offered no discharge cannot start flowing until
   // its surface rises or an adjacent surface drops. A change in either
   // direction is committed only after the whole sweep, never mid-pass.
   function wake(i:number,delta:number){
+    if(!trackRest)return
     if(delta>0){
       if(interior[i]===resting)interior[i]=active
     }else if(delta<0){
@@ -94,6 +91,11 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
         if(interior[j]===resting)interior[j]=active
       }
     }
+  }
+  function resumeAll(){
+    if(!trackRest)return
+    for(let i=0;i<interior.length;i++)if(interior[i]===resting)interior[i]=active
+    trackRest=false
   }
   function admitSource(k:number){
     sources.add(k)
@@ -144,6 +146,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
     const d=feed?1:depth[i],surface=feed ? seaLevel(i) : floor[i]+d
     const start=i*4
     if(neighbors[start]===-1)link(i)
+    // A wet slot remains tracked even at zero volume. Let a growing
+    // flood move its old fringe into the cheaper finite interior.
+    if(!feed&&!coastalCell[i]&&depth[neighbors[start]]>=0&&depth[neighbors[start+1]]>=0&&
+      depth[neighbors[start+2]]>=0&&depth[neighbors[start+3]]>=0)interior[i]=active
     if(!feed&&d*.249<.000001)return
     for(let n=start;n<start+4;n++){
       const j=neighbors[n]
@@ -174,6 +180,17 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
       }
     }
   }
+  // A mouth surrounded by four dry channels can neither feed a cell
+  // nor enter the replenishment route. A dry channel cannot be wetted
+  // by transfer itself. Recheck after edits and wakes on the next tick.
+  function isolated(i:number){
+    const start=4*i
+    for(let a=start;a<start+4;a++){
+      const j=neighbors[a]
+      if(j>=0&&(!channels[j]||depth[j]>=0))return false
+    }
+    return true
+  }
   // Source heights and beds are fixed through the routing passes. Keep
   // initial lazy linking and source order, then replay just the open slots.
   const feeds:number[]=[],coastFeeds:number[]=[]
@@ -182,7 +199,12 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
       feeds.length=coastFeeds.length=0
       for(const k of sources){
         const i=slot(k)
+        if(neighbors[4*i]!==-1&&isolated(i))continue
         if(floor[i]<seaLevel(i)){
+          if(neighbors[4*i]===-1&&(!extra||coastalCell[i])){
+            link(i)
+            if(isolated(i))continue
+          }
           feeds.push(i)
           if(coastalCell[i])coastFeeds.push(i)
           offer(i,true,spills,extra)
@@ -193,14 +215,25 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
       for(let n=0;n<open.length;n++)offer(open[n],true,spills,extra)
     }
     const wet=extra?coastWater:water
+    if(extra)for(let n=0;n<wet.length;n++)offer(wet[n],false,spills,true)
+    else sweep(wet,depth,floor,change,interior,neighbors,spills)
+    // Commit only after every edge has seen the same initial water levels.
+    commit(wet,depth,change,extra)
+    for(const i of incoming){fill(i,change[i]);change[i]=0}
+    incoming.length=0
+  }
+  // Keep the dense passes over the arrays independent of topology work.
+  // A new slot can grow these arrays, but never replaces them.
+  function sweep(wet:number[],depth:number[],floor:number[],change:number[],
+                 interior:number[],neighbors:number[],spills?:number[]){
     for(let n=0;n<wet.length;n++){
       const i=wet[n]
       if(interior[i]===resting)continue
-      if(!interior[i]){offer(i,false,spills,extra);continue}
+      if(!interior[i]){offer(i,false,spills);continue}
       // Both the upstream volume and all four downstream slots are
       // finite. Retain face order and the same per-face cutoff as offer.
       const d=depth[i],limit=Math.min(.19,d*.249)
-      if(limit<.000001){interior[i]=resting;hasResting=true;continue}
+      if(limit<.000001){if(trackRest)interior[i]=resting;continue}
       const surface=floor[i]+d,start=i*4
       let delta=change[i],sent=false
       for(let a=start;a<start+4;a++){
@@ -212,19 +245,34 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
         change[j]+=q
         sent=true
       }
-      if(!sent){interior[i]=resting;hasResting=true}
+      if(trackRest&&!sent)interior[i]=resting
       change[i]=delta
     }
-    // Commit only after every edge has seen the same initial water levels.
+  }
+  // In a moving flood it is cheaper to visit the finite faces than to
+  // update four neighbours' rest flags for each changing cell. Switch
+  // only after whole passes, with hysteresis. Both paths use every debit.
+  function commit(wet:number[],depth:number[],change:number[],extra:boolean){
+    let moved=0
+    if(!trackRest){
+      for(let n=0;n<wet.length;n++){
+        const i=wet[n],d=change[i]
+        depth[i]+=d
+        change[i]=0
+        moved+=+(d!==0)
+      }
+      if(!extra&&moved*8<wet.length)trackRest=true
+      return
+    }
     for(let n=0;n<wet.length;n++){
       const i=wet[n]
       if(change[i]===0)continue
       wake(i,change[i])
       depth[i]+=change[i]
       change[i]=0
+      moved++
     }
-    for(const i of incoming){fill(i,change[i]);change[i]=0}
-    incoming.length=0
+    if(!extra&&moved*4>wet.length)resumeAll()
   }
   // Adjacent weirs advance the wet front and drain isolated basins. Used
   // alone, their equilibration time grows roughly as length squared. Route
@@ -411,7 +459,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
   let mirror=water
   function restore(s:Flood) {
     ticks=s.ticks;sampled.fill(0);coastWater.length=interior.length=0;inflow=s.inflow??0;outflow=s.outflow??0
-    mirror=water;hasResting=false
+    mirror=water;trackRest=false
     supplied=0
     slots.clear();coastalCell.length=0;coastal=false
     sources.clear()
@@ -427,10 +475,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
     receive(packet:{ticks:number,inflow:number,outflow:number,cells:Float64Array}){
       ticks=packet.ticks;inflow=packet.inflow;outflow=packet.outflow
       const a=packet.cells
-      if(hasResting){
-        for(let i=0;i<interior.length;i++)if(interior[i]===resting)interior[i]=active
-        hasResting=false
-      }
+      resumeAll()
       // Usually the sender and receiver append the same cells in order.
       // Edits can get ahead of a packet, and pressure lanes may see only
       // a subset. Cache that ordering separately, verifying every key.
@@ -482,6 +527,8 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
     // Directly sample the front around an active viewer without a walk
     // over the rest of the river. Zero depth is an explicit dry update.
     get ticks(){return ticks},
+    get wetCount(){return water.length},
+    wetKey(n:number){return keys[water[n]]},
     depthAt(k:number){
       const i=slots.get(k)
       return i===undefined||depth[i]<0?undefined:depth[i]

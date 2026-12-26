@@ -1,9 +1,10 @@
-import {parentPort,workerData} from 'node:worker_threads'
+import {parentPort,workerData,Worker} from 'node:worker_threads'
+import {once} from 'node:events'
 import {floodRooms} from '../src/modules.ts'
 import {gradeKey} from '../src/cutter.ts'
 import {network,cellId} from '../src/cave-water.ts'
 import {Land} from './land.mjs'
-import {localPacket,receivePressure} from './local-water.mjs'
+import {localPacket,receiveLocal,receivePressure} from './local-water.mjs'
 import {HeadChanges} from './cave-runs.mjs'
 import {pressurePool} from './pressure-pool.mjs'
 
@@ -11,7 +12,49 @@ import {pressurePool} from './pressure-pool.mjs'
 // current water levels and returns only the amounts actually exchanged.
 const pressure=workerData?.pressure
 const cells=[],changed=new HeadChanges(),transfers=[]
-let land,parts=[],pool
+let land,parts=[],pool,shore
+// Large Home worlds have two disjoint grids. Advance the offshore grid
+// while the coordinator routes the river. Join before pressure or pumps.
+// Replay the previous step's committed offshore debits before any new edit.
+function shoreLane(initial){
+  const worker=new Worker(new URL('./hydrology.mjs',import.meta.url),{workerData:{shore:true}})
+  worker.postMessage({initial:{...initial,flood:undefined,streams:undefined}})
+  const debits=[]
+  const local=land.local,apply=local.exchange.bind(local)
+  local.exchange=(x,z,q,head)=>{
+    const actual=apply(x,z,q,head)
+    debits.push(x,z,actual)
+    return actual
+  }
+  let rows
+  return {
+    async step({edits,wakes,seconds,hour,wind}){
+      const reply=once(worker,'message')
+      worker.postMessage({edits,wakes,seconds,hour,wind,parts,debits,rows},rows?[rows.buffer]:[])
+      debits.length=0
+      const [packet]=await reply
+      receiveLocal(local,packet,false)
+      rows=packet.rows
+    },
+    async close(){
+      const done=once(worker,'exit')
+      worker.postMessage(null)
+      await done
+    }
+  }
+}
+function advanceShore({debits,parts,edits,wakes,seconds,hour,wind,rows}){
+  const local=land.local
+  for(let i=0;i<debits.length;i+=3){
+    if(local.exchange(debits[i],debits[i+1],debits[i+2])!==debits[i+2])throw Error('Inconsistent offshore exchange')
+  }
+  land.p.modules=parts
+  if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
+  for(const [x,z,,force] of wakes??[])if(local.owns(x,z))local.disturb(x,z,force/.04)
+  local.step(.1,seconds,hour,wind)
+  const packet=localPacket(local,rows)
+  parentPort.postMessage(packet,[packet.rows.buffer])
+}
 function exchange(x,z,request,head){
   const newCell=pressure&&land.local.owns(x,z)&&!land.local.lookup(x,z)
   const q=land.exchange(x,z,request,head)
@@ -33,20 +76,21 @@ async function advance(job){
   if(runs)for(let n=0;n<runs.length;n+=5){
     for(let j=0;j<runs[n+4];j++){
       const row=[runs[n],runs[n+1]+j,runs[n+2],runs[n+3]]
-      land.cells.set(cellId(...row),row)
+      if(!pressure)land.cells.set(cellId(...row),row)
       if(land.graph)land.graph.append(row)
       else cells.push(row)
     }
   }
+  const offshore=shore?.step(job)
   if(pressure){
     if(job.offshore)receivePressure(land.local,job.offshore)
   }else{
     for(const [x,z,yaw,force] of job.wakes??[]){
-      if(land.local.owns(x,z))land.local.disturb(x,z,force/.04)
+      if(land.local.owns(x,z)){if(!shore)land.local.disturb(x,z,force/.04)}
       else land.flow?.push(x,z,yaw,force)
     }
     for(const args of job.observations??[])land.local.observe(...args)
-    land.local.step(.1,job.seconds,job.hour,job.wind)
+    if(!shore)land.local.step(.1,job.seconds,job.hour,job.wind)
   }
   if(land.flow){
     land.seconds=job.seconds
@@ -55,6 +99,7 @@ async function advance(job){
     if(!pressure)land.surfaceStep()
     else if(surface)land.flow.receive(surface)
   }
+  if(offshore)await offshore
   // Pumps and airlocks may transfer across a lane boundary. Use the
   // coordinator's current heads for a single writer in these worlds.
   if(pool&&parts.length){await pool.close();pool=undefined}
@@ -70,12 +115,15 @@ async function advance(job){
   }
 }
 parentPort.on('message',async message=>{
-  if(!message){await pool?.close();parentPort.close();return}
+  if(!message){await Promise.all([pool?.close(),shore?.close()]);parentPort.close();return}
   if(message.initial){
     if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
     land=new Land(message.initial,{mirror:true})
+    if(workerData?.shore)land.flow=land.streams=undefined
+    if(message.parallelShore)shore=shoreLane(message.initial)
     return
   }
+  if(workerData?.shore)return advanceShore(message)
   for(const job of message.jobs)await advance(job)
   const heads=changed.pack(cells)
   const buffers=[heads.buffer]

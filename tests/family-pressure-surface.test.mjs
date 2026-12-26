@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {basin,cell} from '../src/flow.ts'
-import {distributor,pressureSurface} from '../server/pressure-pool.mjs'
+import {distributor,pressureSurface,pressureIndex} from '../server/pressure-pool.mjs'
 
 const lanes=n=>Array.from({length:n},()=>({ids:[]}))
 
@@ -71,4 +71,28 @@ test('a sparse pressure mirror follows the initial flood, edits, depletion and r
   assert.equal(flow.exchange(x,z,-8),-8)
   sync()
   assert.equal(mirror.exchange(x,z,16),flow.exchange(x,z,16))
+})
+
+test('incremental pressure samples follow dry columns, new wet cells and reassignment',()=>{
+  const index=pressureIndex(),flow=basin(()=>-10)
+  const a=cell(0,0),b=cell(4,0),c=cell(-4,0),keys=[a,b]
+  flow.restore({version:1,ticks:0,cells:[b,2,c,5],sources:[]})
+  const read=columns=>new Map(Array.from(index(flow,columns)?.cells??[]).reduce((pairs,v,i)=>{
+    if(i%2)pairs.at(-1).push(v)
+    else pairs.push([v])
+    return pairs
+  },[]))
+  assert.deepEqual(read(keys),new Map([[b,2]]))
+  assert.equal(flow.exchange(0,0,-4),-4)
+  keys.push(c)
+  assert.deepEqual(read(keys),new Map([[a,.25],[b,2],[c,5]]))
+  flow.exchange(4,0,32)
+  assert.equal(read(keys).get(b),0)
+  flow.exchange(4,0,-8)
+  const next=[b]
+  assert.deepEqual(read(next),new Map([[b,.5]]))
+  const d=cell(0,4)
+  next.push(d)
+  flow.exchange(0,4,-12)
+  assert.deepEqual([...index(flow,next).cells],[b,.5,d,.75])
 })

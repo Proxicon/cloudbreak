@@ -123,13 +123,13 @@ test('parallel pressure agrees with one solver after two islands merge and a sil
   assert.equal(b.solver.stats().coalesced,0)
 })
 
-test('parallel Home pressure debits the finite offshore grid across wakes, edits and reload',async t=>{
+for(const parallelShore of [false,true])test('parallel Home pressure debits the finite offshore grid across wakes, edits and reload, shore worker '+parallelShore,async t=>{
   const seed=new Game(firstWorld()),home=seed.world(0)
   home.dig(10002,9002,14,4)
   home.append([[2500,-29,2250,-10000],[2500,-28,2250,-10000],[160,-1,953,-10000]])
   const world=seed.snapshot()
   const a=new Game(structuredClone(world)).world(0),b=new Game(structuredClone(world)).world(0)
-  b.solver=waterJobs(b,3)
+  b.solver=waterJobs(b,3,parallelShore)
   t.after(()=>b.solver.close())
   for(let i=0;i<10;i++){
     for(const w of [a,b]){

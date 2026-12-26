@@ -48,3 +48,40 @@ test('deep shore faces keep both checkpoint directions on reconnect and at the p
  for(const s of [shore,copy])s.step(.2,.3,12)
  assert.deepEqual(copy.save(),shore.save())
 })
+
+test('a spreading shore keeps interior faces and resamples moved walls, beds and open sea',()=>{
+ let open=false,coast=-1
+ const height=x=>x<0?coast:3
+ function fixture(cached){
+  const s=new PlanetFluids({height,raw:height},6,80000)
+  for(let z=2;z<54;z+=4)for(let x=2;x<54;x+=4)s.ensure(x,z).h=x===26?2:.3
+  s.wallKey=()=>open
+  let calls=0
+  s.wall=(a,b)=>{
+   calls++
+   return !open&&a.x===26&&b.x===30&&a.bed<=3
+  }
+  return {s,step(){
+   if(!cached&&s.dirty)s.restore(s.save())
+   calls=0
+   s.step(.1,s.tick*.1,12)
+   return calls
+  }}
+ }
+ const a=fixture(true),b=fixture(false)
+ function advance(change){
+  for(const {s} of [a,b])change?.(s)
+  const samples=a.step(),full=b.step()
+  assert.deepEqual(a.s.save(),b.s.save())
+  assert.equal(a.s.edges.length,b.s.edges.length)
+  return {samples,full}
+ }
+ advance()
+ coast=4
+ const {samples,full}=advance(s=>s.ensure(54,2))
+ assert.ok(samples<full/2)
+ advance(s=>{s.lookup(26,22).bed=4;s.ensure(54,6)})
+ open=true
+ advance(s=>s.ensure(54,10))
+ advance(s=>s.restore(s.save()))
+})
