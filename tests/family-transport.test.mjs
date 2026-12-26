@@ -206,6 +206,10 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   const last=once(b.ws,'close')
   b.ws.close()
   await last
+  // The client's close event can precede the server's last disconnect.
+  // Wait for it to finish before substituting a draining-only solver.
+  for(let i=0;i<50&&server.game.active.size;i++)await delay(40)
+  assert.equal(server.game.active.size,0)
   const land=server.game.world(0)
   let pending=4
   land.solver={get busy(){return pending>0},step(){},async close(){},
