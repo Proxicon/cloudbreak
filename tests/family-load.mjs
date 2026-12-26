@@ -28,7 +28,21 @@ const child=fork(new URL('./family-load-server.mjs',import.meta.url),[dir,origin
 const errors=[],clients=[],pages=[],answers={}
 const exited=once(child,'exit')
 child.on('exit',()=>{for(const s of clients)s.ws?.terminate()})
-child.on('message',m=>Object.assign(answers,m))
+// Retain aggregate startup samples even when the queue never drains.
+// Neither the IPC roster nor the account or connection data belongs here.
+const startup=[]
+child.on('message',m=>{
+ Object.assign(answers,m)
+ if(m.stats&&!answers.begin&&process.env.WWQA){
+  const {at,tick,active,water,cave,pending,mem,warm,cold}=m.stats
+  startup.push({at,tick,active,water,cave,pending,mem,homePending:warm?.pending,
+   frostWater:cold?.completed,frostPressure:cold?.pressureSteps,frostPending:cold?.pending})
+  if(startup.length%10===0)recordStartup()
+ }
+})
+function recordStartup(){
+ if(process.env.WWQA)writeFileSync(join(process.env.WWQA,process.env.LOAD_LABEL+'.warmup.json'),JSON.stringify(startup))
+}
 const until=async key=>{
  for(let i=0;i<1200;i++){
   if(answers[key])return answers[key]
@@ -219,8 +233,9 @@ try{
  await wait(warm*1000)
  // Keep cold graph construction separate from normal-speed measurements.
  for(let i=0;i<90&&(answers.stats?.pending>3||answers.stats?.active!==count);i++)await wait(1000)
+ recordStartup()
  assert.equal(answers.stats?.active,count)
- assert(answers.stats.pending<=3,'worker failed to drain startup backlog')
+ assert(answers.stats.pending<=3,'worker failed to drain startup backlog, '+answers.stats.pending+' steps pending')
  child.send('start')
  await until('begin')
  const begin=Date.now()

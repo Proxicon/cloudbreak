@@ -85,7 +85,7 @@ After a clean build, run `node tests/family-load.mjs` from the checkout. The ser
 | `LOAD_SIZE` | Set to 223 for 1,939,496 additional Home cave rows. Set to 22 for a smaller worker run. |
 | `LOAD_LARGE_WORLD` | Use 1 with `LOAD_WORLD=mixed`, `LOAD_SIZE=0`, `LOAD_COUNT=16`, `LOAD_WARM=42` and at least 225 measured seconds. Adds a generated 590,525-cell Home flood, two cave networks and finite shores on Home and Frostfall. Both workers must drain before measurement and sustain the per-minute water and pressure targets. |
 | `LOAD_COUNT`, `LOAD_BROWSERS` | Total pilots from 3 through 16 and the number of rendered pilots within that total |
-| `LOAD_WARM`, `LOAD_SECONDS` | Warm-up and measured seconds. Use at least 608 measured seconds per planet and 1808 for the split soak. |
+| `LOAD_WARM`, `LOAD_SECONDS` | Warm-up and measured seconds. With `WWQA` set, inspect `<label>.warmup.json` for each planet’s startup queue and the server’s memory use, including on failed starts. Use at least 608 measured seconds per planet and 1808 for the split soak. |
 | `LOAD_RTT` | Comma-separated round-trip delays in milliseconds, assigned cyclically. Rotate the first two values between runs. |
 | `LOAD_PIT` | Use 1 for a blind pit beyond the Inferno gauge. The default 12 rows allow outflow during the extended run. |
 | `LOAD_BRANCHES` | Set to 1 to allow other cutters to dig under the 200 m observation shaft. Check the number of deeper cells before comparing front times. |
