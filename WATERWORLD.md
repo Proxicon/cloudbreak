@@ -28,7 +28,7 @@ On Home with a free heavy slot, press **Tab** then **1** to lift *Anchor*, the 1
 
 You can also stop the fortress near deep water, leave the controls and press **H** on its deck. The boat needs a clear stretch of water within about 128 m of its cradle. If Anchor is already out, **Tab** then **1** boards it on the current world.
 
-**Try a flood.** On Home, **U** cycles the sluices, **I** breaches the dam and **O** pumps the nearby river reach. The wall repairs in about 51 seconds of play. The flood takes longer to drain. The lock moves its passenger clear during a breach. Keep an eye on flooded garages and the train tunnel.
+**Try a flood.** On Home, **U** cycles the sluices, **Backslash** breaches the dam and **O** pumps the nearby river reach. The wall repairs in about 51 seconds of play. The flood takes longer to drain. The lock moves its passenger clear during a breach. Keep an eye on flooded garages and the train tunnel.
 
 ## Fly the fleet
 

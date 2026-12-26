@@ -110,6 +110,11 @@ export function evacuate(input:Playground,id:number,heights:Float32Array){
       v.body=null
     }
   }
+  if(candidate.industry)for(const [key,bag] of Object.entries(candidate.industry.stores)){
+    if(!key.startsWith('crate-'+id+'-'))continue
+    if(Object.keys(bag).length)throw Error('Empty the storage crates on this planet first')
+    delete candidate.industry.stores[key]
+  }
   delete sea.worlds[id]
   candidate.savedAt=Date.now()
   const issue=checkpointIssue(candidate)

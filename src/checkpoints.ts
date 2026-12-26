@@ -25,6 +25,7 @@ function split(root:Playground){
     if(!g)return
     for(const tile of Object.keys(g.edits??{}))take(g.edits,tile,[...path,'edits',tile])
     for(const field of ['caves','ramps','modules','cleared'])take(g,field,[...path,field],1024)
+    take(g,'prospect',[...path,'prospect'])
     if(g.ice)for(const field of ['cuts','floes','waves'])take(g.ice,field,[...path,'ice',field],256)
     if(g.fluids)for(const name of ['water','lava'])take(g.fluids,name,[...path,'fluids',name],1024)
     if(g.flood)take(g.flood,'cells',[...path,'flood','cells'],8192)
@@ -38,6 +39,7 @@ function split(root:Playground){
     take(e,'reserve',['expedition','reserve'])
     take(e.sea,'craft',['expedition','sea','craft'],1)
   }
+  take(root,'industry',['industry'])
   take(root,'vehicles',['vehicles'],1)
   return {pages,index:{format:'regions-1',root,parts}} as Snapshot
 }

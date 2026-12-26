@@ -150,6 +150,8 @@ for(let i=0;i<5;i++)for(let k of [0,1,1,1,4,2])parts.push({x:i*24,y:6,z:0,k,r:Ma
 base.restore(parts)
 assert.ok(base.dry(0,7,0)&&base.dry(24,7,0))
 base.damage(new T.Vector3(0,6,0),8)
+assert.ok(base.dry(0,7,0)&&parts[0].hp>0&&parts[0].hp<100,'partial damage must keep the seal')
+base.damage(new T.Vector3(0,6,0),8)
 assert.ok(!base.dry(0,7,0)&&base.dry(24,7,0))
 console.log('independent rooms',parts.length)
 for(const dx of [-300,0,300]){

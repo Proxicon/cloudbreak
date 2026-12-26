@@ -1,0 +1,113 @@
+import type {Vector3} from 'three'
+import type {createWorld} from './world'
+import type {Pose} from './cutter'
+import type {Reading} from './prospect'
+import type {Manifest} from './industry-ui'
+import {industrySound} from './industry-audio'
+import {addStock,craft,items,recipes,stockText,transfer,MAX_STACK,type Stock,type Supplies} from './industry'
+
+export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
+  planet:()=>number,vehicle:()=>string,station:()=>boolean,selected:()=>string,notice:(s:string)=>void,save:()=>void
+}){
+  let stock:Stock={},stores:Record<string,Stock>={},time=0,active=false,planet=-1,nextScan=0,nextStone=0
+  let scan:Reading[]|undefined,guide:Reading[]|undefined
+  const editor=world.baseworks
+  const crate=(uid:string)=>'crate-'+o.planet()+'-'+uid
+  function read():Manifest{
+    const available:Manifest['stores']=[]
+    let station=o.station()
+    const v=o.vehicle()
+    function offer(id:string,name:string){available.push({id,name,stock:stores[id]??{}})}
+    if(v)offer('locker-'+v,v+' locker')
+    else for(const m of editor.save()){
+      if(!m.hp||!m.uid||Math.hypot(m.x-p.x,m.y+1-p.y,m.z-p.z)>16)continue
+      let clear=true
+      const steps=Math.ceil(Math.hypot(m.x-p.x,m.y-p.y,m.z-p.z)*4)
+      for(let i=1;i<steps;i++){
+        const t=i/steps,x=p.x+(m.x-p.x)*t,y=p.y+1.45+(m.y-p.y)*t,z=p.z+(m.z-p.z)*t
+        if(world.caves.solid(x,y,z)||editor.blocked(x,y,z,.01,.04)&&Math.hypot(m.x-x,m.z-z)>2){clear=false;break}
+      }
+      if(!clear)continue
+      if(m.k===11)station=true
+      if(m.k===12)offer(crate(m.uid),'Crate '+m.uid.slice(0,5))
+    }
+    return {stock,stores:available,station,scan,guide}
+  }
+  const bags=()=>{
+    const c=o.selected()
+    return c&&stores[c]&&read().stores.some(s=>s.id===c)?[stock,stores[c]]:[stock]
+  }
+  function execute(op:string,d:Record<string,unknown>={}){
+    const state=read(),box=state.stores.find(s=>s.id===d.container)
+    const deny=(msg:string)=>{industrySound('deny');return msg}
+    if(op==='scanOre'){
+      if(time<nextScan)return deny('Scanner charging')
+      nextScan=time+1
+      const tier=o.vehicle()==='Meridian'&&stock.orbitalScanner?3:o.vehicle()&&stock.vehicleScanner?2:1
+      scan=world.prospect.scan(p,tier,time,!!stock.deepScanner)
+      guide=world.prospect.guide(p,time)
+      industrySound('scan')
+      return scan.length+' signals nearby'
+    }
+    if(d.container&&!box)return deny('Storage out of reach')
+    let message=''
+    if(op==='craft'){
+      const id=String(d.recipe)
+      if(!state.station)return deny('Move closer to a forge')
+      if(!craft(box?[stock,box.stock]:[stock],id,true))return deny('Check supplies and pack space')
+      message='Made '+stockText(recipes[id].out)
+      editor.press();industrySound(id.endsWith('Scanner')?'craft':'smelt',p)
+    }else if(op==='transferStock'&&box){
+      const item=String(d.item),n=Number(d.amount)
+      if(!transfer(d.take?box.stock:stock,d.take?stock:box.stock,item,n))return deny('Check the quantity')
+      if(Object.keys(box.stock).length)stores[box.id]=box.stock
+      else delete stores[box.id]
+      industrySound('transfer');message=(d.take?'Took ':'Stored ')+n+' '+items[item].name
+    }else return deny('Storage unavailable')
+    active=true;o.save();return message
+  }
+  function collect(item:string,n:number){
+    if(!n)return
+    addStock(stock,item,n);active=true
+    industrySound('collect')
+    o.notice('+'+n+' '+items[item].name+' · '+stock[item]+' in pack')
+  }
+  function cut(pose:Pose){
+    const hit=world.prospect.target(pose,time)
+    if(hit){
+      if((stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Pack full'
+      const result=world.strikeResource(hit,time)
+      if(!result)return 'Move closer'
+      active=true
+      scan=guide=undefined
+      const tree=hit.kind!=='ore'
+      industrySound(tree?'chop':'mine',hit)
+      if(result.finished)industrySound(tree?'fell':'fracture',hit)
+      if(!result.amount)o.notice(items[hit.item].name+' · '+Math.max(0,hit.health-1)+' / '+hit.max)
+      collect(result.item,result.amount)
+      return 'cut'
+    }
+    const action=world.excavate(pose)
+    if(action==='cut'&&pose.strike&&time>=nextStone&&(stock.stone??0)<MAX_STACK){nextStone=time+.5;collect('stone',1)}
+    return action
+  }
+  editor.charge(bags,(action,m)=>{active=true;industrySound(action,m,true,m.material)},
+    m=>!m.uid||!Object.keys(stores[crate(m.uid)]??{}).length)
+  return {read,execute,cut,
+    yard(place:()=>boolean){
+      if(!stock.stone){o.notice('Collect stone with 4 first');industrySound('deny');return false}
+      if(!place())return false
+      addStock(stock,'stone',-1);active=true;industrySound('place',p);o.save();return true
+    },
+    step(dt:number){
+      if(planet!==o.planet()){planet=o.planet();scan=guide=undefined}
+      time+=dt;world.industryTime(time)
+      if(world.prospect.step(time))active=true
+    },
+    snapshot:():Supplies|undefined=>active?structuredClone({time,stock,stores}):undefined,
+    restore(value?:Supplies){
+      const state=value&&structuredClone(value)
+      stock=state?.stock??{};stores=state?.stores??{};time=state?.time??0;active=!!state
+      nextStone=nextScan=0;scan=guide=undefined;planet=-1;world.industryTime(time)
+    }}
+}

@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#10252a">
   <link rel="icon" href="data:,">
   <title>Gelatin · Cloudbreak Ford</title>
+  <link rel="stylesheet" href="/src/industry.css">
 </head>
 <body>
   <main id="world" aria-label="Cloudbreak Works game">
@@ -15,6 +16,7 @@
       <div class="compass" aria-hidden="true"><span>W</span><span id="heading">N</span><span>E</span></div>
       <div class="toolbar">
         <button id="time-button" aria-label="Open sky settings"><span class="sun-icon" aria-hidden="true">☀</span><span id="clock">16:10</span></button>
+        <button id="inventory" aria-keyshortcuts="I">Inventory · I</button>
         <button id="settings-button" aria-label="Pause and open settings">Settings</button>
       </div>
     </header>
@@ -107,7 +109,7 @@
         <p id="confirm-text"></p>
         <div class="row"><button id="cancel-reset">Keep playing</button><button id="apply-reset" class="primary">Continue</button></div>
       </div>
-      <p class="help">Tab fleet · N journal · J jetpack · H transport · X cancel transfer · K cockpit · Hold left for plasma · Right drag to look · Right click to drop plasma in flight · P park · U sluices · I breach · O pump · E interact · C summon ship · Y rescue · 1 laser · 2 deploy pad · X pack pad · On board use Space to lift off, Q to descend and L to land. At 1,500 m press M to dock the small ship or T for warp. E at a lift changes decks. On the bridge press R to recall the fortress, T to warp or G for the hangar. Use L for fortress docking or landing. Sail close and press H to recover Anchor. In the train press M for autopilot.</p>
+      <p class="help">Tab fleet · N journal · J jetpack · H transport · X cancel transfer · K cockpit · Hold left for plasma · Right drag to look · Right click to drop plasma in flight · P park · U sluices · I inventory · \ breach · O pump · E interact · C summon ship · Y rescue · 1 laser · 2 deploy pad · X pack pad · On board use Space to lift off, Q to descend and L to land. At 1,500 m press M to dock the small ship or T for warp. E at a lift changes decks. On the bridge press R to recall the fortress, T to warp or G for the hangar. Use L for fortress docking or landing. Sail close and press H to recover Anchor. In the train press M for autopilot.</p>
     </dialog>
     <div id="render-error" class="render-error" role="alert" hidden></div>
   </main>

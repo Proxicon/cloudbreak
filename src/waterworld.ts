@@ -431,7 +431,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    }
    return true
   }
-  if(!trip.away&&['KeyI','KeyU','KeyO'].includes(code)&&mode!=='build'){dock.key(code,a,p.z);save();return true}
+  if(!trip.away&&['Backslash','KeyU','KeyO'].includes(code)&&mode!=='build'){dock.key(code,a,p.z);save();return true}
   if(mode==='fortress'&&code==='KeyH'){notice('Leave the controls • H from the deck');return true}
   if(mode!=='explore'||state.ride==='train')return false
   if(state.ride==='ship'){
@@ -849,7 +849,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(a.afloat&&shipRide&&ship.y>water(ship.x,ship.z)+.5)el('key-guide').textContent='Landing on water  •  Space to cancel'
   else if(a.afloat&&shipRide)el('key-guide').textContent='Floating   •   E Swim   Space Lift off   K Camera   H Transfer'
   const nearbyId=nearby(p,10)
-  const prompt=job?(job.stage==='surface'?'Surfacing':job.stage==='rise'?'Rising for deployment':job.stage==='align'?'Matching speed':'Ship approaching '+names[job.id]+' · '+Math.round(distanceXZ(ship,xy(job.id)))+' m')+'   X Cancel':to?(to.load?'Lifting ':'Deploying ')+(to.playerOnly?'pilot':names[to.id])+'   X Cancel':lock?['','Matching level','Entering','Closing gates','Changing depth','Leaving'][l.phase]+'   •   '+Math.round(l.height)+' m   •   Y Rescue':id===1&&life.alarm?life.alarm+(life.collect>=0?'   •   E Collect':''):id===1&&auto===3?'Surfacing…':auto?'Pilot assist   •   F Cancel':!trip.away&&(d.repair>0||d.gate||Math.abs(p.z-damZ)<165&&Math.abs(p.x-damX)<190)?(d.repair?'Repair '+Math.ceil(d.repair)+' s':'Sluices '+d.gate+'/3')+'   U Gates   I Breach   O Pump':shipRide?'K View   •   H Transport':id===-1&&!trip.state.ride&&nearbyId>=0?'E '+(nearbyId===0&&a.craft[0].place===-2?'Launch boat':fleetNames[nearbyId]):id===-1&&!trip.state.ride?'J Jetpack':''
+  const prompt=job?(job.stage==='surface'?'Surfacing':job.stage==='rise'?'Rising for deployment':job.stage==='align'?'Matching speed':'Ship approaching '+names[job.id]+' · '+Math.round(distanceXZ(ship,xy(job.id)))+' m')+'   X Cancel':to?(to.load?'Lifting ':'Deploying ')+(to.playerOnly?'pilot':names[to.id])+'   X Cancel':lock?['','Matching level','Entering','Closing gates','Changing depth','Leaving'][l.phase]+'   •   '+Math.round(l.height)+' m   •   Y Rescue':id===1&&life.alarm?life.alarm+(life.collect>=0?'   •   E Collect':''):id===1&&auto===3?'Surfacing…':auto?'Pilot assist   •   F Cancel':!trip.away&&(d.repair>0||d.gate||Math.abs(p.z-damZ)<165&&Math.abs(p.x-damX)<190)?(d.repair?'Repair '+Math.ceil(d.repair)+' s':'Sluices '+d.gate+'/3')+'   U Gates   \\ Breach   O Pump':shipRide?'K View   •   H Transport':id===-1&&!trip.state.ride&&nearbyId>=0?'E '+(nearbyId===0&&a.craft[0].place===-2?'Launch boat':fleetNames[nearbyId]):id===-1&&!trip.state.ride?'J Jetpack':''
   msg.textContent=job||to?prompt:(prompt?prompt+'   /   ':'')+'Tab Fleet   N Journal';msg.hidden=!!trip.menu||!!book||!exploring
   const pane=el('ocean-book');pane.hidden=!book
   const transport=book==='KeyH'||book==='full'||book==='KeyG'

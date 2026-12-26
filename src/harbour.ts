@@ -373,7 +373,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   if(code==='KeyU'){
    if(!d.repair){d.gate=(d.gate+1)%4;d.gateTime=30;notice('Sluices open • '+d.gate+' / 3')}
    else notice('Repairs • '+Math.ceil(d.repair)+' s')
-  }else if(code==='KeyI'){breach(d);notice('Dam breach! Auto repair started')}
+  }else if(code==='Backslash'){breach(d);notice('Dam breach! Auto repair started')}
   else if(code==='KeyO'){d.pump=reach(z);notice('Local pumps • draining to sea')}
   else if(code==='KeyE'&&s.pilot>=0&&s.pilot<=1&&Math.abs(z-Z)<155&&Math.abs(s.craft[s.pilot].x-X)<100){
    if(d.repair||l.phase)notice('Lock busy • Y for rescue')
