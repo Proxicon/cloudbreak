@@ -23,6 +23,12 @@ After building once, use `pnpm start` again or double-click **Play Gelatin.cmd**
 
 The initial install needs access to the package registry. All game assets and sounds needed to play are included or generated locally. Play does not require an AI model, a separate Gelatin installation, a database server or a connection to the Git host.
 
+### Take a drive
+
+Stand on firm ground on any planet and open **Tab → Ground fleet**. In solo, **G** opens that page from the fleet book. Pick **Kudu**, **Springbok** or **Pangolin**. Everyone starts with all three. Allow two seconds for the rift, or press **X** to cancel. Your existing ATV and ship bays stay with the ship.
+
+Approach the vehicle and press **E**. Use **W/S** to drive or reverse, **A/D** to steer and **Space** to brake. **K** changes the camera. Stop and use **E** to step out. For the best grip, slow down before turning on ice. Try the same ridge on Lumina and Ocean World to feel the difference in airtime. The [ground fleet guide](DRIVING.md) covers seats, calls, recovery and testing.
+
 ### First flight
 
 - Choose **Fly to the falls** or open the [practice flight with saving off](http://127.0.0.1:4173/?falls). Follow the rivers to Beacon Reservoir.
