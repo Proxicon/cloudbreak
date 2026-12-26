@@ -22,7 +22,9 @@ const size=+(process.env.LOAD_SIZE??22),warm=+(process.env.LOAD_WARM??12)
 const ports=Number(process.env.LOAD_CLIENT_PORT||0)
 assert(['home','mixed','inferno'].includes(mode)&&count>=3&&count<=16&&duration>=10)
 const dir=mkdtempSync(join(tmpdir(),'family-load-'))
-const child=fork(new URL('./family-load-server.mjs',import.meta.url),[dir,origin,mode,count,size],{execArgv:['--max-old-space-size=5760']})
+// Match the dedicated server's runtime heap budget. Forcing a 5.6 GiB
+// heap here delays collection while the physics workers need the same RAM.
+const child=fork(new URL('./family-load-server.mjs',import.meta.url),[dir,origin,mode,count,size],{execArgv:[]})
 const errors=[],clients=[],pages=[],answers={}
 const exited=once(child,'exit')
 child.on('exit',()=>{for(const s of clients)s.ws?.terminate()})
@@ -294,7 +296,7 @@ try{
  }
  if(mode!=='inferno'){
   const i=front.findIndex(s=>s[6]>=.1)
-  assert(i>=0&&front[i][0]<=10000,'server front '+front[i]?.[0]+' ms, '+below+' deeper cells')
+  assert(i>=0&&front[i][0]>=5000&&front[i][0]<=10000,'server front '+front[i]?.[0]+' ms, '+below+' deeper cells')
   const j=front.findIndex(s=>s[0]>=front[i][0]+400)
   assert(j>i&&front.slice(i,j+1).every(s=>s[6]>=.1),'front did not persist')
   if(duration>=90)assert(filled,'gallery not filled')

@@ -129,6 +129,9 @@ process.on('message',async msg=>{
   begin=Date.now()
   if(mode!=='inferno'){
    for(const [x,y,z] of w.p.caves)if(Math.abs(x-160)<=2&&z>=896&&z<=946&&y< -3)below++
+   if(shafts.length!==6||shafts.some((a,n)=>water[a]?.[0]!==160||water[a]?.[1]!==-3||water[a]?.[2]!==946-10*n))
+    throw Error('Missing shaft floor in 200 m fixture')
+   if(water[shafts[5]][3]>-11.9)throw Error('200 m gauge flooded before the breach')
    w.append(mouth)
    const p=g.s.players[roster.find(a=>!a.planet).id]
    Object.assign(p,{x:642,z:3586,y:-11.9,vy:0,jet:false,swim:false})

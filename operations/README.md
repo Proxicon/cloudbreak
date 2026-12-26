@@ -76,7 +76,7 @@ After building, run `node tests/family-coast.mjs` in an isolated checkout. It ow
 
 ### Full crew and long channels
 
-After a clean build, run `node tests/family-load.mjs` from the checkout. It creates a disposable server on loopback port 4293, signs in 16 synthetic pilots and launches two independent Edge pages on Windows or Chromium pages on Linux. The remaining pilots use the same authenticated WebSocket, movement, tool, fleet and fluid protocols. One deliberately delays receipts and another disconnects and rejoins. No family data or public endpoint is needed.
+After a clean build, run `node tests/family-load.mjs` from the checkout. The server child uses the Node runtime’s default heap limit, as it does under systemd. Record the available memory and competing CPU load with the results. It creates a disposable server on loopback port 4293, signs in 16 synthetic pilots and launches two independent Edge pages on Windows or Chromium pages on Linux. The remaining pilots use the same authenticated WebSocket, movement, tool, fleet and fluid protocols. One deliberately delays receipts and another disconnects and rejoins. No family data or public endpoint is needed.
 
 | Setting | Meaning |
 | --- | --- |
