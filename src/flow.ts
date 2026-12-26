@@ -448,11 +448,15 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     if(spills&&spills.length>limit)spills.length=limit
     if(coastal)replenish()
   }
+  // A wake can turn untouched river into a finite reach. Its bordering
+  // sources must accompany the next completed worker snapshot.
+  let wakeRevision=0
   function push(x:number,z:number,yaw:number,amount:number) {
     function include(k:number) {
       const i=slot(k)
       if(depth[i]<0&&source(east(k),south(k))&&floor[i]<.6){
         fill(i,.6-floor[i])
+        wakeRevision++
         sources.delete(k)
         for(const d of [-1,1,stride,-stride]){
           const j=k+d,s=slots.get(j)
@@ -546,6 +550,12 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
   }
   return {
     push,step,breach,restore,kernel,
+    get wakeRevision(){return wakeRevision},
+    sourceKeys:()=>[...sources],
+    syncSources(keys:number[]){
+      sources.clear()
+      for(const k of keys)admitSource(k)
+    },
     // Family simulation mirror. Wet slots are append-only. Breaches run
     // on both sides, so a completed step must not roll back newer sources.
     receive(packet:{ticks:number,inflow:number,outflow:number,cells:Float64Array}){

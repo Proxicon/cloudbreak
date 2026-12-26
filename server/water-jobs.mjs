@@ -86,6 +86,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     }
     if(flood){
       land.flow.receive(flood)
+      if(flood.sources&&editsThrough===p.changes.length)land.flow.syncSources(flood.sources)
       land.spills=spills
     }
     for(let j=0;j<heads.length;j+=3){

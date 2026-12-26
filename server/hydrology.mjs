@@ -142,6 +142,7 @@ async function handle(message){
     return
   }
   if(workerData?.shore)return advanceShore(message)
+  const wakeRevision=land.flow?.wakeRevision
   for(let i=0;i<message.jobs.length;i++){
     const job=message.jobs[i],next=message.jobs[i+1]
     // Pass two moves water only between caves. Give the coordinator
@@ -161,7 +162,14 @@ async function handle(message){
     const local=localPacket(land.local,message.shore),editsThrough=message.jobs.at(-1).editsThrough
     if(local)buffers.push(local.rows.buffer)
     const flood=land.flow?.mirrorPacket(message.surface)
-    if(flood)buffers.push(flood.cells.buffer)
+    if(flood){
+      buffers.push(flood.cells.buffer)
+      // An older reply can be overtaken by a dig on the main thread.
+      // Resend the ordered boundary on the batch that catches that dig,
+      // even when the dig was offshore and left the basin unchanged.
+      if(land.flow.wakeRevision!==wakeRevision||message.jobs.some(job=>job.edits))
+        flood.sources=land.flow.sourceKeys()
+    }
     parentPort.postMessage({heads,local,editsThrough,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
 }

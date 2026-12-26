@@ -4,6 +4,45 @@ import assert from 'node:assert/strict'
 import {motionClock,recordPose,samplePose} from '../src/crew-motion.js'
 import {applyCaveDelta,caveDelta,CheckpointCaves,HeadChanges,packCaves} from '../server/cave-runs.mjs'
 import {Game,firstWorld,waterJobs} from '../dist-server/index.mjs'
+import {channel,cell} from '../src/flow.ts'
+
+test('a river wake survives checkpoint, later terrain packets and reload',async t=>{
+  const state=firstWorld()
+  state.planets[0].caves=[]
+  const direct=new Game(state),background=new Game(structuredClone(state))
+  const a=direct.world(0),b=background.world(0)
+  b.solver=waterJobs(b,1)
+  t.after(()=>b.solver.close())
+  const reach=z=>Math.round(channel(z)/4)*4
+  let z=-2000
+  while(z<2500&&(a.terrain.vertex(reach(z)/4,z/4)>=-.1||a.flow.depthAt(cell(reach(z),z))!==undefined))z+=4
+  assert(z<2500)
+  const x=reach(z)
+  a.flow.push(x,z,0,.04)
+  b.solver.wake(x,z,0,.04)
+  a.step();b.step()
+  await b.solver.idle()
+  const expected=direct.snapshot().planets[0].flood
+  const saved=structuredClone(background.snapshot())
+  assert(expected.sources.length>0)
+  assert.deepEqual(saved.planets[0].flood,expected)
+  const resumed=new Game(saved).world(0)
+  for(let i=0;i<6;i++){
+    for(const w of [a,b,resumed]){
+      if(i===0||i===3){
+        if(w.solver)w.solver.wake(x,z+4*(i+2),0,.04)
+        else w.flow.push(x,z+4*(i+2),0,.04)
+      }
+      if(i===1)w.dig(x+12,z+32,10,12)
+      w.step(2*i+2)
+    }
+  }
+  await b.solver.idle()
+  for(const w of [b,resumed]){
+    assert.deepEqual(w.flow.snapshot().sources,a.flow.snapshot().sources)
+    assert.deepEqual(w.flow.wet,a.flow.wet)
+  }
+})
 
 test('straight cruise moves on every display frame through 30/170ms bursts and repeated ticks',()=>{
   const clock=motionClock()
