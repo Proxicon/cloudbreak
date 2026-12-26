@@ -44,6 +44,9 @@ function fragments(scene,camera){
   function batch(geometry,material,count){
     const mesh=new T.InstancedMesh(geometry,material,count)
     mesh.visible=mesh.frustumCulled=false
+    // Allocate the colour attribute before shader preparation. The first
+    // confirmed strike should only fill the existing instance buffers.
+    mesh.setColorAt(0,tint)
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(mesh)
     const pool={mesh,slots:Array.from({length:count},()=>({end:0})),cursor:0}
@@ -159,7 +162,7 @@ export function beams(scene,sound,caves,camera){
         scene.add(group)
         fx={group,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at}
         active.set(id,fx)
-        sound.play('cuton','combat',.32,1,at,105)
+        if(!p.echo)sound.play('cuton','combat',.32,1,at,105)
       }
       fx.at=at
       const gain=p.width>10?.88:1

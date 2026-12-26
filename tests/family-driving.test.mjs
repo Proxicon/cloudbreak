@@ -216,11 +216,14 @@ test('the server owns steering, wheel poses and brake hold across stale controls
   input(g,a,{epoch:v.epoch-1})
   step(g)
   assert.equal(v.z,93)
+  assert.equal(g.frame(a.id).applied,undefined)
+  assert.equal(g.frame(b.id).applied,undefined)
   assert.throws(()=>input(g,a,{strafe:Infinity}),/controls/)
   for(let i=0;i<25;i++){
     input(g,a,{strafe:.42,yaw:1.5})
     step(g)
   }
+  assert.deepEqual(g.frame(a.id).applied,{seq:g.active.get(a.id).seq,tick:g.s.tick})
   assert.ok(v.x>252&&v.z<92&&v.yaw<-.1)
   assert.equal(b.x,v.x)
   assert.equal(b.yaw,v.yaw)

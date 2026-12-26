@@ -497,7 +497,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
-  return {stream,invalidate,receive,levels,
+  return {stone,stream,invalidate,receive,levels,
     ramps:()=>[...ramps.values()],
     excavate(pose:Pose){
       const cut=sweepCut(get(),cells,pose,ramps)

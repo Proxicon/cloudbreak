@@ -1,11 +1,104 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Basalt} from '../src/basalt.js'
+import {magma} from '../src/magma.ts'
+import {phaseView} from '../src/phase-view.ts'
 import {column,weatherChart} from '../src/regions.js'
 import {fronts,drift} from '../src/fronts.js'
 import {climate} from '../src/climate.ts'
 import {burner,backpack} from '../src/burner.ts'
 import * as T from 'three'
+
+test('the molten sheet stays complete across re-sampling and releases on travel',()=>{
+  const scene=new T.Scene(),view=magma(scene)
+  const layer=scene.getObjectByName('Inferno • magma channels')
+  const land={seed:-84477234,raw:(x,z)=>Math.hypot(x,z)<80?2:40,vertex:(x,z)=>Math.hypot(x,z)<20?2:40}
+  const advance=n=>view.step(land,()=>undefined,0,0,n,.016,{layers:[]})
+  try{
+    for(let i=0;i<500&&!layer.visible;i++)advance(0)
+    assert(layer.visible)
+    const g=layer.geometry,vertices=g.drawRange.count
+    assert(vertices>0&&vertices===g.userData.liveVertices)
+    const data=g.attributes.position.array.slice(0,3*vertices)
+    const version=g.attributes.position.version
+    for(let i=0;i<500&&g.attributes.position.version===version;i++){
+      advance(1)
+      assert(layer.visible&&layer.geometry===g)
+      assert.equal(g.drawRange.count,vertices)
+    }
+    assert(g.attributes.position.version>version)
+    assert.deepEqual(g.attributes.position.array.slice(0,3*vertices),data)
+    view.reset()
+    assert(!layer.visible)
+  }finally{view.dispose()}
+  assert.equal(scene.children.length,0)
+})
+
+test('molten UVs advect downstream between packets and stop on pause without shifting rock',()=>{
+  const scene=new T.Scene(),view=phaseView(scene),rock=new Basalt({raw:()=>35,height:()=>35})
+  const layer=rock.add(2,2,4,Infinity,false,1,.1,.95)
+  const state={revision:0,water:new Map(),rock}
+  layer.u=1
+  const tick=dt=>view.update(state,2,2,null,dt)
+  try{
+    tick(0)
+    const mesh=scene.getObjectByName('Molten channels'),stone=scene.getObjectByName('Cooled basalt')
+    assert(mesh.visible&&stone.visible)
+    const uv=mesh.geometry.attributes.uv,first=uv.getX(0),revision=stone.geometry.attributes.position.version
+    tick(.016)
+    const next=uv.getX(0)
+    assert(next<first)
+    tick(0)
+    assert.equal(uv.getX(0),next)
+    layer.u=0
+    tick(.12)
+    assert.notEqual(uv.getX(0),next)
+    assert.equal(stone.geometry.attributes.position.version,revision)
+  }finally{view.dispose()}
+  assert.equal(scene.children.length,0)
+})
+
+test('molten corners stay continuous across repeats, a late wet neighbour and a reconstructed layer',()=>{
+  const scene=new T.Scene(),view=phaseView(scene),rock=new Basalt({raw:()=>36,height:()=>36})
+  const a=rock.add(2,2,2,8,false,1),b=rock.add(6,2,2.1,8,false,0),c=rock.add(2,2,10,16,false,1)
+  const state={revision:0,water:new Map(),rock}
+  a.u=-3;b.u=-2;b.v=.125;b.heat=.78;c.u=2
+  const tick=dt=>view.update(state,2,2,null,dt)
+  const mesh=scene.getObjectByName('Molten channels')
+  function corner(upper){
+    const {position:p,uv,color}=mesh.geometry.attributes
+    const values=[],tints=new Set()
+    for(let i=0;i<mesh.geometry.drawRange.count;i++){
+      const y=p.getY(i)
+      if(p.getX(i)===4&&p.getZ(i)===4&&(y>9)===upper){
+        values.push([uv.getX(i)-(4+y*.33)/23,uv.getY(i)-(4+y*.78)/23])
+        tints.add(color.getY(i))
+      }
+    }
+    assert.equal(tints.size,1)
+    assert.equal(values.length,upper?2:4)
+    for(const value of values)for(let k=0;k<2;k++){
+      const d=value[k]-values[0][k]
+      assert(Math.abs(d-Math.round(d))<.00001,'corner phase mismatch')
+    }
+    return values[0]
+  }
+  try{
+    for(let i=0;i<150;i++)tick(.05)
+    b.depth=1;rock.revision++
+    tick(.05)
+    const lower=corner(false),upper=corner(true)
+    assert(Math.abs(lower[0]-upper[0])>.1)
+    for(let i=0;i<450;i++){tick(.05);corner(false)}
+    const before=corner(false)
+    rock.restore(rock.rows())
+    tick(0)
+    assert.deepEqual(corner(false),before)
+    for(const s of rock.layers)s.depth=0
+    rock.revision++;tick(.05)
+    assert.equal(mesh.visible,false)
+  }finally{view.dispose()}
+})
 
 test('Inferno reservoirs spill through a submerged passage without flooding the rock above',()=>{
   const rock=new Basalt({raw:()=>38,height:()=>38})

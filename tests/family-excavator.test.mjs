@@ -299,3 +299,23 @@ test('Anchor waits for its open cut to flood and follows the actual waterline',(
   assert.equal(land.passage(boat.x,boat.y,boat.z).bottom,floor)
   assert.ok(land.p.ramps.every(g=>g[3]>=floor))
 })
+
+test('an ATV cutter tap between road steps confirms one hit and acknowledges release',()=>{
+  const {game,land,pilot,input}=simulation()
+  const atv=game.s.fleet[pilot.id+'-ATV']
+  Object.assign(atv,{x:1102,z:1154,y:95,yaw:0,carrier:null})
+  Object.assign(pilot,{x:atv.x,z:atv.z,y:atv.y})
+  land.terrain.height=(_,z)=>z>1144?95:153
+  land.water=()=>-10000
+  game.board(pilot,atv)
+  input(0,0,true)
+  const press=game.active.get(pilot.id).seq
+  input(0,0,false)
+  game.step()
+  const frame=game.frame(pilot.id)
+  assert.deepEqual(frame.applied,{seq:press+1,tick:game.s.tick})
+  assert.equal(frame.cutters[0].press,press)
+  assert.equal(frame.confirmed.press,press)
+  game.step()
+  assert.equal(game.frame(pilot.id).cutters.length,0)
+})

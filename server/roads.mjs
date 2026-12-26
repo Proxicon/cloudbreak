@@ -76,6 +76,7 @@ function driverFor(g,v,field,body){
   const {sample,w,people,ships,platforms}=field
   const a=g.active.get(v.driver),t=g.s.tick,planet=v.planet,cfg=profiles[v.kind]
   const control=a&&!a.held&&a.until>=t&&a.input?.seat===v.id&&a.input.planet===planet&&a.input.epoch===v.epoch?a.input:null
+  if(control?.seq!==undefined)a.applied={seq:control.seq,tick:t}
   const feed=g.excavate(v,a)
   const ark=g.s.fleet.meridian,aboard=hangar(ark,v)
   const onRamp=ships.some(s=>sameHeight(v,s,4)&&distance(s,v)<15)||

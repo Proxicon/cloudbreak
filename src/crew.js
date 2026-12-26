@@ -227,7 +227,8 @@ function connect(id){
     while(outstanding.length&&outstanding[0]<=f.ack)outstanding.shift()
     if(f.map&&f.editOffset===undefined)lastSync=-Infinity
     const p=f.pilots.find(q=>q.id===id),old=vehicle()
-    water(f,p)
+    const receipt=water(f,p)
+    if(!receipt||!view.accept(f,p))return send('sync')
     const first=!frame,change=first||me.transit&&!p.transit||frame.planet!==f.planet||me.seat!==p.seat||old?.epoch!==f.fleet.find(v=>v.id===p.seat)?.epoch
     const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel')
     const previousShip=frame?.fleet.find(q=>q.id===personal?.id)
@@ -269,8 +270,7 @@ function connect(id){
       camera()
       send('resume');text('notice','')
     }
-    view.accept(f,p)
-    if(f.waterUpdate||f.fluidUpdate)send('waterAck',{update:f.waterUpdate,fluid:f.fluidUpdate})
+    if(f.waterUpdate||f.fluidUpdate)send('waterAck',{protocol:2,update:f.waterUpdate,fluid:f.fluidUpdate,...receipt})
     const v=vehicle()
     text('location',worlds[p.planet]+'  /  '+Math.round(p.y)+' m')
     text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(isRoad(v.kind)?' · '+Math.round(Math.abs(v.drive?.speed||0)*3.6)+' km/h'+(v.drive?.speed<-.2?' R':''):arsenal(v)?' · '+arsenal(v)[v.tool||0]:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))
@@ -318,7 +318,7 @@ function connect(id){
   }
   socket.onclose=()=>{
     if(ws!==socket||leaving)return
-    keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
+    view.driver.clear();keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
     if(++retry<=4)setTimeout(()=>{if(ws===socket&&!leaving)connect(id)},1200*retry)
     else location.reload()
   }
@@ -339,11 +339,14 @@ function send(op,data={},edge=false){
     outstanding.push(seq+1)
     lastInput=now
   }
+  if(op==='resume'||op==='sync')data.protocol=2
   if(op==='sync'){
     if(now-lastSync<1000)return
     lastSync=now
   }
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
+  if(op==='input')view.driver.input(seq,data,now)
+  if(op==='hold'||op==='sync'||op==='resume')view.driver.clear()
   if(op==='fire'||op==='drop')view.predict(op,seq,vehicle(),data.yaw??yaw,data.pitch??pitch,data.focus)
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
