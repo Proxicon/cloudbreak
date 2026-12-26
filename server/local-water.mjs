@@ -1,4 +1,5 @@
 import {cell} from '../src/planet-fluids.js'
+import {mirrorStorage} from '../src/flow.ts'
 
 // The coordinator advances the finite shore, snow and cave system together.
 // Publish one completed batch to the game. Use doubles for all face speeds
@@ -6,7 +7,7 @@ import {cell} from '../src/planet-fluids.js'
 export function localPacket(local,storage){
   if(!local.water.size)return
   const size=local.water.size*15
-  const rows=storage?.length===size?storage:new Float64Array(size)
+  const rows=mirrorStorage(size,storage)
   let i=0
   for(const c of local.water.values()){
     rows[i++]=c.x;rows[i++]=c.z;rows[i++]=c.bed;rows[i++]=c.h

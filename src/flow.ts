@@ -1,6 +1,14 @@
 // Sparse 4 m finite volumes. A cell only exchanges water through a shared edge.
 // Unmodified reaches of the stream act as prescribed upstream water levels.
 export type Flood = { version: 1; ticks: number; inflow?:number; outflow?:number; cells: number[]; sources: number[] };
+// Only private worker mirrors use spare capacity. The view always ends
+// at the last valid value, including after a one-cell extension.
+export function mirrorStorage(length:number,prior?:Float64Array){
+  if(prior?.length===length)return prior
+  if(prior&&prior.byteOffset===0&&prior.buffer.byteLength>=8*length)
+    return new Float64Array(prior.buffer,0,length)
+  return new Float64Array(length+Math.floor(length/16)).subarray(0,length)
+}
 export const stride = 8192;
 export const cell = (x: number, z: number) => Math.round(x / 4) + 4096 + (Math.round(z / 4) + 4096) * stride;
 export const east = (i: number) => ((i % stride) - 4096) * 4;
@@ -456,10 +464,16 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
       outflow+=16*returned;supplied-=returned
     }
   }
+  // The family server may sample the same flood for 16 pilots. Index
+  // horizontal bounds once per journal block and retain insertion order.
+  // Depths always come from the current tick. Solo never needs this index.
+  const bounds:{left:number,right:number,near:number,far:number}[]=[]
+  let indexed=0
   let mirror=water
   function restore(s:Flood) {
     ticks=s.ticks;sampled.fill(0);coastWater.length=interior.length=0;inflow=s.inflow??0;outflow=s.outflow??0
     mirror=water;trackRest=false
+    bounds.length=indexed=0
     supplied=0
     slots.clear();coastalCell.length=0;coastal=false
     sources.clear()
@@ -537,15 +551,26 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
     // every source and exact volume. Keep a margin for high-speed rail.
     nearby(x:number,z:number){
       const cells:number[]=[]
-      for(const i of water){
-        const k=keys[i]
-        if(Math.abs(east(k)-x)<1600&&Math.abs(south(k)-z)<1600)cells.push(k,depth[i])
+      for(;indexed<water.length;indexed++){
+        const k=keys[water[indexed]],u=east(k),v=south(k)
+        const b=bounds[indexed>>>10]??={left:u,right:u,near:v,far:v}
+        b.left=Math.min(b.left,u);b.right=Math.max(b.right,u)
+        b.near=Math.min(b.near,v);b.far=Math.max(b.far,v)
+      }
+      for(let n=0;n<bounds.length;n++){
+        const b=bounds[n]
+        if(b.right-x<=-1600||b.left-x>=1600||b.far-z<=-1600||b.near-z>=1600)continue
+        const end=Math.min(water.length,(n+1)*1024)
+        for(let j=n*1024;j<end;j++){
+          const i=water[j],k=keys[i]
+          if(Math.abs(east(k)-x)<1600&&Math.abs(south(k)-z)<1600)cells.push(k,depth[i])
+        }
       }
       return {version:1 as const,ticks,cells,sources:[]}
     },
     snapshot:()=>pack(new Array<number>(water.length*2)),
     packet:()=>pack(new Float64Array(water.length*2)),
-    mirrorPacket:(reuse?:Float64Array)=>volumes(reuse?.length===water.length*2?reuse:new Float64Array(water.length*2)),
+    mirrorPacket:(reuse?:Float64Array)=>volumes(mirrorStorage(water.length*2,reuse)),
     get wet(){return new Map(water.map(i=>[keys[i],depth[i]] as const))},
     get supplied(){return supplied},
   }

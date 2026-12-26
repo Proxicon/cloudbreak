@@ -114,7 +114,11 @@ async function advance(job){
     land.graph.tick((x,z)=>land.water(x,z),exchange)
   }
 }
-parentPort.on('message',async message=>{
+// The game can post the next batch while this one awaits pressure.
+// A second message must never advance the shared graph before that join.
+let ordered=Promise.resolve()
+parentPort.on('message',message=>{ordered=ordered.then(()=>handle(message))})
+async function handle(message){
   if(!message){await Promise.all([pool?.close(),shore?.close()]);parentPort.close();return}
   if(message.initial){
     if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
@@ -138,4 +142,4 @@ parentPort.on('message',async message=>{
     if(flood)buffers.push(flood.cells.buffer)
     parentPort.postMessage({heads,local,editsThrough,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
-})
+}

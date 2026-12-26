@@ -92,9 +92,9 @@ function mark(){
  }
 }
 g.step=()=>{const at=performance.now(),value=step();mark();if(begin)steps.push(performance.now()-at);return value}
-g.frame=id=>{
+g.frame=(id,sharedFleet)=>{
  mark()
- const f=frame(id)
+ const f=frame(id,sharedFleet)
  f.probe={v:f.planet?heat:prior,t:f.planet?heatAt:wetAt,b:begin}
  return f
 }
