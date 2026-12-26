@@ -102,7 +102,8 @@ test('parallel pressure agrees with one solver after two islands merge and a sil
   const cells=data.planets[0].caves=[]
   for(const x of [160,162,190])for(let y=-7;y<=0;y++)cells.push([x,y,953,-10000])
   const a=new Game(data).world(0),b=new Game(structuredClone(data)).world(0)
-  b.solver=waterJobs(b,3)
+  // Asking for a shore worker before any offshore cell exists stays serial.
+  b.solver=waterJobs(b,3,true)
   t.after(()=>b.solver.close())
   for(let i=0;i<16;i++){
     for(const w of [a,b]){

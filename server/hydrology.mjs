@@ -120,7 +120,7 @@ parentPort.on('message',async message=>{
     if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
     land=new Land(message.initial,{mirror:true})
     if(workerData?.shore)land.flow=land.streams=undefined
-    if(message.parallelShore)shore=shoreLane(message.initial)
+    if(message.parallelShore&&land.flow&&land.local.water.size)shore=shoreLane(message.initial)
     return
   }
   if(workerData?.shore)return advanceShore(message)
