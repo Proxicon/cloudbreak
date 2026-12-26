@@ -19,6 +19,9 @@ export function evacuate(input:Playground,id:number,heights:Float32Array){
   const home=candidate.world as Ground,land=new TerrainData(home.seed,heights)
   land.edits=home.edits
   const occupied:number[][]=[]
+  const garage=candidate.garage
+  if(garage?.pending)throw Error('Finish the ground fleet call before regenerating')
+  for(const v of garage?.vehicles??[])if(v.place===0&&v.body)occupied.push([v.body.x,v.body.y,v.body.z])
   const vehicles=candidate.vehicles as Vehicle[]
   for(const [i,v] of vehicles.entries())if(!v.attached&&sea.atvs[i]===0)occupied.push(v.position)
   for(const v of [...sea.craft,...(r?.machines??[])])if(!v.place)occupied.push([v.x,v.y,v.z])
@@ -42,6 +45,7 @@ export function evacuate(input:Playground,id:number,heights:Float32Array){
     const blocks=([u,y,v]:number[])=>Math.abs(y-FLOOR)<64&&Math.hypot(u-x,v-z)<74
     if(a.meridian===(s.visit?-s.visit.seed%10:0)&&blocks(candidate.player as number[])
       ||(a.shipPlace===a.meridian&&blocks(s.ship))
+      ||garage?.vehicles.some(v=>v.place===a.meridian&&v.body&&blocks([v.body.x,v.body.y,v.body.z]))
       ||vehicles.some((v,i)=>!v.attached&&sea.atvs[i]===a.meridian&&!(s.carrier.stowed&&s.carrier.slot===i)&&blocks(v.position))
       ||r?.atvs.some((v,i)=>!v.attached&&v.place===a.meridian&&r.stowed!==i+3&&blocks(v.position))
       ||[...sea.craft,...(r?.machines??[])].some(v=>v.place===a.meridian&&blocks([v.x,v.y,v.z]))
@@ -59,6 +63,7 @@ export function evacuate(input:Playground,id:number,heights:Float32Array){
     if(s.ride==='ship'||s.flight!=='park'||a.shipBay)throw Error('Park the ship before evacuation')
     const blocked=(p:number[])=>Math.hypot(p[0]-x,p[1]-FLOOR,p[2]-z)<32
     if(a.meridian===(s.visit?-s.visit.seed%10:0)&&blocked(candidate.player as number[])||
+       garage?.vehicles.some(v=>v.place===a.meridian&&v.body&&blocked([v.body.x,v.body.y,v.body.z]))||
        vehicles.some((v,i)=>!v.attached&&sea.atvs[i]===a.meridian&&blocked(v.position))||
        r?.atvs.some(v=>!v.attached&&v.place===a.meridian&&blocked(v.position))||
        [...sea.craft,...(r?.machines??[])].some(v=>v.place===a.meridian&&blocked([v.x,v.y,v.z]))||
@@ -91,6 +96,20 @@ export function evacuate(input:Playground,id:number,heights:Float32Array){
     Object.assign(v,{x,y,z,place:0})
   }
   sea.burns=sea.burns.filter(v=>v.place!==id)
+  for(const v of garage?.vehicles??[])if(v.place===id&&v.body){
+    if(v.deck){
+      v.place=a.meridian
+      const dest=v.deck.hull===(s.bravo?'Bravo':'Alpha')?hull:r!.hull
+      v.body.x=dest.position[0]+v.deck.x
+      v.body.y=dest.position[1]+v.deck.y
+      v.body.z=dest.position[2]+v.deck.z
+      v.body.yaw=v.deck.yaw
+    }else{
+      // Returning to storage preserves ownership even if Home is crowded.
+      v.place=-1
+      v.body=null
+    }
+  }
   delete sea.worlds[id]
   candidate.savedAt=Date.now()
   const issue=checkpointIssue(candidate)
