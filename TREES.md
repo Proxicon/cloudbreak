@@ -38,3 +38,59 @@ The five-form export check used the GLB route. The production converter takes th
 - The art layer has no harvest state, collision replacement or save schema. Tree appearance and detail changes are silent.
 
 See [third-party records](THIRD-PARTY-NOTICES.txt), [TreeGen's MIT notice](public/TreeGen-LICENSE.txt) and [fflate's MIT notice](public/fflate-LICENSE.txt). Keep the separate study tables, editor language model and optional imports out of the game.
+
+## Forest distribution
+
+| World | Habitat | Forms |
+| --- | --- | --- |
+| Home | Woodland | English oak, European beech, silver birch, Scots pine |
+| Home | River and reservoir banks | American sycamore, bald cypress, river red gum |
+| Home | Ridges and headwaters | Norway spruce, Douglas fir, European larch |
+| Home | Grassland | Bur oak, camel thorn, marula |
+| Home | Coast | Pōhutukawa, Italian stone pine, date palm |
+| Lumina | Exposed ridges | Tiered pine, fan tree, dragon’s blood tree |
+| Lumina | Sheltered hollows | Willow, jacaranda, cedar |
+| Verdara | Upper canopy | Kapok, rainbow eucalyptus, fig |
+| Verdara | Sheltered stands | Banyan, loop-root tree, flowering poinciana |
+| Ocean World | Dry island margins | Sea grape, coconut palm, Indian almond |
+| Ocean World | Sheltered interiors | Breadfruit, Indian almond, royal palm |
+
+Indian almond occurs on both parts of an island. Ember, Frostfall and Inferno stay treeless. The shared [placement code](src/forest.ts) tests slope and support on the actual terrain triangles. It samples neighbouring candidates across tile boundaries. A seed determines growth form, proportions and rotation. Larger specimens keep detailed silhouettes at greater distances. Habitat and canopy shade also influence the colour of the distant terrain.
+
+## Identity and terrain changes
+
+Solo and crew views call the same placement function. Each record has a canonical planet, seed, 4 m cell and original candidate slot. Species, camera distance and draw order are outside the key. The legacy clearing list still suppresses every stem in that cell. A hole, lost support, temporary scorch or new foundation also affects the corresponding model and its distant image. Mission sites and structures may differ by game mode. The original save format and authorisation rules still apply. Any future harvest action needs server-side eligibility and range checks against a regenerated record.
+
+[Canopy streaming](src/canopy.ts) samples a radius of 15 tiles around the observer and retains a one-tile margin. A separate cache holds up to 64 offscreen probes for vehicle and construction checks. The renderer batches each visible form by projected size with hysteresis. The far pass uses the same form and orientation, blends three captured views and relights with normals and depth. It keeps the coarse mesh in use until the local pack is available. Only one planet's pack is resident. Turning off shadows on Low does not change the population.
+
+### Distant capture budget
+
+Each form gets a 7 × 7 grid of padded 40-pixel views, including the overhead direction. Four mip levels cover colour and opacity, normals and depth. The grid fits below a 4096-pixel texture limit even for Home's 32 forms. A pilot using the same oak at an oblique angle produced the following measurements. Costs include both planes and the mip chain. The overlap column compares one 48-pixel silhouette to a direct supersampled render. It cannot establish quality at every angle.
+
+| Grid | Pixels per view | Home texture memory | Silhouette intersection over union |
+| --- | --- | --- | --- |
+| 7 × 7 | 40 | 25.4 MiB | 0.871 |
+| 8 × 8 | 64 | 85.0 MiB | 0.854 |
+| 12 × 12 | 128 | 765.0 MiB | 0.894 |
+
+The highest resolution would require a 12,288-pixel texture. The smaller grid leaves room for terrain, water and shadows. The four local compressed packs together are about 13.2 MB.
+
+## Reproduce the checks
+
+Use an isolated build and the [standard project checks](README.md). Set `GAME` to the test build's loopback index URL and `WWQA` to a fresh local capture folder. Use the same URL and a different output folder for each run. The browser scripts launch disposable Edge profiles.
+
+```powershell
+node tools/verify-trees.mjs
+node --test tests/tree-growth.mjs tests/forest.mjs tests/impostors.mjs
+node tests/landscape.mjs
+node tests/projection.mjs
+node tests/props73.mjs
+node tests/forest-browser.cjs native balanced
+node tests/forest-browser.cjs compat balanced
+node tests/forest-browser.cjs webgl balanced
+node tests/forest-family.mjs
+```
+
+The solo route uses seed 2841 on Home and seeds −101 through −106 on the other worlds. Set `BASELINE=1` for the older build, `QUICK=1` for just the four forest approaches, or `MOTION=1` to record moving views. The family check uses temporary server data. Choose `FOREST_WORLD` from 0, 3, 5 and 6. To exercise rollback, serve the previous build on a second loopback port, set `PREVIOUS_GAME` to its index URL, and run `node tests/forest-save.cjs`. The test reuses a disposable context for the old, new and restored versions. Keep production profiles and family data outside these runs.
+
+To withdraw this feature, restore the previous entry page with its matching hashed assets and workers, or revert the forest commits together. No save conversion or family data replacement is required.
