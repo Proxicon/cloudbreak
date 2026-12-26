@@ -22,6 +22,7 @@ export class Swash {
   if(n<=this.capacity)return
   this.capacity=Math.ceil(n*1.25)
   this.wallKey=undefined
+  if(this.kernel)return this.kernel.resize(this)
   const cells=()=>new Float64Array(this.capacity)
   const faces=()=>new Float64Array(this.capacity*2)
   this.h=cells();this.bed=cells();this.delta=cells();this.scale=cells()
@@ -36,7 +37,7 @@ export class Swash {
   const n=cells.length,m=edges.length
   if(!n)return
   this.resize(Math.max(n,Math.ceil(m/2)))
-  const {h,bed,delta,scale,foam,wet,transport,div,u,v,sea,a,b,axis,speed,q}=this
+  const {h,bed,foam,wet,u,v,sea,a,b,axis,speed}=this
   // PlanetFluids replaces both arrays on reconnection. Only an owner
   // that can identify every barrier change may reuse the face layout.
   let sameWalls=wallKey!==undefined&&wallKey===this.wallKey&&blocked===this.blocked
@@ -61,6 +62,19 @@ export class Swash {
    this.wallKey=wallKey
    if(wallKey!==undefined){this.cells=cells;this.edges=edges;this.blocked=blocked}
   }
+  // Only the dedicated server supplies the optional 4 m kernel. Both
+  // routes share wall invalidation, gathering and checkpoint writeback.
+  if(this.kernel&&dx===4)this.kernel.step(n,m,dt,friction,passes,budget)
+  else this.advance(n,m,dt,dx,friction,passes,budget)
+  for(let i=0;i<n;i++){
+   const c=cells[i]
+   c.h=h[i];c.foam=foam[i];c.wet=wet[i];c.u=u[i];c.v=v[i]
+  }
+  if(this.writeFaces)this.writeFaces(edges,speed)
+  else for(let i=0;i<m;i++)edges[i].speed=speed[i]
+ }
+ advance(n,m,dt,dx,friction,passes,budget){
+  const {h,bed,delta,scale,foam,wet,transport,div,u,v,sea,a,b,axis,speed,q}=this
   const ratio=dt/dx,cap=.45/ratio,drag=1+dt*friction,decay=Math.exp(-dt/6)
   // Face speeds drive the next pass. Cell currents are sampled only
   // after the final pass, including the reversed face across a pole.
@@ -107,12 +121,6 @@ export class Swash {
     wet[i]=h[i]>.0001?1:wet[i]*decay
    }
   }
-  for(let i=0;i<n;i++){
-   const c=cells[i]
-   c.h=h[i];c.foam=foam[i];c.wet=wet[i];c.u=u[i];c.v=v[i]
-  }
-  if(this.writeFaces)this.writeFaces(edges,speed)
-  else for(let i=0;i<m;i++)edges[i].speed=speed[i]
  }
 }
 

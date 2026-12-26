@@ -13,6 +13,8 @@ import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
 import {basin,channelDepths} from '../src/flow.ts'
 import {newSea,route,level,breach} from '../src/tides.ts'
 import {PlanetFluids} from '../src/planet-fluids.js'
+import {swashKernel} from './swash.mjs'
+import {inlandKernel} from './inland.mjs'
 import {hourAt} from '../src/sky-clock.js'
 import {radii,homeRegion} from '../src/globe.ts'
 import {amplitude,crest,homeSwell} from '../src/swell.ts'
@@ -28,6 +30,7 @@ export class Land {
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
     for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
     this.local=new PlanetFluids(this.terrain,record.id,radii[record.id])
+    this.local.solver.kernel=swashKernel()
     this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
     this.iceNodes=record.id===2?new Map():undefined
     this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z,undefined,this.iceNodes)
@@ -63,7 +66,7 @@ export class Land {
     this.spills=[]
     if(record.id===0){
       this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
-      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell)
+      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell,inlandKernel())
       if(record.flood)this.flow.restore(record.flood)
     }
   }

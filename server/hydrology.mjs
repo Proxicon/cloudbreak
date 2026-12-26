@@ -111,8 +111,13 @@ async function advance(job){
   if(pool)return pool.advance(job,land,cells,changed)
   if(cave){
     land.graph??=network(cells,land.terrain,parts,i=>changed.add(i),land.ramps)
-    land.graph.tick((x,z)=>land.water(x,z),exchange)
+    land.graph.tick((x,z)=>land.water(x,z),exchange,pressure&&job.overlap?sendDebits:undefined)
   }
+}
+function sendDebits(heads=new Float64Array(0)){
+  const amounts=Float64Array.from(transfers)
+  transfers.length=0
+  parentPort.postMessage({heads,transfers:amounts},[heads.buffer,amounts.buffer])
 }
 // The game can post the next batch while this one awaits pressure.
 // A second message must never advance the shared graph before that join.
@@ -128,14 +133,22 @@ async function handle(message){
     return
   }
   if(workerData?.shore)return advanceShore(message)
-  for(const job of message.jobs)await advance(job)
+  for(let i=0;i<message.jobs.length;i++){
+    const job=message.jobs[i],next=message.jobs[i+1]
+    // Pass two moves water only between caves. Give the coordinator
+    // the final surface debits after pass one. A plain surface step in
+    // this same batch can run alongside pass two, then collects the heads
+    // before any topology change, publication or checkpoint.
+    if(pool&&job.cave&&next&&!next.cave&&!next.parts&&!next.runs&&!next.edits&&!next.ramps)job.overlap=true
+    await advance(job)
+    // Each pressure request contains one job. The next request is queued
+    // behind this handler, so it cannot read the graph mid-pass.
+    if(pressure&&job.overlap)return
+  }
   const heads=changed.pack(cells)
-  const buffers=[heads.buffer]
-  if(pressure){
-    const amounts=Float64Array.from(transfers)
-    transfers.length=0
-    parentPort.postMessage({heads,transfers:amounts},[heads.buffer,amounts.buffer])
-  }else{
+  if(pressure)sendDebits(heads)
+  else{
+    const buffers=[heads.buffer]
     const local=localPacket(land.local,message.shore),editsThrough=message.jobs.at(-1).editsThrough
     if(local)buffers.push(local.rows.buffer)
     const flood=land.flow?.mirrorPacket(message.surface)

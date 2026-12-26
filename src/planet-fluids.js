@@ -108,7 +108,10 @@ export class PlanetFluids {
   const ice=this.id===2?this.lid(x,z):-Infinity
   const lid=ice>floor&&natural<.6,bed=lid?ice:floor
   const h=lid?0:Math.max(0,.6-(legacy?bed:natural))
-  const c={x,z,bed,h,lid,sea:false,pack:0,wet:h?1:0,foam:0,e:0,s:0,north:0,west:0,u:0,v:0}
+  // Use the same field order for new, restored and open-sea cells so
+  // the solver can gather mixed shores with one object layout. Swash
+  // assigns index on each gather. It is never part of a checkpoint.
+  const c={x,z,bed,h,pack:0,wet:h?1:0,foam:0,e:0,s:0,lid,sea:false,north:0,west:0,u:0,v:0,index:-1}
   this.water.set(cell(x,z),c);this.dirty=true
   return c
  }
@@ -263,7 +266,7 @@ export class PlanetFluids {
     if(!b){
      const bed=this.land.height(x,z)
      if(bed>=.6||this.land.raw(x,z)>=.6||this.id===2&&this.lid(x,z)>.6)continue
-     b={x,z,bed,sea:true,h:.6-bed,foam:0,wet:1}
+     b={x,z,bed,h:.6-bed,pack:0,wet:1,foam:0,e:0,s:0,lid:false,sea:true,north:0,west:0,u:0,v:0,index:-1}
      sea.set(k,b);this.all.push(b)
     }
    }else if(pole?x<c.x:dx+dz<0)continue
@@ -331,7 +334,7 @@ export class PlanetFluids {
   if(this.id===2&&v.water.some(r=>!!r[9]!==!!this.lookup(r[0],r[1])?.lid))this.lidsChanged++
   this.water.clear();this.restored++
   for(const [x,z,bed,h,pack,wet,foam,e,s,lid,sea,north,west,u,vz] of v.water)
-   this.water.set(cell(x,z),{x,z,bed,h,pack,wet,foam,e,s,lid:!!lid,sea:!!sea,north,west,u,v:vz})
+   this.water.set(cell(x,z),{x,z,bed,h,pack,wet,foam,e,s,lid:!!lid,sea:!!sea,north,west,u,v:vz,index:-1})
   this.flowing=true;this.dirty=true;this.revision++
  }
 }

@@ -56,13 +56,31 @@ export function receiveLocal(local,packet,editsPending){
 
 // Pressure lanes only need the bed and depth in the offshore Home columns
 // they own. They never advance the grid or originate an independent tide.
+// Shore cells and column assignments are append-only between restores
+// and repartitions. Re-index when either grows. The bed and depth still
+// come from the current surface on each pressure step.
+const shoreColumns=new WeakMap()
 export function pressureSurfaces(local,owners,n){
-  const slices=Array.from({length:n},()=>[])
-  for(const c of local.water.values()){
-    const lane=owners.get(Math.floor(c.x/4)*160001+Math.floor(c.z/4))
-    if(lane!==undefined)slices[lane].push(c.x,c.z,c.bed,c.h)
+  let c=shoreColumns.get(local)
+  if(!c||c.map!==local.water||c.restored!==local.restored||c.size!==local.water.size||
+     c.owners!==owners||c.count!==owners.size||c.lanes.length!==n){
+    const lanes=Array.from({length:n},()=>[])
+    for(const row of local.water.values()){
+      const lane=owners.get(Math.floor(row.x/4)*160001+Math.floor(row.z/4))
+      if(lane!==undefined)lanes[lane].push(row)
+    }
+    c={map:local.water,restored:local.restored,size:local.water.size,owners,count:owners.size,lanes}
+    shoreColumns.set(local,c)
   }
-  return slices.map(a=>a.length?Float64Array.from(a):undefined)
+  return c.lanes.map(lane=>{
+    if(!lane.length)return
+    const result=new Float64Array(4*lane.length)
+    let i=0
+    for(const row of lane){
+      result[i++]=row.x;result[i++]=row.z;result[i++]=row.bed;result[i++]=row.h
+    }
+    return result
+  })
 }
 export function receivePressure(local,rows){
   for(let i=0;i<rows.length;i+=4){

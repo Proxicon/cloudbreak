@@ -40,11 +40,32 @@ export function channelDepths(x:number,z:number,r:number,vertex:(i:number,j:numb
           depths.push(cell(i*4,j*4),Math.max(0,.6-vertex(i,j)))
   return depths
 }
-export function basin(bed: (x: number, z: number) => number, source = natural, swell?:(x:number,z:number,t:number)=>number) {
+type Field=number[]|Float64Array
+type InlandKernel={
+  reset():void
+  bind(size:number,used:number,depth:Field,floor:Field,change:Field):{
+    depth:Float64Array,floor:Float64Array,change:Float64Array
+  }
+  commit(end:number):number
+  run(wet:number[],interior:number[],
+    neighbors:number[],fringe:(i:number,spills?:number[])=>void,
+    keys:number[],spills:number[]|undefined,limit:number):number
+}
+export function basin(bed: (x: number, z: number) => number, source = natural,
+                      swell?:(x:number,z:number,t:number)=>number,kernel?:InlandKernel) {
   // Sparse outside the flooded area. Within it, adjacent slots replace millions
   // of Map lookups, terrain samples and river tests on every pair of passes.
   const slots = new Map<number,number>(), sources = new Set<number>()
-  const keys:number[]=[], floor:number[]=[], depth:number[]=[], change:number[]=[]
+  const keys:number[]=[]
+  let floor:Field=[],depth:Field=[],change:Field=[]
+  let native=false,unlinked=0
+  // Only an actively simulated large basin opts into shared views.
+  // Browser, small world and pressure mirrors need no WASM allocation.
+  function reserve(size:number){
+    if(!kernel||native&&size<=depth.length)return
+    const next=kernel.bind(size,keys.length,depth,floor,change)
+    depth=next.depth;floor=next.floor;change=next.change;native=true
+  }
   const coastalCell:boolean[]=[],channels:boolean[]=[], neighbors:number[]=[], water:number[]=[], incoming:number[]=[]
   const coastWater:number[]=[],interior:number[]=[]
   const active=1,resting=2
@@ -57,26 +78,32 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
     i=keys.length
     const x=east(k),z=south(k)
     slots.set(k,i)
+    if(native&&i>=depth.length)reserve(i+1)
     keys.push(k)
     coastalCell.push(z>=3380)
-    floor.push(bed(x,z))
+    floor[i]=bed(x,z)
     if(source===natural&&z>=3380&&regional(x,z))coastal=true
     channels.push(source(x,z)||(source===natural&&regional(x,z)))
-    depth.push(-1) // dry fringe. A simulated zero-depth cell still owns its volume.
-    change.push(0)
+    depth[i]=-1 // dry fringe. A simulated zero-depth cell still owns its volume.
+    change[i]=0
     neighbors.push(-1,-1,-1,-1)
     interior.push(0)
     return i
   }
 
   function fill(i:number,d:number) {
-    if(depth[i]<0){water.push(i);if(coastalCell[i])coastWater.push(i)}
+    if(depth[i]<0){
+      if(neighbors[i*4]===-1)unlinked++
+      water.push(i)
+      if(coastalCell[i])coastWater.push(i)
+    }
     depth[i]=d
   }
 
   // Topology depends only on grid coordinates and fixed barriers. Link lazily
   // so the fringe does not recursively allocate the rest of the world.
   function link(i:number) {
+    if(depth[i]>=0)unlinked--
     const k=keys[i],x=east(k),z=south(k)
     let a=i*4
     for(const offset of [-1,1,-stride,stride]){
@@ -149,6 +176,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
     }
     return boundary[i]
   }
+  function fringe(i:number,spills?:number[]){offer(i,false,spills)}
   function offer(i:number,feed:boolean,spills?:number[],extra=false) {
     if(extra&&!coastalCell[i])return
     const d=feed?1:depth[i],surface=feed ? seaLevel(i) : floor[i]+d
@@ -223,18 +251,49 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
       for(let n=0;n<open.length;n++)offer(open[n],true,spills,extra)
     }
     const wet=extra?coastWater:water
+    let end=0
     if(extra)for(let n=0;n<wet.length;n++)offer(wet[n],false,spills,true)
-    else sweep(wet,depth,floor,change,interior,neighbors,spills)
+    else{
+      if(kernel&&(native||wet.length>=4096&&neighbors[4*wet[0]]!==-1)){
+        // Each unlinked wet slot can discover at most four new fringe
+        // slots. Reserve before either sweep so its views stay valid.
+        reserve(keys.length+unlinked*4)
+        if(!trackRest)end=kernel.run(wet,interior,neighbors,fringe,keys,spills,spillLimit)
+      }
+      if(end<wet.length)sweep(end,wet,depth,floor,change,interior,neighbors,spills)
+    }
     // Commit only after every edge has seen the same initial water levels.
-    commit(wet,depth,change,extra)
+    commit(wet,depth,change,extra,end)
     for(const i of incoming){fill(i,change[i]);change[i]=0}
     incoming.length=0
   }
-  // Keep the dense passes over the arrays independent of topology work.
-  // A new slot can grow these arrays, but never replaces them.
-  function sweep(wet:number[],depth:number[],floor:number[],change:number[],
+  // Once visual collection ends, a moving flood can finish its pass
+  // without per-face spill checks or tracking cells at rest. Preserve
+  // the order and arithmetic of sweep, including its .000001 cutoff.
+  function moving(n:number,wet:number[],depth:Field,floor:Field,change:Field,
+                  interior:number[],neighbors:number[]){
+    for(;n<wet.length;n++){
+      const i=wet[n]
+      if(!interior[i]){offer(i,false);continue}
+      const d=depth[i],limit=Math.min(.19,d*.249)
+      if(limit<.000001)continue
+      const surface=floor[i]+d,start=i*4
+      let delta=change[i]
+      for(let a=start;a<start+4;a++){
+        const j=neighbors[a],head=surface-(floor[j]+depth[j])
+        if(head<=.00005)continue
+        const q=Math.min(limit,head*.225)
+        delta-=q
+        change[j]+=q
+      }
+      change[i]=delta
+    }
+  }
+  function sweep(n:number,wet:number[],depth:Field,floor:Field,change:Field,
                  interior:number[],neighbors:number[],spills?:number[]){
-    for(let n=0;n<wet.length;n++){
+    for(;n<wet.length;n++){
+      if(!trackRest&&(!spills||spills.length>=spillLimit))
+        return moving(n,wet,depth,floor,change,interior,neighbors)
       const i=wet[n]
       if(interior[i]===resting)continue
       if(!interior[i]){offer(i,false,spills);continue}
@@ -260,10 +319,11 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
   // In a moving flood it is cheaper to visit the finite faces than to
   // update four neighbours' rest flags for each changing cell. Switch
   // only after whole passes, with hysteresis. Both paths use every debit.
-  function commit(wet:number[],depth:number[],change:number[],extra:boolean){
+  function commit(wet:number[],depth:Field,change:Field,extra:boolean,end:number){
     let moved=0
     if(!trackRest){
-      for(let n=0;n<wet.length;n++){
+      if(end)moved=kernel!.commit(end)
+      for(let n=end;n<wet.length;n++){
         const i=wet[n],d=change[i]
         depth[i]+=d
         change[i]=0
@@ -471,19 +531,21 @@ export function basin(bed: (x: number, z: number) => number, source = natural, s
   let indexed=0
   let mirror=water
   function restore(s:Flood) {
+    kernel?.reset()
+    native=false;unlinked=0;depth=[];floor=[];change=[]
     ticks=s.ticks;sampled.fill(0);coastWater.length=interior.length=0;inflow=s.inflow??0;outflow=s.outflow??0
     mirror=water;trackRest=false
     bounds.length=indexed=0
     supplied=0
     slots.clear();coastalCell.length=0;coastal=false
     sources.clear()
-    for(const a of [keys,depth,floor,channels,neighbors,water,change,incoming])a.length=0
+    for(const a of [keys,channels,neighbors,water,incoming])a.length=0
     for(let j=0;j<s.cells.length;j+=2)fill(slot(s.cells[j]),s.cells[j+1])
     for(const i of s.sources)admitSource(i)
     recoverColumns()
   }
   return {
-    push,step,breach,restore,
+    push,step,breach,restore,kernel,
     // Family simulation mirror. Wet slots are append-only. Breaches run
     // on both sides, so a completed step must not roll back newer sources.
     receive(packet:{ticks:number,inflow:number,outflow:number,cells:Float64Array}){

@@ -97,6 +97,29 @@ test('background water matches synchronous exchange across queued explosions and
   assert(b.wetRows.size>0)
 })
 
+test('queued surface steps wait for every pressure debit and publish both passes together',async t=>{
+  const data=firstWorld(),rows=data.planets[0].caves=[]
+  for(let i=0;i<36;i++)for(let j=0;j<12;j++)rows.push([160+i,-1,970+j,-2])
+  rows.push([196,-1,975,-10000],[222,-1,975,-10000])
+  const a=new Game(data).world(0),b=new Game(structuredClone(data)).world(0)
+  b.solver=waterJobs(b,3,false)
+  t.after(()=>b.solver.close())
+  for(const count of [26,7,17]){
+    for(let i=0;i<count;i++)for(const w of [a,b]){
+      if(w.waterTick===14)w.append([[196,-1,976,-10000]])
+      if(w.waterTick===21)w.dig(650,3882,12,6)
+      w.step();w.cavesStep()
+    }
+    await b.solver.idle()
+    assert.deepEqual(b.p.caves,a.p.caves)
+    assert.deepEqual(b.flow.snapshot(),a.flow.snapshot())
+    assert.deepEqual(b.wetRows,a.wetRows)
+    assert.equal(b.solver.stats().pending,0)
+  }
+  assert.equal(b.solver.stats().pressureSteps,25)
+  assert.equal(b.solver.stats().completed,50)
+})
+
 test('parallel pressure agrees with one solver after two islands merge and a sill changes',async t=>{
   const data=firstWorld()
   const cells=data.planets[0].caves=[]
