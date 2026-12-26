@@ -107,7 +107,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const ivyGeo=specimen('ivy'),vineMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
   const crownMat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})
   crownMat.userData.surface=12;leafMat.userData.surface=12
-  const field=livingField(scene,water,(x,z)=>bare.opened(x,z))
+  const field=livingField(scene,water,(x,z)=>bare.opened(x,z),modern)
   // Bake ambient shading into the shared vegetation meshes once.
   function grade(geometry:THREE.BufferGeometry,low:string,high:string){
     const p=geometry.getAttribute('position');
@@ -468,7 +468,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
   }
   const fieldView=new THREE.Frustum(),projection=new THREE.Matrix4()
-  function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false,flying=false){
+  function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false,flying=false,urgent=false){
    const eye=camera.position
    camera.updateMatrixWorld()
    fieldView.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
@@ -490,7 +490,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
    }
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
-   field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying,Number.isFinite(bare.roof(eye.x,eye.y,eye.z)))
+   const casterChanged=field.draw(data,cleared,eye,dt,scene.userData.atmosphere?.flow??{x:1,z:.32,gust:0},low,light,people,fieldView,flying,Number.isFinite(bare.roof(eye.x,eye.y,eye.z)),urgent)
+   if(casterChanged&&!low)original.refreshShadows()
   }
   function bend(p:THREE.Vector3,strength:number){
    for(const c of chunks.values()){

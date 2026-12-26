@@ -17,7 +17,8 @@ registerHooks({
 })
 const {disturbance,livingField,specimen}=await import('../src/field.ts')
 const {squall,weatherAudio}=await import('../src/squall.ts')
-const {TerrainData,habitatAt,key}=await import('../src/terrain-data.ts')
+const {TerrainData,habitatAt,key,hash}=await import('../src/terrain-data.ts')
+const {grassDetail,grassSlotSize}=await import('../src/grass.ts')
 const {radii}=await import('../src/globe.ts')
 
 test('all baked varieties are finite, coloured, indexed geometry',()=>{
@@ -64,6 +65,89 @@ test('soil and style meet at both longitude edges and poles on all planets',()=>
   same(-Math.PI*r,763,Math.PI*r,763)
   for(const z of [-Math.PI*r/2,Math.PI*r/2])same(0,z,.76*r,z)
  })
+})
+
+test('grass detail follows elapsed time, reverses, pauses and sheds load immediately',()=>{
+ for(const fps of [20,30,60]){
+  const lod=grassDetail()
+  lod.step(0,false,false,false)
+  for(let n=0;n<fps*.3;n++)lod.step(1/fps,false,true,false)
+  const midway=lod.near
+  assert.ok(Math.abs(midway-(32-9*.3/.55))<1e-6)
+  assert.ok(Math.abs(lod.mid-(82-17*.3/.55))<1e-6)
+  lod.step(0,false,true,false)
+  assert.equal(lod.near,midway)
+  lod.step(1/fps,false,false,false)
+  assert.ok(lod.near>midway&&lod.near<32)
+  lod.step(1/fps,false,true,true)
+  assert.deepEqual([lod.near,lod.mid],[23,65])
+  for(let n=0;n<fps;n++)lod.step(1/fps,false,false,false)
+  assert.deepEqual([lod.near,lod.mid],[32,82])
+  lod.step(.01,true,true,false)
+  assert.deepEqual([lod.near,lod.mid],[16,53])
+  lod.reset()
+  lod.step(0,false,true,false)
+  assert.equal(lod.near,23)
+ }
+})
+
+test('every blended swath ends on the exact triangles, colours and normals of the next mesh',()=>{
+ const scene=new T.Scene(),data=new TerrainData(2841,new Float32Array(289*265))
+ const field=livingField(scene,()=>-10000,()=>false)
+ const eye=new T.Vector3(),still={x:0,z:0,gust:0},cleared=new Set()
+ const draw=()=>field.draw(data,cleared,eye,1/60,still,false,false,[])
+ const mesh=name=>scene.getObjectByName('Habitat · '+name)
+ for(const [x,z] of [[675,-775],[860,-1550],[400,-300],[768,-781]]){
+  eye.set(x,data.height(x,z)+2,z)
+  for(let n=0;n<5;n++)draw()
+ }
+ for(const kind of ['meadow','painterly','lawn','stubble']){
+  const g=mesh(kind).geometry,next=mesh(kind==='stubble'?'fringe':'stubble').geometry
+  assert.ok(g.attributes.position.count<=grassSlotSize)
+  const to=g.attributes.grassPosition
+  let index=0
+  for(let i=0;i<g.index.count;i+=3){
+   const ids=[0,1,2].map(offset=>g.index.getX(i+offset))
+   const [a,b,c]=ids.map(j=>new T.Vector3().fromBufferAttribute(to,j))
+   if(a.equals(b)||a.equals(c)||b.equals(c))continue
+   for(const j of ids){
+    const k=next.index.getX(index++)
+    for(const [src,dst] of [['grassPosition','position'],['grassNormal','normal'],['grassColor','color']]){
+     assert.deepEqual(new T.Vector3().fromBufferAttribute(g.attributes[src],j),
+       new T.Vector3().fromBufferAttribute(next.attributes[dst],k))
+    }
+   }
+  }
+  assert.equal(index,next.index.count)
+ }
+ // Follow one planted tuft through both changes. Pool indices can move on any frame.
+ const x=675.1361083984375,z=-775.3858032226562,j=hash(x,z,41)
+ function sample(distance){
+  eye.set(x,data.height(x,z)+10,z+distance)
+  for(let n=0;n<6;n++)draw()
+  const found=[]
+  for(const kind of ['meadow','stubble','fringe']){
+   const o=mesh(kind),a=o.instanceMatrix.array
+   for(let i=0;i<o.count;i++){
+    if(a[i*16+12]===x&&a[i*16+14]===z)
+     found.push([kind,o.geometry.attributes.grassBlend?.getX(i),Math.hypot(a[i*16],a[i*16+2])])
+   }
+  }
+  assert.equal(found.length,1)
+  return found[0]
+ }
+ for(const [cut,width,from,to] of [[32+j*12,6,'meadow','stubble'],[82+j*18,9,'stubble','fringe']]){
+  const first=sample(cut-width-.01),half=sample(cut-width/2),end=sample(cut-.001),after=sample(cut+.001)
+  assert.equal(first[1],0)
+  assert.equal(half[0],from)
+  assert.ok(Math.abs(half[1]-.5)<.001)
+  assert.ok(end[1]>.999)
+  assert.equal(after[0],to)
+  assert.ok(Math.abs(after[2]-end[2])<.0001)
+  assert.deepEqual(sample(cut-width/2),half)
+  assert.deepEqual(sample(cut-width-.01),first)
+ }
+ field.dispose()
 })
 
 test('tile order, edits, clearings, high flight and a return to the same site',()=>{
