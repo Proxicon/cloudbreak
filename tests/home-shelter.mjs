@@ -135,6 +135,8 @@ if(!process.argv.includes('--solo'))test('real shaft, protected ore, excavated u
   assert.ok(closed())
   stage(-56,-76,204)
   act('useModule');assert.ok(!closed())
+  assert.throws(()=>act('useModule'),/cycling/)
+  advance()
   act('useModule');assert.ok(closed())
   stage(-60,-76,204)
   const shoot=()=>{act('fire',{yaw:0,pitch:0});advance(8)}
@@ -285,7 +287,7 @@ if(!process.argv.includes('--solo'))test('fresh family Home • empty pack to se
   assert.deepEqual(read().stock,finalStock)
   assert.deepEqual(read().stores.find(s=>s.id===crate).stock,{timber:1})
   go({x:-45,z:-60});command('useModule');assert.ok(parts().find(m=>m.k===4).open)
-  command('useModule');sealed(parts());go(centre)
+  advance();command('useModule');sealed(parts());go(centre)
   const expected=structuredClone(g.world(0).prospect.save())
   const id=p.id,db=store(dir,{admin:'unused',world:g.snapshot()})
   db.close()

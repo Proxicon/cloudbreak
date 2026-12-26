@@ -26,6 +26,8 @@ function visible(w,p,part,target=part){
   const from={x:p.x,y:p.y+1.65,z:p.z}
   const at=bounds(part)
   if(part.k===0||part.k===undefined)at.y=part.y+.65
+  // Aim at the exposed underside. The mounting plate overlaps the ceiling.
+  if(part.k===3)at.y=part.y+5.3
   const n=Math.ceil(Math.hypot(at.x-from.x,at.y-from.y,at.z-from.z)*2)
   for(let i=1;i<n;i++){
     const t=i/n
@@ -159,8 +161,6 @@ export function buildAction(g,w,p,m,bags){
   if(m.op==='removeModule')return remove(g,w,p,list,existing.get(slot(pieces[0])))
   const base=joined(g,w,p,pieces)
   const selected=existing.get(slot(pieces[0]))
-  if(selected||!list.some(m=>m.hp&&conflict(m,pieces[0])))
-    check(visible(w,p,pieces[0],selected),'Move into view of the build site')
   const cost={},updates=[]
   let additional=0
   for(const part of pieces){
@@ -179,6 +179,7 @@ export function buildAction(g,w,p,m,bags){
     for(const [key,n] of Object.entries(buildCost(part.k,part.material,old)))cost[key]=(cost[key]??0)+n
     updates.push({part,old})
   }
+  check(visible(w,p,pieces[0],selected),'Move into view of the build site')
   check(list.length+additional<=4096,'Module storage full')
   consume(bags,cost)
   const id=(base??createBase(g,p)).id
