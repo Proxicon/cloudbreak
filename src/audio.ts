@@ -25,6 +25,7 @@ function mix(){
   const cache=new Map<string,AudioBuffer>(),loading=new Map<string,Promise<AudioBuffer|undefined>>()
   const failed=new Set<string>(), next=new Map<string,number>(), times=new Map<string,number>()
   const live=new Set<Voice>(), loops=new Map<string,Voice>()
+  const pendingWarm=new Set<string>()
   const events:{key:string,file:string,bus:Bus,time:number,delay:number}[]=[]
   let index:Record<string,Clip>={},catalog:Promise<void>|undefined
   let epoch=0,mark=0,world=-1,wet=0,bytes=0,peakBytes=0,peak=0,charge=0
@@ -58,6 +59,8 @@ function mix(){
     return job
   }
   function warm(keys:string[]){
+    // A pilot can choose a tool while the first bank request is in flight.
+    if(!index.menu){for(const key of keys)pendingWarm.add(key);return}
     for(const key of keys)for(const f of index[key]?.files||[])void load(f)
   }
   function gains(){
@@ -84,7 +87,8 @@ function mix(){
       master.gain.value=volume*1.6
       catalog=fetch(root+'bank.json',{cache:'no-cache'}).then(r=>r.json()).then(data=>{
         if(data.version!==7)throw Error()
-        index=data.cues;warm([...common,'roadgate','wheelstart','pwrstart','trackbrake'])
+        index=data.cues;warm([...common,'roadgate','wheelstart','pwrstart','trackbrake',...pendingWarm])
+        pendingWarm.clear()
       }).catch(()=>warn('bank.json'))
       ctx.onstatechange=()=>{if(ctx?.state!=='running')clear()}
     }

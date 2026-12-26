@@ -2,6 +2,30 @@
 
 Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
 
+## Mining and building
+
+The field kit adds 15 mono Ogg clips across 12 cues. They were made locally with Stable Audio 3 Small SFX in LiteRT on the Windows CPU. The private workstation keeps the masters. Solo and family use the same clips and mixer.
+
+| Channel | Action | What to listen for |
+| --- | --- | --- |
+| Interface | Open or close **I**, then choose Survey and scan | `kitclick` marks the latch. `oreping` sweeps up and fades. |
+| Interface | Receive materials or move them between stores | `oregrab` rattles at a lower pitch during a transfer. Only the operator hears it. |
+| Combat | Hold the cutter against an ore face | Three `orestrike` variants alternate over short bursts of `oreload`. A section gives way with `orecrack`. |
+| Combat and Environment | Cut a tree | Two `woodstrike` variants mark impacts. `woodfall` follows with a low thud and branches settling. |
+| Environment | Smelt or craft at a bench or aboard ship | `oreforge` hisses as the ingot cools. Tools use a quick `panelmend` ratchet. |
+| Environment | Place, repair or dismantle a span | `panelset` locks the span in place and plays lower during removal. Repair uses the slower `panelmend` ratchet. |
+| Combat | Damage or breach a panel | Timber takes a woody hit. Harder surfaces ring. Listen for `panelbreak` as the wall fails. |
+
+The existing cutter motor follows the trigger from start through release. The new tool sounds follow confirmed contacts. Repeated strokes limit the load sound to one burst per 380 ms. All new clips end on their own. A stationary bench, a build preview, gradual regrowth and background replenishment stay silent. The operator hears the cutter and forge at the centre of the mix even with a distant chase camera. Bystanders hear the work site with distance, direction and underwater filtering. The scanner and inventory are private.
+
+### Listening rehearsal
+
+Use a fresh build and set `WWQA` to an empty evidence folder outside the release. Point `GAME` at the staged solo index on loopback. Run `node tests/industry-listening.mjs` and then `node tests/industry-listening.mjs family`. Repeat with `MUSIC=1`.
+
+Solo starts with an empty pack. It gathers timber, stone and iron, builds a workshop, repairs a wall and smelts iron on a moving fortress. The pilot flies to Ember and surveys again after reloading the save. The family pass starts a disposable world on `FAMILY_PORT` (default 4896). It supplies timber, stone and two copper ore. The pilot earns iron at the seam, crafts a scanner aboard Alpha, saves and rejoins.
+
+Listen to the stereo WAV captures beside each JSON report. The recording comes from the game’s limiter. Confirm the ore strike is audible through the motor, each award sounds once and a remote miner fades out at distance. Check the bench latch and quench against the sound of the base. Look for stray tool sounds after travel, pause, mute and reload. Keep recordings and the production catalogue out of the game.
+
 ## Ground fleet
 
 The solo and family clients share 19 local Stable Audio 3 Small SFX cues. The Vehicles channel follows the simulated pose. Each moving source has its own loop slots. A passenger hears the same motor as the driver. Distant sounds fade with distance, and an unoccupied vehicle has no engine loop.
@@ -124,7 +148,7 @@ The water release uses the shipped bank. No masters or generators ship with it. 
 
 ## Dedicated family game
 
-The family client uses the same 99-cue bank and mixer as solo. Open **Options** with **Comma**. The browser remembers the master and music, vehicles, environment, combat and interface levels. Entering a new world retires old loops. Unoccupied, parked vehicles are silent. Test in the foreground because background tabs suspend sound.
+The family client uses the same bank and mixer as solo. Open **Options** with **Comma**. The browser remembers the master and music, vehicles, environment, combat and interface levels. Entering a new world retires old loops. Unoccupied, parked vehicles are silent. Test in the foreground because background tabs suspend sound.
 
 - In `crew-sound.js`, walker and mech step intervals follow distance between server poses, independent of visible model detail. Check both suits for footfalls, hydraulics, thrusters and touchdown. Check the fortress tracks and brakes, ramp motor and lift, ATV, approaching train, horn, switch and brake, ship hover and cruise, Anchor wake, Bubble ballast, pod departure and arrival.
 - In `crew-view.js`, `plasma.ts` and `audio.ts`, match charge, muzzle report, nearest passing shot, smoke, water vapor, rock blast, guard and shield feedback to the replicated actions. Nearby simultaneous shots share the short sound cooldown. Separate projectile paths and impacts remain visible.
