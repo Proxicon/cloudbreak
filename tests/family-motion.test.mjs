@@ -2,8 +2,47 @@ import {test} from 'node:test'
 import {extendOwners} from '../server/pressure-pool.mjs'
 import assert from 'node:assert/strict'
 import {motionClock,recordPose,samplePose} from '../src/crew-motion.js'
-import {applyCaveDelta,caveDelta} from '../server/cave-runs.mjs'
+import {applyCaveDelta,caveDelta,CheckpointCaves,HeadChanges,packCaves} from '../server/cave-runs.mjs'
 import {Game,firstWorld,waterJobs} from '../dist-server/index.mjs'
+import {channel,cell} from '../src/flow.ts'
+
+test('a river wake survives checkpoint, later terrain packets and reload',async t=>{
+  const state=firstWorld()
+  state.planets[0].caves=[]
+  const direct=new Game(state),background=new Game(structuredClone(state))
+  const a=direct.world(0),b=background.world(0)
+  b.solver=waterJobs(b,1)
+  t.after(()=>b.solver.close())
+  const reach=z=>Math.round(channel(z)/4)*4
+  let z=-2000
+  while(z<2500&&(a.terrain.vertex(reach(z)/4,z/4)>=-.1||a.flow.depthAt(cell(reach(z),z))!==undefined))z+=4
+  assert(z<2500)
+  const x=reach(z)
+  a.flow.push(x,z,0,.04)
+  b.solver.wake(x,z,0,.04)
+  a.step();b.step()
+  await b.solver.idle()
+  const expected=direct.snapshot().planets[0].flood
+  const saved=structuredClone(background.snapshot())
+  assert(expected.sources.length>0)
+  assert.deepEqual(saved.planets[0].flood,expected)
+  const resumed=new Game(saved).world(0)
+  for(let i=0;i<6;i++){
+    for(const w of [a,b,resumed]){
+      if(i===0||i===3){
+        if(w.solver)w.solver.wake(x,z+4*(i+2),0,.04)
+        else w.flow.push(x,z+4*(i+2),0,.04)
+      }
+      if(i===1)w.dig(x+12,z+32,10,12)
+      w.step(2*i+2)
+    }
+  }
+  await b.solver.idle()
+  for(const w of [b,resumed]){
+    assert.deepEqual(w.flow.snapshot().sources,a.flow.snapshot().sources)
+    assert.deepEqual(w.flow.wet,a.flow.wet)
+  }
+})
 
 test('straight cruise moves on every display frame through 30/170ms bursts and repeated ticks',()=>{
   const clock=motionClock()
@@ -55,9 +94,11 @@ test('movement has bounded loss recovery, collision clearance and discontinuity 
 test('checkpoint batches retain exact water heads, appended cells and dry transitions',()=>{
   const rows=Array.from({length:5000},(_,i)=>[0,i,1,-10000])
   let copy=[]
+  const compact=new CheckpointCaves()
   const wet=new Set()
   const update=()=>{
     const batch=caveDelta(rows,copy.length,wet)
+    assert.deepEqual(compact.apply(batch),{runs:packCaves(rows)})
     copy=applyCaveDelta(copy,structuredClone(batch,{transfer:[batch.heads.buffer,batch.runs.buffer]}))
     assert.deepEqual(copy,rows)
   }
@@ -68,6 +109,18 @@ test('checkpoint batches retain exact water heads, appended cells and dry transi
   rows[109][3]=-10000;rows[5000][3]=20001
   update()
   assert.throws(()=>applyCaveDelta([],caveDelta(rows,5,wet)),/sequence/)
+})
+
+test('compact checkpoint keeps small saves, column boundaries and ranged pressure edits exact',()=>{
+  const compact=new CheckpointCaves(),wet=new HeadChanges()
+  const rows=Array.from({length:1024},(_,i)=>[4,i-2000,3,1.5])
+  assert.deepEqual(compact.apply(caveDelta(rows,0,wet)),rows)
+  rows.push([4,-976,3,1.5],[5,-975,3,1.5])
+  for(let i=3;i<=1024;i++){rows[i][3]=.5;wet.add(i)}
+  assert.deepEqual(compact.apply(caveDelta(rows,1024,wet)),{runs:packCaves(rows)})
+  for(let i=3;i<=1024;i++){rows[i][3]=1.5;wet.add(i)}
+  assert.deepEqual(compact.apply(caveDelta(rows,rows.length,wet)),{runs:packCaves(rows)})
+  assert.throws(()=>compact.apply(caveDelta(rows,0,wet)),/sequence/)
 })
 
 test('background water matches synchronous exchange across queued explosions and new passages',async t=>{
@@ -97,12 +150,36 @@ test('background water matches synchronous exchange across queued explosions and
   assert(b.wetRows.size>0)
 })
 
+test('queued surface steps wait for every pressure debit and publish both passes together',async t=>{
+  const data=firstWorld(),rows=data.planets[0].caves=[]
+  for(let i=0;i<36;i++)for(let j=0;j<12;j++)rows.push([160+i,-1,970+j,-2])
+  rows.push([196,-1,975,-10000],[222,-1,975,-10000])
+  const a=new Game(data).world(0),b=new Game(structuredClone(data)).world(0)
+  b.solver=waterJobs(b,3,false)
+  t.after(()=>b.solver.close())
+  for(const count of [26,7,17]){
+    for(let i=0;i<count;i++)for(const w of [a,b]){
+      if(w.waterTick===14)w.append([[196,-1,976,-10000]])
+      if(w.waterTick===21)w.dig(650,3882,12,6)
+      w.step();w.cavesStep()
+    }
+    await b.solver.idle()
+    assert.deepEqual(b.p.caves,a.p.caves)
+    assert.deepEqual(b.flow.snapshot(),a.flow.snapshot())
+    assert.deepEqual(b.wetRows,a.wetRows)
+    assert.equal(b.solver.stats().pending,0)
+  }
+  assert.equal(b.solver.stats().pressureSteps,25)
+  assert.equal(b.solver.stats().completed,50)
+})
+
 test('parallel pressure agrees with one solver after two islands merge and a sill changes',async t=>{
   const data=firstWorld()
   const cells=data.planets[0].caves=[]
   for(const x of [160,162,190])for(let y=-7;y<=0;y++)cells.push([x,y,953,-10000])
   const a=new Game(data).world(0),b=new Game(structuredClone(data)).world(0)
-  b.solver=waterJobs(b,3)
+  // Asking for a shore worker before any offshore cell exists stays serial.
+  b.solver=waterJobs(b,3,true)
   t.after(()=>b.solver.close())
   for(let i=0;i<16;i++){
     for(const w of [a,b]){
@@ -123,13 +200,13 @@ test('parallel pressure agrees with one solver after two islands merge and a sil
   assert.equal(b.solver.stats().coalesced,0)
 })
 
-test('parallel Home pressure debits the finite offshore grid across wakes, edits and reload',async t=>{
+for(const parallelShore of [false,true])test('parallel Home pressure debits the finite offshore grid across wakes, edits and reload, shore worker '+parallelShore,async t=>{
   const seed=new Game(firstWorld()),home=seed.world(0)
   home.dig(10002,9002,14,4)
   home.append([[2500,-29,2250,-10000],[2500,-28,2250,-10000],[160,-1,953,-10000]])
   const world=seed.snapshot()
   const a=new Game(structuredClone(world)).world(0),b=new Game(structuredClone(world)).world(0)
-  b.solver=waterJobs(b,3)
+  b.solver=waterJobs(b,3,parallelShore)
   t.after(()=>b.solver.close())
   for(let i=0;i<10;i++){
     for(const w of [a,b]){

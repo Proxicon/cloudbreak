@@ -1,6 +1,7 @@
 // Child process for family-load.mjs. Only the random disposable device
 // tokens and pins cross the parent IPC pipe. Never print or persist them.
 import {randomInt} from 'node:crypto'
+import {largeWorld} from './large-world.mjs'
 import {validFluids} from '../src/planet-fluids.js'
 import {cellId} from '../src/cave-water.ts'
 import {Game,firstWorld,run} from '../dist-server/index.mjs'
@@ -8,6 +9,13 @@ import {store,pinHash,token} from '../server/storage.mjs'
 const [dir,origin,mode,count,size]=process.argv.slice(2)
 const s=firstWorld()
 s.planets[4]={id:4,seed:-84477234,changes:[],buildings:[],ice:structuredClone(s.planets[0].ice),revision:0}
+const large=process.env.LOAD_LARGE_WORLD==='1'
+if(large){
+ if(+size!==0||mode!=='mixed')throw Error('Set LOAD_WORLD=mixed and LOAD_SIZE=0 for the combined fixture')
+ // Seed the room before Game migrates parts and allocates base IDs.
+ const modules=[0,1,2].map((k,i)=>({k,r:0,x:500+i*12,z:1070,y:12,hp:100,open:false}))
+ s.planets[2]={id:2,seed:-84477232,changes:[],buildings:[],modules,ice:structuredClone(s.planets[0].ice),revision:0}
+}
 const seed=new Game(s)
 const roster=Array.from({length:+count},(_,i)=>{
  const name='Test '+(i+1),p=seed.create(name,'#5899cc',i%2)
@@ -53,6 +61,8 @@ if(mode!=='inferno'){
   w.append(batch)
  }
 }
+const cold=large?g.world(2):undefined
+if(cold)largeWorld(w,cold)
 let begin,river,closing=false
 const samples=[],steps=[],publications=[[],[]],front=[]
 let filled,volume=0,below=0
@@ -84,17 +94,18 @@ function mark(){
  }
 }
 g.step=()=>{const at=performance.now(),value=step();mark();if(begin)steps.push(performance.now()-at);return value}
-g.frame=id=>{
+g.frame=(id,sharedFleet)=>{
  mark()
- const f=frame(id)
+ const f=frame(id,sharedFleet)
  f.probe={v:f.planet?heat:prior,t:f.planet?heatAt:wetAt,b:begin}
  return f
 }
 function stats(){
  const solver=w.solver?.stats(),mem=Math.round(process.memoryUsage().rss/1048576)
+ const frost=cold?.solver?.stats(),pending=Math.max(solver?.pending??0,frost?.pending??0)
  high=Math.max(high,mem)
- if(begin)maxPending=Math.max(maxPending,solver?.pending??0)
- else coldPending=Math.max(coldPending,solver?.pending??0)
+ if(begin)maxPending=Math.max(maxPending,pending)
+ else coldPending=Math.max(coldPending,pending)
  const arrivals=shafts.map(j=>water[j][3]>-11.9)
  const range=roster.map(r=>{
   const p=g.s.players[r.id],t=g.s.fleet[p.seat]??p
@@ -107,7 +118,7 @@ function stats(){
   if(!river)throw Error('Lost the 200 m gauge')
  }
  const data={at:Date.now(),range,tick:g.s.tick,water:solver?.completed??w.waterTick,cave:solver?.pressureSteps??Math.floor(w.waterTick/2),
-  lava:v.local.tick,mem,pending:solver?.pending??0,arrivals,depth:river?.depth,u:river?.u,active:g.active.size,
+  lava:v.local.tick,mem,pending,cold:frost,warm:large?solver:undefined,arrivals,depth:river?.depth,u:river?.u,active:g.active.size,
   inputs:roster.map(r=>g.active.get(r.id)?.applied?.seq??0)}
  if(begin)samples.push(data)
  return data
@@ -118,6 +129,9 @@ process.on('message',async msg=>{
   begin=Date.now()
   if(mode!=='inferno'){
    for(const [x,y,z] of w.p.caves)if(Math.abs(x-160)<=2&&z>=896&&z<=946&&y< -3)below++
+   if(shafts.length!==6||shafts.some((a,n)=>water[a]?.[0]!==160||water[a]?.[1]!==-3||water[a]?.[2]!==946-10*n))
+    throw Error('Missing shaft floor in 200 m fixture')
+   if(water[shafts[5]][3]>-11.9)throw Error('200 m gauge flooded before the breach')
    w.append(mouth)
    const p=g.s.players[roster.find(a=>!a.planet).id]
    Object.assign(p,{x:642,z:3586,y:-11.9,vy:0,jet:false,swim:false})

@@ -22,11 +22,27 @@ const size=+(process.env.LOAD_SIZE??22),warm=+(process.env.LOAD_WARM??12)
 const ports=Number(process.env.LOAD_CLIENT_PORT||0)
 assert(['home','mixed','inferno'].includes(mode)&&count>=3&&count<=16&&duration>=10)
 const dir=mkdtempSync(join(tmpdir(),'family-load-'))
-const child=fork(new URL('./family-load-server.mjs',import.meta.url),[dir,origin,mode,count,size],{execArgv:['--max-old-space-size=5760']})
+// Match the dedicated server's runtime heap budget. Forcing a 5.6 GiB
+// heap here delays collection while the physics workers need the same RAM.
+const child=fork(new URL('./family-load-server.mjs',import.meta.url),[dir,origin,mode,count,size],{execArgv:[]})
 const errors=[],clients=[],pages=[],answers={}
 const exited=once(child,'exit')
 child.on('exit',()=>{for(const s of clients)s.ws?.terminate()})
-child.on('message',m=>Object.assign(answers,m))
+// Retain aggregate startup samples even when the queue never drains.
+// Neither the IPC roster nor the account or connection data belongs here.
+const startup=[]
+child.on('message',m=>{
+ Object.assign(answers,m)
+ if(m.stats&&!answers.begin&&process.env.WWQA){
+  const {at,tick,active,water,cave,pending,mem,warm,cold}=m.stats
+  startup.push({at,tick,active,water,cave,pending,mem,homePending:warm?.pending,
+   frostWater:cold?.completed,frostPressure:cold?.pressureSteps,frostPending:cold?.pending})
+  if(startup.length%10===0)recordStartup()
+ }
+})
+function recordStartup(){
+ if(process.env.WWQA)writeFileSync(join(process.env.WWQA,process.env.LOAD_LABEL+'.warmup.json'),JSON.stringify(startup))
+}
 const until=async key=>{
  for(let i=0;i<1200;i++){
   if(answers[key])return answers[key]
@@ -217,8 +233,9 @@ try{
  await wait(warm*1000)
  // Keep cold graph construction separate from normal-speed measurements.
  for(let i=0;i<90&&(answers.stats?.pending>3||answers.stats?.active!==count);i++)await wait(1000)
+ recordStartup()
  assert.equal(answers.stats?.active,count)
- assert(answers.stats.pending<=3,'worker failed to drain startup backlog')
+ assert(answers.stats.pending<=3,'worker failed to drain startup backlog, '+answers.stats.pending+' steps pending')
  child.send('start')
  await until('begin')
  const begin=Date.now()
@@ -266,7 +283,12 @@ try{
   const first=samples.find(s=>s.at>=start.at+offset)
   const last=samples.find(s=>s.at>=start.at+offset+60000)
   const seconds=(last.at-first.at)/1000
-  rates.push({tick:(last.tick-first.tick)/seconds,water:(last.water-first.water)/seconds,cave:(last.cave-first.cave)/seconds,lava:(last.lava-first.lava)/seconds})
+  const rate={tick:(last.tick-first.tick)/seconds,water:(last.water-first.water)/seconds,cave:(last.cave-first.cave)/seconds,lava:(last.lava-first.lava)/seconds}
+  if(process.env.LOAD_LARGE_WORLD==='1'){
+   rate.frostWater=(last.cold.completed-first.cold.completed)/seconds
+   rate.frostPressure=(last.cold.pressureSteps-first.cold.pressureSteps)/seconds
+  }
+  rates.push(rate)
  }
  const {front,below,filled,volume}=answers
  const results={mode,count,duration,size,front,below,filled,volume,high,maxPending,coldPending,stepP95,maxStep,start,end,viewers,samples,rates,errors:errors.slice(0,10)}
@@ -283,12 +305,13 @@ try{
  assert(end.tick-start.tick>=duration*19.8)
  for(const rate of rates){
   assert(rate.tick>=19.8,JSON.stringify(rate))
+  if(process.env.LOAD_LARGE_WORLD==='1')assert(rate.frostWater>=9.9&&rate.frostPressure>=4.95,JSON.stringify(rate))
   if(mode!=='inferno')assert(rate.water>=9.9&&rate.cave>=4.95,JSON.stringify(rate))
   if(mode!=='home')assert(rate.lava>=9.9,JSON.stringify(rate))
  }
  if(mode!=='inferno'){
   const i=front.findIndex(s=>s[6]>=.1)
-  assert(i>=0&&front[i][0]<=10000,'server front '+front[i]?.[0]+' ms, '+below+' deeper cells')
+  assert(i>=0&&front[i][0]>=5000&&front[i][0]<=10000,'server front '+front[i]?.[0]+' ms, '+below+' deeper cells')
   const j=front.findIndex(s=>s[0]>=front[i][0]+400)
   assert(j>i&&front.slice(i,j+1).every(s=>s[6]>=.1),'front did not persist')
   if(duration>=90)assert(filled,'gallery not filled')

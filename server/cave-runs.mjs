@@ -56,6 +56,55 @@ export function applyCaveDelta(rows,{offset,runs,heads,ranges}){
   return rows
 }
 
+// Checkpoint coordinates never change. Keep the original column runs
+// plus a dense head per row instead of a second graph of boxed arrays.
+// Adjacent runs may merge after a water change, including across batches.
+export class CheckpointCaves {
+  columns=[]
+  heads=new Float64Array(0)
+  size=0
+  apply({offset,runs,heads,ranges}){
+    if(offset!==this.size)throw Error('Checkpoint cave sequence mismatch')
+    if(runs.length%5)throw Error('Incomplete cave run')
+    let size=offset
+    for(let i=4;i<runs.length;i+=5){
+      const n=runs[i]
+      if(!Number.isSafeInteger(n)||n<1||n>160001)throw Error('Invalid cave run')
+      size+=n
+    }
+    if(size>this.heads.length){
+      const next=new Float64Array(Math.max(64,Math.ceil(size*1.125)))
+      next.set(this.heads);this.heads=next
+    }
+    const depth=this.heads,cols=this.columns
+    for(let i=0;i<runs.length;i+=5){
+      const x=runs[i],y=runs[i+1],z=runs[i+2],end=this.size+runs[i+4]
+      const k=cols.length-4
+      if(k>=0&&cols[k]===x&&cols[k+2]===z&&cols[k+1]+cols[k+3]===y)cols[k+3]+=runs[i+4]
+      else cols.push(x,y,z,runs[i+4])
+      depth.fill(runs[i+3],this.size,end)
+      this.size=end
+    }
+    for(let i=0;i<heads.length;i+=ranges?3:2){
+      const start=heads[i],end=start+(ranges?heads[i+1]:1)
+      if(start<0||end>size||end<=start)throw Error('Invalid cave head range')
+      depth.fill(heads[i+(ranges?2:1)],start,end)
+    }
+    const packed=[]
+    for(let i=0,start=0;i<cols.length;i+=4){
+      const end=start+cols[i+3]
+      for(let j=start;j<end;){
+        let k=j+1
+        while(k<end&&depth[k]===depth[j])k++
+        packed.push(cols[i],cols[i+1]+(j-start),cols[i+2],depth[j],k-j)
+        j=k
+      }
+      start=end
+    }
+    return size>1024?{runs:packed}:unpackCaves(packed)
+  }
+}
+
 // Record dirty indices once per publication, even during substeps. A common
 // head on a million cells should cross a worker boundary in a handful of
 // ranges, without allocating a million JS Set entries per batch.

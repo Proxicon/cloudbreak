@@ -7,7 +7,7 @@ import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked,ds,label,sealRooms} from '../src/modules.ts'
 import {bore,passage} from '../src/excavation.ts'
 import {network,cellId,signature} from '../src/cave-water.ts'
-import {riverX,lakeWidth} from '../src/terrain-data.ts'
+import {riverX,lakeWidth,shore} from '../src/terrain-data.ts'
 import {mountainFlow} from '../src/headwaters.ts'
 import {homeElevations} from '../src/valley.ts'
 import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
@@ -15,6 +15,8 @@ import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
 import {basin,channelDepths} from '../src/flow.ts'
 import {newSea,route,level,breach} from '../src/tides.ts'
 import {PlanetFluids} from '../src/planet-fluids.js'
+import {swashKernel} from './swash.mjs'
+import {inlandKernel} from './inland.mjs'
 import {hourAt} from '../src/sky-clock.js'
 import {radii,homeRegion} from '../src/globe.ts'
 import {amplitude,crest,homeSwell} from '../src/swell.ts'
@@ -31,6 +33,7 @@ export class Land {
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
     for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
     this.local=new PlanetFluids(this.terrain,record.id,radii[record.id])
+    this.local.solver.kernel=swashKernel()
     this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
     this.iceNodes=record.id===2?new Map():undefined
     this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z,undefined,this.iceNodes)
@@ -89,7 +92,7 @@ export class Land {
     this.spills=[]
     if(record.id===0){
       this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
-      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell)
+      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell,inlandKernel())
       if(record.flood)this.flow.restore(record.flood)
     }
   }
@@ -130,8 +133,7 @@ export class Land {
   }
   surfaceStep(){
     this.spills.length=0
-    this.flow.step(this.spills,this.seconds)
-    this.spills.length=Math.min(this.spills.length,1280)
+    this.flow.step(this.spills,this.seconds,1280)
   }
   noteHead(i){
     this.dirtyBlocks.add(i>>>10);this.unsavedHeads.add(i)
@@ -307,6 +309,8 @@ export class Land {
   water(x,z){
     if(this.local.owns(x,z))return this.local.level(x,z)
     if(this.p.id)return -10000
+    // The ocean boundary in level() overrides both inland samples.
+    if(z>=shore(x)-26)return .6
     return level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),this.streams.sample(x,z)))
   }
   surface(x,z,tick){

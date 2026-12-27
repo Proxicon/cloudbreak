@@ -1,11 +1,13 @@
 import {cell} from '../src/planet-fluids.js'
+import {mirrorStorage} from '../src/flow.ts'
 
 // The coordinator advances the finite shore, snow and cave system together.
 // Publish one completed batch to the game. Use doubles for all face speeds
 // and budgets, without transferring the solver graph or allocating row arrays.
-export function localPacket(local){
+export function localPacket(local,storage){
   if(!local.water.size)return
-  const rows=new Float64Array(local.water.size*15)
+  const size=local.water.size*15
+  const rows=mirrorStorage(size,storage)
   let i=0
   for(const c of local.water.values()){
     rows[i++]=c.x;rows[i++]=c.z;rows[i++]=c.bed;rows[i++]=c.h
@@ -16,15 +18,30 @@ export function localPacket(local){
   const {tick,remainder,input,output,precipitation}=local
   return {tick,remainder,input,output,precipitation,rows}
 }
+// Rows are append-only between restores. The game can add a cell in a
+// different order from the worker when an edit is in flight, so verify both
+// coordinates before using a cached row. Rebuild after any save restore.
+const mirrors=new WeakMap()
 export function receiveLocal(local,packet,editsPending){
   const {rows,tick,remainder,input,output,precipitation}=packet
   Object.assign(local,{tick,remainder,input,output,precipitation})
-  for(let i=0;i<rows.length;i+=15){
-    const x=rows[i],z=rows[i+1],key=cell(x,z)
-    let c=local.water.get(key)
-    if(!c){
-      c={x,z,bed:rows[i+2]}
-      local.water.set(key,c)
+  let mirror=mirrors.get(local)
+  if(!mirror||mirror.map!==local.water||mirror.restored!==local.restored){
+    mirror={map:local.water,restored:local.restored,cells:[]}
+    mirrors.set(local,mirror)
+  }
+  const cells=mirror.cells
+  for(let i=0,n=0;i<rows.length;i+=15,n++){
+    const x=rows[i],z=rows[i+1]
+    let c=cells[n]
+    if(!c||c.x!==x||c.z!==z){
+      const key=cell(x,z)
+      c=local.water.get(key)
+      if(!c){
+        c={x,z,bed:rows[i+2]}
+        local.water.set(key,c)
+      }
+      cells[n]=c
     }
     // A later dig has already lowered the collision surface on the game
     // thread. Its water volume is unchanged until that edit reaches us.
@@ -39,13 +56,31 @@ export function receiveLocal(local,packet,editsPending){
 
 // Pressure lanes only need the bed and depth in the offshore Home columns
 // they own. They never advance the grid or originate an independent tide.
+// Shore cells and column assignments are append-only between restores
+// and repartitions. Re-index when either grows. The bed and depth still
+// come from the current surface on each pressure step.
+const shoreColumns=new WeakMap()
 export function pressureSurfaces(local,owners,n){
-  const slices=Array.from({length:n},()=>[])
-  for(const c of local.water.values()){
-    const lane=owners.get(Math.floor(c.x/4)*160001+Math.floor(c.z/4))
-    if(lane!==undefined)slices[lane].push(c.x,c.z,c.bed,c.h)
+  let c=shoreColumns.get(local)
+  if(!c||c.map!==local.water||c.restored!==local.restored||c.size!==local.water.size||
+     c.owners!==owners||c.count!==owners.size||c.lanes.length!==n){
+    const lanes=Array.from({length:n},()=>[])
+    for(const row of local.water.values()){
+      const lane=owners.get(Math.floor(row.x/4)*160001+Math.floor(row.z/4))
+      if(lane!==undefined)lanes[lane].push(row)
+    }
+    c={map:local.water,restored:local.restored,size:local.water.size,owners,count:owners.size,lanes}
+    shoreColumns.set(local,c)
   }
-  return slices.map(a=>a.length?Float64Array.from(a):undefined)
+  return c.lanes.map(lane=>{
+    if(!lane.length)return
+    const result=new Float64Array(4*lane.length)
+    let i=0
+    for(const row of lane){
+      result[i++]=row.x;result[i++]=row.z;result[i++]=row.bed;result[i++]=row.h
+    }
+    return result
+  })
 }
 export function receivePressure(local,rows){
   for(let i=0;i<rows.length;i+=4){

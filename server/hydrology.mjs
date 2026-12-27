@@ -1,9 +1,10 @@
-import {parentPort,workerData} from 'node:worker_threads'
+import {parentPort,workerData,Worker} from 'node:worker_threads'
+import {once} from 'node:events'
 import {floodRooms} from '../src/modules.ts'
 import {gradeKey} from '../src/cutter.ts'
 import {network,cellId} from '../src/cave-water.ts'
 import {Land} from './land.mjs'
-import {localPacket,receivePressure} from './local-water.mjs'
+import {localPacket,receiveLocal,receivePressure} from './local-water.mjs'
 import {HeadChanges} from './cave-runs.mjs'
 import {pressurePool} from './pressure-pool.mjs'
 
@@ -11,7 +12,49 @@ import {pressurePool} from './pressure-pool.mjs'
 // current water levels and returns only the amounts actually exchanged.
 const pressure=workerData?.pressure
 const cells=[],changed=new HeadChanges(),transfers=[]
-let land,parts=[],pool
+let land,parts=[],pool,shore
+// Large Home worlds have two disjoint grids. Advance the offshore grid
+// while the coordinator routes the river. Join before pressure or pumps.
+// Replay the previous step's committed offshore debits before any new edit.
+function shoreLane(initial){
+  const worker=new Worker(new URL('./hydrology.mjs',import.meta.url),{workerData:{shore:true}})
+  worker.postMessage({initial:{...initial,flood:undefined,streams:undefined}})
+  const debits=[]
+  const local=land.local,apply=local.exchange.bind(local)
+  local.exchange=(x,z,q,head)=>{
+    const actual=apply(x,z,q,head)
+    debits.push(x,z,actual)
+    return actual
+  }
+  let rows
+  return {
+    async step({edits,wakes,seconds,hour,wind}){
+      const reply=once(worker,'message')
+      worker.postMessage({edits,wakes,seconds,hour,wind,parts,debits,rows},rows?[rows.buffer]:[])
+      debits.length=0
+      const [packet]=await reply
+      receiveLocal(local,packet,false)
+      rows=packet.rows
+    },
+    async close(){
+      const done=once(worker,'exit')
+      worker.postMessage(null)
+      await done
+    }
+  }
+}
+function advanceShore({debits,parts,edits,wakes,seconds,hour,wind,rows}){
+  const local=land.local
+  for(let i=0;i<debits.length;i+=3){
+    if(local.exchange(debits[i],debits[i+1],debits[i+2])!==debits[i+2])throw Error('Inconsistent offshore exchange')
+  }
+  land.p.modules=parts
+  if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
+  for(const [x,z,,force] of wakes??[])if(local.owns(x,z))local.disturb(x,z,force/.04)
+  local.step(.1,seconds,hour,wind)
+  const packet=localPacket(local,rows)
+  parentPort.postMessage(packet,[packet.rows.buffer])
+}
 function exchange(x,z,request,head){
   const newCell=pressure&&land.local.owns(x,z)&&!land.local.lookup(x,z)
   const q=land.exchange(x,z,request,head)
@@ -21,7 +64,14 @@ function exchange(x,z,request,head){
 async function advance(job){
   const {hydro,cave,edits,runs,parts:updated,reset,surface}=job
   if(reset){cells.length=0;land.cells.clear();land.graph=undefined}
-  if(updated){land.p.modules=parts=updated;land.graph=undefined}
+  if(updated){
+    land.p.modules=parts=updated
+    land.graph=undefined
+    // Only the room solver calls passage(). Avoid a second coordinate
+    // map for millions of rows on planets with no pumps or doors.
+    if(!parts.length)land.cells.clear()
+    else if(!pressure&&!land.cells.size)for(const c of cells)land.cells.set(cellId(...c),c)
+  }
   if(job.cuts){land.p.ice.cuts=job.cuts;land.iceNodes?.clear()}
   if(job.floes)land.p.ice.floes=job.floes
   if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
@@ -33,20 +83,21 @@ async function advance(job){
   if(runs)for(let n=0;n<runs.length;n+=5){
     for(let j=0;j<runs[n+4];j++){
       const row=[runs[n],runs[n+1]+j,runs[n+2],runs[n+3]]
-      land.cells.set(cellId(...row),row)
+      if(!pressure&&parts.length)land.cells.set(cellId(...row),row)
       if(land.graph)land.graph.append(row)
       else cells.push(row)
     }
   }
+  const offshore=shore?.step(job)
   if(pressure){
     if(job.offshore)receivePressure(land.local,job.offshore)
   }else{
     for(const [x,z,yaw,force] of job.wakes??[]){
-      if(land.local.owns(x,z))land.local.disturb(x,z,force/.04)
+      if(land.local.owns(x,z)){if(!shore)land.local.disturb(x,z,force/.04)}
       else land.flow?.push(x,z,yaw,force)
     }
     for(const args of job.observations??[])land.local.observe(...args)
-    land.local.step(.1,job.seconds,job.hour,job.wind)
+    if(!shore)land.local.step(.1,job.seconds,job.hour,job.wind)
   }
   if(land.flow){
     land.seconds=job.seconds
@@ -55,6 +106,7 @@ async function advance(job){
     if(!pressure)land.surfaceStep()
     else if(surface)land.flow.receive(surface)
   }
+  if(offshore)await offshore
   // Pumps and airlocks may transfer across a lane boundary. Use the
   // coordinator's current heads for a single writer in these worlds.
   if(pool&&parts.length){await pool.close();pool=undefined}
@@ -66,28 +118,58 @@ async function advance(job){
   if(pool)return pool.advance(job,land,cells,changed)
   if(cave){
     land.graph??=network(cells,land.terrain,parts,i=>changed.add(i),land.ramps)
-    land.graph.tick((x,z)=>land.water(x,z),exchange)
+    land.graph.tick((x,z)=>land.water(x,z),exchange,pressure&&job.overlap?sendDebits:undefined)
   }
 }
-parentPort.on('message',async message=>{
-  if(!message){await pool?.close();parentPort.close();return}
+function sendDebits(heads=new Float64Array(0)){
+  const amounts=Float64Array.from(transfers)
+  transfers.length=0
+  parentPort.postMessage({heads,transfers:amounts},[heads.buffer,amounts.buffer])
+}
+// The game can post the next batch while this one awaits pressure.
+// A second message must never advance the shared graph before that join.
+let ordered=Promise.resolve()
+parentPort.on('message',message=>{ordered=ordered.then(()=>handle(message))})
+async function handle(message){
+  if(!message){await Promise.all([pool?.close(),shore?.close()]);parentPort.close();return}
   if(message.initial){
     if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
     land=new Land(message.initial,{mirror:true})
+    if(workerData?.shore)land.flow=land.streams=undefined
+    if(message.parallelShore&&land.flow&&land.local.water.size)shore=shoreLane(message.initial)
+    // The worker owns mutable grids now. Never retain a second startup snapshot.
+    delete land.p.flood;delete land.p.fluids;delete land.p.streams
     return
   }
-  for(const job of message.jobs)await advance(job)
+  if(workerData?.shore)return advanceShore(message)
+  const wakeRevision=land.flow?.wakeRevision
+  for(let i=0;i<message.jobs.length;i++){
+    const job=message.jobs[i],next=message.jobs[i+1]
+    // Pass two moves water only between caves. Give the coordinator
+    // the final surface debits after pass one. A plain surface step in
+    // this same batch can run alongside pass two, then collects the heads
+    // before any topology change, publication or checkpoint.
+    if(pool&&job.cave&&next&&!next.cave&&!next.parts&&!next.runs&&!next.edits&&!next.ramps)job.overlap=true
+    await advance(job)
+    // Each pressure request contains one job. The next request is queued
+    // behind this handler, so it cannot read the graph mid-pass.
+    if(pressure&&job.overlap)return
+  }
   const heads=changed.pack(cells)
-  const buffers=[heads.buffer]
-  if(pressure){
-    const amounts=Float64Array.from(transfers)
-    transfers.length=0
-    parentPort.postMessage({heads,transfers:amounts},[heads.buffer,amounts.buffer])
-  }else{
-    const local=localPacket(land.local),editsThrough=message.jobs.at(-1).editsThrough
+  if(pressure)sendDebits(heads)
+  else{
+    const buffers=[heads.buffer]
+    const local=localPacket(land.local,message.shore),editsThrough=message.jobs.at(-1).editsThrough
     if(local)buffers.push(local.rows.buffer)
-    const flood=land.flow?.packet()
-    if(flood)buffers.push(flood.cells.buffer)
+    const flood=land.flow?.mirrorPacket(message.surface)
+    if(flood){
+      buffers.push(flood.cells.buffer)
+      // An older reply can be overtaken by a dig on the main thread.
+      // Resend the ordered boundary on the batch that catches that dig,
+      // even when the dig was offshore and left the basin unchanged.
+      if(land.flow.wakeRevision!==wakeRevision||message.jobs.some(job=>job.edits))
+        flood.sources=land.flow.sourceKeys()
+    }
     parentPort.postMessage({heads,local,editsThrough,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
-})
+}

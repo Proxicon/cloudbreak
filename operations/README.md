@@ -62,7 +62,11 @@ For large Home saves the coordinator divides independent cave columns among up t
 
 Large Home, Frostfall and ocean excavations keep finite surface water and cave pressure on the worker. The game publishes the completed surface and cave heads together. Only Home splits disjoint passages across additional pressure lanes. A large dry excavation without a source or rooms needs no pressure graph.
 
-Check the water section in control/status.json. Each solver reports pressure lanes, pending samples, completed samples, coalesced samples, last progress in Unix milliseconds and the last batch duration in milliseconds. At 10 Hz a batch of four needs to finish in under 400 ms on average. Allow startup and large topology changes to settle. If the 12 waiting samples fill, the game retains one latest sample that includes all outstanding edits and appended cells. Intermediate pressure samples can be skipped during sustained overload. The world clock continues at 20 Hz. The queue can hold at most 17 samples including four in flight. Use these counters instead of subtracting water steps from the world clock across restarts.
+The server build compiles the shore and inland solvers in server/swash.ts and server/inland.ts using the pinned AssemblyScript development dependency. Vite embeds the modules in the server entries. The release needs no compiler or separate WebAssembly files. Source imports and runtimes without WebAssembly keep the JavaScript solvers. Run `node --test tests/family-inland.test.mjs tests/family-swash.test.mjs tests/family-motion.test.mjs` after building to compare journal order, debits, pressure, warm restarts and memory growth.
+
+On large Home saves the offshore grid can advance in parallel with inland water. Both grids join before pressure draws from either. In a batch with a plain surface step after a pressure step, the coordinator can start that surface step as soon as the first pressure pass accounts for all debits. The second pass moves water only between caves. Its final heads must arrive before a topology change or a batch publication.
+
+Check the water section in control/status.json. Compare changes in completed steps and pending samples over a full minute after startup. Healthy workers complete about 600 water and 300 pressure steps per minute. Two ordered batches of up to four samples can be in flight. Their durations include time waiting for the other batch, so check sustained throughput and the age of outstanding work. Only repeated samples at the same simulation instant can coalesce. Distinct 100 ms steps queue in order even during overload. A rising queue can delay a save or deployment. Check host CPU contention, allow the queue to drain and verify the checkpoint before switching releases. Never discard pending steps or truncate the family save.
 
 The server parks the simulation and continues its heartbeat while draining. Its final synchronous SQLite checkpoint can delay the next report. A report five seconds old cannot authorize a switch. Only while draining, the controller will wait up to ten more seconds for a fresh report. It still verifies the writer, world, idle interval, frozen state and exact saved tick. An unchanged completed count for 30 seconds, a persistent heartbeat gap, a new player or a different writer aborts the switch. The 60-second drain deadline and five-minute retry delay still apply. Investigate repeated retries before scheduling another window. Keep the old bundle and its data until verification completes. Install the reviewed controller separately from the game package.
 
@@ -82,15 +86,16 @@ After building, run `node tests/family-coast.mjs` in an isolated checkout. It ow
 
 ### Full crew and long channels
 
-After a clean build, run `node tests/family-load.mjs` from the checkout. It creates a disposable server on loopback port 4293, signs in 16 synthetic pilots and launches two independent Edge pages on Windows or Chromium pages on Linux. The remaining pilots use the same authenticated WebSocket, movement, tool, fleet and fluid protocols. One deliberately delays receipts and another disconnects and rejoins. No family data or public endpoint is needed.
+After a clean build, run `node tests/family-load.mjs` from the checkout. The server child uses the Node runtime’s default heap limit, as it does under systemd. Record the available memory and competing CPU load with the results. It creates a disposable server on loopback port 4293, signs in 16 synthetic pilots and launches two independent Edge pages on Windows or Chromium pages on Linux. The remaining pilots use the same authenticated WebSocket, movement, tool, fleet and fluid protocols. One deliberately delays receipts and another disconnects and rejoins. No family data or public endpoint is needed.
 
 | Setting | Meaning |
 | --- | --- |
 | `WWQA`, `LOAD_LABEL` | Existing absolute evidence directory and a unique filename stem for JSON and captures |
 | `LOAD_WORLD` | `home`, `inferno` or `mixed` |
 | `LOAD_SIZE` | Set to 223 for 1,939,496 additional Home cave rows. Set to 22 for a smaller worker run. |
+| `LOAD_LARGE_WORLD` | Use 1 with `LOAD_WORLD=mixed`, `LOAD_SIZE=0`, `LOAD_COUNT=16`, `LOAD_WARM=42` and at least 225 measured seconds. Adds a generated 590,525-cell Home flood, two cave networks and finite shores on Home and Frostfall. Both workers must drain before measurement and sustain the per-minute water and pressure targets. |
 | `LOAD_COUNT`, `LOAD_BROWSERS` | Total pilots from 3 through 16 and the number of rendered pilots within that total |
-| `LOAD_WARM`, `LOAD_SECONDS` | Warm-up and measured seconds. Use at least 608 measured seconds per planet and 1808 for the split soak. |
+| `LOAD_WARM`, `LOAD_SECONDS` | Warm-up and measured seconds. With `WWQA` set, inspect `<label>.warmup.json` for each planet’s startup queue and the server’s memory use, including on failed starts. Use at least 608 measured seconds per planet and 1808 for the split soak. |
 | `LOAD_RTT` | Comma-separated round-trip delays in milliseconds, assigned cyclically. Rotate the first two values between runs. |
 | `LOAD_PIT` | Use 1 for a blind pit beyond the Inferno gauge. The default 12 rows allow outflow during the extended run. |
 | `LOAD_BRANCHES` | Set to 1 to allow other cutters to dig under the 200 m observation shaft. Check the number of deeper cells before comparing front times. |

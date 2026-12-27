@@ -39,6 +39,25 @@ export function offshoreDrift(id){
  return id===2?{u:.26,v:.15}:{u:.15,v:-.18}
 }
 
+// Commit the live face and both checkpoint directions in one traversal.
+function writeFaces(edges,speeds){
+ for(let i=0;i<edges.length;i++){
+  const e=edges[i],speed=speeds[i]
+  e.speed=speed
+  if(e.east){e.a.e=speed;e.b.west=speed}
+  else if(e.pole){
+   if(e.a.z>0){e.a.s=speed;e.b.s=-speed}
+   else{e.b.north=speed;e.a.north=-speed}
+  }else{e.a.s=speed;e.b.north=speed}
+ }
+}
+
+// Mirrored northern faces store the signed speed on the owner's north
+// side. Re-read the saved directions even when the link itself survives.
+function faceSpeed(owner,a,east,pole){
+ return (a.sea||pole&&owner.z<0?(east?owner.west:owner.north):(east?a.e:a.s))??0
+}
+
 // One finite store per exposed 4 m square. Only a neighbour outside the
 // edited catchment with a naturally submerged bed can supply the ocean.
 export class PlanetFluids {
@@ -52,7 +71,7 @@ export class PlanetFluids {
   this.obstructed=(x,z,y,top)=>false;this.wall=(a,b)=>false;this.wallKey=()=>undefined
   this.occupied=(x,z,y,top)=>this.obstructed(x,z,y,top)
   this.shore=(x,z,t)=>0
-  this.solver=new Swash()
+  this.solver=new Swash(writeFaces)
   this.edges=[];this.all=[];this.dirty=false;this.climate=new Map();this.interval=-1
  }
  owns(x,z){return this.id===6||this.id===2||this.id===0&&!home(x,z)}
@@ -89,7 +108,10 @@ export class PlanetFluids {
   const ice=this.id===2?this.lid(x,z):-Infinity
   const lid=ice>floor&&natural<.6,bed=lid?ice:floor
   const h=lid?0:Math.max(0,.6-(legacy?bed:natural))
-  const c={x,z,bed,h,lid,sea:false,pack:0,wet:h?1:0,foam:0,e:0,s:0,north:0,west:0,u:0,v:0}
+  // Use the same field order for new, restored and open-sea cells so
+  // the solver can gather mixed shores with one object layout. Swash
+  // assigns index on each gather. It is never part of a checkpoint.
+  const c={x,z,bed,h,pack:0,wet:h?1:0,foam:0,e:0,s:0,lid,sea:false,north:0,west:0,u:0,v:0,index:-1}
   this.water.set(cell(x,z),c);this.dirty=true
   return c
  }
@@ -198,9 +220,40 @@ export class PlanetFluids {
   for(const b of targets){b.h+=delta/targets.length;b.foam=Math.min(1,b.foam+delta)}
  }
  connect(){
-  this.edges=[];this.all=[...this.water.values()];this.boundary=[]
+  const prior=this.all,edges=this.edges,boundary=this.boundary,starts=this.starts
+  const count=this.water.size
+  this.all=[...this.water.values()]
+  // Growth appends cells. An interior square already has four tracked
+  // neighbours, so neither its links nor their order can change. Check
+  // the full prefix before reuse in case a restore replaced the store.
+  let retained=starts?starts.length-1:0
+  if(retained>count)retained=0
+  for(let i=0;i<retained;i++)if(prior[i]!==this.all[i]){retained=0;break}
+  this.starts=new Int32Array(count+1)
+  this.edges=[];this.boundary=[]
   const sea=new Map()
-  for(const c of this.water.values())for(const [dx,dz] of neighbours){
+  let outer=0
+  for(let i=0;i<count;i++){
+   const c=this.all[i]
+   this.starts[i]=this.edges.length
+   if(i<retained){
+    if(boundary[outer]!==c){
+     for(let j=starts[i];j<starts[i+1];j++){
+      const e=edges[j]
+      e.speed=faceSpeed(c,e.a,e.east,e.pole)
+      this.edges.push(e)
+     }
+     continue
+    }
+    outer++
+   }
+   this.connectBoundary(c,sea)
+  }
+  this.starts[count]=this.edges.length
+  this.dirty=false
+ }
+ connectBoundary(c,sea){
+  for(const [dx,dz] of neighbours){
    const pole=Math.abs(c.z+dz)>this.pole
    const [x,z]=this.wrap(c.x+dx,c.z+dz)
    const k=cell(x,z)
@@ -213,16 +266,14 @@ export class PlanetFluids {
     if(!b){
      const bed=this.land.height(x,z)
      if(bed>=.6||this.land.raw(x,z)>=.6||this.id===2&&this.lid(x,z)>.6)continue
-     b={x,z,bed,sea:true,h:.6-bed,foam:0,wet:1}
+     b={x,z,bed,h:.6-bed,pack:0,wet:1,foam:0,e:0,s:0,lid:false,sea:true,north:0,west:0,u:0,v:0,index:-1}
      sea.set(k,b);this.all.push(b)
     }
    }else if(pole?x<c.x:dx+dz<0)continue
    const east=dx!==0,sign=dx+dz>0
    const a=sign?c:b
-   const speed=a.sea?(east?c.west:c.north):(east?a.e:a.s)
-   this.edges.push({a,b:sign?b:c,east,pole,speed:speed??0})
+   this.edges.push({a,b:sign?b:c,east,pole,speed:faceSpeed(c,a,east,pole),axis:undefined})
   }
-  this.dirty=false
  }
  step(dt,time,hour,wind=1){
   if(!this.water.size&&!this.rock.layers.length)return
@@ -235,22 +286,20 @@ export class PlanetFluids {
    if(this.id===2&&this.tick%10===0)this.weather(now,hour,wind)
    if(this.id===2&&this.tick%10!==0&&!this.flowing&&!this.dirty)continue
    if(this.dirty)this.connect()
+   // Leave dry snowfields without solver buffers. Once allocated, sample
+   // the tide and choose substeps in the solver's single gather pass.
+   const level=c=>Math.max(0,.6+this.shore(c.x,c.z,now)-c.bed)
+   const ready=this.all.length<=this.solver.capacity&&this.edges.length<=this.solver.capacity*2
    let max=0
-   for(const c of this.all){
-    if(c.sea)c.h=Math.max(0,.6+this.shore(c.x,c.z,now)-c.bed)
+   if(ready)max=this.solver.gather(this.all,level)
+   else for(const c of this.all){
+    if(c.sea)c.h=level(c)
     max=Math.max(max,c.h)
    }
    this.flowing=max>0
    if(!this.flowing){this.revision++;continue}
    const n=Math.max(1,Math.ceil(.1*(Math.sqrt(9.81*max)+6)/1.5))
-   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this,this.wallKey())
-   for(const e of this.edges){
-    if(e.east){e.a.e=e.speed;e.b.west=e.speed}
-    else if(e.pole){
-     if(e.a.z>0){e.a.s=e.speed;e.b.s=-e.speed}
-     else{e.b.north=e.speed;e.a.north=-e.speed}
-    }else{e.a.s=e.speed;e.b.north=e.speed}
-   }
+   this.solver.step(this.all,this.edges,.1/n,4,.92,this.wall,n,this,this.wallKey(),ready)
    if(this.tick%5===0)this.spread()
    this.revision++
   }
@@ -259,11 +308,15 @@ export class PlanetFluids {
   const next=[]
   for(const c of this.boundary){
    if(c.h<.001)continue
+   // A new patch needs a bed at or above sea level and below this
+   // head. Skip submerged banks without caching terrain across edits.
+   const head=c.bed+c.h-.0001
+   if(head<=.6)continue
    for(const [dx,dz] of neighbours){
     const x=c.x+dx,z=c.z+dz
     if(this.lookup(x,z)||!this.owns(x,z))continue
     const bed=this.land.height(x,z)
-    if(bed>=.6&&bed<c.bed+c.h-.0001)next.push([x,z])
+    if(bed>=.6&&bed<head)next.push([x,z])
    }
   }
   for(const [x,z] of next)this.ensure(x,z)
@@ -286,7 +339,7 @@ export class PlanetFluids {
   if(this.id===2&&v.water.some(r=>!!r[9]!==!!this.lookup(r[0],r[1])?.lid))this.lidsChanged++
   this.water.clear();this.restored++
   for(const [x,z,bed,h,pack,wet,foam,e,s,lid,sea,north,west,u,vz] of v.water)
-   this.water.set(cell(x,z),{x,z,bed,h,pack,wet,foam,e,s,lid:!!lid,sea:!!sea,north,west,u,v:vz})
+   this.water.set(cell(x,z),{x,z,bed,h,pack,wet,foam,e,s,lid:!!lid,sea:!!sea,north,west,u,v:vz,index:-1})
   this.flowing=true;this.dirty=true;this.revision++
  }
 }

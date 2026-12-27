@@ -16,42 +16,72 @@ function nearbySpills(edges,x,z){
 // Remember the depth actually delivered to this browser. Slow changes
 // accumulate, and crossing a wet/dry boundary always reaches the renderer.
 export function surfaceLink(){
-  let patch,depths=new Map(),waiting=new Map(),pending=[],offset=0,hadSpills=false,front=-Infinity
-  const same=(d,old)=>old!==undefined&&Math.abs(d-old)<.001&&(d>.003)===(old>.003)&&(d===0)===(old===0)
+  let patch,hadSpills=false,front=-Infinity
+  const same=(d,old)=>Math.abs(d-old)<.001&&(d>.003)===(old>.003)&&(d===0)===(old===0)
+  // Store 32 adjacent cells together. Two presence masks distinguish
+  // this scan from the last one, even when only part of a row leaves
+  // the view. Zero is a delivered depth and a valid first wait tick.
+  const rows=new Map()
+  function row(k){
+    const id=k>>>5
+    let r=rows.get(id)
+    if(!r){
+      r={before:0,now:0,depth:new Float64Array(32),since:new Float64Array(32)}
+      rows.set(id,r)
+    }
+    return r
+  }
+  // Link [key, sampled depth, next] records in journal order within
+  // each band, then join the bands by rank without copying their cells.
+  let pending=new Float64Array(0),offset=-1
   return (f,land,pilot,reset,fast=false)=>{
     if(!land.flow)return
     const {x,z}=pilot,edits=land.p.changes.length
     const moved=!patch||Math.abs(x-patch.x)>640||Math.abs(z-patch.z)>640
-    if(moved||edits!==patch.edits||f.tick-patch.tick>=(fast&&offset>=pending.length?4:40)){
+    if(moved||edits!==patch.edits||f.tick-patch.tick>=(fast&&offset<0?4:40)){
       const {cells,ticks}=land.flow.nearby(x,z)
-      const next=new Map(),rings=new Map(),queued=new Map()
-      const changes=land.p.changes.slice(patch?.edits??edits)
+      for(const r of rows.values()){r.before=r.now;r.now=0}
+      const rings=new Map(),changes=land.p.changes
+      const start=patch?.edits??edits
+      // On first sight every cell queues. Reserve some room for a growing
+      // bank, and release a large buffer when the viewer moves to dry land.
+      const capacity=3*Math.ceil(cells.length/2*1.125)
+      if(!patch)pending=new Float64Array(capacity)
+      else if(pending.length>Math.max(1536,cells.length*3))pending=new Float64Array(0)
+      let n=0,nearby=0
       for(let i=0;i<cells.length;i+=2){
-        const k=cells[i],d=cells[i+1],old=depths.get(k)
-        const u=east(k),v=south(k)
+        const k=cells[i],d=cells[i+1],r=row(k),j=k&31,bit=1<<j
+        const u=east(k),v=south(k),prior=r.before&bit
+        r.now|=bit
         // A changed bed needs a fresh height even at identical depth.
-        if(old!==undefined&&!changes.some(e=>Math.abs(u-e.x)<=e.radius+8&&Math.abs(v-e.z)<=e.radius+8)){
-          next.set(k,old)
-          if(same(d,old))continue
+        if(!prior)r.depth[j]=NaN
+        else for(let a=start;a<edits;a++){
+          const e=changes[a]
+          if(Math.abs(u-e.x)<=e.radius+8&&Math.abs(v-e.z)<=e.radius+8){r.depth[j]=NaN;break}
         }
+        if(same(d,r.depth[j])){r.since[j]=NaN;continue}
         // Age unsent cells through the distance bands. A constantly changing
         // river underfoot cannot prevent the outer banks from ever arriving.
-        const since=moved?f.tick:waiting.get(k)??f.tick
-        queued.set(k,since)
+        if(moved||!prior||Number.isNaN(r.since[j]))r.since[j]=f.tick
+        const since=r.since[j]
         const ring=Math.floor(Math.max(Math.abs(u-x),Math.abs(v-z))/64)-Math.floor((f.tick-since)/10)
-        let bucket=rings.get(ring)
-        if(!bucket)rings.set(ring,bucket=[])
-        bucket.push(k,d)
+        if(ring<7)nearby+=2
+        if(n===pending.length){
+          const larger=new Float64Array(Math.min(capacity,Math.max(1536,n*2)))
+          larger.set(pending);pending=larger
+        }
+        const bucket=rings.get(ring)
+        if(bucket){pending[bucket.last+2]=n;bucket.last=n}
+        else rings.set(ring,{first:n,last:n})
+        pending[n]=k;pending[n+1]=d;n+=3
       }
-      depths=next
-      waiting=queued
-      pending=[]
-      let nearby=0
-      for(const i of [...rings.keys()].sort((a,b)=>a-b)){
-        for(const value of rings.get(i))pending.push(value)
-        if(i<7)nearby=pending.length
+      for(const [id,r] of rows)if(!r.now)rows.delete(id)
+      offset=-1
+      for(const rank of [...rings.keys()].sort((a,b)=>b-a)){
+        const bucket=rings.get(rank)
+        pending[bucket.last+2]=offset
+        offset=bucket.first
       }
-      offset=0
       const spills=nearbySpills(land.spills,x,z)
       if(!patch||spills.length||hadSpills)f.spills=spills
       hadSpills=!!spills.length
@@ -60,8 +90,10 @@ export function surfaceLink(){
     const cells=[]
     function put(k,d){
       cells.push(k,d)
-      depths.set(k,d)
-      waiting.delete(k)
+      const r=row(k),j=k&31
+      r.now|=1<<j
+      r.depth[j]=d
+      r.since[j]=NaN
     }
     // A far bank may still be streaming two seconds later. Sample the
     // 44 m square at the pilot on the water clock, reserving space for
@@ -71,17 +103,19 @@ export function surfaceLink(){
       front=f.tick
       for(let a=-5;a<=5;a++)for(let b=-5;b<=5;b++){
         const k=cell(x+a*4,z+b*4),d=land.flow.depthAt(k)
-        if(d!==undefined&&!same(d,depths.get(k)))put(k,d)
+        if(d===undefined)continue
+        const r=row(k),j=k&31
+        if(!(r.now&1<<j)||!same(d,r.depth[j]))put(k,d)
       }
     }
     // Start with the closest water on descent. Re-read pending depths
     // on send so a late packet cannot undo a newer foreground sample.
     const limit=reset?Math.min(patch.nearby,fast?960:8192):f.spills?.length?cells.length+128:480
-    while(offset<pending.length&&cells.length<limit){
-      const k=pending[offset++],d=pending[offset++]
-      if(waiting.has(k))put(k,live?land.flow.depthAt(k)??d:d)
+    while(offset>=0&&cells.length<limit){
+      const k=pending[offset],d=pending[offset+1]
+      offset=pending[offset+2]
+      if(!Number.isNaN(row(k).since[k&31]))put(k,live?land.flow.depthAt(k)??d:d)
     }
-    if(offset===pending.length){pending=[];offset=0}
     if(!cells.length&&!f.spills)return
     f.flood={version:1,ticks:live?land.flow.ticks:patch.ticks,cells,sources:[]}
   }
