@@ -1336,6 +1336,14 @@
    ],
    "loop": false,
    "score": false
+  },
+  "tyrerock": {
+   "files": [
+    "tyrerock-0.ogg",
+    "tyrerock-1.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

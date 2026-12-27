@@ -7,7 +7,7 @@ const note={ATV:1.14,Kudu:.86,Springbok:1.09,Pangolin:1}
 const unit=(x:number)=>Math.min(1,Math.max(0,x))
 
 export function warmGround(kind:RoadKind){
-  sound.warm([engines[kind], 'axlehit','brushhit','tyregrit','tyreskid','roadwet','snowroll',
+  sound.warm([engines[kind], 'axlehit','brushhit','tyrerock','tyregrit','tyreskid','roadwet','snowroll',
     'drivelift','climbgrip',...(kind==='Pangolin'?['pwrstart','pwrstop']:['wheelstart','wheelstop'])])
 }
 export function groundRiftSound(point:Point,entering=true){
@@ -18,8 +18,14 @@ export function ignition(kind:RoadKind,on:boolean,point?:Point){
   sound.play(key,'vehicles',.74,note[kind],point,96)
   if(on)warmGround(kind)
 }
-export function contactSound(pose:DrivePose,before:Pick<DrivePose,'land'|'bump'>,kind:RoadKind,point?:Point){
+export function contactSound(pose:DrivePose,before:Pick<DrivePose,'land'|'bump'|'rock'>,kind:RoadKind,point?:Point){
   if(pose.land>before.land)sound.play('axlehit','vehicles',.82,note[kind],point,88)
+  // Consecutive poses may span several physics steps. Play just the latest
+  // strike and let the two short gravel tails alternate over the rolling bed.
+  if((pose.rock??0)>(before.rock??0)){
+    const pace=unit(Math.abs(pose.speed)/profiles[kind].speed)
+    sound.play('tyrerock','vehicles',.72+.32*pace,note[kind]*(.96+.14*pace),point,74,.12)
+  }
   // Both vehicles carry a collision counter. Coalesce a single pair at the mixer.
   if(pose.bump>before.bump)sound.play('brushhit','vehicles',.84,note[kind],point,92,.12)
 }

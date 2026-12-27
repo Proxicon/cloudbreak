@@ -7,11 +7,15 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {run,firstWorld} from '../dist-server/index.mjs'
 import {token,pinHash,store} from '../server/storage.mjs'
+import {freshGeology} from '../src/geology.js'
 
 const out=process.env.WWQA,game=process.env.GAME
 assert(out&&game,'Point WWQA at an evidence folder and GAME at the staged index URL')
 mkdirSync(out,{recursive:true})
 const family=process.argv.includes('family')
+const rocks=process.argv.includes('--rocks')
+// Ember -2001 has two rocks under the +X tyre line near Z = 7 and 9.
+const lane={x:167.65,z:-1}
 const errors=[],stats=[],graphics=[],packets=[]
 const browser=await chromium.launch({channel:'msedge'})
 let server,dir
@@ -50,7 +54,7 @@ try{
   const key=page.keyboard,ev=(fn,arg)=>page.evaluate(fn,arg),wait=ms=>page.waitForTimeout(ms)
   async function capture(label,ms,expected){
     packets.length=0
-    await ev(()=>{window.audioTap=[];window.intervals=[];window.listen=true})
+    await ev(()=>{window.audioTap=[];window.intervals=[];window.listenFrom=performance.now();window.listen=true})
     await page.waitForFunction(duration=>window.audioTap.length>=window.outputRate*duration/1000,ms,
       {polling:45,timeout:20000})
     const data=await ev(()=>{
@@ -67,6 +71,8 @@ try{
       const view=new Uint8Array(pcm.buffer)
       for(let j=0;j<view.length;j+=8192)raw+=String.fromCharCode(...view.subarray(j,j+8192))
       return {raw:btoa(raw),intervals:window.intervals,r,rms:Math.sqrt(energy/s.length),peak,events:a.events.map(x=>x.key),
+        strikes:a.events.filter(x=>x.key==='tyrerock'&&x.time>=window.listenFrom)
+          .map(x=>({file:x.file,bus:x.bus,ms:x.time-window.listenFrom})),
         failed:a.failed,loops:a.loops.map(k=>k.split('-').at(-1)),theme:a.theme}
     })
     const {raw,r,intervals,...state}=data
@@ -87,7 +93,14 @@ try{
     writeFileSync(join(out,label+'.wav'),Buffer.concat([wav,samples]))
     stats.push({label,...state})
     console.log(label,state.rms.toFixed(4),state.loops.join(' '))
-    assert.equal(state.theme,undefined)
+    if(label.endsWith('-music'))assert.ok(state.theme)
+    else assert.equal(state.theme,undefined)
+    if(rocks){
+      assert.ok(!state.loops.includes('tyrerock'))
+      assert.ok(state.strikes.every(x=>x.bus==='vehicles'))
+      if(label.startsWith('rocks-'))assert.ok(state.strikes.length,'no tyre impact during '+label)
+      if(expected==='empty'||expected==='silent')assert.equal(state.strikes.length,0)
+    }
     assert.deepEqual(state.failed,[])
     assert.ok(samples.length>r*ms/1000)
     assert.ok(state.peak<1)
@@ -100,10 +113,56 @@ try{
     }
   }
   if(!family){
-    await page.goto(game+'?qa&renderer=native')
+    await page.goto(game+'?qa&renderer='+(process.env.RENDERER||'native'))
     await page.waitForFunction(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled,null,{timeout:60000})
     await page.click('#play')
     await page.waitForFunction(()=>cloudbreakQA.audioReport().state==='running'&&cloudbreakQA.audioReport().loops.length>0)
+  }
+  if(!family&&rocks){
+    await ev(()=>{
+      const q=cloudbreakQA,random=Math.random
+      q.trip.board()
+      Math.random=()=>{Math.random=random;return .00001995}
+      try{q.trip.travel(1)}finally{Math.random=random}
+      q.trip.state.ride=''
+      q.jumpTo(100,q.sample(100,-225),-225)
+    })
+    await wait(1250)
+    assert.equal(await ev(()=>cloudbreakQA.trip.state.visit.seed),-2001)
+    assert(await ev(()=>cloudbreakQA.roads.call('Kudu')))
+    await page.waitForFunction(()=>cloudbreakQA.roads.fleet().some(v=>v.kind==='Kudu'&&v.body))
+    assert(await ev(()=>cloudbreakQA.roads.mount('Kudu')))
+    for(const label of ['rocks-chase','rocks-cab-music']){
+      if(label.endsWith('-music')){
+        await key.press('k')
+        await ev(()=>cloudbreakQA.sound.set('music',.45))
+        await page.waitForFunction(()=>!!cloudbreakQA.audioReport().theme)
+      }
+      await ev(({x,z})=>cloudbreakQA.roads.move(x,cloudbreakQA.sample(x,z),z,0,4),lane)
+      await key.down('w')
+      try{await capture(label,2850,'kududrive')}finally{await key.up('w')}
+      assert.ok((await ev(()=>cloudbreakQA.roads.active().rock))>0)
+    }
+    await ev(()=>cloudbreakQA.sound.set('music',0))
+    await key.press('m');await wait(400)
+    await capture('muted',530,'silent')
+    await key.press('m');await wait(320)
+    await capture('resumed',640,'kududrive')
+    await ev(()=>{
+      const q=cloudbreakQA
+      q.jumpTo(100,q.sample(100,-225),-225)
+      q.trip.board()
+      q.trip.travel(0)
+    })
+    await wait(800)
+    await capture('travel',1100,'empty')
+    await key.press('Escape');await wait(310)
+    assert.equal(await ev(()=>cloudbreakQA.audioReport().active),false)
+    await page.reload()
+    await page.waitForFunction(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled)
+    await page.click('#play');await wait(800)
+    await capture('reload',1100,'empty')
+  }else if(!family){
     const cues={Kudu:'kududrive',Springbok:'bokdrive',Pangolin:'pangodrive',ATV:'quadload'}
     for(const [i,kind] of Object.keys(cues).entries()){
       const x=210+i*48,z=95
@@ -148,7 +207,10 @@ try{
   }else{
     dir=mkdtempSync(join(tmpdir(),'ford-sound-'))
     const password=token(),port=+(process.env.FAMILY_PORT||4893),origin='http://127.0.0.1:'+port
-    const db=store(dir,{admin:await pinHash(password),world:firstWorld()});db.close()
+    const world=firstWorld(),planet=rocks?1:0
+    if(rocks)world.planets[1]={id:1,seed:-2001,geology:freshGeology(),changes:[],buildings:[],
+      ice:structuredClone(world.planets[0].ice),revision:0}
+    const db=store(dir,{admin:await pinHash(password),world});db.close()
     server=await run(dir,port,origin,{dist:'dist'})
     const g=server.game,quality=process.env.FAMILY_QUALITY||'balanced'
     await page.goto(origin+'/?qa&renderer='+(process.env.FAMILY_RENDERER||'native')+'&quality='+quality)
@@ -167,22 +229,33 @@ try{
     graphics.push(settings)
     const p=Object.values(g.s.players)[0],other=g.create('Ridge','#99aa88',1)
     g.connect(other.id)
-    const locate=(pilot,x,z)=>Object.assign(pilot,{x,y:g.world(0).floor(x,z),z,vy:0,planet:0})
-    locate(p,210,95);locate(other,216,95)
+    const locate=(pilot,x,z)=>Object.assign(pilot,{x,y:g.world(planet).floor(x,z),z,vy:0,planet})
+    if(rocks){
+      p.visits.push(1);other.visits.push(1)
+      locate(p,92,-225);locate(other,100,-225)
+    }else{locate(p,210,95);locate(other,216,95)}
     let seq=0
-    const act=(op,args={})=>g.action(other.id,{op,seq:++seq,epoch:g.s.fleet[other.seat]?.epoch,seat:other.seat,planet:0,...args})
+    const act=(op,args={})=>g.action(other.id,{op,seq:++seq,epoch:g.s.fleet[other.seat]?.epoch,seat:other.seat,planet,...args})
     await wait(1600)
     act('groundCall',{kind:'Kudu'})
     await wait(2100)
     const v=Object.values(g.s.fleet).find(v=>v.kind==='Kudu')
     assert(v,'remote arrival')
+    function lineUp(){
+      const {x,z}=lane
+      Object.assign(v,{x,y:g.world(planet).floor(x,z),z,yaw:Math.PI})
+      delete v.road
+      g.carry(v)
+    }
+    if(rocks){lineUp();locate(p,lane.x-7,7);await wait(450)}
     await capture('remote-empty',1280,'empty')
     await page.screenshot({path:join(out,'arrival.jpg')})
     locate(other,v.x+3,v.z)
     act('board',{target:v.id});act('resume')
     const input=setInterval(()=>act('input',{move:1,strafe:0,lift:0,yaw:0,pitch:0}),130)
-    try{await capture('remote-drive',2150,'kududrive')}finally{clearInterval(input)}
+    try{await capture(rocks?'rocks-remote':'remote-drive',rocks?2350:2150,'kududrive')}finally{clearInterval(input)}
     act('hold')
+    if(rocks){assert.ok(v.road.rock>0);lineUp()}
     locate(p,v.x+300,v.z)
     await wait(950)
     await capture('remote-far',940,'empty')
@@ -197,7 +270,7 @@ try{
     await page.waitForFunction(()=>document.querySelector('canvas').dataset.view==='cabin')
     act('resume')
     const ride=setInterval(()=>act('input',{move:1,strafe:0,lift:0,yaw:0,pitch:0}),130)
-    try{await capture('family-cabin',2320,'kududrive')}finally{clearInterval(ride)}
+    try{await capture(rocks?'rocks-family-cabin':'family-cabin',2320,'kududrive')}finally{clearInterval(ride)}
     await page.screenshot({path:join(out,'cabin.jpg')})
     act('hold');await wait(450)
     await key.press('e');await wait(620)

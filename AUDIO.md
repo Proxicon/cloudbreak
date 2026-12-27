@@ -28,7 +28,7 @@ Listen to the stereo WAV captures beside each JSON report. The recording comes f
 
 ## Ground fleet
 
-The solo and family clients share 19 local Stable Audio 3 Small SFX cues. The Vehicles channel follows the simulated pose. Each moving source has its own loop slots. A passenger hears the same motor as the driver. Distant sounds fade with distance, and an unoccupied vehicle has no engine loop.
+The solo and family clients share 20 local Stable Audio 3 Small SFX cues. The Vehicles channel follows the simulated pose. Each moving source has its own loop slots. A passenger hears the same motor as the driver. Distant sounds fade with distance, and an unoccupied vehicle has no engine loop.
 
 | Action | Cues and listening check |
 | --- | --- |
@@ -36,10 +36,13 @@ The solo and family clients share 19 local Stable Audio 3 Small SFX cues. The Ve
 | Start and stop | `wheelstart` and `wheelstop` serve the ATV, Kudu and Springbok. The Pangolin uses `pwrstart` and `pwrstop`. |
 | Driving | Compare `quadload`, `kududrive`, `bokdrive` and `pangodrive` at idle, full throttle and on an incline. The ATV retains its original idle. |
 | Road contact | `tyregrit`, `snowroll` and `roadwet` follow the contact surface. `tyreskid` follows measured slip. `climbgrip` follows suspension articulation and grade. |
+| Loose rocks | `tyrerock` alternates two short tyre thumps with a gravel crunch. Speed changes their level and pitch. Listen for separate axle contacts, then stop on a rock. Holding the suspension compressed should stay quiet. |
 | Jumps and bumps | `drivelift` replaces rolling in the air, `axlehit` marks a hard landing and `brushhit` marks a collision. A pair should produce one impact. |
 | Fortress | `trackload` follows ground movement and `trackbrake` marks a stop. Check that lift and sailing drop the land loops. |
 
 Use the two listening passes in [DRIVING.md](DRIVING.md). Inspect the captured master output as well as event names. Check camera changes, mute, pause and resume, the same driver near and far, a crew transfer and an empty vehicle. Keep recordings outside the release.
+
+For a repeatable rock crossing on Ember, set `GAME` and `WWQA` as above and run `node tests/drive-audio.mjs --rocks` and `node tests/drive-audio.mjs family --rocks` in separate capture folders. The solo cabin pass turns the music back on. Compare the gravel over the engine with the remote pass and listen through the following stop.
 
 ## Family flight and weather
 

@@ -40,7 +40,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
   let descending=false,aboard=false,down=false,reverse=0,depthState=0,idle=0,pump=-1,lastTurn='',subTime=0,lastMotion=0,transit='',pumpSpeed=0,shade=0,roll=0
   const shower=weatherAudio(sound),phases=phaseSound(sound)
   const {play,bed}=sound
-  let motorId='',kind:RoadKind='ATV',land=0,bump=0,tracking=false
+  let motorId='',kind:RoadKind='ATV',land=0,bump=0,rock=0,tracking=false
   return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void,
     drive?:Drive|null,vehicleId?:string,inside=false)=>{
     const p=nav.player,n=trip.planet,s=trip.state,a=s.sea,d=a.hydro,id=a.pilot
@@ -66,10 +66,10 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     if(drive){
       kind=drive.kind
       if(next!==motorId)ignition(kind,true)
-      else contactSound(drive,{land,bump},kind)
+      else contactSound(drive,{land,bump,rock},kind)
       driveSound(next,kind,drive)
       if(roadCab)bed('cabin','vehicles',.16,.93)
-      land=drive.land;bump=drive.bump
+      land=drive.land;bump=drive.bump;rock=drive.rock??0
     }
     motorId=next
     if(trip.ark.here()&&!s.sky.flying&&!s.sky.floating&&!s.sky.fortBay){
