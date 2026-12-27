@@ -1,6 +1,7 @@
 import './replay.mjs'
 import assert from 'node:assert/strict'
 const {valid}=await import('./qa-saves.mjs')
+const {profiles:{ATV}}=await import('./qa-driving.mjs')
 const q=globalThis.cloudbreakQA, f=q.fortressObj,t=q.trip
 q.reset(2841)
 function approach(i,pad,angle=0,x=0,z=13) {
@@ -22,13 +23,26 @@ for(const pad of [0,1,-1]){
   f.root.rotation.y=pad===1?.55:0
   const r=approach(i,pad,(i%2?1:-1)*.065,(i%2?1:-1)*.65)
   const trace=[],wheels=[]
+  let contacts=0
   for(let n=0;n<120&&!t.state.carrier.stowed;n++){
    q.drive(1/60,1,0)
    if(n%4===0&&!t.state.carrier.stowed){
-    wheels.push(q.vehicles[i].wheels.map(w=>{
+    wheels.push(q.vehicles[i].wheels.map((w,j)=>{
      const pos=w.getWorldPosition(r.position.clone())
      const a=t.local(pos),d=t.deck(pos)
-     if(!process.env.BASELINE74&&Number.isFinite(d))assert(Math.abs(pos.y-.69-d)<.035)
+     if(!process.env.BASELINE74&&Number.isFinite(d)){
+      const body=q.roads.active(),gap=pos.y-ATV.radius-d
+      assert.equal(w.children[0].geometry.parameters.radiusTop,ATV.radius)
+      assert.equal(w.position.y,ATV.radius+body.travel[j])
+      if(body.contacts&(1<<j)){
+       contacts|=1<<j
+       assert(Math.abs(gap)<.035,'grounded tyre must follow the ramp')
+      }else{
+       // The front axle briefly unloads as the rear reaches the crest.
+       assert.equal(body.travel[j],-ATV.travel)
+       assert(gap>=-.035&&gap<ATV.travel,'unloaded tyre clears the deck at full droop')
+      }
+     }
      return a.toArray().map(x=>+x.toFixed(3))
     }))
    }
@@ -36,6 +50,7 @@ for(const pad of [0,1,-1]){
   }
   console.log(JSON.stringify({pad,atv:i+1,secured:t.state.carrier.stowed,at:t.local(r.position).toArray(),trace:trace.slice(0,8),wheels,blocked:t.obstructed()}))
   if(!process.env.BASELINE74){
+   assert.equal(contacts,15,'all four tyres must contact the ramp')
    assert(t.state.carrier.stowed);assert.equal(t.state.carrier.slot,i)
    assert(valid(q.snapshot()));assert(!t.obstructed())
   }

@@ -129,10 +129,9 @@ trip.state.sea.cockpit=true
 for(let i=0;i<20;i++)frame()
 shot('drop5',5)
 shot('load5',5)
-trip.ship.y=1650
-trip.key('KeyT');trip.key('Digit7')
-assert.equal(trip.planet,6)
-trip.ship.set(42,45,315)
+// Open sea on Home keeps the scripted pickup clear of Ocean World guardians.
+trip.ship.set(42,45,6100)
+assert.ok(ocean.validDrop(0,trip.ship.clone())&&ocean.validDrop(1,trip.ship.clone()))
 trip.state.sea.views|=1
 trip.board()
 for(let i=0;i<20;i++)frame()
