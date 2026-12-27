@@ -80,13 +80,14 @@ GeoloJS rain, cooling and erosion settings shape the baked recipes. Live rain dr
 
 Ember keeps its world seed, support coordinates, orientation, scale and cleared cells. Four spire crowns, four low remnants and four chip shapes share the original scatter. Slope and local habitat influence how often a tall spire survives. Within 19 m of a candidate landmark, the tall specimens give way to worn caps, fins, ribs and bases. The sandstone ridges use separate near and far meshes with their original footprints. To compare the bridge on Ember use seed −2841011, X 2458, Z −326 and the same renderer, quality and resolution on each build.
 
-`src/rock-clearance.ts` sweeps oriented vehicle sections against the same solid prisms used for drilling. Turns include the path traced by the corners. A Kestrel can clear a ledge with a high wing while its landing gear stays lower. Wide vehicles can stop, withdraw and climb. A large coordinate jump at a globe seam checks the destination. Oversized machines must go around or above low arches. Check the same clearance when landing, calling a garage vehicle, recalling a ship or using the family tractor. An occupied pickup climbs above the departure site before moving sideways. The change adds no save fields, controls or sounds. A refused move leaves the existing engine, brake and lift cues in place.
+`src/rock-clearance.ts` sweeps oriented vehicle sections against the same solid prisms used for drilling. Turns include the path traced by the corners. A Kestrel can clear a ledge with a high wing while its landing gear stays lower. Wide vehicles can stop, withdraw and climb. A large coordinate jump at a globe seam checks the destination. Oversized machines must go around or above low arches. Check the same clearance when landing, calling a garage vehicle, recalling a ship or using the family tractor. Family pickups with a driver climb above the departure site before moving sideways. During a solo pickup, a blocked turn waits until the wing can clear the pier. The change adds no save fields, controls or sounds. A refused move leaves the existing engine, brake and lift cues in place.
 
 Build the game and family server together with `pnpm run build`. Run `pnpm start` on a disposable loopback QA port, then point `GAME` at that build's index URL and `WWQA` at a fresh local evidence directory. The Edge browser tests use empty contexts. The family browser test starts its own temporary database and loopback server on `FAMILY_PORT` (default 4296). Keep the normal family server and database separate.
 
 ```sh
 node --test tests/ember-stone.test.mjs
 node tests/solo-landmark-routes.mjs
+node tests/solo-landmark-pickup.mjs
 node --test tests/family-landmark-routes.test.mjs tests/family-landmark-clearance.test.mjs
 node tests/solo-landmark-browser.mjs native
 node tests/family-landmark-browser.mjs

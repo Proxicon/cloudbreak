@@ -150,7 +150,20 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(id===1)at.y=Math.max(at.y,surface)
   const terrain=Math.max(floor(ship.x,ship.z,ship.y),water(ship.x,ship.z),
    ark.here()&&fort.overHull(ship.x,ship.z)?fort.root.position.y+fort.deck:-Infinity)
-  const aligned=approachShip(r,state,ship,at,v.place===-2?fort.root.rotation.y:v.yaw,terrain,dt)
+  const before={x:ship.x,y:ship.y,z:ship.z,yaw:state.yaw}
+  let aligned=approachShip(r,state,ship,at,v.place===-2?fort.root.rotation.y:v.yaw,terrain,dt)
+  if(w.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,state.yaw,before)){
+   // A turn beside a pier can clip the inside wing before the first
+   // forward step. Keep the climb, then retry the turn higher up.
+   state.yaw=before.yaw
+   ship.x=before.x;ship.z=before.z
+   r.bank=r.speed=0;aligned=false
+   if(ship.y<=before.y||w.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,state.yaw,before)){
+    ship.y=before.y
+    abort('Approach blocked • move clear of the rock')
+    return
+   }
+  }
   shipSpeed=r.speed
   trip.model.rotation.y=state.yaw
   trip.autobank(r.bank)
@@ -256,6 +269,11 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(load)target.y-=4
   else if(!validDrop(id,target))return
   if(playerOnly)from.y+=id>=2?6:2
+  const heading=load?s().craft[id].yaw:trip.state.yaw
+  if(w.prospect.blocksHull(playerOnly?'Pilot':names[id],target.x,target.y,target.z,heading,from)){
+   abort('Move clear of the rock before transfer')
+   return
+  }
   trip.cancel();trip.state.flight='hover';trip.state.velocity=0;s().afloat=false
   to={id,from,target,load,board,t:0,playerOnly}
   sound.play('scan','vehicles',.4,.84)
