@@ -133,3 +133,29 @@ test('corrupt action data fails closed instead of reverting an acknowledged rewa
   const reader=store(dir)
   try{assert.throws(()=>reader.read(),/checksum/)}finally{reader.close()}
 })
+
+test('erosion before and after a water checkpoint replays both banks just once',t=>{
+  const {game,w,db}=fixture(t)
+  try{
+    function wash(x){
+      const e={x,z:1536,radius:12,depth:0,volume:1,drift:[x+4,1536,18,17]}
+      w.deform(e.x,e.z,e.radius,e.depth,e.drift)
+      const g=w.p.geology
+      g.revision++;g.wear[x+',1536']=-64;g.wear[(x+4)+',1536']=64
+      w.p.changes.push(e)
+    }
+    wash(1256)
+    db.periodic(game.snapshot(),1)
+    const base=cursors(game.s)
+    wash(1280)
+    db.action(actionSave(game,base),2)
+    const recovered=new Game(db.read()).world(0)
+    assert.equal(recovered.p.geology.revision,2)
+    assert.deepEqual(recovered.p.changes,w.p.changes)
+    assert.deepEqual(recovered.terrain.edits,w.terrain.edits)
+    const bad=actionSave(game,base)
+    bad.planets[0].changes=[]
+    db.action(bad,3)
+    assert.throws(()=>db.read(),/geology/)
+  }finally{db.close()}
+})
