@@ -1371,6 +1371,28 @@
    ],
    "loop": false,
    "score": false
+  },
+  "trunkhit": {
+   "files": [
+    "trunkhit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "sapling": {
+   "files": [
+    "sapling-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "boulder": {
+   "files": [
+    "boulder-0.ogg",
+    "boulder-1.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

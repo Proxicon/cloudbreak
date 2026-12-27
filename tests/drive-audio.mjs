@@ -14,8 +14,14 @@ assert(out&&game,'Point WWQA at an evidence folder and GAME at the staged index 
 mkdirSync(out,{recursive:true})
 const family=process.argv.includes('family')
 const rocks=process.argv.includes('--rocks')
+const obstacles=process.argv.includes('--obstacles')
+assert(!(obstacles&&rocks),'Use separate captures for Ember and Home')
 // Ember -2001 has two rocks under the +X tyre line near Z = 7 and 9.
 const lane={x:167.65,z:-1}
+// Start south of these natural Home obstacles, nose pointing along +Z.
+const oak={x:-798.79646,z:296.57,cue:'trunkhit',ms:3650}
+const birch={x:-733.937405,z:356.44,cue:'sapling',ms:2900} // stop before the next oak
+const ledge={x:852.70,z:477,cue:'boulder',ms:3450}
 const errors=[],stats=[],graphics=[],packets=[]
 const browser=await chromium.launch({channel:'msedge'})
 let server,dir
@@ -52,12 +58,12 @@ try{
     }
   })
   const key=page.keyboard,ev=(fn,arg)=>page.evaluate(fn,arg),wait=ms=>page.waitForTimeout(ms)
-  async function capture(label,ms,expected){
+  async function capture(label,ms,expected,impact){
     packets.length=0
     await ev(()=>{window.audioTap=[];window.intervals=[];window.listenFrom=performance.now();window.listen=true})
     await page.waitForFunction(duration=>window.audioTap.length>=window.outputRate*duration/1000,ms,
       {polling:45,timeout:20000})
-    const data=await ev(()=>{
+    const data=await ev(keys=>{
       window.listen=false
       const a=window.crewReport?.().audio??cloudbreakQA.audioReport()
       const s=window.audioTap,r=window.outputRate
@@ -71,10 +77,10 @@ try{
       const view=new Uint8Array(pcm.buffer)
       for(let j=0;j<view.length;j+=8192)raw+=String.fromCharCode(...view.subarray(j,j+8192))
       return {raw:btoa(raw),intervals:window.intervals,r,rms:Math.sqrt(energy/s.length),peak,events:a.events.map(x=>x.key),
-        strikes:a.events.filter(x=>x.key==='tyrerock'&&x.time>=window.listenFrom)
-          .map(x=>({file:x.file,bus:x.bus,ms:x.time-window.listenFrom})),
+        strikes:a.events.filter(x=>keys.includes(x.key)&&x.time>=window.listenFrom)
+          .map(x=>({key:x.key,file:x.file,bus:x.bus,ms:x.time-window.listenFrom})),
         failed:a.failed,loops:a.loops.map(k=>k.split('-').at(-1)),theme:a.theme}
-    })
+    },obstacles?['trunkhit','boulder','sapling']:['tyrerock'])
     const {raw,r,intervals,...state}=data
     const quantiles=a=>{
       a.sort((a,b)=>a-b)
@@ -95,6 +101,18 @@ try{
     console.log(label,state.rms.toFixed(4),state.loops.join(' '))
     if(label.endsWith('-music'))assert.ok(state.theme)
     else assert.equal(state.theme,undefined)
+    if(obstacles){
+      assert.ok(state.strikes.every(x=>x.bus==='vehicles'))
+      assert.ok(!state.loops.some(k=>['trunkhit','boulder','sapling'].includes(k)))
+      if(impact){
+        const hits=state.strikes.filter(x=>x.key===impact)
+        if(impact==='boulder'){
+          assert.equal(hits.length,3,'each Pangolin axle hits the ledge once')
+          assert.equal(new Set(hits.map(hit=>hit.file)).size,2,'alternate boulder takes')
+        }else assert.equal(hits.length,1,'one '+impact+' during '+label)
+      }
+      if(expected==='empty'||expected==='silent')assert.deepEqual(state.strikes,[])
+    }
     if(rocks){
       assert.ok(!state.loops.includes('tyrerock'))
       assert.ok(state.strikes.every(x=>x.bus==='vehicles'))
@@ -118,7 +136,25 @@ try{
     await page.click('#play')
     await page.waitForFunction(()=>cloudbreakQA.audioReport().state==='running'&&cloudbreakQA.audioReport().loops.length>0)
   }
-  if(!family&&rocks){
+  if(!family&&obstacles){
+    await ev(()=>{const q=cloudbreakQA;q.jumpTo(210,q.sample(210,95),95)})
+    await wait(620)
+    assert(await ev(()=>cloudbreakQA.roads.call('Pangolin')))
+    await page.waitForFunction(()=>cloudbreakQA.roads.fleet().some(v=>v.kind==='Pangolin'&&v.body))
+    assert(await ev(()=>cloudbreakQA.roads.mount('Pangolin')))
+    for(const [i,course] of [oak,birch,ledge,oak].entries()){
+      if(i===2){
+        await key.press('k')
+        await ev(()=>cloudbreakQA.sound.set('music',.45))
+        await page.waitForFunction(()=>!!cloudbreakQA.audioReport().theme)
+      }
+      await ev(({x,z})=>cloudbreakQA.roads.move(x,cloudbreakQA.sample(x,z),z,0),course)
+      await wait(580)
+      await key.down('w')
+      try{await capture(course.cue+(i<2?'-chase':'-cab-music'),course.ms,'pangodrive',course.cue)}
+      finally{await key.up('w')}
+    }
+  }else if(!family&&rocks){
     await ev(()=>{
       const q=cloudbreakQA,random=Math.random
       q.trip.board()
@@ -143,17 +179,19 @@ try{
       try{await capture(label,2850,'kududrive')}finally{await key.up('w')}
       assert.ok((await ev(()=>cloudbreakQA.roads.active().rock))>0)
     }
+  }
+  if(!family&&(rocks||obstacles)){
     await ev(()=>cloudbreakQA.sound.set('music',0))
     await key.press('m');await wait(400)
     await capture('muted',530,'silent')
     await key.press('m');await wait(320)
-    await capture('resumed',640,'kududrive')
-    await ev(()=>{
+    await capture('resumed',640,obstacles?'pangodrive':'kududrive')
+    await ev(destination=>{
       const q=cloudbreakQA
       q.jumpTo(100,q.sample(100,-225),-225)
       q.trip.board()
-      q.trip.travel(0)
-    })
+      q.trip.travel(destination)
+    },obstacles?1:0)
     await wait(800)
     await capture('travel',1100,'empty')
     await key.press('Escape');await wait(310)
@@ -237,42 +275,62 @@ try{
     let seq=0
     const act=(op,args={})=>g.action(other.id,{op,seq:++seq,epoch:g.s.fleet[other.seat]?.epoch,seat:other.seat,planet,...args})
     await wait(1600)
-    act('groundCall',{kind:'Kudu'})
+    const kind=obstacles?'Pangolin':'Kudu',motor=obstacles?'pangodrive':'kududrive'
+    act('groundCall',{kind})
     await wait(2100)
-    const v=Object.values(g.s.fleet).find(v=>v.kind==='Kudu')
+    const v=Object.values(g.s.fleet).find(v=>v.kind===kind)
     assert(v,'remote arrival')
-    function lineUp(){
-      const {x,z}=lane
+    function lineUp({x,z}=lane){
       Object.assign(v,{x,y:g.world(planet).floor(x,z),z,yaw:Math.PI})
       delete v.road
       g.carry(v)
     }
     if(rocks){lineUp();locate(p,lane.x-7,7);await wait(450)}
+    if(obstacles){lineUp(oak);locate(p,oak.x-7,oak.z+12);await wait(650)}
     await capture('remote-empty',1280,'empty')
     await page.screenshot({path:join(out,'arrival.jpg')})
     locate(other,v.x+3,v.z)
-    act('board',{target:v.id});act('resume')
-    const input=setInterval(()=>act('input',{move:1,strafe:0,lift:0,yaw:0,pitch:0}),130)
-    try{await capture(rocks?'rocks-remote':'remote-drive',rocks?2350:2150,'kududrive')}finally{clearInterval(input)}
-    act('hold')
+    act('board',{target:v.id})
+    async function drive(label,ms,impact,expected=motor){
+      act('resume')
+      const input=setInterval(()=>act('input',{move:1,strafe:0,lift:0,yaw:0,pitch:0}),130)
+      try{await capture(label,ms,expected,impact)}finally{clearInterval(input);act('hold')}
+    }
+    if(obstacles)await drive('trunk-remote',oak.ms,oak.cue)
+    else await drive(rocks?'rocks-remote':'remote-drive',rocks?2350:2150)
     if(rocks){assert.ok(v.road.rock>0);lineUp()}
+    if(obstacles)lineUp(oak)
     locate(p,v.x+300,v.z)
     await wait(950)
-    await capture('remote-far',940,'empty')
+    if(obstacles){
+      await drive('trunk-far',3200,undefined,'empty')
+      assert.equal(v.road.trunk,1,'distant vehicle hit the tree')
+    }else await capture('remote-far',940,'empty')
     locate(p,v.x-5,v.z)
     await wait(990)
-    await capture('remote-near',1030,'kududrive')
-    await page.waitForFunction(()=>document.querySelector('#help').textContent.includes('Kudu'))
+    await capture('remote-near',1030,motor)
+    await page.waitForFunction(kind=>document.querySelector('#help').textContent.includes(kind),kind)
     await key.press('e')
     await page.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Passenger'))
     assert.ok(p.seat===v.id)
     await key.press('k')
     await page.waitForFunction(()=>document.querySelector('canvas').dataset.view==='cabin')
-    act('resume')
-    const ride=setInterval(()=>act('input',{move:1,strafe:0,lift:0,yaw:0,pitch:0}),130)
-    try{await capture(rocks?'rocks-family-cabin':'family-cabin',2320,'kududrive')}finally{clearInterval(ride)}
+    if(obstacles){
+      const music=level=>ev(value=>{
+        const slider=document.querySelector('#mix-music')
+        slider.valueAsNumber=value
+        slider.dispatchEvent(new Event('input'))
+      },level)
+      await music(45)
+      await page.waitForFunction(()=>!!crewReport().audio.theme)
+      for(const course of [ledge,birch,oak]){
+        lineUp(course);await wait(640)
+        await drive(course.cue+'-family-cabin-music',course.ms,course.cue)
+      }
+      await music(0)
+    }else await drive(rocks?'rocks-family-cabin':'family-cabin',2320)
     await page.screenshot({path:join(out,'cabin.jpg')})
-    act('hold');await wait(450)
+    await wait(450)
     await key.press('e');await wait(620)
     act('exit')
     await capture('remote-stop',1530,'empty')
