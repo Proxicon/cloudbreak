@@ -473,6 +473,14 @@ export async function run(dir,port,origin,options={}){
     let n=0
     while(performance.now()>=next&&n++<5){
       const start=performance.now()
+      // Bound idle work to three batches per worker so a later release
+      // can drain. Keep joins and the heartbeat live. Once a pilot joins
+      // the normal 20 Hz loop takes over without a burst of missed ticks.
+      if(!clients.size&&[...game.land.values()].some(w=>w.solver?.stats().pending>=12)){
+        next=start+50
+        if(start>=heartbeatAt){heartbeatAt=start+1000;report()}
+        return
+      }
       if(start-next>50)late++
       for(const w of game.land.values()){
         if(!w.solver&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
@@ -531,8 +539,11 @@ async function main(){
       copy.close()
     }
     db.close()
+    // The updater compares the stored checkpoint across releases. Game
+    // validates it and migrates only the in-memory copy during inspection.
+    const schema=state.schema
     new Game(state)
-    console.log(JSON.stringify({world:state.id,tick:state.tick,schema:state.schema}))
+    console.log(JSON.stringify({world:state.id,tick:state.tick,schema}))
     return
   }
   const bind=env.CLOUDBREAK_BIND||'127.0.0.1'

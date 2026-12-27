@@ -22,6 +22,16 @@ The parent controls browser approval, revocation, PIN resets and recovery of una
 
 Use an isolated checkout for release testing. Keep game data and deployment credentials outside the checkout.
 
+### Reading a checkpoint during rollout
+
+Both `--backup` and `--check` report the schema stored in the SQLite checkpoint, including when a newer reader upgrades its in-memory copy for validation. Compare world, tick and stored schema before switching. The new service writes the upgraded schema to its own copy while admissions are closed. Keep the old app and database together.
+
+An empty server lets a slow water worker catch up when it has 12 outstanding samples. The server continues to publish its heartbeat and accept joins outside maintenance. Simulation resumes in fixed steps as capacity returns. A connected pilot always uses the normal 20 Hz scheduler. This bounds new idle work while preserving queued edits. It does not increase water throughput during active play.
+
+## Save compatibility and recovery
+
+Keep verified backups outside the installation. Check the matching server version before restoring a world.
+
 ### Family sky and excavation checkpoints
 
 Planet records accept legacy cave rows and a compact `caves.runs` array in groups of five (x, first y, z, exact water head, vertical count). The reader restores the original row order before gameplay or validation. The clock stores its planet's anchor tick and hour, cycle, pause and wind settings. Existing planets without an anchor begin at morning on upgrade.

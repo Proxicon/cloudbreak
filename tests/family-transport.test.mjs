@@ -229,9 +229,20 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   for(let i=0;i<50&&server.game.active.size;i++)await delay(40)
   assert.equal(server.game.active.size,0)
   const land=server.game.world(0)
-  let pending=4
-  land.solver={get busy(){return pending>0},step(){},async close(){},
-    stats:()=>({pending,completed:4-pending,lastProgress:Date.now()})}
+  // An empty world must keep reporting and serving the pilot chooser even
+  // when a slow surface worker has a full queue. No simulated step is lost.
+  let pending=12
+  land.solver={get busy(){return pending>0},step(){},climate(){},async close(){},
+    stats:()=>({pending,completed:12-pending,lastProgress:Date.now()})}
+  const pausedAt=server.game.s.tick,reported=status().at
+  for(let i=0;i<60&&status().at===reported;i++)await delay(50)
+  assert.ok(status().at>reported)
+  assert.equal(server.game.s.tick,pausedAt)
+  assert.equal((await post({},'status')).maintenance,false)
+  pending=0
+  for(let i=0;i<40&&server.game.s.tick===pausedAt;i++)await delay(50)
+  assert.ok(server.game.s.tick>pausedAt)
+  pending=4
   const closed=join(dir,'closed')
   writeFileSync(closed,'')
   for(let i=0;i<100&&!status().closed;i++)await delay(50)

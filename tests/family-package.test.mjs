@@ -1,11 +1,46 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {cpSync,mkdtempSync,rmSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {cpSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {pathToFileURL} from 'node:url'
 import {setTimeout as wait} from 'node:timers/promises'
 import {store,token} from '../server/storage.mjs'
+
+test('updater compares the stored schema before and after the first writable upgrade',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'cloudbreak-upgrade-'))
+  t.after(()=>rmSync(root,{force:true,recursive:true}))
+  const old=join(root,'old'),copy=join(root,'copy'),backup=join(root,'backup')
+  const inspect=(dir,...args)=>JSON.parse(execFileSync(process.execPath,['dist-server/index.mjs',...args],
+    {env:{...process.env,CLOUDBREAK_DATA:dir}}))
+  const storedSchema=dir=>{
+    const reader=store(dir)
+    try{return reader.read().schema}finally{reader.close()}
+  }
+  const {firstWorld,run}=await import('../dist-server/index.mjs')
+  const world=firstWorld()
+  world.schema=3
+  world.tick=17823
+  const db=store(old,{admin:token(),world})
+  db.close()
+  // The previous release reports schema 3. Comparing only two calls to
+  // the new CLI could miss an in-memory migration in both commands.
+  const prior={world:world.id,tick:world.tick,schema:3}
+  const original=inspect(old,'--backup',copy)
+  const checked=inspect(copy,'--check')
+  assert.deepEqual(original,prior)
+  assert.deepEqual(checked,prior)
+  assert.equal(storedSchema(copy),3)
+  writeFileSync(join(copy,'closed'),'')
+  const server=await run(copy,0,'http://127.0.0.1')
+  await server.close()
+  const upgraded={...prior,schema:5}
+  assert.equal(storedSchema(copy),5)
+  assert.deepEqual(inspect(copy,'--backup',backup),upgraded)
+  assert.deepEqual(inspect(backup,'--check'),upgraded)
+  assert.deepEqual(inspect(old,'--check'),prior)
+})
 
 // Simulate operations/package.sh without a checkout next to the worker.
 // --check alone never launches the background SQLite writer.
