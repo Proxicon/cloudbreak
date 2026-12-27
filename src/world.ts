@@ -1,3 +1,4 @@
+import {homeStones,frontierChunk} from './stone-sites'
 import {wheelRocks} from './wheel-rocks'
 import {PlanetFluids} from './planet-fluids.js'
 import {phaseView,snowTint,coastTint} from './phase-view'
@@ -29,7 +30,7 @@ import {ravine} from './ravine'
 import {lakeWidth,shore} from './terrain-data'
 import {swallowFlight} from './growth'
 import {riverSkin} from './river-skin';
-import {planet,surfaceColor,track,groundTint} from './terrain-data';
+import {planet,surfaceColor,groundTint} from './terrain-data';
 import * as THREE from 'three';
 import {spillMap} from './floodplain'
 import {level,newSea,breach,wave} from './tides'
@@ -243,7 +244,6 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const initWorker=()=>worker.postMessage({type:'init',seed:data.seed,home:data.home,geology:data.geology});initWorker();
   worker.onmessage=e=>{busy=false;if(e.data.generation===generation)result=e.data;};
   worker.onerror=e=>{console.error('Terrain worker',e.message);busy=false;};
-  function dummyMatrix(){dummy.updateMatrix();return dummy.matrix;}
   const trees=distantCanopy(scene,modern,(x,z,r)=>{
     if(bare.opened(x,z))return true
     for(const m of baseworks.save()){
@@ -261,27 +261,18 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   }
   const grove=islandGroves(),wilds=frontier()
   function vegetation(chunk:Chunk) {
-    if(!homeRegion(chunk.cx*128+64,chunk.cz*128+64)||planet(data.seed)&&Math.max(Math.abs(chunk.cx),Math.abs(chunk.cz))>16){
+    if(frontierChunk(chunk.cx,chunk.cz,data.seed)){
       wilds.populate(chunk.group,chunk.cx,chunk.cz,chunk.step===4,data,cleared);return
     }
     if(!planet(data.seed)&&grove(chunk.group,chunk.cx,chunk.cz,chunk.step===4,(x,z)=>data.height(x,z),cleared))return
     if(planet(data.seed)||chunk.step!==4)return;
     const rocks=new THREE.InstancedMesh(rockGeo,rockMat,15)
     const positions:{x:number,z:number,visible:boolean}[]=[]
-    let r=0,wood=0
-    for(let i=0;i<35;i++){
-      const x=chunk.cx*128+hash(i,chunk.cx,data.seed+chunk.cz)*128,z=chunk.cz*128+hash(i+70,chunk.cz,data.seed+chunk.cx)*128,y=data.height(x,z),base=data.raw(x,z);if(track(x,z).d<20||y<.7||biome(x,z)==='Beacon Reservoir'&&y<22)continue;
-      if(Math.hypot(x,z)<290||Math.abs(y-base)>2||Math.abs(x-155)<80||Math.abs(z-65)<80||Math.abs(x-riverX(z))<45)continue;
-      // Preserve the former rock sequence, including woodland exclusions.
-      if(biome(x,z)==='Woodland'&&wood<20){wood++;continue}
-      if(r>=15)break
-      const visible=!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))
-      positions.push({x,z,visible})
-      dummy.position.set(x,y+.45,z);dummy.rotation.set(.2,hash(i,31,data.seed)*6,.3)
-      dummy.scale.set(1.1+hash(i,32,data.seed)*1.6,.58+hash(i,33,data.seed)*.87,1+hash(i,34,data.seed))
-      if(!visible)dummy.scale.setScalar(0)
-      rocks.setMatrixAt(r++,dummyMatrix())
-    }
+    const r=homeStones(chunk.cx,chunk.cz,data,cleared,bare.opened,(matrix,visible,index)=>{
+      const e=matrix.elements
+      positions.push({x:e[12],z:e[14],visible})
+      rocks.setMatrixAt(index,matrix)
+    })
     if(!r){rocks.dispose();return}
     rocks.count=r
     rocks.userData.fadeDistance=510
