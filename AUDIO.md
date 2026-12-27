@@ -31,7 +31,24 @@ The field kit adds 15 mono Ogg clips across 12 cues. They were made locally with
 | Environment | Place, repair or dismantle a span | `panelset` locks the span in place and plays lower during removal. Repair uses the slower `panelmend` ratchet. |
 | Combat | Damage or breach a panel | Timber takes a woody hit. Harder surfaces ring. Listen for `panelbreak` as the wall fails. |
 
-The existing cutter motor follows the trigger from start through release. The new tool sounds follow confirmed contacts. Repeated strokes limit the load sound to one burst per 380 ms. All new clips end on their own. A stationary bench, a build preview, gradual regrowth and background replenishment stay silent. The operator hears the cutter and forge at the centre of the mix even with a distant chase camera. Bystanders hear the work site with distance, direction and underwater filtering. The scanner and inventory are private.
+The cutter motor follows the trigger on bare ground. Harvesting follows confirmed contact. Repeated strokes limit the impact load sound to one burst per 380 ms. The operator hears the cutter and forge at the centre of the mix even with a distant chase camera. Bystanders hear the work site with distance, direction and underwater filtering. The scanner and inventory are private.
+
+### Field interactions
+
+Twelve additional local Stable Audio 3 Small effects cover sustained extraction, access controls and the flight pack. The four sustained sounds use crossfaded loops. The rest play once per event.
+
+| Mixer | Event | Cue |
+| --- | --- | --- |
+| Combat | Acquire a resource | `linkpulse` engages once at the first confirmed contact. |
+| Combat | Hold on ore or wood | `fluxfield` carries the low electrical sound. `veindraw` adds a granular stream for minerals. `woodflux` crackles as the tree cut closes. Pitch rises with progress. |
+| Combat | Release or finish | `linkoff` tails off an interrupted pull. `veinfinish` or `cauterise` marks completion. |
+| Environment | Open and close a door or ride a lift | `irisopen`, `irisclose` and `hoistride` play at the mechanism. |
+| Interface | Attempt to use a locked object | `denied` plays for the operator. |
+| Vehicles | Engage the jetpack | `jetsurge` follows thrust and stops when flight ends. |
+
+Hover labels, gauges, light, stationary furniture, placement previews and gradual regrowth are silent. Surfacing, water movement and Kestrel retrieval retain their existing vehicle and water sounds.
+
+With `WWQA` and `GAME` set as below, run `node tests/harvest-listening.mjs` and `node tests/building-listening.mjs` in solo and repeat with the argument `family`. Run `node tests/family-flight-deck.mjs` for takeoff, hover, landing and Bubble’s instruments. Listen to the captured output and check that releasing the cutter or turning off the pack retires both sustained layers.
 
 ### Listening rehearsal
 

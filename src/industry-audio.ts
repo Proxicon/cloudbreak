@@ -1,18 +1,60 @@
 import {sound} from './audio'
+import type {Harvest} from './harvest'
 
 type Point = {x:number, y:number, z:number}
 const keys = [
   'kitclick','oreping','orestrike','oreload','orecrack','oregrab',
   'woodstrike','woodfall','oreforge','panelset','panelmend','panelbreak',
-  'rockchip','rockbreak'
+  'rockchip','rockbreak','irisopen','irisclose','hoistride','denied',
+  'linkpulse','fluxfield','veindraw','woodflux','veinfinish','cauterise','linkoff'
 ]
 
 export function industryWarm(){
   sound.warm(keys)
 }
 
-// Each stroke has an attack, a brief loaded contact and a natural release.
-// No persistent voice can survive the operator leaving the work site.
+// One pair of voices per operator. Repeated snapshots of the same stroke
+// retune the voices without firing another attack or completion.
+export function harvestSound(replicated=false){
+  type Beam={id:string,contact:boolean,harvest?:Harvest}
+  const active=new Map<string,{hit:Harvest,at?:Point,frame:number,done:boolean}>()
+  function complete(wood:boolean,at?:Point){
+    sound.play(wood?'cauterise':'veinfinish','combat',.84,1,at,105)
+  }
+  // On a network a button-up can overtake the last visible cutter pose.
+  // The same confirmed event that accounts for the loot closes the sound.
+  function finish(e:Point & {action:string,emitter:string,target:string},local:boolean){
+    const last=active.get(e.emitter)
+    if(last?.hit.id===e.target)last.done=true
+    complete(e.action==='fell',local?undefined:e)
+  }
+  let frame=0
+  function step(beams:Beam[],local:string){
+    frame++
+    for(const beam of beams){
+      const id=beam.id,h=beam.harvest
+      if(!beam.contact||!h)continue
+      const last=active.get(id),fresh=last?.hit.id!==h.id||last.hit.kind!==h.kind
+      const at=id===local?undefined:h
+      if(fresh)sound.play('linkpulse','combat',.89,1,at,85)
+      const done=h.finished||!fresh&&last.done
+      if(done){
+        if(!replicated&&(fresh||!last.done))complete(h.kind!=='ore',at)
+      }else{
+        const ore=h.kind==='ore',load=h.progress
+        sound.bed('fluxfield','combat',.75+.27*load,.85+.32*load,at,82,!!at,'flux'+id)
+        sound.bed(ore?'veindraw':'woodflux','combat',ore?.89:1.43,.88+.27*load,at,75,!!at,'draw'+id)
+      }
+      active.set(id,{hit:h,at,frame,done})
+    }
+    for(const [id,q] of active)if(q.frame!==frame){
+      if(!q.done)sound.play('linkoff','combat',.74,1,q.at,75)
+      active.delete(id)
+    }
+  }
+  return Object.assign(step,{finish})
+}
+
 export function industrySound(action:string, point?:Point, local=true, material=''){
   // A fortress chase camera can be 125 m behind its operator. Keep the
   // controls audible in that view. Bystanders hear the actual work site.
@@ -27,20 +69,24 @@ export function industrySound(action:string, point?:Point, local=true, material=
   const timber=/wood|timber|exotic/i.test(material)
   const pitch=material==='basalt'?.85:material==='granite'?.94:material==='obsidian'?1.13:1
   switch(action){
+    case 'doorOpen': physical('irisopen',.83,1,65);break
+    case 'doorClose': physical('irisclose',.87,1,72);break
+    case 'rideLift': physical('hoistride',.65,1,60);break
+    case 'lockDenied': ui('denied',.56);break
     case 'inventory': ui('kitclick',.48,1.12);break
     case 'deny': ui('kitclick',.51,.68);break
     case 'scan': ui('oreping',.48,.78);break
     case 'collect': ui('oregrab',.4,1.09);break
     case 'transfer': ui('oregrab',.58,.84);break
     case 'mine':
-      physical('orestrike',.83,1,86,true)
-      physical('oreload',.44,.98,75,true,.38)
+      physical('orestrike',.38,1,86,true)
+      physical('oreload',.21,.98,75,true,.38)
       break
     case 'fracture': physical('orecrack',.95,.91,145,true);break
     case 'chipRock': physical('rockchip',.88,pitch,98,true,.13);break
     case 'breakRock': physical('rockbreak',.95,pitch,140,true);break
     case 'wood':
-    case 'chop': physical('woodstrike',.89,1,84,true);break
+    case 'chop': physical('woodstrike',.45,1,84,true);break
     case 'fall':
     case 'fell': physical('woodfall',1,.96,175);break
     case 'smelt': physical('oreforge',.92,1,74);break

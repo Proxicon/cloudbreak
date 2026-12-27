@@ -268,6 +268,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     if(!sub)depthState=0
     const airborne=titan&&p.y>Math.max(ground,home?fort.floorAt(x,z,p.y):-Infinity)+.55
     if(airborne||id===4)bed('jet','vehicles',(titan?.55:.32)+.14*thrustUp,(titan?.75:1.14)+thrustUp*.13+speed01*.07)
+    if(id===4)bed('jetsurge','vehicles',.24+.12*thrustUp,.9+.16*thrustUp)
     if(titan&&same&&air!==airborne)play(airborne?'boost':stroke?'splash':'mech','vehicles',.74,.78)
     const held=ocean.life.held
     if(same&&assist&&!held)play('shield','interface',.41,1.3)

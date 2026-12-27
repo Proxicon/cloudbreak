@@ -21,6 +21,7 @@ function mix(){
   }catch{}
   const save=()=>{try{localStorage.setItem(storeKey,JSON.stringify({...levels,previous}))}catch{}}
   let ctx:AudioContext|undefined,master:GainNode,volume=.4,duckUntil=0,active=false
+  let drawing=false,drawFrame=-1
   const channels={} as Record<Bus,GainNode>
   const cache=new Map<string,AudioBuffer>(),loading=new Map<string,Promise<AudioBuffer|undefined>>()
   const failed=new Set<string>(), next=new Map<string,number>(), times=new Map<string,number>()
@@ -69,7 +70,8 @@ function mix(){
     master.gain.setTargetAtTime(volume*1.6,t,.012)
     for(const k of Object.keys(channels) as Bus[]){
       const soft=t<duckUntil&&levels.interface*volume>0&&k!=='interface'
-      channels[k].gain.setTargetAtTime(levels[k]*(soft?.55:1),t,soft?.035:.14)
+      const recess=drawing&&k==='environment'&&levels.combat>0
+      channels[k].gain.setTargetAtTime(levels[k]*(soft?.55:recess?.56:1),t,soft||recess?.035:.14)
     }
   }
   function unlock(){
@@ -87,7 +89,7 @@ function mix(){
       master.gain.value=volume*1.6
       catalog=fetch(root+'bank.json',{cache:'no-cache'}).then(r=>r.json()).then(data=>{
         if(data.version!==7)throw Error()
-        index=data.cues;warm([...common,'roadgate','wheelstart','pwrstart','trackbrake',...pendingWarm])
+        index=data.cues;warm([...common,'jetsurge','roadgate','wheelstart','pwrstart','trackbrake',...pendingWarm])
         pendingWarm.clear()
       }).catch(()=>warn('bank.json'))
       ctx.onstatechange=()=>{if(ctx?.state!=='running')clear()}
@@ -101,6 +103,7 @@ function mix(){
     v.source.stop(ctx.currentTime+fade)
   }
   function clear(){
+    drawing=false;drawFrame=-1
     epoch++;loops.clear();times.clear();charge=0;duckUntil=0;theme=undefined;musicAt=0;gains()
     for(const v of live)retire(v,.04)
   }
@@ -173,6 +176,8 @@ function mix(){
   }
   function bed(key:string,bus:Bus,g:number,rate=1,p?:Point,range=115,ext=!!p,slot=key){
     if(!active||!ctx||!volume||!levels[bus]||g<.006)return
+    // Give only the local cutter room over wind and rain while it has a lock.
+    if(key==='fluxfield'&&!p)drawFrame=mark
     const [atten,pan]=position(p,range)
     if(atten*g<.006)return
     let v=loops.get(slot)
@@ -215,6 +220,7 @@ function mix(){
     if(charge>0)bed('whine','combat',.22+.25*charge,.7+charge*.41)
   }
   function end(){
+    if(drawing!==(drawFrame===mark)){drawing=drawFrame===mark;gains()}
     for(const [id,v] of loops)if(v.mark!==mark||v.dying||!live.has(v)){retire(v,.24);loops.delete(id)}
   }
   function shot(kind:string,power=1){

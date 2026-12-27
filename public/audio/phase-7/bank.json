@@ -1393,6 +1393,90 @@
    ],
    "loop": false,
    "score": false
+  },
+  "irisopen": {
+   "files": [
+    "irisopen-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "irisclose": {
+   "files": [
+    "irisclose-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "hoistride": {
+   "files": [
+    "hoistride-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "linkpulse": {
+   "files": [
+    "linkpulse-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "veindraw": {
+   "files": [
+    "veindraw-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "woodflux": {
+   "files": [
+    "woodflux-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "veinfinish": {
+   "files": [
+    "veinfinish-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cauterise": {
+   "files": [
+    "cauterise-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "linkoff": {
+   "files": [
+    "linkoff-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "jetsurge": {
+   "files": [
+    "jetsurge-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fluxfield": {
+   "files": [
+    "fluxfield-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "denied": {
+   "files": [
+    "denied-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

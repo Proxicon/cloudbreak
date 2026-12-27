@@ -197,7 +197,8 @@ export function crewSound(){
     const load=p.flare ? .92 : Math.min(1,(m.speed||0)/32+.18)
     const at=p.id===me.id?undefined:m.pos
     bed('jet','vehicles',.23+.1*load,.84+.13*load,at,115,!!at,'packwash'+p.id)
-    bed('packburn','vehicles',.71+.3*load,1.06+.42*load,at,135,!!at,'pack'+p.id)
+    bed('packburn','vehicles',.61+.26*load,1.06+.42*load,at,135,!!at,'pack'+p.id)
+    bed('jetsurge','vehicles',.24+.12*load,.9+.16*load,at,80,!!at,'jetcore'+p.id)
   }
   return {reset,sample,scene,vehicle,pack,boots,groundRift:e=>groundRiftSound(e,e.entering)}
 }
