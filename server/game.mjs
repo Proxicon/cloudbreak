@@ -16,7 +16,8 @@ import {industryAction,industryFrame,cutResource,intercept} from './industry.mjs
 import {moduleFloor,moduleBlocked} from '../src/modules.ts'
 import {stationAction,deckAt,moveDeck,damAccess,rampOccupied,rampStation,lockStep,railStep} from './stations.mjs'
 import {freshRail} from '../src/tracks.ts'
-import {track} from '../src/terrain-data.ts'
+import {biome,track} from '../src/terrain-data.ts'
+import {bootSurface,packStride,stride} from '../src/gait.ts'
 import {dives} from '../src/tides.ts'
 import {voidKey} from '../src/excavation.ts'
 import {volley} from './weapons.mjs'
@@ -64,6 +65,7 @@ export class Game {
     migrate(state)
     this.s=state
     this.active=new Map()
+    this.gaitEpoch=0
     this.land=new Map()
     this.events=[]
     this.industryEvents=[]
@@ -160,6 +162,8 @@ export class Game {
   ground(q,ramps=false,context,bed){
     const ark=this.s.fleet.meridian
     const aboard=hangar(ark,q)
+    const support=context?.support
+    if(support)support.deck=aboard
     if(aboard){
       const {x,z}=local(ark,q)
       const deck=q.y-ark.y
@@ -168,6 +172,7 @@ export class Game {
     // The carrier floor still supports people beside a docked fortress.
     const land=this.world(q.planet)
     let y=aboard?ark.y+20:bed??land.passage(q.x,q.y,q.z)?.bottom??land.floor(q.x,q.z)
+    const terrain=y
     for(const v of context?.platforms??values(this.s.fleet)){
       if(!fortress(v)||distance(v,q)>94||!v.ramp&&v.y>q.y+4)continue
       y=Math.max(y,v.y+deckAt(v,q,land,context?.ramps))
@@ -175,14 +180,21 @@ export class Game {
     if(!q.planet)y=Math.max(y,deckFloor(q.x,q.z,q.y+16)-16)
     for(const b of this.s.planets[q.planet].buildings)if(b.hp&&Math.abs(b.x-q.x)<2&&Math.abs(b.z-q.z)<2)y=Math.max(y,b.y+.6)
     if(ramps)y=Math.max(y,rampHeight(this,q,context?.ships))
-    if(!aboard)y=Math.max(y,land.prospect.floor(q.x,q.z,q.y))
-    return land.p.modules?.length?Math.max(y,moduleFloor(land.p.modules,q.x,q.z,q.y)):y
+    const natural=aboard?-Infinity:land.prospect.floor(q.x,q.z,q.y)
+    const base=land.p.modules?.length?moduleFloor(land.p.modules,q.x,q.z,q.y):-Infinity
+    if(support){
+      support.deck=aboard||Math.max(y,base)>Math.max(terrain,natural)
+      support.rock=natural>=terrain
+    }
+    return Math.max(y,natural,base)
   }
   bayBlocked(ship,atv){return bayBlocked(this,ship,atv)}
   riders(v){
     return isGarage(v.kind)?values(this.s.players).filter(p=>p.seat===v.id):this.occupants(v)
   }
   rescue(p){
+    const active=this.active.get(p.id)
+    if(active)active.boots=undefined
     delete p.chair;delete p.seatUntil
     p.seat=null;p.flare=0;p.jet=false;p.swim=false;p.vy=0
     Object.assign(p,this.safe(p.beacon,p)?pos(p.beacon):this.home(p))
@@ -262,6 +274,8 @@ export class Game {
     }
     p.flare=0;p.jet=false;p.swim=false;p.vy=0
     p.seat=v.id;Object.assign(p,pos(v))
+    const active=this.active.get(p.id)
+    if(active){active.boots=undefined;active.torch=false;active.pitch=0}
   }
   exit(p,v,rescue=false){
     const landing=isRoad(v.kind)&&roadExit(this,v,p.chair??0)
@@ -416,6 +430,7 @@ export class Game {
     check(sameSeat,'Seat changed')
     if(m.op==='input'){
       check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
+      check(m.torch===undefined||typeof m.torch==='boolean','Invalid torch')
       if(a.held||v&&v.driver!==id||m.planet!==undefined&&m.planet!==p.planet)return false
       const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
       if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
@@ -426,6 +441,10 @@ export class Game {
       a.untilCut=a.until
       if(cut)a.charge=null
       a.input={seq:m.seq,press:cut?(pressed?m.seq:a.input.press):undefined,cut,brake:m.brake===true||m.lift>0,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      if(!v&&!p.transit){
+        a.torch=m.torch===true
+        a.pitch=Math.round(a.input.pitch*10000)/10000
+      }
       // Camera parallax can change the firing angle without turning the hull.
       if(cut&&m.cutYaw!==undefined){
         a.input.cutYaw=m.cutYaw%(2*Math.PI)
@@ -490,6 +509,7 @@ export class Game {
       check(hangar(ark,p)&&Math.hypot(x-116,z-233)<12,'Move to the Meridian lift')
       const deck=p.y-ark.y
       p.y=ark.y+(deck<85?88:deck<113?116:20)
+      a.boots=undefined
       p.flare=0;p.jet=false;p.vy=0
     }else if(m.op==='jet'&&!v){
       check(!p.swim,'Surface before using the jetpack')
@@ -500,6 +520,7 @@ export class Game {
       const to=p.points?.[1-slot]
       check(slot>=0&&to?.planet===p.planet&&this.safe(to,p),'Stand beside a linked portal')
       Object.assign(p,pos(to),{jet:false,flare:0,swim:false,vy:0})
+      a.boots=undefined
     }else if(m.op==='savePoint'&&!v){
       check([0,1].includes(m.slot)&&this.safe(p,p),'Choose a safe warp point')
       p.points??=[null,null];p.points[m.slot]=pos(p)
@@ -507,6 +528,7 @@ export class Game {
       const q=p.points?.[m.slot]
       check([0,1].includes(m.slot)&&q?.planet===p.planet&&this.safe(q,p),'Warp point unavailable')
       Object.assign(p,q,{vy:0,jet:false,flare:0,swim:false})
+      a.boots=undefined
     }else if(m.op==='fire'){if(!a.input?.cut||a.until<s.tick)this.fire(p,v,m)}
     else if(m.op==='board')this.board(p,at)
     else if(m.op==='exit'&&v){
@@ -716,7 +738,8 @@ export class Game {
     }
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
     const tunnel=w.passage(q.x,q.y,q.z)
-    const floor=!v||mech(v.kind)?this.ground(q,true):tunnel?.bottom??w.floor(q.x,q.z),water=w.roomWater(q.x,q.y,q.z,tunnel?.water??w.water(q.x,q.z))
+    const support=v?undefined:{}
+    const floor=!v||mech(v.kind)?this.ground(q,true,{support},tunnel?.bottom):tunnel?.bottom??w.floor(q.x,q.z),water=w.roomWater(q.x,q.y,q.z,tunnel?.water??w.water(q.x,q.z))
     // A low arch above open ground blocks the hull. Treating its underside
     // as a tunnel ceiling would push a tall vehicle below the terrain.
     const roof=tunnel?.top??(v?Infinity:w.prospect.roof(q.x,q.y,q.z))
@@ -861,6 +884,27 @@ export class Game {
       if(Math.abs(v.trackSpeed)>.1)v.movingUntil=this.s.tick+4
     }
     if(v&&fortress(v))this.moveDeck(v,q)
+    // Deck transport already ran. Only a successful move can advance the
+    // boots, never a rejected collision, world wrap or passive water drift.
+    if(!v&&a){
+      const same=a.boots&&a.bootPlanet===p.planet
+      // Gravity can trail a ramp for a few ticks. Reach down only from an
+      // existing stance on a continuous slope, never from a jump or ledge.
+      const gap=q.y-floor
+      const reachable=same&&gap>0&&gap<=.6&&p.vy<0&&a.bootFloor!==undefined&&
+        a.bootFloor-floor<=Math.hypot(dx,dz)*.8+.01
+      const material=p.jet?'jet':p.swim?'swim':gap>.01&&!reachable?'air':
+        bootSurface(support.deck,water>q.y+.08,p.planet===2&&grip<1,!!tunnel||support.rock,
+          p.planet===0?biome(q.x,q.z):p.planet===5?'Woodland':'')
+      const foot=stride(same?a.stride:undefined,material,dx,dz,yaw,dt,q.y-t.y)
+      if(!same)a.bootEpoch=++this.gaitEpoch
+      a.bootFloor=material==='air'||p.swim||p.jet?undefined:floor
+      const drop=reachable?gap:0
+      if(a.stride!==foot||a.bootDrop!==drop)a.boots=packStride(a.bootEpoch,foot,drop)
+      a.bootDrop=drop
+      a.stride=foot
+      a.bootPlanet=p.planet
+    }
     Object.assign(t,q)
     if(v)this.carry(v)
   }
@@ -980,6 +1024,7 @@ export class Game {
     roadStep(this)
     for(const [id,a] of this.active){
       const p=this.s.players[id]
+      if(p.seat||p.transit){a.boots=undefined;a.torch=false;a.pitch=0}
       if(p.transit){shuttleStep(this,p);continue}
       if(!p.seat){
         this.motion(p,null,a)
@@ -1015,7 +1060,20 @@ export class Game {
       hit.epoch===this.s.fleet[p.seat]?.epoch?hit:undefined
     return {tick:this.s.tick,applied:a.applied,confirmed,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:a.seq,
       garage:garageList(this,id),industry:industryFrame(this,p,a),
-      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}),
+      pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>{
+        const pilot=q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}
+        if(!q.seat&&!q.transit){
+          const active=this.active.get(q.id)
+          pilot.pitch=active.pitch??0
+          pilot.torch=!!active.torch
+          // A wall can reject translation and the new body yaw together.
+          // The wearer can still aim the helmet while pressed against it.
+          if(pilot.torch&&active.until>=this.s.tick&&active.input.planet===q.planet&&
+            active.input.seat===null&&active.input.yaw!==q.yaw)pilot.lookYaw=active.input.yaw
+          if(active.bootPlanet===q.planet)pilot.boots=active.boots
+        }
+        return pilot
+      }),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
       pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,

@@ -118,7 +118,7 @@ The smoke test uses installed Edge on Windows. Elsewhere run `pnpm exec playwrig
 
 - TypeScript and JavaScript in `src/` implement simulation, vehicles, missions, persistence and procedural models. `src/main.ts` starts the game. `index.html` and `src/style.css` define the interface.
 - Three.js 0.187.0 provides scene geometry, transforms and fallback renderers. Gelatin 1.7.3 handles the WebGPU frame through `src/gelatin.js` and WGSL shaders. WateryJS 0.8.4 source is pinned in `vendor/wateryjs/`. Terrain, globes and flood simulation use browser workers.
-- Web Audio plays 101 cues from 133 edited Ogg clips under `public/audio/phase-7/`. The Vite build copies these and the runtime notices. Keep the [third-party notices](THIRD-PARTY-NOTICES.txt) with releases. The repository [license](LICENSE) is retained. Check rights to generated audio and third-party content before distributing outside the private project.
+- Web Audio plays 188 cues from 238 edited Ogg clips under `public/audio/phase-7/`. The Vite build copies these and the runtime notices. Keep the [third-party notices](THIRD-PARTY-NOTICES.txt) with releases. The repository [license](LICENSE) is retained. Check rights to generated audio and third-party content before distributing outside the private project.
 - `runtime/server.mjs` serves only the built game on loopback and handles local launcher health and shutdown. It does not synchronize players or saves. The dedicated family server and its WebSocket endpoint run separately from this launcher.
 
 ### Cloudbreak multiplayer
@@ -128,6 +128,14 @@ On the game LAN, open [Home Fleet](https://game.example.invalid/). The dedicated
 Click once for mouse control. **Esc** releases the cursor. Start on foot facing the Home stairs. Tap **C** to switch views, hold **C** or press **H** to call the Kestrel. Use **E** to board or exit locally. Other players nearby can pick **Tab → Board** and choose your ship. **K** switches vehicle cameras.
 
 Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggles Kestrel cruise. Steer with the mouse, roll with **Z/C** above 18 m and land with **L**. Left click fires, right click drops a bomb and **B** toggles surface or seabed mode. **H** opens cargo. **X** picks up a highlighted vehicle. At 1,500 m, **M** docks with Meridian. Use **T** to travel.
+
+### Heavy EVA suits
+
+Atlas has broad shoulder guards and Lyra has a fitted shell. Change your armour colour in the family settings to repaint the shoulders, forearms, shin guards and jetpack housings. Exhaust colour remains independent. **J** switches between walking and flying in the same suit.
+
+In family play, press **L** on foot to light the ground with both helmet lamps. Two nearby pilots can light your path at the same time. The light they cast fades from 24 to 42 metres, leaving their lamps visible. In solo play the lamps switch on automatically in caves and deep water.
+
+To check a build, run `node tests/family-lamps.mjs` in addition to the family suite. The test uses a temporary world, measures three pilots on a moving deck and in an excavated chamber, and checks lamp and exhaust alignment. Set `FAMILY_EVIDENCE` to a fresh directory for screenshots and timings, or set `FAMILY_BASE` to an earlier built checkout for comparison.
 
 ### Weapons and excavation in both editions
 

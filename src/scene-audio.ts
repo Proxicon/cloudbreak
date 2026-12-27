@@ -10,6 +10,8 @@ import {east,south} from './flow'
 import {wave} from './tides'
 import {weatherAudio} from './squall'
 import {sound} from './audio'
+import {suitContact,warmSuit} from './suit-audio'
+import type {Gait} from './gait'
 import type {Drive,RoadKind} from './driving'
 import {contactSound,driveSound,ignition,trackSound} from './drive-sound'
 
@@ -34,15 +36,15 @@ export function strongest(edges:ArrayLike<number>,x:number,z:number){
 }
 export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,trip:ReturnType<typeof expedition>,
     fort:ReturnType<typeof createFortress>,ocean:ReturnType<typeof waterworld>,nav:ReturnType<typeof createNavigation>){
-  let last=-1,px=0,pz=0,py=0,stride=0,joint=0,railSpeed=0,grounded=true,air=false,boost=false
+  let last=-1,px=0,pz=0,py=0,joint=0,railSpeed=0,air=false,boost=false
   let hatch=0,gear=false,pilot=-1,ride='',ramp=0,motor=false,gate=0,repair=false,bird=2,spillIn=0,orbit=false
-  let spill=strongest([],0,0),wet=false,atv=false,view='',dive=false,assist=false
-  let descending=false,aboard=false,down=false,reverse=0,depthState=0,idle=0,pump=-1,lastTurn='',subTime=0,lastMotion=0,transit='',pumpSpeed=0,shade=0,roll=0
+  let spill=strongest([],0,0),atv=false,view='',dive=false,assist=false
+  let descending=false,down=false,reverse=0,depthState=0,idle=0,pump=-1,lastTurn='',subTime=0,lastMotion=0,transit='',pumpSpeed=0,shade=0,roll=0
   const shower=weatherAudio(sound),phases=phaseSound(sound)
   const {play,bed}=sound
   let motorId='',kind:RoadKind='ATV',land=0,bump=0,tracking=false
   return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void,
-    drive?:Drive|null,vehicleId?:string,inside=false)=>{
+    drive?:Drive|null,vehicleId?:string,inside=false,gait?:Gait)=>{
     const p=nav.player,n=trip.planet,s=trip.state,a=s.sea,d=a.hydro,id=a.pilot
     const home=n===0,ship=s.ride==='ship',rail=s.ride==='train',sub=id===1,boat=id===0
     const titan=id===2||id===3,quad=mode==='atv',heavy=mode==='fortress'
@@ -92,7 +94,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
       }
     }
     if(changed){
-      spillIn=0;bird=3;stride=joint=0
+      spillIn=0;bird=3;joint=0
       sound.warm(['click','splash','spark','laser','pulse','scan'])
     }
     const focus=[n,mode,id,s.ride].join('/')
@@ -101,10 +103,9 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     const stroke=water>p.y+.16
     if(!changed&&id!==pilot&&pilot===4)play('servo','vehicles',.49,1.32)
     if(!changed&&view&&view!==focus&&(mode==='fortress'||mode==='cannon'))play('click','vehicles',.7,.69)
-    if(!changed&&foot&&home&&fort.aboard(p)!==aboard)play('steel','environment',.27,.8)
-    aboard=home&&fort.aboard(p)
     if(focus!==view){
       view=focus
+      if(foot)warmSuit()
       const launch=ship?'wingorb':rail?'railorb':heavy?'fortorb':titan?'titanorb':boat?'anchororb':''
       if(launch)sound.warm([launch,'orbrush','earthhit','vaporhit','blast'])
       sound.warm((ship?'lift hover landing boost warp':rail?'rail clack horn brake pulse blast':heavy||mode==='cannon'?'whine blast pulse splash debris boom beam':titan?'mech servo jet pulse flare':sub?'trimvalve trimpump trimwash trimstop scan reward shield':quad?'atv quad':boat?'boat wake':'step grass paddle steel').split(' '))
@@ -203,18 +204,8 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
       bed('beam','environment',.16,.68,channel(pad[0],pad[2]),23,true,'pad'+pad[0])
     if(titan&&same&&moving>.02&&moving<1.8&&stroke)play('paddle','vehicles',.54,.8,undefined,100,.42)
     if(beam&&heavy)bed('beam','combat',.68)
-    if(foot&&same&&!atv){
-      const powder=n===2&&!drowned&&w.fluids().grip(x,p.y,z)<1
-      const material=powder?1:zone==='Desert valley'?1.17:grass?.96:n===2?.8:1
-      if(wet&&!drowned)play('paddle','environment',.31,1.42)
-      const step=drowned?'paddle':powder?'powder':(orbit||trip.ark.here()&&fort.aboard(p)||home&&p.y-ground>.55)?'steel':grass?'grass':'step'
-      if(grounded&&!nav.grounded&&p.y>py&&!drowned)play(step,'environment',.25,1.18)
-      if((!grounded&&nav.grounded)||(!wet&&drowned))play(step,'environment',.45+.23*thrustUp,.83)
-      if((nav.grounded||drowned)&&moving>.001&&moving<1.6){
-        stride+=moving
-        if(stride>(drowned?2.9:powder?1.55:run?2.25:1.83)){stride=0;play(step,'environment',run||powder?.52:.39,material*(run?1.08:.99))}
-      }
-    }else stride=0
+    // Jet touchdown changes the controlled craft and can land in this frame.
+    if(foot&&gait)suitContact(gait)
     if(quad&&water-p.y<=1.5){
       const load=unit(Math.abs(speed)/28)
       if(!drive)bed('atv','vehicles',.34+.19*load,.88+.39*load)
@@ -280,7 +271,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     sound.score(orbit?'orbit':themes[n],ship&&s.flight!=='park',diving,dt)
     tools?.()
     sound.end()
-    last=n;px=x;pz=z;py=p.y;pilot=id;ride=s.ride;atv=quad;grounded=nav.grounded;air=airborne
-    boost=accelerating;wet=drowned;dive=diving;assist=held
+    last=n;px=x;pz=z;py=p.y;pilot=id;ride=s.ride;atv=quad;air=airborne
+    boost=accelerating;dive=diving;assist=held
   }
 }

@@ -2,6 +2,21 @@
 
 Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
 
+## Atlas and Lyra
+
+The heavy suits add nine mono Ogg clips from three local Stable Audio 3 Small SFX recordings. In solo and family play, the same boot contact drives the leg pose and the Environment channel. The wearer hears each contact in the centre. Other pilots hear it at the moving pilot's position, fading with distance. First person keeps the same timing.
+
+| Action | What to listen for |
+| --- | --- |
+| Walk or run | Five `evaboot` variations combine a heel strike and a short piston return. Listen for grass, rock, steel, powder or shallow water underneath. A planted boot on a moving deck stays quiet. |
+| Jump | One of two `evajoint` sounds marks the push off. Steps stop until a boot touches down. |
+| Land | Two `evaland` variations add weight to one contact with the surface. A faster descent gives a stronger impact. |
+| Swim | Deep water gets one `packwater` splash. Movement through the water uses `paddle`. |
+
+All three new cues end on their own. Weight shifts at rest, glowing lenses and automatic solo lighting stay silent. The family torch switch uses Interface, and the jetpack motor stays on Vehicles.
+
+For a listening check, compare a walk, a run and a jump in both cameras. Ride a moving fortress without walking, then cross its deck. In a cave, listen to another pilot passing close by and again beyond 36 metres. Turn the lamps on and off, lift with the jetpack and descend onto rock, then repeat over water. Check for a single impact and a clean motor cutoff. Repeat with music, mute and resume. Listen after changing seats, rejoining and travelling to another planet.
+
 ## Mining and building
 
 The field kit adds 15 mono Ogg clips across 12 cues. They were made locally with Stable Audio 3 Small SFX in LiteRT on the Windows CPU. The private workstation keeps the masters. Solo and family use the same clips and mixer.
@@ -47,7 +62,7 @@ The flight set contains 20 edited Ogg cues generated locally with Stable Audio 3
 
 | Action | Cues and listening check |
 | --- | --- |
-| Jetpack | Vehicles plays `packfire` on ignition and varies `packburn` with load. Listen for `packbrake` at cutoff or during a fall, then `packstep` on land or Environment’s `packwater` in water. |
+| Jetpack | Vehicles plays `packfire` on ignition and varies `packburn` with load. Listen for `packbrake` at cutoff or during a fall, then Environment’s `evaland` on land or `packwater` in water. |
 | Kestrel | Call an empty ship. Follow `fanstart`, `fanhover`, `flyby` and low-altitude `vectorwash` through approach. Check `fanstop` and `rampdrive` as the ship settles. Board and hold Space. The fans should start while still parked. Pitch up in cruise to hear `cruiserush`. Check inside and outside in Vehicles. |
 | Shield | With the ship parked use Y twice, allowing a second between presses. Check `fieldrise`, steady `fieldhold` and `fielddrop` in Vehicles. Repeat with takeoff to cut power. |
 | Weather and terrain | Compare `rainfall` in Environment with a clear interval and submerged listening. Compare a Frostfall wing impact (`iceburst`) with a dry rock strike (`rockburst`). |
@@ -150,7 +165,7 @@ The water release uses the shipped bank. No masters or generators ship with it. 
 
 The family client uses the same bank and mixer as solo. Open **Options** with **Comma**. The browser remembers the master and music, vehicles, environment, combat and interface levels. Entering a new world retires old loops. Unoccupied, parked vehicles are silent. Test in the foreground because background tabs suspend sound.
 
-- In `crew-sound.js`, walker and mech step intervals follow distance between server poses, independent of visible model detail. Check both suits for footfalls, hydraulics, thrusters and touchdown. Check the fortress tracks and brakes, ramp motor and lift, ATV, approaching train, horn, switch and brake, ship hover and cruise, Anchor wake, Bubble ballast, pod departure and arrival.
+- In `crew-sound.js`, pilots use the displayed boot contacts and mechs use distance between server poses. Check both suits for footfalls, hydraulics, thrusters and touchdown. Check the fortress tracks and brakes, ramp motor and lift, ATV, approaching train, horn, switch and brake, ship hover and cruise, Anchor wake, Bubble ballast, pod departure and arrival.
 - In `crew-view.js`, `plasma.ts` and `audio.ts`, match charge, muzzle report, nearest passing shot, smoke, water vapor, rock blast, guard and shield feedback to the replicated actions. Nearby simultaneous shots share the short sound cooldown. Separate projectile paths and impacts remain visible.
 - Check wind and wildlife, canopy, river, falls, surf, machinery, dam and lock, diving, cabin and orbit beds. Visit each world, check score rotation and mute each bus separately. Verify levels after rejoining. `tests/audio-tour.cjs` checks all bank files. A loopback family session with `?qa` exposes `crewReport()` for audio events and plasma contacts.
 - In a family cavern, check the jet bed during hover and boost, with no walking sounds until touchdown. A detached rock plays debris at ground impact or a splash in water. On Frostfall a plasma hit hisses with vaporhit. The first ice crack uses debris, followed by water impacts from the falling slabs. Snapshot corrections keep the same animation and must not repeat the crack.
@@ -185,7 +200,7 @@ Both solo and crew mixers use the Environment channel and the listener's current
 
 | Key | Trigger | End |
 | --- | --- | --- |
-| `powder` | A footstep on fresh cover replaces the ordinary walking cue at 1.55 m | One shot |
+| `powder` | A boot touches fresh snow | One shot |
 | `runnel` | Nearby shallow meltwater is moving | Stops on stagnation, departure or drying |
 | `washback` | Breaking foam or the exposed shallow shore | Falls away offshore or underwater |
 | `magmaflow` | Nearby molten channel with pitch following heat | Stops when the flow cools or leaves range |

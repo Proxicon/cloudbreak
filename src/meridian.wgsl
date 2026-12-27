@@ -1,4 +1,5 @@
 // Cloudbreak's metre-scale, Y-up world. The engine supplies the reversed Z camera.
+struct Headlight { centre:vec4f, axis:vec4f, offset:vec4f }
 struct Frame {
   vp: mat4x4f, light: mat4x4f, eye: vec4f, sun: vec4f, haze: vec4f, flags: vec4f,
   lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
@@ -6,6 +7,7 @@ struct Frame {
   cells:array<vec4f,4>, scales:vec4f, weather:vec4f,
   helmet:vec4f, suit:vec4f, paint:vec4f, deck:vec4f, chart:vec4f,
   strikeFoot:vec4f, strikeChannel:vec4f, cloudPulse:vec4f, precipitationVeil:vec4f,
+  beamOffset:vec4f, crewBeams:array<Headlight,2>,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -229,6 +231,35 @@ fn rotorWash(p:vec3f)->f32{
 // terrain. Scale WateryJS's short demo tank to a navigable diving range.
 fn diveWater()->vec4f{
   return vec4f(vec3f(.012,.194,.30)*(.23+.77*f.sun.w),mix(.035,.078,smoothstep(0.,85.,f.lens.z)));
+}
+// Both emitters follow the helmet's actual span even when looking down.
+// Reject distant fragments before paying for two cones and their falloff.
+fn lampPair(p:vec3f,n:vec3f,origin:vec3f,axis:vec3f,offset:vec3f,helmet:bool)->f32{
+  let centre=origin-p;
+  let d2=dot(centre,centre);
+  let axial=-dot(centre,axis);
+  // Conservative cone around both lenses, including a tilted or rolled
+  // mount. Outside it the fragment cannot receive light from either side.
+  let padded=axial+select(3.1,.51,helmet);
+  if(d2>16129.||padded<=0.||padded*padded<.7*d2){return 0.;}
+  if(helmet&&d2>100.){
+    // At ten metres the two emitting surfaces are each less than 1.5°
+    // off centre. Sample their combined flux once across the broad cone.
+    let r=sqrt(d2);
+    let cone=smoothstep(.837,.965,axial/r);
+    return cone*(1.-smoothstep(70.,125.,r))*6200./(1550.+d2)*(.33+.67*abs(dot(n,centre)/r));
+  }
+  var illumination=0.;
+  for(var i=-1;i<=1;i+=2){
+    let delta=centre+offset*f32(i);
+    let r=max(.05,length(delta));
+    let cone=smoothstep(.837,.965,dot(-delta/r,axis));
+    // Keep the old reach. Soften near-field glare when several pilots
+    // point at the same surface or at another pilot's bright armour.
+    let energy=(1.-smoothstep(70.,125.,r))*3100./(select(125.,1550.,helmet)+r*r);
+    illumination+=cone*energy*(.33+.67*abs(dot(n,delta/r)));
+  }
+  return illumination;
 }
 fn immerse(ray:vec3f,leg:f32,rgb:vec3f)->vec3f{
   let colour=seaTransport(ray,leg,rgb,min(210.,f.lens.z)*.19,diveWater(),vec4f(f.sun.xyz,1.67));
@@ -939,23 +970,24 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     let ambient=exp(-min(200.,f.lens.z)*.014);
     rgb*=mix(vec3f(1.),vec3f(.68,.94,1.)*(.81+.27*ray),smoothstep(0.,7.,f.lens.z))*ambient;
   }
-  if(f.beam.w>0.&&dist<145.){
-      // Keep the twin beams well defined even when aiming straight down.
-      let side=cross(f.axis.xyz,vec3f(0.,1.,0.));
-      let across=side/max(length(side),.0001);
+  if((f.beam.w>0.||f.crewBeams[0].centre.w>0.)&&dist<145.){
       var illumination=0.;
-      for(var i=-1;i<=1;i+=2){
-        let delta=f.beam.xyz+across*(select(1.68,.1,f.beam.w>1.5)*f32(i))-p;
-        let r=max(1.,length(delta));
-        let cone=smoothstep(.837,.965,dot(-delta/r,f.axis.xyz));
-        let lamp=cone*(1.-smoothstep(70.,125.,r))*3100./(125.+r*r);
-        illumination+=lamp*(.33+.67*abs(dot(n,delta/r)));
+      var incident=f.axis.xyz;
+      if(f.beam.w>0.){
+        illumination=lampPair(p,n,f.beam.xyz,incident,f.beamOffset.xyz,f.beam.w>1.5);
+      }
+      for(var j=0;j<2;j++){
+        let b=f.crewBeams[j];
+        if(b.centre.w<=0.){break;}
+        let lit=b.centre.w*lampPair(p,n,b.centre.xyz,b.axis.xyz,b.offset.xyz,true);
+        if(lit>illumination){incident=b.axis.xyz;}
+        illumination+=lit;
       }
       if(liquid){
         // Light the existing wave and transmission result. A white vertex
         // tint on a pool is not its albedo. Limit both lamps together.
         let fill=illumination/(2.5+illumination);
-        let sheen=pow(max(0.,dot(reflect(f.axis.xyz,n),eye)),48.);
+        let sheen=pow(max(0.,dot(reflect(incident,n),eye)),48.);
         rgb+=fill*(.58*rgb+vec3f(.009,.090,.105)+vec3f(.16,.22,.26)*sheen);
       }else{
         rgb+=base*vec3f(.85,1.36,1.58)*illumination;
