@@ -4,6 +4,7 @@ import {once} from 'node:events'
 import {signature} from '../src/cave-water.ts'
 import {receiveLocal} from './local-water.mjs'
 import {packCaves} from './cave-runs.mjs'
+import {delivery} from '../src/tides.ts'
 
 // The game owns collisions, edits and saves. The worker owns both sides of
 // water exchange. Publish a completed surface and its cave heads together.
@@ -75,7 +76,11 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     if(surface)buffers.push(surface.buffer)
     worker.postMessage({jobs,shore,surface},buffers)
   }
-  worker.on('message',({heads,flood,spills,rooms,roomEpoch,local,editsThrough})=>{
+  worker.on('message',({heads,flood,streams,spills,rooms,roomEpoch,local,editsThrough})=>{
+    if(streams){
+      land.streams.receive(streams)
+      for(const amount of streams.arrivals)delivery(p.hydro,amount)
+    }
     if(local)receiveLocal(land.local,local,editsThrough<p.changes.length)
     if(rooms&&roomEpoch===epoch&&panels===panelKey()){
       let dirty=false

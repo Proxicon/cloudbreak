@@ -964,7 +964,7 @@ export function expedition(
         if(!g||id===place||!g.caves?.length&&!g.modules?.length&&!g.fluids)continue
         const store=remoteFlow(g,id)
         store.step(.2,world.weatherTime(),s.sea.worlds[id]?.hour??12)
-        const water=(x:number,z:number)=>store.owns(x,z)?store.level(x,z):id?-10000:world.homeLevel(x,z)
+        const water=(x:number,z:number)=>store.owns(x,z)?store.level(x,z):id?-10000:world.homePressure(x,z)
         const exchange=(x:number,z:number,q:number,head?:number)=>store.owns(x,z)?store.exchange(x,z,q,head):id?0:world.homeExchange(x,z,q,head)
         if(g.caves?.length)distantFlood(g.caves,store.land,.2,water,g.modules,exchange,g.ramps)
         if(g.modules?.length)floodRooms(g.modules,(x,y,z)=>distantLevel(g.caves,x,y,z,water),undefined,(x,y,z,q)=>distantTransfer(g.caves,x,y,z,q)??exchange(x,z,q))

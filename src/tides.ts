@@ -18,16 +18,18 @@ export type Sea=ReturnType<typeof newSea>
 export type Dam=Sea['hydro']
 export const reservoir=(d:Dam)=>4+d.stored/1e6
 export const reach=(z:number)=>clamp(Math.floor((z-damZ)/128),0,49)
+export function delivery(d:Dam,arrival:number){
+ const inflow=Math.min(18e6-d.stored,arrival)
+ d.spill=(d.spill??0)+Math.max(0,arrival-inflow)
+ d.entered+=inflow;d.stored+=inflow
+}
 export function route(d:Dam,dt:number,feed?:()=>number){
  d.acc+=dt
  while(d.acc>=.1-1e-10){
   d.ticks++;d.acc-=.1
   d.repair=Math.max(0,d.repair-.1)
   if(d.gateTime>0&&(d.gateTime-=.1)<=0)d.gate=0
-  const arrival=feed?feed():0
-  const inflow=Math.min(18e6-d.stored,arrival)
-  d.spill=(d.spill??0)+Math.max(0,arrival-inflow)
-  d.entered+=inflow;d.stored+=inflow
+  if(feed)delivery(d,feed())
   const release=Math.min(d.stored,(d.repair>12?63500*clamp((d.breachWidth??104)/104,.04,2):d.gate*4750)*Math.sqrt(d.stored/18e6))
   d.stored-=release;d.wave[0]+=release
   for(let i=d.wave.length-1;i>=0;i--){

@@ -1,7 +1,7 @@
 import {caveSkin} from './cave-skin'
 import {grain,lithologies,sediment,stream as rockStream} from '../vendor/geolojs/geology.js'
 import {poolSurface,type Inlets} from './pool-surface'
-import {passage} from './excavation'
+import {passage,openDrop} from './excavation'
 import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,soloCellLimit,type Grade,type Pose} from './cutter'
 import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
@@ -55,6 +55,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   // Arrival of the outside flood can cover (or reveal) a mouth without
   // changing the pressure in its already full cell. Revisit all four
   // adjoining columns and their aprons on the next mesh update.
+  if(inlets)inlets.openHead=(x,z)=>openDrop(cells,get(),x,z,ramps)?.water
   if(inlets)inlets.surfaceChanged=(x,z)=>{
     if(!cells.size)return
     if(authoritative){
@@ -208,13 +209,13 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!graph||key!==last){graph=network([...cells.values()],get(),list,undefined,ramps);last=key}
     return graph
   }
-  function flow(dt:number,exchange?:Exchange){
+  function flow(dt:number,exchange?:Exchange,source=lake){
     if(!cells.size)return
     elapsed+=dt
     if(elapsed<.2-1e-8)return
     const g=connections()
     let changed=false
-    while(elapsed>=.2-1e-8){changed=g.tick(lake,exchange)||changed;elapsed-=.2}
+    while(elapsed>=.2-1e-8){changed=g.tick(source,exchange)||changed;elapsed-=.2}
     if(changed)waterMesh()
   }
   function exit(p:T.Vector3){
@@ -506,6 +507,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
   return {stone,stream,invalidate,receive,levels,exterior,
+    openDrop:(x:number,z:number)=>columns.has(key(grid(x),grid(z)))?openDrop(cells,get(),x,z,ramps):undefined,
     seaRevision:()=>seaCuts.size?seaRevision:0,
     seaGeometry:()=>seaGeometry,
     seaCut:(x:number,z:number)=>seaCuts.get(cell(grid(x),0,grid(z))),

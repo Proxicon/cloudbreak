@@ -272,6 +272,16 @@ export function waterSurface(group:T.Group,material:T.Material) {
       const k=cell(x,z)
       const p=points.get(k)
       if(!p||owner&&p.inlet)return false
+      // A bore can place the pool many metres below an unedited river.
+      // Join only its exposed head, never a lower, roofed passage.
+      if(p.river&&z<shore(x)-26){
+        const exposed=inlets.openHead?.(x+2,z+2)
+        if(exposed!==undefined){
+          if(Math.abs(h-exposed)>.001)return false
+          if(owner){p.inlet=true;linked.add(p)}
+          return true
+        }
+      }
       for(const delta of [0,1,stride,stride+1]){
         const q=points.get(k+delta)
         if(q&&q.y> -999&&q.y>=q.floor-.04&&Math.abs(h-q.y)<6&&h>=q.floor-4){
@@ -286,7 +296,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       if(!p)return h
       // At a common wetted edge the river controls the upper lip. Away
       // from the aperture keep the actual underground pressure surface.
-      if(p.y> -999&&p.y>p.floor+.003&&Math.abs(p.y-h)<6)h=p.y
+      if(p.y> -999&&p.y>p.floor+.003&&Math.abs(p.y-h)<6&&(!p.river||h>=p.floor-.001))h=p.y
       if(owner){p.pool=h;p.bottom=Math.min(p.floor,bed);linked.add(p)}
       return h
     },

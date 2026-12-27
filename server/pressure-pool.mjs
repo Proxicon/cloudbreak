@@ -1,6 +1,7 @@
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {cell} from '../src/flow.ts'
+import {streamRegion} from '../src/headwaters.ts'
 import {homeRegion} from '../src/globe.ts'
 import {pressureSurfaces} from './local-water.mjs'
 import {packCaves} from './cave-runs.mjs'
@@ -73,11 +74,12 @@ export function distributor(lanes,home=true){
   // The graph samples and exchanges at the centre of each 4 m column.
   // Use the basin's rounding here (including negative half cells), once
   // per column, rather than walking the whole flood every pressure tick.
-  let surfaceKeys=lanes.map(()=>[])
+  let surfaceKeys=lanes.map(()=>[]),streamKeys=lanes.map(()=>[])
   function assigned(key,lane){
     if(!home)return
     const u=Math.round(key/160001),x=4*u+2,z=4*(key-u*160001)+2
     if(homeRegion(x,z))surfaceKeys[lane].push(cell(x,z))
+    if(streamRegion(x,z))streamKeys[lane].push(cell(x,z))
   }
   function distribute(rows){
     const load=lanes.map(l=>l.ids.length)
@@ -90,6 +92,7 @@ export function distributor(lanes,home=true){
     if(!owners||!extendOwners(owners,rows,offset,assign,assigned)){
       const next=partition(rows,n)
       surfaceKeys=lanes.map(()=>[])
+      streamKeys=lanes.map(()=>[])
       if(!owners)for(let i=0;i<n;i++)reset.add(i)
       for(const [key,to] of next){
         assigned(key,to)
@@ -107,7 +110,7 @@ export function distributor(lanes,home=true){
       add[lane].push(row)
     }
     offset=rows.length
-    return {owners,surfaceKeys,updates:add.map((batch,i)=>({reset:reset.has(i),runs:batch.length?packCaves(batch,0,true):undefined}))}
+    return {owners,surfaceKeys,streamKeys,updates:add.map((batch,i)=>({reset:reset.has(i),runs:batch.length?packCaves(batch,0,true):undefined}))}
   }
   return distribute
 }
@@ -155,23 +158,24 @@ export function pressurePool(initial,n){
   const lanes=Array.from({length:n},()=>{
     const worker=new Worker(new URL('./hydrology.mjs',import.meta.url),{workerData:{pressure:true}})
     worker.postMessage({initial:{...initial,fluids:undefined,flood:undefined}})
-    return {worker,ids:[],index:pressureIndex()}
+    return {worker,ids:[],index:pressureIndex(),springs:pressureIndex()}
   })
   const distribute=distributor(lanes,initial.id===0)
   let offshore=false,columns,previous=0
   return {
     async advance(job,land,rows,changed){
-      const {updates,owners,surfaceKeys}=distribute(rows)
+      const {updates,owners,surfaceKeys,streamKeys}=distribute(rows)
       if(columns!==owners||previous!==owners.size){
         columns=owners;previous=owners.size
         offshore=!land.flow||surfaceKeys.reduce((sum,keys)=>sum+keys.length,0)<owners.size
       }
       const shores=job.cave&&offshore&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
-      const replies=await Promise.all(lanes.map(async({worker,index},i)=>{
+      const replies=await Promise.all(lanes.map(async({worker,index,springs},i)=>{
         const surface=job.cave&&land.flow?index(land.flow,surfaceKeys[i]):undefined
-        const local={...job,...updates[i],surface,offshore:shores[i]}
+        const tributaries=job.cave&&streamKeys[i].length?springs(land.streams,streamKeys[i])?.cells:undefined
+        const local={...job,...updates[i],surface,tributaries,offshore:shores[i]}
         const reply=once(worker,'message')
-        worker.postMessage({jobs:[local]},[local.runs,local.offshore,surface?.cells].filter(Boolean).map(a=>a.buffer))
+        worker.postMessage({jobs:[local]},[local.runs,local.offshore,surface?.cells,tributaries].filter(Boolean).map(a=>a.buffer))
         return (await reply)[0]
       }))
       // Commit in stable order, never in OS completion order. Lanes saw

@@ -1,4 +1,5 @@
 import {cell,east,south} from '../src/flow.ts'
+import {nearStreams} from '../src/headwaters.ts'
 
 // Keep the strongest visible spill edges, as in the whitewater renderer.
 function nearbySpills(edges,x,z){
@@ -188,8 +189,57 @@ export function waterLink(){
 // server's TCP buffer drains into a proxy. Alternate surface patches with
 // receipt-paced fragments of a complete, atomic cave pressure update.
 export const waterBudget=8192
+// Tributaries have their own finite volume and elevations. Never send
+// the simulation's momentum array or start a fresh spring on each client.
+// Prioritise a new view and reserve half of every patch for older changes.
+export function tributaryLink(){
+  const sent=new Map(),pending=new Set()
+  let anchor,tick=-Infinity,hadEdges=false
+  return (f,streams,{x,z})=>{
+    if(!streams||f.tick-tick<4)return
+    tick=f.tick
+    if(!nearStreams(x,z,960)){
+      if(anchor){sent.clear();pending.clear();anchor=undefined;hadEdges=false;f.tributaries={cells:[],edges:[],reset:true}}
+      return
+    }
+    const moved=!anchor||Math.abs(x-anchor.x)>512||Math.abs(z-anchor.z)>512
+    if(moved){sent.clear();pending.clear();anchor={x,z}}
+    const {depth,active,wx,wz}=streams
+    const near=[]
+    for(const k of active){
+      const d=Math.max(Math.abs(wx(k)-x),Math.abs(wz(k)-z))
+      if(d>960)continue
+      const h=depth[k]>.033?Math.max(34,Math.round(depth[k]*1000)):0
+      if(h===(sent.get(k)??0)){pending.delete(k);continue}
+      pending.add(k)
+      if(d<192)near.push([k,d])
+    }
+    const cells=[]
+    function put(k){
+      pending.delete(k)
+      const h=depth[k]>.033?Math.max(34,Math.round(depth[k]*1000)):0
+      sent.set(k,h);cells.push(k,h)
+    }
+    for(const [k] of near.sort((a,b)=>a[1]-b[1])){
+      if(cells.length>=(moved?512:256))break
+      put(k)
+    }
+    for(const k of pending){
+      if(cells.length>=512)break
+      put(k)
+    }
+    const edges=nearbySpills(streams.edges,x,z).slice(0,4*40)
+    for(let i=2;i<edges.length;i+=4){
+      edges[i]=Math.round(edges[i]*100)/100
+      edges[i+1]=Math.round(edges[i+1]*1000)/1000
+    }
+    if(cells.length||edges.length||hadEdges||moved)f.tributaries={cells,edges,reset:moved}
+    hadEdges=!!edges.length
+  }
+}
 export function waterStream(){
   const surface=surfaceLink()
+  const tributaries=tributaryLink()
   let caves=waterLink()
   let pending='',preferCaves=false,version=0,part=0,revision,appended,edits,rows
   function pressure(frame,land,pilot){
@@ -215,6 +265,7 @@ export function waterStream(){
     if(!pending)frame.waterEnd=true
   }
   return (frame,land,pilot,reset,fast=false)=>{
+    tributaries(frame,land.streams,pilot)
     if(pending&&land.p.revision!==revision){
       // A receipt window may span several map packets. Use the same
       // append-only invariant as sendState, including revisions we skipped.

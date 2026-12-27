@@ -102,7 +102,8 @@ async function advance(job){
   if(land.flow){
     land.seconds=job.seconds
     land.p.hydro=hydro
-    land.streams.step()
+    if(!pressure)job.arrival=land.streams.step()
+    else if(job.tributaries)land.streams.receivePressure(job.tributaries)
     if(!pressure)land.surfaceStep()
     else if(surface)land.flow.receive(surface)
   }
@@ -118,7 +119,7 @@ async function advance(job){
   if(pool)return pool.advance(job,land,cells,changed)
   if(cave){
     land.graph??=network(cells,land.terrain,parts,i=>changed.add(i),land.ramps)
-    land.graph.tick((x,z)=>land.water(x,z),exchange,pressure&&job.overlap?sendDebits:undefined)
+    land.graph.tick((x,z)=>land.water(x,z,true),exchange,pressure&&job.overlap?sendDebits:undefined)
   }
 }
 function sendDebits(heads=new Float64Array(0)){
@@ -170,6 +171,11 @@ async function handle(message){
       if(land.flow.wakeRevision!==wakeRevision||message.jobs.some(job=>job.edits))
         flood.sources=land.flow.sourceKeys()
     }
-    parentPort.postMessage({heads,local,editsThrough,flood,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
+    const streams=land.streams?.packet()
+    if(streams){
+      streams.arrivals=message.jobs.map(job=>job.arrival)
+      buffers.push(streams.rows.buffer)
+    }
+    parentPort.postMessage({heads,local,editsThrough,flood,streams,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
 }

@@ -7,14 +7,14 @@ import {excavationMemory} from './excavation-memory.mjs'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms} from '../src/modules.ts'
-import {bore,passage} from '../src/excavation.ts'
+import {bore,passage,openDrop} from '../src/excavation.ts'
 import {network,cellId,signature} from '../src/cave-water.ts'
 import {riverX,lakeWidth,shore} from '../src/terrain-data.ts'
 import {mountainFlow} from '../src/headwaters.ts'
 import {homeElevations} from '../src/valley.ts'
 import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
 import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
-import {basin,channelDepths} from '../src/flow.ts'
+import {basin,channelDepths,natural} from '../src/flow.ts'
 import {newSea,route,level,breach} from '../src/tides.ts'
 import {PlanetFluids} from '../src/planet-fluids.js'
 import {swashKernel} from './swash.mjs'
@@ -75,7 +75,8 @@ export class Land {
     }
     this.spills=[]
     if(record.id===0){
-      this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
+      this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams,
+        (x,z)=>Number.isFinite(this.terrain.edits[(x>>7)+','+(z>>7)]?.[((z>>2)&31)*32+((x>>2)&31)]))
       this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell,inlandKernel())
       if(record.flood)this.flow.restore(record.flood)
     }
@@ -113,7 +114,8 @@ export class Land {
       if(this.cells.size)this.collapse()
     }
   }
-  exchange=(x,z,q,head)=>this.local.owns(x,z)?this.local.exchange(x,z,q,head):this.flow?.exchange(x,z,q,head)??0
+  exchange=(x,z,q,head)=>this.local.owns(x,z)?this.local.exchange(x,z,q,head):
+    this.streams?.exchange(x,z,q,head)??this.flow?.exchange(x,z,q,head)??0
   hazard(x,z,r){
     if(routeGuard(this.terrain,x,z,r)||this.guarded({x,z,y:0,h:100000},r,true))return true
     const state=this.game?.s
@@ -185,7 +187,9 @@ export class Land {
       if(p.ice.waves.length!==count){this.iceNodes?.clear();p.revision++}
     }
     if(this.flow){
-      route(p.hydro,.1,this.streams.step)
+      // A background solver returns actual spring discharge after the
+      // cave debit. Keep gate controls and downstream waves on this clock.
+      route(p.hydro,.1,this.solver?undefined:this.streams.step)
       if(!this.solver)this.surfaceStep()
     }
     if(!this.solver&&p.modules?.length&&this.waterTick%2===0){
@@ -216,7 +220,7 @@ export class Land {
       // until a room, a pump or an existing water head needs the graph.
       if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.knownHeads.length&&!p.modules?.length)return
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.noteHead(i),this.ramps)
-      if(this.graph.tick((x,z)=>this.water(x,z),this.exchange))this.wetRevision++
+      if(this.graph.tick((x,z)=>this.water(x,z,true),this.exchange))this.wetRevision++
     }
   }
   snapshot(){
@@ -380,12 +384,17 @@ export class Land {
     if(room.fill===6)return Math.max(ambient,room.y+6)
     return room.fill>0?room.y+room.fill:-10000
   }
-  water(x,z){
+  water(x,z,pressure=false){
     if(this.local.owns(x,z))return this.local.level(x,z)
     if(this.p.id)return -10000
     // The ocean boundary in level() overrides both inland samples.
     if(z>=shore(x)-26)return .6
-    return level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),this.streams.sample(x,z)))
+    const stream=pressure?this.streams.pressure(x,z):this.streams.sample(x,z)
+    const top=level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),stream))
+    if(!pressure&&this.cells.size&&this.support.columns.has(Math.floor(x/4)*160001+Math.floor(z/4))&&
+       (this.streams.upland(x,z)||z>damZ&&natural(x,z)))
+      return openDrop(this.cells,this.terrain,x,z,this.ramps)?.water??top
+    return top
   }
   surface(x,z,tick){
     const water=this.water(x,z)

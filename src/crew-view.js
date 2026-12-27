@@ -293,10 +293,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(m.ice)world.ice.sync(m.ice)
       }else{
         hydro=m.hydro
-        if(hydro){sea.hydro=hydro;world.hydro(hydro)}
         const data=new TerrainData(m.seed,world.homeData(),m.geology)
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth,e.drift)
         world.restore({geology:m.geology,ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
+        if(hydro){sea.hydro=hydro;world.hydro(hydro)}
       }
       if(!f.caveOnly){
         world.baseworks.restore(m.modules||[],append)
@@ -325,6 +325,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(f.hydro&&hydro)Object.assign(hydro,f.hydro)
     if(f.ice)world.ice.sync(f.ice)
     if(f.flood)world.receiveFlood(f.flood,f.spills??world.spills())
+    if(f.tributaries)world.receiveStreams(f.tributaries)
     if(state&&state.planet!==f.planet)arrival=true
     if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&!(player.vy< -7)&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
     sea.journal=[...(player.journal||[])]

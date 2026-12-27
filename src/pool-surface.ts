@@ -7,6 +7,7 @@ import type {VoidCell} from './caverns'
 // their pools. The outside patch relinquishes the square at a river inlet.
 export type Inlets={
   surfaceChanged?:(x:number,z:number)=>void
+  openHead?:(x:number,z:number)=>number|undefined
   start(tile:number):void
   join(x:number,z:number,head:number,owner:boolean):boolean
   edge(x:number,z:number,head:number,bed:number,owner:boolean):number

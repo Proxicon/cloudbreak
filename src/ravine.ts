@@ -1,7 +1,25 @@
 import * as T from 'three'
 import {whitewater} from './whitewater'
 import {mountainFlow} from './headwaters'
+import {hash} from './terrain-data'
 type Flow=ReturnType<typeof mountainFlow>
+// Three.js draws this material directly. Match the broken, falling
+// strands of the Gelatin water shader with a single tiling alpha map.
+function fallingStrands(){
+  const w=96,h=192,pixels=new Uint8Array(w*h*4)
+  for(let z=0;z<h;z++)for(let x=0;x<w;x++){
+    const phase=z*2*Math.PI/h
+    const u=x+1.2*Math.sin(phase+x*.08)+.45*Math.sin(phase*4+x*.15)
+    const strands=hash(Math.floor(u/3),0,87)*.52+hash(Math.floor(u),0,74)*.32
+    const foam=.17*Math.sin(phase*3+u*1.8)+.19*hash(x,z,113)
+    const fringe=T.MathUtils.smoothstep(Math.min(x,w-x),0,7)
+    pixels[4*(z*w+x)+1]=255*fringe*T.MathUtils.clamp(strands+foam,.04,1)
+  }
+  const map=new T.DataTexture(pixels,w,h)
+  map.wrapT=T.RepeatWrapping;map.magFilter=T.LinearFilter
+  map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;map.needsUpdate=true
+  return map
+}
 export function ravine(group:T.Group,water:T.Material){
   const froth=new T.Group()
   let current:Flow
@@ -30,7 +48,9 @@ export function ravine(group:T.Group,water:T.Material){
     faces.push(i,i+cols,i+1,i+1,i+cols,i+cols+1)
   }
   curtains.setIndex(faces);curtains.setDrawRange(0,0)
-  const lace=new T.MeshBasicMaterial({color:0xd4f5fc,transparent:true,side:T.DoubleSide,depthWrite:false,opacity:.27})
+  const strands=fallingStrands()
+  const lace=new T.MeshBasicMaterial({color:0xb7edfc,alphaMap:strands,transparent:true,side:T.DoubleSide,depthWrite:false,opacity:.89})
+  lace.forceSinglePass=true
   lace.userData.surface=14
   const curtain=new T.Mesh(curtains,lace)
   curtain.name='Beacon • falling ribbons';curtain.frustumCulled=false;curtain.renderOrder=4
@@ -39,7 +59,7 @@ export function ravine(group:T.Group,water:T.Material){
   group.add(mesh,spray)
   const corners=new Set<number>(),indices=new Map<number,number>()
   let capacity=0
-  function refresh(f:Flow,time:number,cx:number,cz:number){
+  function refresh(f:Flow,time:number,cx:number,cz:number,opening?:(x:number,z:number)=>{bottom:number,water:number}|undefined){
     current=f
     jets.refresh(f.edges,cx,cz)
     const {wx,wz,nx,depth,read}=f
@@ -78,8 +98,6 @@ export function ravine(group:T.Group,water:T.Material){
         prop.updateMatrix();spray.setMatrixAt(mist++,prop.matrix)
       }
     }
-    curtains.setDrawRange(0,falls*(rows-1)*(cols-1)*6)
-    if(falls)place.needsUpdate=axis.needsUpdate=flowUV.needsUpdate=true
     spray.count=mist;spray.instanceMatrix.needsUpdate=true
     corners.clear();indices.clear()
     for(const k of f.active)if(depth[k]>.033){
@@ -91,7 +109,11 @@ export function ravine(group:T.Group,water:T.Material){
       g.setAttribute('seabed',new T.BufferAttribute(new Float32Array(capacity*4),1))
       for(const a of ['position','normal','color'])g.setAttribute(a,new T.BufferAttribute(new Float32Array(capacity*12),3))
     }
-    if(!capacity)return
+    if(!corners.size){
+      g.setDrawRange(0,0);curtains.setDrawRange(0,falls*(rows-1)*(cols-1)*6)
+      if(falls)place.needsUpdate=axis.needsUpdate=flowUV.needsUpdate=true
+      return
+    }
     if(!g.getAttribute('uv')||g.getAttribute('uv').count!==capacity*4)g.setAttribute('uv',new T.BufferAttribute(new Float32Array(capacity*8),2))
     const pos=g.getAttribute('position'),normal=g.getAttribute('normal'),col=g.getAttribute('color')
     const height=(i:number)=>i<0||i>=depth.length?0:read(i)+(depth[i]>.033?depth[i]:-.36)
@@ -108,16 +130,45 @@ export function ravine(group:T.Group,water:T.Material){
       return i
     }
     let count=0
+    // Keep a roof over a sealed tunnel. At an open mouth the underground
+    // pool owns this square until its head reaches the old stream bed.
+    // Throw a falling ribbon only from a wet, supported neighbouring lip.
+    const sides=[[1,0,1,1+nx],[-1,0,0,nx],[0,1,nx,nx+1],[0,-1,0,1]]
     for(const k of corners){
+      const x=wx(k)+2,z=wz(k)+2,gap=opening?.(x,z)
+      if(gap){
+        const toe=Math.max(gap.bottom,gap.water)
+        if(Math.abs(cx-x)<320&&Math.abs(cz-z)<320)for(const [dx,dz,a,b] of sides){
+          if(falls>=sheets||Math.max(depth[k+a],depth[k+b])<=.033||opening?.(x+4*dx,z+4*dz))continue
+          const start=height(k+a),end=height(k+b)
+          if(Math.min(start,end)<=toe+.08)continue
+          for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+            const u=col/(cols-1),v=row/(rows-1),i=falls*cols*rows+row*cols+col
+            const top=start+(end-start)*u,lip=2-v*Math.min(2,.38*Math.sqrt(top-toe))
+            place.setXYZ(i,x+dx*lip+Math.abs(dz)*(4*u-2),top+.03-(top-toe+.04)*v*v,z+dz*lip+Math.abs(dx)*(4*u-2))
+            axis.setXYZ(i,-dx,.22/(v+.12),-dz)
+            flowUV.setXY(i,u,v)
+          }
+          falls++
+        }
+        continue
+      }
       const a=vertex(k),b=vertex(k+nx),c=vertex(k+1),d=vertex(k+1+nx)
       g.index!.array.set([a,b,c,c,b,d],count);count+=6
     }
+    curtains.setDrawRange(0,falls*(rows-1)*(cols-1)*6)
+    if(falls)place.needsUpdate=axis.needsUpdate=flowUV.needsUpdate=true
     g.setDrawRange(0,count)
     g.getAttribute('seabed').needsUpdate=g.getAttribute('uv').needsUpdate=pos.needsUpdate=normal.needsUpdate=col.needsUpdate=g.index!.needsUpdate=true
   }
   function animate(t:number,day:number,low:boolean){
     froth.visible=mesh.visible
+    strands.offset.y=-t*.91
     if(mesh.visible&&current)jets.animate(t,day,low)
   }
-  return {mesh,spray,refresh,animate}
+  function dispose(){
+    jets.dispose();g.dispose();m.dispose();curtains.dispose();lace.dispose();strands.dispose()
+    spray.dispose();spray.geometry.dispose();sprayMaterial.dispose()
+  }
+  return {mesh,spray,refresh,animate,dispose}
 }

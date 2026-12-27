@@ -43,3 +43,17 @@ export function passage(cells:Map<number,VoidCell>,land:TerrainData,x:number,y:n
   const water=c[3]
   return {bottom:Math.min(surface(ramps?.get(cellId(i,a,k)),a,x,z),bed),top:open?Infinity:(b+1)*4,water}
 }
+
+// A spring may be flowing into a shaft while the exposed pool is still
+// many metres below the old bed. A tunnel with an intact roof has no lip.
+export function openDrop(cells:Map<number,VoidCell>,land:TerrainData,x:number,z:number,ramps?:Map<number,Grade>){
+  if(!cells.size)return
+  const bed=land.height(x,z),i=grid(x),k=grid(z)
+  let y=grid(bed-.001),id=cellId(i,y,k)
+  const lip=cells.get(id)
+  if(!lip||lip[3]>=bed-.001)return
+  while(cells.has(id-1)){id--;y--}
+  const bottom=surface(ramps?.get(id),y,x,z)
+  if(bottom>=bed-.001)return
+  return {bed,bottom,water:cells.get(id)![3]}
+}
