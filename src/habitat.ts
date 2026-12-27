@@ -1,9 +1,8 @@
 import * as T from 'three'
 import {ring,line,oval,panel,Ti,carbon,nickel,Au,ice,batch} from './forge'
-import {sound} from './audio'
-import {parts,side,gate,step,H,tread,ds,label,face,slot,sealRooms,floodRooms,moduleBlocked,moduleFloor,type Module,type Transfer} from './modules'
+import {parts,side,gate,step,H,tread,ds,label,face,slot,sealRooms,floodRooms,moduleBlocked,moduleFloor,stationConflict,bounds,control,type Module,type Transfer} from './modules'
 export {parts,floodRooms,moduleBlocked,type Module,type Transfer} from './modules'
-import {materials,spanParts,buildCost,hitModule,maxHP,spend,stockText,missing,total,type Stock,type Span} from './industry'
+import {materials,spanParts,buildCost,hitModule,maxHP,spend,stockText,missing,total,fine,type Stock,type Span} from './industry'
 
 function station(g:T.Group,bench:boolean){
   const accent=bench?0xffab51:0x61dab6
@@ -126,12 +125,14 @@ export function habitat(scene:T.Scene){
   const slots=new Map<string,Module>()
   function intersects(q:Module,part:Module){
     if(!q.hp||Math.abs(q.x-part.x)>12||Math.abs(q.z-part.z)>12)return false
+    if(q.k>=11||part.k>=11)return stationConflict(q,part)
     const a=q.y+(q.k===2?6:0),b=part.y+(part.k===2?6:0)
     if(Math.abs(a-b)>=6)return false
     if(q.x===part.x&&q.z===part.z&&[7,8,9,11,12].includes(part.k)&&[7,8,9,11,12].includes(q.k))return true
     return slot({...q,y:-Number(q.k===2)*6})===slot({...part,y:-Number(part.k===2)*6})
   }
   let target:Module,material='timber',width=1,length=1,grab:Span|undefined,deltaX=0,deltaY=0
+  let grabX=0,grabZ=0
   let supply:()=>Stock[]=()=>[],effect=(action:string,m:Module)=>{},canRemove=(_m:Module)=>true
   let pressStart=-1e4
   function selection():Span{return grab??{...target,material,width,length}}
@@ -219,14 +220,14 @@ export function habitat(scene:T.Scene){
   }
   function floor(x:number,z:number,y:number){return moduleFloor(list,x,z,y)}
   function blocked(x:number,y:number,z:number,w:number,h:number){return moduleBlocked(list,x,y,z,w,h)}
-  function use(p:T.Vector3,notice:(s:string)=>void){
-    const m=list.find(m=>m.hp&&(gate(m.k)||m.k===9)&&Math.abs(p.y-m.y)<7&&Math.hypot(p.x-m.x-(m.k===9?0:6*ds[m.r][0]),p.z-m.z-(m.k===9?0:6*ds[m.r][1]))<5)
-    if(!m)return false
+  function use(p:T.Vector3,notice:(s:string)=>void,chosen?:Module){
+    const m=chosen??list.find(m=>(gate(m.k)||m.k===9)&&control(m,p))
+    if(!m||!list.includes(m)||!control(m,p)||!gate(m.k)&&m.k!==9)return false
     if(m.k===6){
       const [a,b]=ds[m.r],u=(p.x-m.x)*a+(p.z-m.z)*b-6
       const inChamber=Math.abs(u)<1.08&&Math.abs((p.x-m.x)*b-(p.z-m.z)*a)<1.3
       if(m.cycle){notice('Airlock cycling');return true}
-      if(Math.abs(Math.abs(u)-1.65)<.57){notice('Step clear of the seal');return true}
+      if(moduleBlocked([{...m,leaf:0}],p.x,p.y,p.z,.4,1.7)){notice('Step clear of the seal');return true}
       if(inChamber&&m.leaf){
         m.cycle=-m.leaf*6;m.leaf=0;notice('Airlock sealed • equalising')
       }else{
@@ -234,12 +235,14 @@ export function habitat(scene:T.Scene){
         notice(m.leaf?'Step inside • E Cycle':'Airlock secured')
       }
       m.open=false;rebuild(m);seal()
-      sound.play('aperture','vehicles',.6,1,p,45);return true
+      effect(m.leaf?'doorOpen':'doorClose',{...m,...bounds(m)});return true
     }
     if(m.k!==9&&m.open&&moduleBlocked([{...m,open:false}],p.x,p.y,p.z,.4,1.7)){notice('Step clear of the door');return true}
+    if(m.k===9&&moduleBlocked(list.filter(o=>o!==m),p.x,m.y+(m.open?0:6),p.z,.4,1.7)){notice('Clear the lift');return true}
     m.open=!m.open
     if(m.k===9)p.y=m.y+(m.open?6:0)
-    rebuild(m);seal();notice(parts[m.k]+(m.open?' active':' closed'));return true
+    effect(m.k===9?'rideLift':m.open?'doorOpen':'doorClose',{...m,...bounds(m)})
+    rebuild(m);seal();notice(parts[m.k]+(m.k===9?m.open?' raised':' lowered':m.open?' open':' closed'));return true
   }
   let clearance=(_m:Module)=>true
   function place(p:T.Vector3,notice:(s:string)=>void,remove=false){
@@ -273,7 +276,7 @@ export function habitat(scene:T.Scene){
     settings:()=>({k:index,material,width,length}),
     charge(source:()=>Stock[],sound:typeof effect,remove:typeof canRemove){supply=source;effect=sound;canRemove=remove},
     resources(source:()=>Stock[]){supply=source},
-    begin(){if(on&&target){grab=selection();deltaX=deltaY=0}},
+    begin(){if(on&&target){grab=selection();grabX=grab.x;grabZ=grab.z;deltaX=deltaY=0}},
     drag(dx:number,dy:number){
       if(!grab)return false
       deltaX+=dx;deltaY+=dy
@@ -288,7 +291,7 @@ export function habitat(scene:T.Scene){
     flow(sample:(x:number,y:number,z:number)=>number,transfer?:Transfer){
       if(floodRooms(list,sample,dry,transfer,m=>{
         rebuild(m)
-        sound.play('aperture','vehicles',.6,1,new T.Vector3(m.x,m.y,m.z),45)
+        effect('doorOpen',{...m,...bounds(m)})
       }))surfaces()
     },
     get target(){return target},
@@ -313,18 +316,40 @@ export function habitat(scene:T.Scene){
       const age=(performance.now()-pressStart)/1000
       if(age<1.6)for(const g of pieces.values())if(g.userData.press)g.userData.press.position.y=2.37-.23*Math.sin(age*Math.PI/.4)**2
       if(!on)return ''
-      const x=Math.round((p.x+dir.x*12)/12)*12,z=Math.round((p.z+dir.z*12)/12)*12
+      const station=index>=11
+      let x=Math.round((p.x+dir.x*12)/12)*12,z=Math.round((p.z+dir.z*12)/12)*12
+      if(station){
+        // Hold and drag relative to the view to fine tune the footprint
+        // without turning the camera. Quantise after rotating onto the grid.
+        const len=Math.hypot(dir.x,dir.z)||1
+        x=fine(grab?grabX-(deltaX*dir.z+deltaY*dir.x)/len/80:p.x+dir.x*12)
+        z=fine(grab?grabZ+(deltaX*dir.x-deltaY*dir.z)/len/80:p.z+dir.z*12)
+      }
       const bed=ground(x,z,p.y)
-      let level=Math.round(Math.max(bed,p.y-4)),best=Infinity
+      let level=(station?fine:Math.round)(Math.max(bed,p.y-4)),best=Infinity
       // Set a new bay on the nearest metre, then carry that level along a wall.
       for(const m of list){
         const span=Math.abs(m.x-x)+Math.abs(m.z-z)
         if(span>12||Math.abs(m.y-p.y)>7)continue
+        if(station){
+          if(m.k===index&&!up){
+            const box=bounds(m)
+            if(Math.abs(m.x-x)<box.w&&Math.abs(m.z-z)<box.d&&Math.abs(m.y-p.y)<3.5){
+              x=m.x;z=m.z;level=m.y;break
+            }
+          }
+          if(!m.hp||m.k!==0&&m.k!==2||Math.abs(m.x-x)>6||Math.abs(m.z-z)>6)continue
+          const y=m.y+(m.k===2?6:0)
+          if(Math.abs(y-p.y)<Math.min(best,3.5)){level=y;best=Math.abs(y-p.y)}
+          continue
+        }
+        if(m.k>=11)continue
         const score=span+Math.abs(m.y-p.y)
         if(score<best&&(!span||m.y>=bed-.65&&m.y<=bed+2)){best=score;level=m.y}
       }
-      const y=level+up
+      const y=station?fine(level+up):level+up
       target={x,y,z,k:index,r,hp:100,open:false}
+      if(grab&&station)Object.assign(grab,{x,y,z})
       const pick=selection(),wall=side(pick.k),w=pick.width??1,h=pick.length??1
       const [a,b]=ds[pick.r]
       ghost.visible=true
@@ -349,7 +374,7 @@ export function habitat(scene:T.Scene){
         }
       }
       ghost.material.color.setHex(ok?ice:0xff7459)
-      const size=w*h>1?' · '+w*12+(h>1?' × '+h*12:'')+' m':''
+      const size=station?' · '+x.toFixed(2)+', '+z.toFixed(2)+' m · Drag 5 cm':w*h>1?' · '+w*12+(h>1?' × '+h*12:'')+' m':''
       return (ok?'✓ ':'× ')+materials[grade].name+' '+parts[index]+size+' · '+detail+'   I Kit · R Rotate · PgUp/Dn · Drag · X Remove · 5 Close'
     },
     save:()=>list,

@@ -93,7 +93,9 @@ export function industryUI(o:Options){
       left=(base?'<small>Nearby fortress '+esc(base.id.replace('base-','#'))+(base.canShare?' · Yours':base.build?' · Crew building':' · Building restricted')+'</small>':'')+'<h3>Choose a part</h3><div class="kitParts">'+parts.map((part,i)=>'<button data-build="'+i+'" aria-pressed="'+(k===i)+'">'+part+'</button>').join('')+'</div>'
       right='<h3>'+parts[k]+'</h3><label>Material <select id="kitMaterial" '+(fixed?'disabled':'')+'>'+Object.entries(materials).map(([a,v])=>'<option value="'+a+'" '+(a===id?'selected':'')+'>'+v.name+' · '+total(supply,a)+'</option>').join('')+'</select></label><p>'+m.hp+' strength · '+(m.armor?'Power '+m.armor+'+ to breach':'Any weapon')+'</p>'+
         (k<3?dimension('Width','kitWidth',w):'')+(k===0||k===2?dimension('Length','kitLength',l):'')+
-        '<p>'+supplies(buildCost(k,id),w*l)+'</p><button id="kitDeploy" '+(o.canBuild()?'':'disabled')+'>Preview on site</button><p>'+(o.canBuild()?'Drag to extend. Release to pay and place. Match a damaged part to repair it or change material to upgrade.':'Step out on foot to build.')+'</p><small>R rotate · PgUp / Dn height · 5 finish</small>'
+        '<p>'+supplies(buildCost(k,id),w*l)+'</p><button id="kitDeploy" '+(o.canBuild()?'':'disabled')+'>Preview on site</button><p>'+(o.canBuild()?
+          (k>=11?'Drag in 5 cm steps to position between trees. Release to place. Walk up and press E to use.':
+          'Drag to extend. Release to pay and place. Match a damaged part to repair it or change material to upgrade.'):'Step out on foot to build.')+'</p><small>R rotate · PgUp / Dn height · 5 finish</small>'
     }else{
       readings=[...s.guide??[],...s.scan??[]]
       left='<h3>Field readings</h3>'+readings.map((v,i)=>'<button class="kitLine" data-pin="'+i+'">'+icon(v.item??'')+'<strong>'+(v.item?name(v.item):'Mineral signal')+'</strong><span>'+bearing(p,v)+' · '+surveyLabel(v)+'</span></button>').join('')
@@ -139,18 +141,19 @@ export function industryUI(o:Options){
     if(d.clear!==undefined)mark=undefined
     render()
   }
-  function open(){
+  function open(section:keyof typeof tabs='pack',store?:string){
     if(dialog.open)return
     industryWarm();industrySound('inventory')
     if(o.editor.enabled){const a=o.editor.settings();k=a.k;mat=a.material;w=a.width;l=a.length}
-    msg='';last='';tab='pack';dialog.showModal();o.editor.cancel();o.enter();render(true)
+    if(store!==undefined)selected=store
+    msg='';last='';tab=section;dialog.showModal();o.editor.cancel();o.enter();render(true)
     dialog.querySelector('button')?.focus()
   }
   dialog.onclose=()=>{industrySound('inventory');o.leave()}
   window.addEventListener('keydown',e=>{
     if(!dialog.open)return
     e.stopImmediatePropagation()
-    if(e.code==='KeyI'||e.code==='Escape'){e.preventDefault();if(!e.repeat)dialog.close()}
+    if(e.code==='KeyI'||e.code==='KeyE'||e.code==='Escape'){e.preventDefault();if(!e.repeat)dialog.close()}
   },true)
   function step(){
     if(performance.now()<timer)return

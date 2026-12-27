@@ -1,4 +1,4 @@
-import {ds,slot,gate,moduleBlocked,side} from '../src/modules.ts'
+import {ds,slot,gate,moduleBlocked,side,stationConflict,hitsTrunk,control} from '../src/modules.ts'
 import {buildCost,spanParts,spend,stockText,missing} from '../src/industry.ts'
 import {adjacent,bounds,canBuild,distance,members,shield,trace} from './bases.mjs'
 
@@ -22,9 +22,8 @@ function clearOf(bodies,part){
   })
 }
 
-function visible(w,p,part,target=part){
+function visible(w,p,part,target=part,at=bounds(part)){
   const from={x:p.x,y:p.y+1.65,z:p.z}
-  const at=bounds(part)
   if(part.k===0||part.k===undefined)at.y=part.y+.65
   // Aim at the exposed underside. The mounting plate overlaps the ceiling.
   if(part.k===3)at.y=part.y+5.3
@@ -36,16 +35,23 @@ function visible(w,p,part,target=part){
   const hit=trace(w.p,from,at)
   return !hit||hit.part===target
 }
+export function visibleControl(w,p,part){
+  const at=control(part,p,p.yaw)
+  if(at&&visible(w,p,part,part,at))return at
+}
 export function useModule(g,w,p,m){
   check(!p.seat,'Exit to use construction tools')
   const list=w.p.modules??[],bodies=occupants(g,p)
   const clear=part=>clearOf(bodies,part)
   if(m.op==='useModule'){
-    const o=list.find(o=>o.hp&&(gate(o.k)||o.k===9)&&Math.abs(p.y-o.y)<7&&Math.hypot(
-      p.x-o.x-(o.k===9?0:6*ds[o.r][0]),p.z-o.z-(o.k===9?0:6*ds[o.r][1]))<5)
-    check(o,'Stand beside a door or lift')
+    let o,at
+    for(const part of list){
+      if(!gate(part.k)&&part.k!==9||m.target!==undefined&&m.target!==part.uid)continue
+      const point=visibleControl(w,p,part)
+      if(point&&(!at||point.score<at.score)){o=part;at=point}
+    }
+    check(o,'Stand in view of a nearby door or lift')
     check(canBuild(g,g.s.industry.bases[o.base],p.id),'Door or lift locked')
-    check(visible(w,p,o),'Move into view of the controls')
     if(o.k===6){
       const [a,b]=ds[o.r],u=(p.x-o.x)*a+(p.z-o.z)*b-6
       check(!o.cycle,'Airlock cycling')
@@ -63,9 +69,9 @@ export function useModule(g,w,p,m){
       check(!o.open||clear({...o,open:false}),'Clear the door')
       o.open=!o.open
     }
+    w.graph=undefined;w.p.revision++
+    return {at,action:o.k===9?'rideLift':o.open||o.leaf?'doorOpen':'doorClose'}
   }
-  w.graph=undefined;w.p.revision++
-  return true
 }
 
 function consume(bags,cost){
@@ -97,6 +103,7 @@ function location(w,part,near){
 const centre=k=>[7,8,9,11,12].includes(k)
 function conflict(a,b){
   if(!a.hp)return false
+  if(a.k>=11||b.k>=11)return stationConflict(a,b)
   if(side(a.k)||side(b.k))return side(a.k)&&side(b.k)&&Math.abs(a.y-b.y)<6&&slot({...a,y:b.y})===slot(b)
   if(a.x!==b.x||a.z!==b.z)return false
   if(centre(a.k)&&centre(b.k))return Math.abs(a.y-b.y)<6
@@ -109,10 +116,22 @@ function joined(g,w,p,parts){
     check(!shield(g,w.p,bounds(part)),'Base protected · owner offline or unassigned')
     for(const m of all)if(adjacent(m,part))ids.add(m.base)
   }
-  check(ids.size<2,'Cannot join separate bases')
-  const base=g.s.industry.bases[[...ids][0]]
-  if(ids.size)check(canBuild(g,base,p.id),'Building permission required')
-  return base
+  const bases=[...ids].map(id=>g.s.industry.bases[id])
+  check(bases.every(b=>canBuild(g,b,p.id)),'Building permission required')
+  const [base,...merged]=bases
+  check(merged.every(b=>b.owner===base.owner),'Cannot join bases with different owners')
+  // Do not change membership or permissions until the entire span has
+  // passed placement, visibility and payment. Preserve every part and store ID.
+  return ()=>{
+    if(!base)return createBase(g,p).id
+    if(merged.length){
+      base.shared=bases.every(b=>b.shared)
+      base.build=bases.every(b=>b.build)
+      for(const part of all)if(ids.has(part.base))part.base=base.id
+      for(const b of merged)delete g.s.industry.bases[b.id]
+    }
+    return base.id
+  }
 }
 function createBase(g,p){
   const id='base-'+g.s.nextId++
@@ -145,12 +164,13 @@ export function buildAction(g,w,p,m,bags){
     const q={x:p.x-6*Math.sin(p.yaw),z:p.z-6*Math.cos(p.yaw),y:p.y,yaw:p.yaw,planet:p.planet}
     q.y=g.ground(q)
     check(small.length<4096&&Math.abs(q.y-p.y)<6&&q.y>=w.water(q.x,q.z)&&
-      !small.some(b=>distance(bounds(b),bounds(q))<.01)&&clearOf(bodies,q),'Find clear ground')
+      !small.some(b=>distance(bounds(b),bounds(q))<.01)&&!list.some(b=>b.hp&&b.k>=11&&stationConflict(b,q))&&clearOf(bodies,q),'Find clear ground')
     location(w,q,[])
     check(visible(w,p,q),'Move into view of the build site')
-    const base=joined(g,w,p,[q])
+    const join=joined(g,w,p,[q])
     consume(bags,{stone:1})
-    small.push({...q,id:g.s.nextId++,uid:'part-'+g.s.nextId++,base:(base??createBase(g,p)).id,owner:p.id,hp:100})
+    const base=join()
+    small.push({...q,id:g.s.nextId++,uid:'part-'+g.s.nextId++,base,owner:p.id,hp:100})
     return {action:'place',message:'Slab placed',at:q}
   }
   if(m.op==='undoModule')return remove(g,w,p,list,list.at(-1))
@@ -159,7 +179,7 @@ export function buildAction(g,w,p,m,bags){
   check(near(pieces[0],22)&&pieces.every(part=>near(part,72)),'Select a nearby grid space')
   const existing=new Map(list.map(part=>[slot(part),part]))
   if(m.op==='removeModule')return remove(g,w,p,list,existing.get(slot(pieces[0])))
-  const base=joined(g,w,p,pieces)
+  const join=joined(g,w,p,pieces)
   const selected=existing.get(slot(pieces[0]))
   const cost={},updates=[]
   let additional=0
@@ -173,6 +193,10 @@ export function buildAction(g,w,p,m,bags){
       additional++
     }
     if(!old?.hp){
+      if(part.k>=11){
+        check(!hitsTrunk(part,w.prospect.roadTrees(part.x,part.z,2,g.s.tick/20)),'Clear the tree trunk first')
+        check(!small.some(b=>b.hp&&stationConflict(part,b)),'Clear the existing slab first')
+      }
       location(w,part,list.filter(other=>other!==old&&adjacent(other,part)))
     }
     check(clearOf(bodies,old?{...old,hp:part.hp}:part),'Clear the build site')
@@ -182,7 +206,7 @@ export function buildAction(g,w,p,m,bags){
   check(visible(w,p,pieces[0],selected),'Move into view of the build site')
   check(list.length+additional<=4096,'Module storage full')
   consume(bags,cost)
-  const id=(base??createBase(g,p)).id
+  const id=join()
   for(const {part,old} of updates){
     // Keep the room water, lock state, builder and crate inventory in place.
     if(old){

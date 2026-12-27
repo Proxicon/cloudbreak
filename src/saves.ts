@@ -5,7 +5,7 @@ import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
-import {validSupplies,maxHP,materials,type Supplies} from './industry'
+import {validSupplies,validPlacement,maxHP,materials,type Supplies} from './industry'
 import {validGeology} from './geology.js'
 import {validProspect} from './prospect-save'
 export type Playground = {
@@ -238,7 +238,7 @@ export function valid(s: unknown): s is Playground {
       [world.ice.cuts,world.ice.floes,world.ice.waves].some((list,i)=>!Array.isArray(list)||list.length>100000||
         list.some(a=>!Array.isArray(a)||a.length!==(i===1?5:3)||!a.every(n=>Number.isFinite(n)&&Math.abs(n)<1e8)||a[2]<=0||a[2]>2048))))||
     (world.prospect!==undefined&&(!validProspect(world.prospect)||world.prospect.seed!==world.seed))||
-    (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||![m.x,m.y,m.z,m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>12||m.r<0||m.r>3||typeof m.open!=='boolean'||
+    (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||!validPlacement(m)||![m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>12||m.r<0||m.r>3||typeof m.open!=='boolean'||
       m.material!==undefined&&(typeof m.material!=='string'||!Object.hasOwn(materials,m.material))||
       (m.k>=11||m.uid!==undefined)&&(!m.uid||typeof m.uid!=='string'||!/^[0-9a-f-]{36}$/.test(m.uid))||
       m.hp<0||m.hp>maxHP(m.material))))||

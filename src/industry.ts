@@ -118,9 +118,13 @@ export function buildCost(k:number,material:string,old?:Module):Stock{
   return base
 }
 export type Span={x:number,y:number,z:number,k:number,r:number,material?:string,width?:number,length?:number}
+export const fine=(v:number)=>Math.round(v*20)/20
+export function validPlacement({k,x,y,z}:Span){
+  return k===11||k===12?[x,y,z].every(n=>Number.isFinite(n)&&fine(n)===n):[x,y,z].every(Number.isSafeInteger)
+}
 export function spanParts(m:Span):Module[]{
   const {x,y,z,k,r,width=1,length=1}=m
-  if(![x,y,z,k,r,width,length].every(Number.isSafeInteger)||x%12||z%12||Math.max(Math.abs(x),Math.abs(z),Math.abs(y))>299900||
+  if(![k,r,width,length].every(Number.isSafeInteger)||!validPlacement(m)||k<11&&(x%12||z%12)||Math.max(Math.abs(x),Math.abs(z),Math.abs(y))>299900||
     r<0||r>3||k<0||k>12||width<1||width>5||length<1||length>5||
     width>1&&![0,1,2].includes(k)||length>1&&![0,2].includes(k))throw Error('Select a valid span up to five bays')
   const material=k===11||k===12?'timber':k===3?'iron':m.material??'stone'

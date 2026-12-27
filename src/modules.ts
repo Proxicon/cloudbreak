@@ -10,6 +10,50 @@ export const ds=[[0,-1],[-1,0],[0,1],[1,0]]
 export const label=(x:number,y:number,z:number)=>[x,y,z].join()
 export const face=(m:Module)=>label(m.x+6*ds[m.r][0],m.y,m.z+6*ds[m.r][1])
 export const slot=(m:Module)=>side(m.k)?face(m):label(m.x,m.y+(m.k===2?H:0),m.z)+'/'+(m.k===2?0:m.k)
+
+// The preview, placement checks and server ray tests all use the same faces.
+export function bounds(m:Module){
+  const {x,y,z,k}=m
+  if(k===undefined)return {x,y:y+.3,z,w:2,h:.3,d:2}
+  const [a,b]=ds[m.r]
+  if(side(k)){
+    const thickness=k===6?1.8:.3
+    return {x:x+a*6,y:y+3,z:z+b*6,w:a?thickness:6,h:3,d:b?thickness:6}
+  }
+  if(k>=11)return {x,y:y+.725,z,w:a?.88:1.6,h:.725,d:a?1.6:.88}
+  if(k===3)return {x,y:y+5.8,z,w:.55,h:.2,d:.55}
+  if(k===7||k===8||k===9)return {x,y:y+3,z,w:6,h:3,d:6}
+  return {x,y:y+(k===2?6:tread(m))-.25,z,w:6,h:.25,d:6}
+}
+export function stationConflict(a:Module,b:Module){
+  const s=a.k>=11?a:b,other=s===a?b:a
+  if(other.k===0&&s.y===other.y)return false // rests on this foundation
+  const u=bounds(s),v=bounds(other)
+  return Math.abs(u.x-v.x)<u.w+v.w-1e-6&&Math.abs(u.z-v.z)<u.d+v.d-1e-6&&Math.abs(u.y-v.y)<u.h+v.h-1e-6
+}
+export function hitsTrunk(m:Module,trees:{x:number,y:number,z:number,r:number,height:number}[]){
+  const {x,z,w,d}=bounds(m)
+  return trees.some(t=>t.y<m.y+1.45&&t.y+t.height>m.y&&
+    Math.hypot(Math.max(0,Math.abs(t.x-x)-w),Math.max(0,Math.abs(t.z-z)-d))<t.r)
+}
+
+export type Position={x:number,y:number,z:number}
+// Use the actual doorway, not the bay centre. Face direction breaks ties
+// when the pilot is between adjacent controls.
+export function control(m:Module,p:Position,yaw=0){
+  if(!m.hp||!gate(m.k)&&m.k!==9&&m.k!==11&&m.k!==12||Math.abs(m.x-p.x)>16||Math.abs(m.z-p.z)>16)return
+  const {x,z,w,d}=bounds(m),dx=x-p.x,dz=z-p.z
+  const dy=m.y+(m.k===9&&m.open?6:0)-p.y
+  if(Math.abs(dy)>(m.k===9?.7:3.5))return
+  const dist=Math.hypot(dx,dz)
+  if(m.k===9?(Math.abs(dx)>=6||Math.abs(dz)>=6):m.k>=11?
+    Math.hypot(Math.max(0,Math.abs(dx)-w),Math.max(0,Math.abs(dz)-d))>5:dist>=5)return
+  const score=dist+Math.abs(dy)+1.5*(dx*Math.sin(yaw)+dz*Math.cos(yaw))/(dist||1)
+  const label=m.k===9?'Ride lift '+(m.open?'down':'up'):m.k===11?'Use workbench':m.k===12?'Open storage crate':
+    m.k===6&&m.cycle?'Airlock cycling':m.k===6&&m.leaf&&dist<1.35?'Cycle airlock':
+    (m.open||m.leaf?'Close ':'Open ')+parts[m.k].toLowerCase()
+  return {label,score,x,y:m.y+1.4+(m.k===9&&m.open?6:0),z}
+}
 export function sealRooms(list:Module[],dry:Set<string>){
     dry.clear()
     const caps=new Set<string>(),walls=new Set<string>()
