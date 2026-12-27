@@ -132,12 +132,14 @@ test('frontier sandstone shares near and far placement and keeps its clearance v
 
 const {wheelRocks}=await import('../src/wheel-rocks.ts')
 const {stone}=await import('../src/field-tile.ts')
+const {profiles}=await import('../src/driving.ts')
 const dry=()=>-10000,intact=()=>false
 test('tyre support matches full-size field instances on all seven planets',()=>{
   let data
   const cleared=new Set(),rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)
   const scene=new T.Scene(),field=livingField(scene,dry,intact)
   const eye=new T.Vector3(561,0,-194),matrix=new T.Matrix4()
+  let large=0,tall=0
   for(let id=0;id<7;id++){
     data=new TerrainData(id?-2000-id:2841,new Float32Array(289*265))
     eye.y=data.height(eye.x,eye.z)+2
@@ -150,19 +152,35 @@ test('tyre support matches full-size field instances on all seven planets',()=>{
       const box=mesh.geometry.boundingBox
       for(let i=0;i<mesh.count;i++){
         mesh.getMatrixAt(i,matrix)
-        const p=box.getCenter(new T.Vector3())
+        // Small scatter keeps its soft shoulder centred on the rock.
+        // On a large stone, test the actual peak instead of the empty
+        // corner of its enclosing box. Higher spires stop the hull.
+        const p=box.getCenter(new T.Vector3()),root=new T.Vector3().setFromMatrixPosition(matrix)
         p.y=box.max.y
+        const bed=data.height(root.x,root.z),radius=profiles.Kudu.radius
+        const height=root.y+matrix.elements[5]*box.max.y-bed
+        if(height>radius){
+          if(height>2.5*radius){
+            assert.ok(rise.blocked(root.x,bed,root.z,0,profiles.Kudu))
+            tall++
+            continue
+          }
+          const attr=mesh.geometry.getAttribute('position')
+          for(let j=0;j<attr.count;j++)if(attr.getY(j)===box.max.y){p.fromBufferAttribute(attr,j);break}
+          large++
+        }
         p.applyMatrix4(matrix)
         const floor=data.height(p.x,p.z),top=p.y-floor
         if(top<.1)continue
-        const support=rise(p.x,p.z,floor,.73)
-        assert.ok(support>=Math.min(.73,top)-.001&&support<=.73+1e-9,
+        const support=rise(p.x,p.z,floor,radius)
+        assert.ok(support>=top-.001,
           'planet '+id+' '+mesh.name+' at '+p.x+','+p.z+' supported '+support+' of '+top)
         count++
       }
     }
     assert.ok(count>5,'planet '+id+' should include several stones')
   }
+  assert.ok(large>0&&tall>0)
   field.dispose()
 })
 
@@ -199,4 +217,92 @@ test('a flooded field loses tyre support and regains it as water recedes without
   water=-10000
   seconds+=2
   assert.equal(at(),dryHeight)
+})
+
+const {homeStones}=await import('../src/stone-sites.ts')
+const {islandGroves}=await import('../src/coast.ts')
+
+function peak(geometry,transform){
+  const attr=geometry.getAttribute('position'),point=new T.Vector3(),highest=new T.Vector3(0,-Infinity,0)
+  for(let i=0;i<attr.count;i++){
+    point.fromBufferAttribute(attr,i).applyMatrix4(transform)
+    if(point.y>highest.y)highest.copy(point)
+  }
+  return highest
+}
+
+test('Home boulders use their actual tilted mesh, rounded approach, and exposed terrain only',()=>{
+  const data=new TerrainData(2841,new Float32Array(289*265)),cleared=new Set()
+  const root={x:854.29412457,z:486.32151043},r=profiles.Pangolin.radius
+  let hole=false
+  const opened=(x,z)=>hole&&Math.hypot(x-root.x,z-root.z)<.1
+  const rise=wheelRocks(()=>data,()=>cleared,dry,opened,()=>undefined,()=>0)
+  const geometry=rockMesh(specimens.stone),instances=[]
+  homeStones(6,3,data,cleared,opened,(matrix,visible)=>{if(visible)instances.push(matrix.clone())})
+  const target=instances.find(m=>Math.abs(m.elements[12]-root.x)<.001)
+  assert.ok(target)
+  const {x,y,z}=peak(geometry,target)
+  const floor=data.height(x,z),contact={}
+  assert.ok(y-floor>1.45&&z-root.z>1)
+  const support=()=>rise(x,z,floor,r,contact)
+  assert.ok(Math.abs(support()+floor-y)<1e-6)
+  assert.ok(contact.large)
+  assert.equal(rise.blocked(root.x,floor,root.z,0,profiles.Pangolin),false)
+  assert.equal(rise.plate(root.x,root.z-2,r),-Infinity)
+  const tangent=rise.plate(root.x,root.z-2,r,true)
+  assert.ok(tangent>data.height(root.x,root.z-2)+.25)
+  assert.equal(rise.plate(root.x,root.z-3,r,true),-Infinity)
+  assert.equal(rise(x,z,floor-4,r,contact),0)
+  assert.equal(contact.large,false)
+  // Removing the root must also drop overhanging tread contacts.
+  assert.ok(rise.plate(root.x,root.z+2,r,true)>-Infinity)
+  cleared.add(key(Math.floor(root.x/4),Math.floor(root.z/4)))
+  assert.equal(support(),0)
+  assert.equal(rise.plate(root.x,root.z+2,r,true),-Infinity)
+  cleared.clear()
+  assert.ok(support()>1.45)
+  hole=true
+  rise.invalidate()
+  assert.equal(support(),0)
+  hole=false
+  data.deform(root.x,root.z,12,10)
+  rise.invalidate()
+  assert.equal(rise(x,z,data.height(x,z),r),0)
+  geometry.dispose()
+})
+
+test('a high face stops the bumper, permits withdrawal and disappears on clearing',()=>{
+  const data=new TerrainData(2841,new Float32Array(289*265)),cleared=new Set()
+  const rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)
+  const x=843.94753,z=297.81924,y=data.height(x,z),p=profiles.Pangolin
+  assert.equal(rise(x,z,y,p.radius),0)
+  assert.equal(rise.blocked(x,y,z-4.75,0,p),true)
+  assert.equal(rise.blocked(x,y,z-4.75,Math.PI/2,p),false)
+  assert.equal(rise.blocked(x,y+3,z,0,p),false)
+  assert.equal(rise.blocked(x,y-4,z,0,p),false)
+  const previous={x,y,z:z-4,yaw:0}
+  assert.equal(rise.blocked(x,y,z-4.1,0,p,previous),false)
+  assert.equal(rise.blocked(x,y,z-3.9,0,p,previous),true)
+  cleared.add(key(Math.floor(x/4),Math.floor(z/4)))
+  assert.equal(rise.blocked(x,y,z-4.75,0,p),false)
+})
+
+test('coastal basalt and frontier ridges keep one contact profile for headless and drawn terrain',()=>{
+  const data=new TerrainData(2841,new Float32Array(289*265)),cleared=new Set()
+  const bed=(x,z)=>data.height(x,z),p=profiles.Pangolin
+  const rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)
+  const coast=new T.Group(),far=new T.Group(),wilds=frontier()
+  islandGroves()(coast,9,29,true,bed,cleared)
+  wilds.populate(far,75,2,true,data,cleared)
+  for(const mesh of [coast.getObjectByName('Gorge basalt'),far.getObjectByName('Mineral ridge')]){
+    const matrix=new T.Matrix4()
+    mesh.getMatrixAt(0,matrix)
+    const root=new T.Vector3().setFromMatrixPosition(matrix)
+    assert.ok(rise.blocked(root.x,bed(root.x,root.z),root.z,0,p))
+    mesh.getMatrixAt(1,matrix)
+    const {x,y,z}=peak(mesh.geometry,matrix)
+    assert.ok(y>bed(x,z)+p.radius)
+    assert.ok(Math.abs(rise.plate(x,z,p.radius,true)-y)<.001)
+  }
+  wilds.dispose()
 })

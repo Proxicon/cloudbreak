@@ -82,11 +82,15 @@ console.log('remote cycle, saturated outlet and sealed pressure pocket passed')
 
 const {frontier}=await import('../src/frontier.ts')
 const ridge=frontier(),tile=new T.Group()
-ridge.populate(tile,160,170,true,{seed:-11,height:()=>10,raw:()=>10},new Set())
+const ridgeData=new TerrainData(-11,new Float32Array())
+ridgeData.height=ridgeData.raw=()=>10
+ridge.populate(tile,160,170,true,ridgeData,new Set())
 const rock=tile.getObjectByName('Mineral ridge').userData.positions[0]
 assert.ok(ridge.obstructs(rock.x,10,rock.z,1,2))
 assert.ok(!ridge.obstructs(rock.x,250,rock.z,1,2))
 ridge.unload('160,170')
+assert.ok(!ridge.obstructs(rock.x,10,rock.z,1,2))
+ridge.populate(new T.Group(),160,170,true,ridgeData,new Set(),(x,z)=>x===rock.x&&z===rock.z)
 assert.ok(!ridge.obstructs(rock.x,10,rock.z,1,2))
 ridge.dispose()
 console.log('ridge footprint, vertical clearance and unload passed')
