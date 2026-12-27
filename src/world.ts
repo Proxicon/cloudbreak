@@ -1,4 +1,5 @@
 import {homeStones,frontierChunk} from './stone-sites'
+import {createImpactStore} from './fire-impacts'
 import {wheelRocks} from './wheel-rocks'
 import {PlanetFluids} from './planet-fluids.js'
 import {phaseView,snowTint,coastTint} from './phase-view'
@@ -358,6 +359,10 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function water(x:number,z:number){
     return source(x,z,false)
   }
+  const fires=createImpactStore({
+    terrain:()=>data,cleared:()=>cleared,water,opened:(x,z)=>bare.opened(x,z),
+    ice:(x,z)=>ice.top(x,z),rock:(x,z)=>local.rock.floor(x,z)
+  })
   function source(x:number,z:number,pressure:boolean){
     const place=planet(data.seed)
     if(local.owns(x,z))return local.level(x,z)
@@ -445,6 +450,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     ice.tick(paused?0:simulation)
     motion.tick(paused?0:simulation,seconds)
     flow.step(paused?0:simulation,seconds,centerX*128,centerZ*128,sunLevel,light||quality==='low');
+    if(!authoritative&&!paused&&simulation>0)fires.step(seconds)
     birds.forEach((b,i)=>{b.visible=!planet(data.seed)&&biome(centerX*128||0,centerZ*128||0)!=='Desert valley';b.position.set(centerX*128+Math.sin(time*.12+i)*140,55+Math.sin(time*.5+i)*8,centerZ*128+Math.cos(time*.12+i)*140);b.rotation.y=-time*.12-i;b.geometry=birdGeo[Math.floor((time*3.6+i*.32)%1*birdGeo.length)];b.rotation.z=-.23+.19*Math.sin(time*.42+i);});
   }
   function rayHit(origin:THREE.Vector3,direction:THREE.Vector3,range=1500){
@@ -587,7 +593,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     return {planet:id,body,level,bed,swell,height:Math.min(ceiling,level+swell),current:motion.current(x,y,z),ceiling,lid,
       support,grip:local.grip(x,y,z),snow:id===2?local.snowDepth(x,z):0,wetness:c?.wet??(level>bed?1:0)}
   }
-  return {prospect,runoff,
+  return {prospect,runoff,fires,
     geologySound(){
       rubble?.draw(weatherTime)
       if(runSound){sound.erosion(runSound.bank,runSound.bar,runSound.volume);runSound=undefined}
@@ -619,17 +625,19 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
     // A server edit already chose the seabed or the ice and advanced the water.
     // Reuse the normal tile/halo rebuild without triggering another local impact.
-    deform(point:THREE.Vector3,radius=52,depth=65,fromServer=false){
+    deform(point:THREE.Vector3,radius=52,depth=65,fromServer=false,weapon=false){
       if(!fromServer&&!prospect.safeErosion(point.x,point.z,radius,depth)){
         const before=data.height(point.x,point.z)
         return {before,after:before}
       }
       const lid=ice.top(point.x,point.z)
       if(!fromServer&&lid>data.height(point.x,point.z)&&point.y>=ice.bottom&&point.y<=lid+1){
+        if(weapon)fires.ice(point.x,lid,point.z)
         ice.cut(point.x,point.z,radius)
         return {before:lid,after:Math.max(data.height(point.x,point.z),ice.top(point.x,point.z))}
       }
-      if(!fromServer&&!planet(data.seed)&&Math.abs(point.z-damZ)<radius+12&&Math.abs(point.x-damX)<115+radius)breach(hyd,Math.min(210,2*Math.sqrt(Math.max(0,radius**2-Math.max(0,Math.abs(point.z-damZ)-12)**2))));const before=data.height(point.x,point.z);const remote=planet(data.seed)||!homeRegion(point.x,point.z);const previous=remote||fromServer?[]:flow.before(point.x,point.z,radius);const touched=data.deform(point.x,point.z,radius,depth);const half=Math.PI*radii[planet(data.seed)]
+      const impact=weapon&&!fromServer?fires.prepare(point,radius):undefined
+      if(!fromServer&&!planet(data.seed)&&Math.abs(point.z-damZ)<radius+12&&Math.abs(point.x-damX)<115+radius)breach(hyd,Math.min(210,2*Math.sqrt(Math.max(0,radius**2-Math.max(0,Math.abs(point.z-damZ)-12)**2))));const before=data.height(point.x,point.z);const remote=planet(data.seed)||!homeRegion(point.x,point.z);const previous=remote||fromServer?[]:flow.before(point.x,point.z,radius);const touched=data.deform(point.x,point.z,radius,depth,undefined,impact?.changed);const half=Math.PI*radii[planet(data.seed)]
     const seam=Math.abs(point.x)+radius+4>=half||Math.abs(point.z)+radius+4>=half/2
     rebuild(touched,seam?undefined:point,radius);if(touched.size){
     if(seam){spill=undefined;trees.invalidateTerrain()}
@@ -658,10 +666,12 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     if(relight){p.needsUpdate=true;lightHorizon()}
     }
+    impact?.finish()
     original.refreshShadows();return {before,after:data.height(point.x,point.z)};},
-    reset(seed:number){rubble?.clear();runSound=undefined;field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
+    reset(seed:number){fires.reset(weatherTime);rubble?.clear();runSound=undefined;field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
     snapshot:()=>({geology:data.geology,prospect:prospect.save(),waterVersion:1,fluids:local.save(),ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
     restore(saved:{geology?:import('./terrain-data').Geology;prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
+      fires.reset(weatherTime)
       data.restoreGeology(upgradeGround(saved))
       initWorker();distant.invalidate();rubble?.clear();runSound=undefined
       local=localState();coating=observed=-1

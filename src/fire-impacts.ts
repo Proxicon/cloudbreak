@@ -23,12 +23,13 @@ const limit=96
 
 export function createImpactStore(surface:Surface,clock=0){
  const records:FireImpact[]=[],tile=fieldTiles(surface.water,surface.opened)
- let now=clock,revision=0,next=1,check=clock,legacySeen=new WeakSet<object>()
+ let now=clock,revision=0,next=1,check=clock,slice=0,legacySeen=new WeakSet<object>()
  function support(x:number,z:number){
   const d=surface.terrain(),i=Math.floor(x/4),j=Math.floor(z/4)
-  const lower=x+z-4*(i+j)<=4,a=d.vertex(i+1,j),b=d.vertex(i,j+1)
+  const u=x/4-i,v=z/4-j,lower=u+v<=1,a=d.vertex(i+1,j),b=d.vertex(i,j+1)
   const c=lower?d.vertex(i,j):d.vertex(i+1,j+1)
-  const y=d.height(x,z),rock=surface.rock(x,z)
+  const y=lower?c+(a-c)*u+(b-c)*v:c+(b-c)*(1-u)+(a-c)*(1-v)
+  const rock=surface.rock(x,z)
   if(rock>y)return {x,z,y:rock,dx:0,dz:0}
   return {x,z,y,dx:(lower?a-c:c-b)/4,dz:(lower?b-c:c-a)/4}
  }
@@ -61,7 +62,7 @@ export function createImpactStore(surface:Surface,clock=0){
    if(b.quenched===undefined&&(b.end>now||kind===b.kind&&now-b.start<.35)){
     if(age!==undefined)return
     const later=b.end>now?Math.max(b.end,now+(arc?9:3)):b.end
-    Object.assign(b,{x,y,z,dx,dz,end:later,fade:Math.max(b.fade,later+90*(kind!=='ice'?1:0)),arc:b.arc||arc,
+    Object.assign(b,{x,y,z,dx,dz,end:later,fade:kind==='ice'?b.fade:Math.max(b.fade,later+90),arc:b.arc||arc,
      grass:Math.max(b.grass,grass),kind:later>now?'soil':kind})
     revision++
     return
@@ -119,13 +120,16 @@ export function createImpactStore(surface:Surface,clock=0){
   if(time<now)check=time
   now=time
   const sample=now>=check
-  if(sample)check=now+.1
+  if(sample){check=now+.1;slice=(slice+1)%10}
   for(let i=records.length-1;i>=0;i--){
    const b=records[i]
    if(now>=b.fade){records.splice(i,1);revision++;continue}
-   if(!sample||b.kind==='ice'||b.end<=now)continue
+   if(!sample||b.kind==='ice'||b.quenched!==undefined)continue
+   // Recheck spent marks in batches, so later digging cannot leave soot
+   // hanging in the air. Only burning patches need prompt flood detection.
+   if(b.end<=now&&i%10!==slice)continue
    const {x,z}=b
-   if(surface.water(x,z)>b.y||surface.ice(x,z)>b.y){
+   if(b.end>now&&(surface.water(x,z)>b.y||surface.ice(x,z)>b.y)){
     b.quenched=b.end=now;b.fade=now+1;revision++
    }else if(surface.opened(x,z)||Math.abs(support(x,z).y-b.y)>.2){
     records.splice(i,1);revision++

@@ -13,7 +13,7 @@ q.sound.play=(key,bus)=>events.push([key,bus])
 function fire(x,z){
  fx.clear();fx.step(.01,false,false);events.length=0
  const start=Math.max(q.sample(x,z),q.tideWater(x,z))+12
- const burns=a.burns.length,edits=q.state().world.edits
+ const burns=a.burns.length,edits=q.state().world.edits,records=q.valley.fires.records,count=records.length
  fx.send=(v,interval)=>{
   assert(v.arc);assert.equal(v.origins.length,6)
   return send({...v,origins:v.origins.map(()=>new Vector3(x,start,z)),target:new Vector3(x,start-30,z)},interval)
@@ -21,14 +21,21 @@ function fire(x,z){
  o.fire();fx.send=send
  assert.equal(fx.report().flight.length,6)
  assert.equal(a.burns.length,burns)
+ assert.equal(records.length,count)
  for(let i=0;i<60;i++)fx.step(.02,false,false)
  const hits=fx.report().hits
  assert.equal(hits.length,6)
  assert.equal(events.filter(([k])=>k==='titanorb').length,1)
  assert.equal(q.state().world.edits,edits)
  assert.equal(fx.report().flight.length,0)
- const ignited=a.burns.length-burns
- assert.equal(events.filter(([k,b])=>k==='flare'&&b==='environment').length,ignited)
+ assert.equal(a.burns.length,burns,'weapon fires must not create saved takeoff burns')
+ const ignited=records.length-count
+ if(ignited){
+  assert.equal(ignited,1)
+  const patch=records.at(-1)
+  assert(patch.arc&&Math.abs(patch.end-patch.start-9)<1e-6&&Math.abs(patch.fade-patch.end-90)<1e-6)
+ }
+ assert.equal(events.filter(([k,b])=>k==='flare'&&b==='environment').length,0)
  assert.equal(events.filter(([k])=>k==='vaporhit').length,hits.filter(h=>h.wet).length)
  return {ignited,wet:hits[0].wet,y:hits[0].point.y}
 }
@@ -59,10 +66,11 @@ try{
  assert(river.wet&&!river.ignited)
  const hydro=a.hydro;breach(hydro)
  for(let i=0;i<plant.i;i++)route(hydro,.1)
- a.burns.length=0
  assert(q.tideWater(plant.x,plant.z)>plant.h,'predicted wave must flood the original plant')
+ q.valley.fires.step(q.valley.fires.now+.2)
+ assert.equal(q.valley.fires.records[0].quenched,q.valley.fires.now)
  const flood=fire(plant.x,plant.z)
  assert(flood.wet&&!flood.ignited)
- console.log('Flame arc on dry vegetation, duplicate hit, desert, river and same plant flooded PASS',{plant,rock,river,flood})
- console.log('One burst per chain, ignition-only Environment event, six contacts, no excavation PASS')
+ console.log('Flame arc on dry ground, duplicate hit, protected pad, river and same plant flooded PASS',{plant,rock,river,flood})
+ console.log('One transient patch per volley, six contacts, no excavation or new saved burns PASS')
 }finally{q.sound.play=play;fx.send=send}

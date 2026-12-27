@@ -18,6 +18,7 @@ import { landmarks } from './landmarks';
 import {counts} from './transport'
 import * as T from 'three';
 import {Prospect} from './prospect'
+import {createImpactStore} from './fire-impacts'
 import {rainfall,routeGuard,settle} from './runoff'
 import {upgradeGround} from './geology.js'
 import { TerrainData, hash, track, clamp, planet, LIMITS } from './terrain-data';
@@ -426,12 +427,15 @@ export function expedition(
       const seed = memory?memory.ground.seed:dest ? -(1 + Math.floor(Math.random() * 10000000)) * 10 - dest : base!.seed;
       if(base)base.flood=world.flood();
       if(old.caves.length)world.caves.depart(old.caves)
+      if(world.fires.records.length)remoteFires(old,place).resume(world.fires.records,world.weatherTime())
+      const stored=dest?memory?.ground:base
       world.reset(seed);
       if (!dest) {
         world.restore(base!);
         base = null;
       }
       if(memory){world.restore(memory.ground);api.clock(memory.hour);delete s.sea.worlds[dest]}
+      if(stored)resumeFires(stored)
       s.visit = dest ? world.snapshot() : null;
       s.pads = memory?.pads??(dest ? [] : s.homePads);
       s.visited = memory?.visited??[];
@@ -464,6 +468,7 @@ export function expedition(
       s = oldState;world.hydro(s.sea.hydro);
       world.reset(old.seed);
       world.restore(old);
+      resumeFires(old)
       sites();
       p.copy(oldP);
       ship.copy(oldShip);
@@ -907,7 +912,7 @@ export function expedition(
   }
   // Erosion has to run on untouched, dry sites too. Keep sparse support
   // indices with the dormant planet, never with a former observer's camera.
-  const dormant=new WeakMap<Ground,{rocks:Prospect,blocked:(x:number,z:number,r:number)=>boolean}>()
+  const dormant=new WeakMap<Ground,{rocks:Prospect,blocked:(x:number,z:number,r:number)=>boolean,cleared:Set<string>,ground:(x:number,z:number)=>boolean}>()
   function awayRocks(g:Ground,id:number,store:PlanetFluids){
     let view=dormant.get(g)
     if(view)return view
@@ -932,9 +937,30 @@ export function expedition(
       wet:(x,z)=>store.owns(x,z)?store.level(x,z):id?-10000:world.homeLevel(x,z),
       blocked:(x,y,z,r)=>blocked(x,z,r,false)})
     rocks.restore(g.prospect,g.caves,g.modules)
-    view={rocks,blocked}
+    view={rocks,blocked,cleared,ground}
     dormant.set(g,view)
     return view
+  }
+  // Keep the session separate from world snapshots. Loading a save creates
+  // new Ground objects and cannot restore an old fire or its audio.
+  const dormantFires=new WeakMap<Ground,ReturnType<typeof createImpactStore>>()
+  function remoteFires(g:Ground,id:number){
+    let fires=dormantFires.get(g)
+    if(!fires){
+      const store=remoteFlow(g,id),{ground,cleared}=awayRocks(g,id,store)
+      fires=createImpactStore({
+        terrain:()=>store.land,cleared:()=>cleared,opened:ground,
+        rock:(x,z)=>store.rock.floor(x,z),ice:(x,z)=>store.lid(x,z),
+        water:(x,z)=>store.owns(x,z)?store.level(x,z):id?-10000:world.homeLevel(x,z)
+      },world.weatherTime())
+      dormantFires.set(g,fires)
+    }
+    fires.step(world.weatherTime())
+    return fires
+  }
+  function resumeFires(g:Ground){
+    const fires=dormantFires.get(g)
+    if(fires)world.fires.resume(fires.records,world.weatherTime())
   }
   function awayRain(g:Ground,id:number){
     const time=world.weatherTime()
@@ -960,6 +986,7 @@ export function expedition(
       for(const id of [0,1,2,3,4,5,6]){
         const g=id===0?base:s.sea.worlds[id]?.ground
         if(g&&id!==place)awayRain(g,id)
+        if(g&&id!==place)dormantFires.get(g)?.step(world.weatherTime())
         if(g?.ice&&id!==place)advanceIce(g.ice,.2)
         if(!g||id===place||!g.caves?.length&&!g.modules?.length&&!g.fluids)continue
         const store=remoteFlow(g,id)
@@ -1012,11 +1039,15 @@ export function expedition(
         if(local){
           const shot={family:'orbcast' as const,origins:[point],target:point,speed:0,size:3.5,radius:145,depth:160}
           if(c.deep&&wet)world.ice.pressure(x,z,lake-bed)
-          if(frozen&&!c.deep)world.ice.cut(x,z,145)
+          if(frozen&&!c.deep){world.fires.ice(x,lid,z);world.ice.cut(x,z,145)}
           else if(wet&&!c.deep)plasma.contact({point:new V(x,lake,z),wet:true},shot)
           if(!wet||c.deep)plasma.contact({point,wet:false},shot)
-        }else if(record&&frozen&&!c.deep)fracture(record.ice??=freshIce(),x,z,145)
-        else if(record&&data&&(!wet||c.deep)&&awayRocks(record,c.place,remoteFlow(record,c.place)).rocks.safeErosion(x,z,145,160)&&data.deform(x,z,145,160).size){
+        }else if(record&&frozen&&!c.deep){
+          remoteFires(record,c.place).ice(x,lid,z)
+          fracture(record.ice??=freshIce(),x,z,145)
+        }else if(record&&data&&(!wet||c.deep)&&awayRocks(record,c.place,remoteFlow(record,c.place)).rocks.safeErosion(x,z,145,160)){
+          const impact=wet?undefined:remoteFires(record,c.place).prepare(point,145)
+          if(!data.deform(x,z,145,160,undefined,impact?.changed).size){save();continue}
           const {rocks}=awayRocks(record,c.place,remoteFlow(record,c.place))
           if(rocks.recheck(x,z,145).length)record.prospect=rocks.save()
           if(c.deep&&wet&&(c.place===2||!c.place&&Math.abs(z)>1.28*radii[0]))(record.ice??=freshIce()).waves.push([x,z,Math.max(.18,(lake-bed)/112)])
@@ -1026,6 +1057,7 @@ export function expedition(
             record.fluids=store.save()
           }
           invalidateFlood(record.caves)
+          impact?.finish()
           record.count++
           for(const m of record.modules??[])if(Math.hypot(m.x-x,m.y-target,m.z-z)<145)m.hp=0
         }
@@ -1067,7 +1099,7 @@ export function expedition(
     if(end&&!protectedSite(end)){
       if(end.y<h(end.x,end.z)-.5){world.drill(end,dir,false);burst(end);return}
       sound.impact(end,world.water(end.x,end.z)>end.y,6)
-      world.deform(end,6,3)
+      world.deform(end,6,3,false,true)
       burst(end)
     }
   }
@@ -1525,7 +1557,7 @@ export function expedition(
       s.ride === 'ship'
         ? 'WASD Fly   F Cruise / Hover   Space ↑   Q ↓   Shift Boost   L Land   Left Fire   Right Drop   B Mode   T Warp (1,500 m+)'
         : s.ride
-          ? 'W / S Drive   A / D Turn   M Auto   K View   Space Brake   H Horn   R Tool   Hold left to fire   E Exit'
+          ? 'W / S Drive   A / D Turn   M Auto   K View   L Lights   Space Brake   H Horn   R Tool   Hold left to fire   E Exit'
           : 'WASD Walk   Shift Run   E Use   1 Laser   2 Pad   X Pack   C Call ship   Y Rescue' +
             (place ? '' : '   B Build');
     if (menu) {
@@ -1563,7 +1595,7 @@ export function expedition(
     construction:(_x:number,_z:number,_r:number)=>false,
     groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},
-    preparePlanet:space.prepare,wild,model:m.ship,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
+    preparePlanet:space.prepare,wild,model:m.ship,coach:m.coachBody,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
     get warping(){return jumping>=0},
     requestDeck,
     rescue(slot:number){s.dock=-1;recall=landing=null;s.rescue={slot,stage:0};s.flight='hover';s.velocity=0},

@@ -193,15 +193,6 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
         }else if(!changed&&railSpeed>.2)play('brake','vehicles',.58,1,train,190)
         lastTurn=turn;railSpeed=velocity;gate=d.gate;repair=d.repair>0
       }
-      let nearest=Infinity
-      for(const b of a.burns)if(b.place===n&&b.t<9){
-        const dist=(b.x-x)**2+(b.z-z)**2
-        if(dist<nearest)nearest=dist
-      }
-      if(nearest<8100){
-        const b=a.burns.find(b=>b.place===n&&b.t<9&&(b.x-x)**2+(b.z-z)**2===nearest)
-        if(b)bed('fire','environment',.5*unit((9-b.t)/2),1,b,90)
-      }
     }
     for(const pad of s.pads)if(Math.hypot(x-pad[0],z-pad[2])<17)
       bed('beam','environment',.16,.68,channel(pad[0],pad[2]),23,true,'pad'+pad[0])

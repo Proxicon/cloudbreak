@@ -9,7 +9,7 @@ const palette={orbcast:0x61f4ff,wingorb:0x20ffa5,railorb:0x308bff,fortorb:0xffad
 type Family=keyof typeof palette
 type Contact={point:T.Vector3,wet:boolean,ice?:boolean}
 type Volley={family:Family,origins:T.Vector3[],target:T.Vector3,speed:number,size:number,radius:number,depth:number,
-  submerged?:boolean,spread?:boolean,arc?:boolean,power?:number,ignite?:(x:number,z:number)=>void,protected?:(point:T.Vector3)=>boolean}
+  submerged?:boolean,spread?:boolean,arc?:boolean,power?:number,ignite?:(x:number,z:number,y:number)=>void,protected?:(point:T.Vector3)=>boolean}
 type Orb={pos:T.Vector3,dir:T.Vector3,remaining:number,age:number,trail:number,volley:Volley}
 type Mist={p:T.Vector3,v:T.Vector3,age:number,ttl:number,r:number,c:number,drop:boolean}
 type Result=Contact & {family:Family}
@@ -155,7 +155,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    return
   }
   if(v.protected?.(p))return
-  if(v.arc){v.ignite?.(p.x,p.z);return}
+  if(v.arc){v.ignite?.(p.x,p.z,p.y);return}
   if(altered.has(v)&&!v.spread)return
   altered.add(v);landings++
   // The server may already have removed the shelf by the time the

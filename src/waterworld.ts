@@ -618,7 +618,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const origins=boat?[origin(0,3.19,-7.54)]:arc?Array.from({length:6},()=>origin(3.55,6.2,-3)):
     (heavy?[1]:[-1,1]).map(k=>origin(k*3.55,6.2,-3))
   plasma.send({family:boat?'anchororb':'titanorb',origins,target,speed:boat?330:arc?64:heavy?255:360,
-   size:boat?.84:arc?.42:heavy?1.38:.8,radius:boat?12:heavy?46:9,depth:heavy?28:5,arc,ignite},arc?.44:.82)
+   size:boat?.84:arc?.42:heavy?1.38:.8,radius:boat?12:heavy?46:9,depth:heavy?28:5,arc,
+   ignite:(x,z,y)=>{if(!fort.overHull(x,z,5))w.fires.arc(x,y,z)}},arc?.44:.82)
  }
  function plant(x:number,z:number){
   const y=h(x,z)
@@ -633,7 +634,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   dummy.position.set(x,y,z);dummy.scale.set(r,t,d);dummy.updateMatrix()
   fx.setColorAt(fx.count,colour.set(c));fx.setMatrixAt(fx.count++,dummy.matrix)
  }
- function smoke(dt:number,low:boolean,quiet:boolean){
+ function smoke(dt:number,low:boolean){
   const a=s(),id=a.pilot
   fx.count=0
   for(const b of a.burns){
@@ -646,13 +647,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     const k=hash(Math.round(b.x*10),Math.floor(b.t),w.seed())*6.28
     ignite(b.x+4*Math.cos(k),b.z+4*Math.sin(k),b.origin)
    }
-   if(Math.hypot(b.x-p.x,b.z-p.z)>265)continue
-   const r=2.7*clamp((160-b.t)/46,0,1)
-   mote(b.x,y+.07,b.z,r,.14,r,0x372c2a)
-   if(b.t<9)for(let j=0;j<(low?4:12);j++){
-    const f=(j*.732+time*.82)%1
-    mote(b.x+Math.cos(j)*1.39+f,y+.3+f*4,b.z+Math.sin(j)*1.3,.38,.66,.42,f>.68?0x606469:quiet?0xfd7037:j%2?0xffce38:0xf14521)
-   }
+   w.fires.legacy(b)
   }
   a.burns=a.burns.filter(b=>b.t<160)
   if(id>=2&&id<4&&p.y>floor(p.x,p.z,p.y)+.55){
@@ -939,7 +934,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    cabinParts(shipRide?'Kestrel':['Anchor','Bubble','Sol','Nova'][id],shipRide?trip.state.velocity:drive,
     p.y,shipRide?trip.state.yaw:yaw,p.y-height,id===1?waterAt(p.x,p.y,p.z):0)
   }else cabinParts()
-  life.update(dt,low);smoke(dt,low,quiet)
+  life.update(dt,low);smoke(dt,low)
   w.scorch(a.burns.filter(v=>v.place===trip.planet))
   if(!active){for(const key of ['ocean-book','cockpit','voyage'])el(key).hidden=true;return}
   const d=a.hydro,l=d.lock,lock=l.pilot===id&&id>=0

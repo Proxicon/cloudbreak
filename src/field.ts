@@ -122,7 +122,7 @@ export function disturbance(){
 export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false,exterior?:Exterior){
  const tiles=new Map<string,Tile>(),pools=new Map<Kind,T.InstancedMesh>()
  const grass=grassMaterial(modern),lod=grassDetail()
- const wake=disturbance(),delta=new T.Vector2(),m=new T.Matrix4()
+ const wake=disturbance(),delta=new T.Vector2(),m=new T.Matrix4(),scorched=new T.Color()
  const leaf=new T.MeshStandardMaterial({vertexColors:true,roughness:.79,side:T.DoubleSide})
  const mineral=new T.MeshStandardMaterial({vertexColors:true,roughness:.89})
  mineral.userData.surface=25
@@ -243,7 +243,9 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     m.set(ca*span,vx*vertical,sa*span,x,
      (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,origin,
      -sa*span,vz*vertical,ca*span,z,0,0,0,1)
-    mesh.setMatrixAt(i,m);mesh.setColorAt(i,tint)
+    mesh.setMatrixAt(i,m)
+    const shade=grass&&scene.userData.burnTint?scene.userData.burnTint(x,z):1
+    mesh.setColorAt(i,shade===1?tint:scorched.copy(tint).multiplyScalar(shade))
     stats.stems++
     if(grass)stats.blades+=fringe?10:reduced?26:133
     else if(rock)stats.rocks++
