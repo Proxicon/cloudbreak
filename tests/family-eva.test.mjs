@@ -40,6 +40,14 @@ test('shared castings isolate each paint job, its visor and the lights',()=>{
     assert.equal(b.get(part).material.color.getHex(),0x10cdff)
   }
   assert.notEqual(a.get(shell).material,a.get('Upper arm 1 · enamel').material)
+  for(const mount of ['Cuirass','Flight unit']){
+    const bars=a.get(mount).getObjectByName('Pilot mark').children
+    assert.equal(bars.length,4)
+    const {geometry,material}=bars[1]
+    assert.equal(material,a.get('Upper arm 1 · enamel').material)
+    assert.equal(geometry.attributes.color.count,geometry.attributes.position.count)
+    assert.ok(geometry.attributes.color.array.every(c=>c===1))
+  }
 })
 
 test('pilot detail is shared and returns without flicker or resource growth',()=>{

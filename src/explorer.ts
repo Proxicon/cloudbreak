@@ -7,6 +7,8 @@ import type {Gait} from './gait'
 
 const V=T.Vector3
 const marker=new T.BoxGeometry(.03,.042,.006)
+// Direct WebGL multiplies the enamel tint by the per-vertex colour.
+marker.setAttribute('color',new T.BufferAttribute(new Float32Array(marker.attributes.position.count*3).fill(1),3))
 const up=new V(0,1,0)
 const {clamp,damp}=T.MathUtils
 
