@@ -150,6 +150,48 @@ try{
     console.log(JSON.stringify(report))
     if(out)writeFileSync(join(out,'family-browser.json'),JSON.stringify(results,null,2))
   }
+  // Return to Home for the long-distance pickup that once clipped the
+  // departure pier. Stage both ends, then use only crew controls.
+  const home=routes[0],{x,z,yaw}=home.arch,world=g.world(0)
+  const point=d=>({x:x+d*Math.sin(yaw),z:z+d*Math.cos(yaw),yaw})
+  const ship=g.s.fleet[crew[0].id+'-Kestrel']
+  const bay=point(12.5),stop=point(-460)
+  await driver.keyboard.down('Space')
+  park(g,v,{...home,arch:point(-476)})
+  Object.assign(ship,bay,{y:world.floor(bay.x,bay.z),air:false})
+  g.carry(ship)
+  const see=(page,q)=>page.waitForFunction(({x,z})=>{
+    const p=crewReport().position
+    return p&&Math.hypot(p[0]-x,p[2]-z)<5
+  },q,{timeout:30000})
+  await Promise.all([driver,passenger].map(page=>see(page,stop)))
+  await passenger.keyboard.press('e')
+  await until(()=>!g.s.players[crew[1].id].seat,'passenger exit before pickup')
+  await driver.bringToFront()
+  await driver.keyboard.press('c')
+  await until(()=>ship.task?.kind==='retrieve','tractor dispatch')
+  await driver.keyboard.up('Space')
+  const path=[]
+  await until(()=>{
+    assert.ok(!world.prospect.blocksHull(ship.kind,ship.x,ship.y,ship.z,ship.yaw),'pickup hit bridge')
+    if(g.s.tick!==path.at(-1)?.tick)path.push({tick:g.s.tick,x:ship.x,y:ship.y,z:ship.z})
+    return !ship.task
+  },'return to ship')
+  assert.equal(v.carrier,ship.id)
+  assert.equal(v.lock,undefined)
+  assert.equal(ship.driver,crew[0].id)
+  assert.equal(g.s.players[crew[0].id].seat,ship.id)
+  assert.equal(g.s.players[crew[1].id].seat,null)
+  const done=g.s.tick
+  await driver.waitForFunction(({done,y})=>{
+    const r=crewReport()
+    return r.tick>=done&&r.position?.[1]>y-4
+  },{done,y:ship.y},{timeout:15000})
+  if(out){
+    writeFileSync(join(out,'family-pickup.json'),JSON.stringify(path))
+    await driver.screenshot({path:join(out,'family-pickup.jpg'),quality:88})
+  }
+  console.log('Home pickup complete',path.length,'samples')
   assert.deepEqual(errors,[])
 }finally{
   await browser?.close()
