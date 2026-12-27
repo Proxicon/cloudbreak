@@ -245,8 +245,12 @@ FireyJS — https://github.com/maxliebscher/FireyJS/tree/93a4c301167d8f60d837303
 Unmodified subset in vendor/fireyjs/ (presets, combustion, math and thermal). Cloudbreak-specific rendering and controls live in src/.
 MIT licence and attribution in public/FireyJS-LICENSE.txt and vendor/fireyjs/LICENSE.
 
-GeoloJS — https://github.com/maxliebscher/GeoloJS/tree/60ac9d015b09880de02304d3e663db5e70188c1b/src
-Unmodified subset in vendor/geolojs/ (geology). Stone, basalt, hoodoo, tsingy and concretion meshes in src/specimens.js were compiled and normalised by tools/bake-landscapes.mjs.
+GeoloJS 0.9.0 — https://github.com/maxliebscher/GeoloJS/tree/3ceb658a958eac903859b1f579dba0100ad35134/src
+Unmodified renderer-independent core (index.js and its relative imports) in vendor/geolojs/.
+Cloudbreak compiles, normalises and packs field specimens with tools/bake-landscapes.mjs.
+tools/bake-geology.mjs samples bank and gorge relief, bakes projected stone finishes and
+ambient occlusion into mesh colours, and derives collision boxes and ground contacts.
+No optional map, scan, gallery, renderer or demo assets are included.
 MIT licence and attribution in public/GeoloJS-LICENSE.txt and vendor/geolojs/LICENSE.
 
 AllWeatherJS — https://github.com/maxliebscher/AllWeatherJS/tree/8e715ffa6f6e8761f96f9fff88a0ad16f54db00a/src

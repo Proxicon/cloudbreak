@@ -3,25 +3,13 @@
 import {writeFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
+import {pack} from './pack-rock.mjs'
 import * as T from 'three'
 const source=(folder,file)=>import(pathToFileURL(resolve(folder,'src',file)))
 const weeds=await source(process.argv[2],'geometry.js')
 const {compile}=await source(process.argv[3],'index.js')
 const atlas={}
-// A single unlit colour and metre position per vertex. Rebuild normals after
-// decompression. Each index stays local to its species to allow instancing.
-function bake(name,p,c,ix){
- const n=p.length/3,data=Buffer.alloc(2+n*9+ix.length*2)
- if(!n||n>65535||ix.length%3)throw Error(name)
- data.writeUInt16LE(n)
- for(let i=0;i<n*3;i++){
-  if(!Number.isFinite(p[i]+c[i]))throw Error('bad geometry '+name)
-  data.writeInt16LE(Math.round(p[i]*2048),2+i*2)
-  data[2+6*n+i]=Math.round(255*Math.sqrt(T.MathUtils.clamp(c[i],0,1)))
- }
- ix.forEach((k,i)=>data.writeUInt16LE(k,2+n*9+i*2))
- atlas[name]=data.toString('base64')
-}
+function bake(name,p,c,ix){atlas[name]=pack(name,p,c,ix)}
 for(const name of ['poppy','cornflower','oxeyeDaisy','cattail','reeds','floweringRush','woodFern','ivy','clematis','whiteWaterLily','duckweed','seaFan','reefRose','turtleGrass','tableCoral','redOgo','seaAnemone','brainCoral']){
  const {attributes:a,index}=weeds.getPlantData(name,{lod:'far',maturity:.64,variant:0})
  bake(name,a.position,a.color,index)

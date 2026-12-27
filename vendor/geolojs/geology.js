@@ -15,11 +15,13 @@ export const lithologies = {
   basalt: {color:[.096,.113,.137], roughness:.82, tile:1.3},
   concretion: {color:[.262,.243,.207], roughness:.9, tile:1.1},
   badland: {color:[.352,.262,.19], roughness:.95, tile:1.4},
-  karst: {color:[.226,.235,.238], roughness:.88, tile:1.2}
+  karst: {color:[.226,.235,.238], roughness:.88, tile:1.2},
+  tufa: {color:[.3,.278,.226], roughness:.96, tile:.9}
 }
 
 // Stable across ordering, streaming boundaries and changes to other channels.
 export function stream(seed,id,channel) {
+  if(!Number.isFinite(seed))throw RangeError('seed must be finite')
   let s=2166136261
   for(const c of JSON.stringify([seed,id,channel])) s=Math.imul(s^c.charCodeAt(0),16777619)
   return () => {
@@ -34,7 +36,7 @@ export function grain(rock,x,y,z,h=rock==='gohrisch'?elbeBed(x,y,z):sediment(x,y
   const fine=Math.sin(58*x+137*y+31*z)*Math.cos(111*z-41*x)
   if(rock==='gohrisch')return .97+.044*fine+.052*Math.sin(16*h+.61*Math.sin(7*x+4*z))
   if(rock==='basalt') return 1+.05*fine
-  if(rock==='concretion'||rock==='badland'||rock==='karst') return .99+.035*fine
+  if(rock==='concretion'||rock==='badland'||rock==='karst'||rock==='tufa') return .99+.035*fine
   if(rock==='granite') return 1+.056*fine+.09*Math.sin(x*2.7-z*2.1+y*.64)
   if(rock==='limestone') return .95+.065*Math.sin(11*h)+.07*fine
   const phase=(h+.125*Math.sin(h*3.13+.47))*2*Math.PI/.47
@@ -73,6 +75,7 @@ function mineral(x,h,z) {
 // `pigment` holds linear RGB factors per vertex. Formations use it for beds,
 // crack fillings and weathering that belong to one place on the body.
 export function finish({positions:p,indices:i,rockPositions:q=p,pigment},rock='sandstone',tint=1) {
+  if(!Number.isFinite(tint)||!Number.isFinite(Math.fround(tint)))throw RangeError('tint must be a finite Float32 value')
   const normals=new Float32Array(p.length), colors=new Float32Array(p.length)
   const {color}=lithologies[rock]
   for(let f=0;f<i.length;f+=3) {
