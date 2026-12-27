@@ -57,7 +57,14 @@ try{
       socket.on('framereceived',({payload})=>{
         const f=JSON.parse(payload)
         if(f.error)console.log('Rejected action',f.error)
-        if(f.map)updates.set(page,f.map)
+        if(f.map){
+          // Observe actual cuts even when rain or a cave-only update arrives
+          // before the next browser poll. Edit offsets include both kinds.
+          const seen=updates.get(page)?.changes??[]
+          const changes=f.editOffset===undefined?[]:seen.slice(0,f.editOffset)
+          changes.push(...f.map.changes??[])
+          updates.set(page,{...updates.get(page),...f.map,changes})
+        }
         if(f.pilots)otherSuit.set(page,f.pilots.find(q=>q.name!==name))
         const pair=f.bombs?.filter(b=>b.family==='wingorb'&&b.source==='Kestrel')
         if(pair?.length===2)salvos.set(page,pair.map(b=>b.id))
@@ -149,7 +156,7 @@ try{
     await a.waitForFunction(()=>document.querySelector('#help').textContent.includes('My Kestrel'),null,{timeout:90000})
   }
   await a.keyboard.press('g')
-  await received(b,m=>m?.changes.length===1,'dig on passenger screen')
+  await received(b,m=>m?.changes.filter(e=>!e.drift).length===1,'dig on passenger screen')
   await b.bringToFront()
   // This scenario isolates the old quick-build action. Mining has its own two-client rehearsal.
   const builder=Object.values(server.game.s.players).find(p=>p.name==='Vesper')
@@ -184,7 +191,9 @@ try{
   await a.keyboard.press('Enter')
   await a.waitForFunction(()=>document.querySelector('#seat').textContent.includes('seabed'))
   assert.equal(server.game.s.bombs.length,0)
-  assert.equal(server.game.s.planets[0].changes.length,1)
+  const ground=server.game.s.planets[0]
+  assert.equal(ground.changes.filter(e=>!e.drift).length,1)
+  assert.equal(ground.changes.filter(e=>e.drift).length,ground.geology.revision)
   assert.equal(server.game.s.planets[0].buildings.length,1)
   if(!process.env.CI){
     // Run the captured-mouse sequence on a desktop browser. The CI container

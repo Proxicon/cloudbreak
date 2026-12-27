@@ -1,6 +1,8 @@
 // Run against a staged index URL in GAME with an empty WWQA output folder.
 // Set ROCK_BASELINE=1 on the old build. For the candidate unset it, change
 // WWQA and set ROCK_REFERENCE to the old WWQA folder. Optional renderer argv[2].
+// Set ROCK_RELIEF=1 on both builds only when comparing different terrain
+// generations. This keeps the camera clearance and compares common roots.
 // Keep both captures at native pixels. Set ADAPTIVE=1 on both builds to
 // observe the normal resolution budget instead (compare scales separately).
 const assert=require('node:assert/strict'),{chromium}=require('playwright')
@@ -15,12 +17,13 @@ const write=(name,data)=>fs.writeFileSync(path.join(out,name+'.json'),JSON.strin
 // X and Z locate the same seeded instance in both builds. These radius and
 // angle pairs give a clear terrain sightline through the fade on Balanced.
 // Tsingy is a negative control. Its size threshold is unreachable for this seed.
+const changedRelief=process.env.ROCK_RELIEF==='1'
 const shots=[
  {id:1,kind:'stone',x:649.0457,z:-591.2869,d:130.966,angle:6,size:.873},
  {id:1,kind:'hoodoo',x:507.0578,z:-595.2518,d:136.395,angle:10,size:.913},
  {id:2,kind:'concretion',x:-1100.9509,z:-1329.0801,d:132.308,angle:2,size:1.613},
  {id:3,kind:'tsingy',x:580,z:-480},
- {id:4,kind:'basalt',x:667.0628,z:-586.6029,d:137.638,angle:4,size:1.54},
+ {id:4,kind:'basalt',x:667.0628,z:-586.6029,d:140.5,angle:4,size:1.54},
  {id:5,kind:'moss',x:501.0124,z:-586.7372,d:132.785,angle:9,size:.454}
 ]
 
@@ -134,10 +137,21 @@ function inspect({kind,point}){
    if(reference){
     const old=JSON.parse(fs.readFileSync(path.join(reference,kind+'-survey.json'),'utf8'))
     const roots=rows=>rows.map(({x,z,size,yaw})=>[x,z,size,yaw]).sort((a,b)=>a[0]-b[0]||a[1]-b[1])
-    assert.deepEqual([survey.seed,survey.mode,survey.hour,survey.camera],[old.seed,old.mode,old.hour,old.camera])
+    const camera=state=>changedRelief?[state.camera[0],state.camera[2]]:state.camera
+    assert.deepEqual([survey.seed,survey.mode,survey.hour,camera(survey)],[old.seed,old.mode,old.hour,camera(old)])
     if(!process.env.ADAPTIVE)assert.equal(survey.scale,old.scale)
     if(survey.scale!==old.scale)console.log(kind,'adaptive pixel ratio',old.scale,'to',survey.scale)
-    assert.deepEqual(roots(list),roots(old.list),kind+' seeded roots, yaw or scale changed')
+    if(changedRelief){
+     // The camera follows the ground at a fixed height. New slopes can
+     // exclude scatter. Common roots must still agree in yaw and size.
+     const key=q=>q.x+','+q.z
+     const now=new Set(list.map(key)),was=new Set(old.list.map(key))
+     const common=list.filter(q=>was.has(key))
+     assert.ok(common.length>=.7*Math.max(now.size,was.size),kind+' lost most of its seeded sites')
+     assert.deepEqual(roots(common),roots(old.list.filter(q=>now.has(key))))
+     console.log('terrain comparison',kind,{prior:was.size,current:now.size,common:common.length,
+       cameraRise:survey.camera[1]-old.camera[1]})
+    }else assert.deepEqual(roots(list),roots(old.list),kind+' seeded roots, yaw or scale changed')
    }
    write(kind+'-survey',{view,...survey,list})
    const sample={kind,view,survey,count:list.length,certified:certified.length,gaps:gaps.length}
