@@ -82,5 +82,6 @@ export function backpack(suit:T.Group){
   throttle=T.MathUtils.damp(throttle,on?1:0,18,dt)
   const flow=jetSupply('balloon',.43*throttle)
   ports.forEach((port,i)=>port('balloon',t+i,.033+flow*.05,show?flow*1.21:0,flow<.13?'gas':accent))
+  return show?flow:0
  }
 }

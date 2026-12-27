@@ -1,7 +1,7 @@
 // Flight instruments are in screen coordinates, outside both the planetary
 // projection and the adaptive 3D render target. Build the artwork once.
-function rail(side){
-  const id='spar-'+side
+export function rail(side,prefix=''){
+  const id=prefix+'spar-'+side
   const arc='M112 -14 L55 73 Q28 116 21 178 L-18 502'
   return `<svg class="spar ${side}" viewBox="0 0 110 500" preserveAspectRatio="none">
     <defs>
@@ -30,13 +30,14 @@ function rail(side){
   </svg>`
 }
 
-function instrument(side,label,accent){
+export function instrument(side,label,accent,inset='',prefix=''){
   const ticks=Array.from({length:33},(_,j)=>{
     const major=j%4===0
     return `<path d="M0 -39v${major?7:3.2}" transform="rotate(${-128+j*8})"
       stroke="${major?'#ebfaff':'#7b9fae'}" stroke-width="${major?1.8:1}"/>`
   }).join('')
-  const id='dial-'+side
+  const id=prefix+'dial-'+side
+  const bottom=inset?470:247
   return `<svg class="console ${side}" viewBox="0 0 296 244">
     <defs>
       <linearGradient id="${id}" x1="0" y1=".1" x2=".45" y2="1">
@@ -49,27 +50,27 @@ function instrument(side,label,accent){
       </radialGradient>
     </defs>
     <g transform="${side==='right'?'translate(296 0) scale(-1 1)':''}">
-      <path d="M-2 79L115 118H214L285 181V247H-2" fill="#101d2b" stroke="#050f1b" stroke-width="7"/>
+      <path d="M-2 79L115 118H214L285 181V${bottom}H-2" fill="#101d2b" stroke="#050f1b" stroke-width="7"/>
       <path d="M-2 91L110 129H195L254 181H-2" fill="none" stroke="url(#${id})" stroke-width="11"/>
       <path d="M-2 84L110 122H195" fill="none" stroke="#d5ad69" stroke-width="2"/>
       <path d="M-2 111L87 141" stroke="${accent}" stroke-width="2" stroke-dasharray="8 4"/>
     </g>
     <g transform="translate(${side==='right'?104:192} 77)">
-      <path d="M-61 171V-41L-38 -64H38L61 -41V171" fill="#0a1623" stroke="#020a13" stroke-width="6"/>
+      <path d="M-61 ${bottom-76}V-41L-38 -64H38L61 -41V${bottom-76}" fill="#0a1623" stroke="#020a13" stroke-width="6"/>
       <path d="M-61 147V-41L-38 -64H38L61 -41V171" fill="none" stroke="url(#${id})" stroke-width="4"/>
       <path d="M-32 -59H32" stroke="${accent}" stroke-width="2.4"/>
-      <path d="M-46 66H46M-46 73H46M-46 80H46" stroke="#334958" stroke-width="2"/>
+      ${inset||'<path d="M-46 66H46M-46 73H46M-46 80H46" stroke="#334958" stroke-width="2"/>'}
       <circle r="54" fill="url(#${id})" stroke="#050d17" stroke-width="2"/>
       <circle r="49.5" fill="url(#${id}-glass)" stroke="#152333" stroke-width="3"/>
       <circle r="46" fill="none" stroke="${accent}" stroke-opacity=".23" stroke-width="5"/>
       <path d="M-34.68 27.71A44.4 44.4 0 1 1 34.68 27.71" fill="none" stroke="${accent}" stroke-width="2.7"/>
       ${ticks}
-      <text y="-15" fill="#cadddf" font-size="8.5" letter-spacing=".7" font-weight="600">${label}</text>
+      <text class="scale-name" y="-15" fill="#cadddf" font-size="8.5" letter-spacing=".7" font-weight="600">${label}</text>
       <g class="pointer"><path d="M-2.3 8L-.75 -35H.75L2.3 8Z" fill="${accent}"/>
         <circle r="5" fill="#1b3343" stroke="#cbaf79" stroke-width="1.4"/></g>
       <rect x="-31" y="11" width="62" height="21" rx="4" fill="#020c16" stroke="#354859"/>
       <text class="digits" y="26.5" fill="${accent}" font-size="15" font-weight="700"></text>
-      <text y="41" fill="#c5d9e6" font-size="8">${side==='right'?'M':'M/S'}</text>
+      <text class="units" y="41" fill="#c5d9e6" font-size="8">${side==='right'?'M':'M/S'}</text>
       ${[-1,1].flatMap(x=>[-1,1].map(y=>`<g transform="translate(${x*50} ${y*39})"><circle r="3" fill="#526171"/><path d="M-1.5 1l3 -2" stroke="#071521"/></g>`)).join('')}
     </g>
   </svg>`

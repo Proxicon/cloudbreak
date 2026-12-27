@@ -11,6 +11,8 @@ registerHooks({
   }
 })
 const {explorer}=await import('../src/explorer.ts')
+const {packLights}=await import('../src/jet-light.ts')
+const {readGauges}=await import('../src/bridge.ts')
 
 function suit(pilot){
   const scene=new T.Scene(),pose=explorer(scene,pilot)
@@ -23,6 +25,45 @@ function suit(pilot){
   return {scene,pose,frame,get:name=>scene.getObjectByName(name)}
 }
 const atlas={color:'#ca6140',suit:0,mark:2},lyra={color:'#10cdff',suit:1,mark:4}
+
+test('the pack lights the posed suit and mirrors both jets only above water',()=>{
+  const {scene,pose}=suit(lyra),lights=packLights(scene)
+  const at=new T.Vector3(8,1,9),eye=new T.Vector3(8,4,14)
+  const hover=(yaw,native=true,flight=true)=>pose(.25,at,undefined,yaw,true,0,0,0,false,eye,
+    false,flight,false,lyra.color,'methane',0,0,native)
+  const reflection=hover(0)
+  assert.equal(reflection.limbs.length,6)
+  const fx=reflection.exhaust
+  assert.ok(fx.gain>.8)
+  assert.ok(fx.ports.every(p=>p.halo.visible&&p.root.y>p.tip.y+.9))
+  const spacing=.42*scene.getObjectByName('Flight unit').scale.x
+  assert.ok(Math.abs(fx.ports[0].root.distanceTo(fx.ports[1].root)-spacing)<.001)
+  lights.start();lights.add(fx,0)
+  const lamp=scene.getObjectByName('Flight pack spill')
+  assert.ok(lamp.intensity>5&&lamp.position.equals(fx.source)&&lamp.color.equals(fx.tint))
+  hover(Math.PI,false)
+  assert.ok(lamp.position.distanceTo(fx.source)>.3)
+  const mirror=scene.children.find(p=>p.isInstancedMesh)
+  assert.ok(mirror.visible&&mirror.count>60&&mirror.count<=mirror.instanceMatrix.count)
+  eye.y=-1
+  assert.equal(hover(0),undefined)
+  assert.ok(!mirror.visible)
+  lights.start();lights.add(fx,50)
+  assert.ok(!lamp.intensity)
+  hover(0,true,false)
+  assert.ok(!fx.gain&&fx.ports.every(p=>!p.halo.visible))
+})
+
+test('cabin instruments use local water, bed, heading and wheel contact',()=>{
+  const [speed,sub]=readGauges('Bubble',-7.5,-22,-Math.PI/2,-41,-8)
+  assert.deepEqual([speed.value,speed.reading,sub.label,sub.value,sub.reading],[7.5,'090°','DEPTH',14,'19.0 m'])
+  assert.equal(readGauges('Bubble',0,2,0,0,.6)[1].caution,true)
+  const [drive,bank]=readGauges('Pangolin',10,12,0,0,0,{travel:[0,0,0,0,0,0],contacts:55,roll:Math.PI/6,grounded:true})
+  assert.deepEqual([drive.value,drive.unit,bank.reading],[36,'KM/H','5 / 6'])
+  assert.ok(Math.abs(bank.value-30)<1e-5)
+  assert.equal(readGauges('Anchor',2,.6,0,-21,0)[1].value,21.6)
+  assert.equal(readGauges('Rail',10,18,0,0,0)[0].value,36)
+})
 
 test('shared castings isolate each paint job, its visor and the lights',()=>{
   const a=suit(atlas),b=suit(lyra)

@@ -1488,12 +1488,13 @@ export function expedition(
           : place
             ? 'All found!'
             : 'Base • ' + bearing(new V(42, 0, 62));
+    const railDistance = !place && s.ride !== 'ship' ? track(p.x, p.z).d : Infinity;
     el('travel-status').textContent =
       s.ride === 'ship'
         ? scan
         : 'Ship ' +
           bearing(ship) +
-          (place ? ' • ' + scan : ' • Rail ' + Math.round(track(p.x, p.z).d) + ' m');
+          (place ? ' • ' + scan : Number.isFinite(railDistance) ? ' • Rail ' + Math.round(railDistance) + ' m' : '');
     el('mode-title').textContent =
       s.ride === 'ship'
         ? worlds[place] +

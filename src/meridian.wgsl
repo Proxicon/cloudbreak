@@ -8,6 +8,7 @@ struct Frame {
   helmet:vec4f, suit:vec4f, paint:vec4f, deck:vec4f, chart:vec4f,
   strikeFoot:vec4f, strikeChannel:vec4f, cloudPulse:vec4f, precipitationVeil:vec4f,
   beamOffset:vec4f, crewBeams:array<Headlight,2>,
+  limbs:array<vec4f,6>, plumes:array<vec4f,4>, exhaust:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -303,12 +304,22 @@ fn stormAt(xz:vec2f)->f32{
   }
   return storm;
 }
-// Reflect only exposed parts of the closest swimmer in the water itself.
-// The surface normal perturbs the reflection ray. It cannot draw in air or below water.
+// Distance to a reflected moving limb or nozzle segment. Clip against
+// the local waterline before testing the ray so no submerged part shines.
+fn mirrorSpan(p:vec3f,ray:vec3f,a:vec3f,b:vec3f)->f32{
+  let d=b-a;
+  let v=a-p;
+  let axis=d-ray*dot(d,ray);
+  let u=clamp(-dot(v,axis)/max(dot(axis,axis),.00001),0.,1.);
+  let h=v+u*d;
+  let t=dot(h,ray);
+  return select(100.,length(h-ray*t),t>0. && h.y>=0.);
+}
 fn suitReflection(p:vec3f,n:vec3f,eye:vec3f,water:vec3f)->vec3f{
-  if(f.helmet.w<=0.||eye.y<=0.||distance(p,f.helmet.xyz)>9.){return water;}
-  let normal=normalize(mix(vec3f(0.,1.,0.),n,.42));
+  if(f.helmet.w<=0.||eye.y<=0.||distance(p,f.helmet.xyz)>14.){return water;}
+  let normal=normalize(mix(vec3f(0.,1.,0.),n,.24));
   let ray=reflect(-eye,normal);
+  if(ray.y<=0.){return water;}
   var cover=0.;
   for(var i=0;i<2;i++){
     let piece=select(f.helmet,f.suit,i==1);
@@ -318,8 +329,23 @@ fn suitReflection(p:vec3f,n:vec3f,eye:vec3f,water:vec3f)->vec3f{
     let r=length(v-t*ray)/piece.w;
     cover=max(cover,(1.-smoothstep(.56,1.23,r))*smoothstep(-piece.w,piece.w,v.y));
   }
-  let blend=.12+.65*pow(1.-clamp(dot(eye,normal),0.,1.),3.);
-  return mix(water,f.paint.rgb*(.08+.58*f.sun.w),blend*cover);
+  var heat=0.;
+  for(var side=0;side<2;side++){
+    let elbow=mirrorSpan(p,ray,f.suit.xyz,f.limbs[side*3].xyz);
+    let knee=f.limbs[side*3+1].xyz;
+    let shin=mirrorSpan(p,ray,knee,f.limbs[side*3+2].xyz);
+    let thigh=mirrorSpan(p,ray,f.suit.xyz,knee);
+    cover=max(cover,1.-smoothstep(.11,.2,min(elbow,min(shin,thigh))));
+    if(f.exhaust.w>0.){
+      let r=mirrorSpan(p,ray,f.plumes[2*side].xyz,f.plumes[2*side+1].xyz);
+      heat+=1.55*exp(-100.*r*r)+.28*exp(-12.*r*r);
+    }
+  }
+  let blend=.40+.49*pow(1.-clamp(dot(eye,normal),0.,1.),3.);
+  let light=f.exhaust.w*f.exhaust.rgb;
+  let suit=f.paint.rgb*(.12+.58*f.sun.w)+.14*light;
+  let spread=p-f.suit.xyz;
+  return mix(water,suit,blend*cover)+light*(heat+.54/(1.+dot(spread,spread)));
 }
 fn localSky(point:vec2f)->vec4f{
   let uv=(point-f.chart.xy)*f.chart.z+.5;
@@ -698,7 +724,6 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let foamLight=vec3f(1.44,1.64,1.79)*(.08+day);
       rgb=mix(rgb,mix(openSea(p,v.uv.xy,lit),foamLight,rotorWash(p)),deepMix);
     }
-    if(!falls){rgb=suitReflection(p,n,eye,rgb);}
     alpha=clamp(.34+.62*smoothstep(.06,mix(1.65,3.8,coast),waterDepth)+fres*.74+foam,.24,1.);
     alpha=mix(alpha,1.,smoothstep(2.,7.,waterDepth));
     // Same-frame refraction. Reject foreground samples on the raised side of a rock.
@@ -729,6 +754,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       rgb=mix(rgb,mix(optics,reflected,reflectivity),useCoast);
       alpha=mix(1.,alpha,smoothstep(540.,680.,dist));
     }
+    if(!falls){rgb=suitReflection(p,n,eye,rgb);}
     if(rush>.002 && dist<1100.){
       let across=normalize(surfaceN.xz+vec2f(.0001));
       let tangent=vec3f(across.y,0.,-across.x);

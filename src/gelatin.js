@@ -29,7 +29,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(236)
+  const frame=new Float32Array(280)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   // One immutable destination per swath, shared across tiles, views and shadows.
   // Keep the standard vertex layout for all geometry, including non-grass.
@@ -387,6 +387,15 @@ export async function createCinema(){
       subject.helmet.toArray(frame,172);frame[175]=.325
       subject.chest.toArray(frame,176);frame[179]=.41
       subject.paint.toArray(frame,180)
+      subject.limbs?.forEach((pt,i)=>pt.toArray(frame,236+4*i))
+      const jet=subject.exhaust
+      if(jet?.gain){
+        jet.ports.forEach(({root,tip},i)=>{
+          root.toArray(frame,260+i*8)
+          tip.toArray(frame,264+i*8)
+        })
+        jet.tint.toArray(frame,276);frame[279]=jet.gain
+      }
     }
     // Visual projection only. The camera, weapons and flight all use metres.
     frame.set(flightProjection(eye.y),112)

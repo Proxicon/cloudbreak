@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {backpack} from './burner'
+import {exhaustLight} from './jet-light'
 import {layer,Au,metal} from './forge'
 import {foundry} from './armour'
 import {boot,glove,helmet,lamp,limb,cuirass,packFrame,bones} from './eva'
@@ -24,7 +25,7 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
  factory.mount(shell,'Armour',cuirass)
  factory.mount(head,'Sun shield',helmet)
  factory.mount(pack,'Plasma flight pack',packFrame)
- const jets=backpack(pack)
+ const jets=backpack(pack),exhaust=exhaustLight(pack)
  // The four identification bars remain readable above and between the
  // nozzles, even when independent exhaust paint has been selected.
  const marks:T.Group[]=[]
@@ -50,17 +51,18 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   factory.mount(foot,foot.name,a=>boot(a,side))
   return {side,links,hand,foot,points:Array.from({length:6},()=>new V())}
  })
- const swimmer={helmet:new V(),chest:new V(),paint:new T.Color()}
+ const swimmer={helmet:new V(),chest:new V(),paint:new T.Color(),exhaust:exhaust.state,
+  limbs:limbs.flatMap(()=>[new V(),new V(),new V()])}
  // WebGL projects wave-broken strips onto the free surface. Native water
- // traces the same two points directly from the current pose.
+ // traces the head, torso, limbs and flames from the current pose.
  const sheen=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
-  new T.MeshBasicMaterial({transparent:true,opacity:.21,depthWrite:false}),24)
+  new T.MeshBasicMaterial({transparent:true,opacity:.42,depthWrite:false}),96)
  sheen.frustumCulled=false;sheen.visible=false;sheen.renderOrder=2;scene.add(sheen)
- const strip=new T.Object3D(),axis=new V(),bend=new V()
+ const strip=new T.Object3D(),axis=new V(),bend=new V(),bodyColour=new T.Color()
  let clock=0,tilt=0,spread=0,current=''
  function pose(dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0,flare=0,native=false,lit=false,pitch=0,gait?:Gait){
   body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot||flight;sheen.visible=false
-  if(!body.visible)return
+  if(!body.visible){exhaust(accent,0);return}
   clock+=dt
   const ink=color??'#279baf'
   if(ink!==current){
@@ -71,7 +73,7 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   const distance=eye.distanceTo(p)
   factory.update(distance,lit)
   for(const id of marks)id.visible=distance<(id.visible?12:10)
-  jets(dt,clock,flight,!swim&&!fall&&!atv&&(flight||!low&&!!pilot),accent)
+  const flow=jets(dt,clock,flight,!swim&&!fall&&!atv&&(flight||!low&&!!pilot),accent)
   body.position.copy(atv?atv.position:p)
   if(!atv&&gait?.grounded)body.position.y-=gait.drop
   if(atv)body.quaternion.copy(atv.quaternion)
@@ -97,6 +99,7 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   head.rotation.set(atv?-.18:-tilt-clamp(pitch,-.56,.62),turn*.19+.095*load,0)
   suit.updateMatrix()
   head.updateWorldMatrix(true,false)
+  exhaust(accent,flight?flow:0)
   for(let i=0;i<2;i++)lamps[i].set((2*i-1)*lamp.x,lamp.y,lamp.z).applyMatrix4(head.matrixWorld)
 
   for(const {side:s,links,hand,foot,points} of limbs){
@@ -162,25 +165,37 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
     m.quaternion.setFromUnitVectors(up,axis.normalize())
    }
   }
-  if(low||eye.y<=level||Math.abs(level-body.position.y)>1.6)return
+  if(low&&!flight||eye.y<=level||Math.abs(level-body.position.y)>(flight?9:1.6))return
   head.localToWorld(swimmer.helmet.set(0,0,0))
   suit.localToWorld(swimmer.chest.set(0,.33,0))
+  limbs.forEach(({points},i)=>{
+   for(const [j,index] of [2,4,5].entries())swimmer.limbs[3*i+j].copy(points[index]).applyMatrix4(body.matrixWorld)
+  })
   if(native)return swimmer
   const height=eye.y-level
-  sheen.count=0;sheen.material.color.copy(swimmer.paint).multiplyScalar(.54)
-  for(const source of [swimmer.helmet,swimmer.chest]){
-   for(let j=0;j<12;j++){
-    const u=(j+.5)/6-1,above=source.y+.33*u-level
+  sheen.count=0
+  bodyColour.copy(swimmer.paint).multiplyScalar(.54)
+  function streak(source:T.Vector3,r:number,half:number,rows:number,ink:T.Color){
+   for(let j=0;j<rows;j++){
+    const u=(j+.5)*2/rows-1,above=source.y+half*u-level
     if(above<=0)continue
     const k=height/(height+above),wave=Math.sin(j*2.7+clock*3)
     strip.position.lerpVectors(eye,source,k);strip.position.y=level+.025
     strip.position.x+=.035*wave
     strip.rotation.y=Math.atan2(eye.x-source.x,eye.z-source.z)
-    strip.scale.set(.61*k*Math.sqrt(1-u*u),1,.04*k*k*eye.distanceTo(source)/height)
+    strip.scale.set(r*2*k*Math.sqrt(1-u*u),1,1.85*half/rows*k*k*eye.distanceTo(source)/height)
+    sheen.setColorAt(sheen.count,ink)
     strip.updateMatrix();sheen.setMatrixAt(sheen.count++,strip.matrix)
    }
   }
+  streak(swimmer.helmet,.31,.3,12,bodyColour)
+  streak(swimmer.chest,.41,.45,12,bodyColour)
+  for(const pt of swimmer.limbs)streak(pt,.14,.22,6,bodyColour)
+  if(exhaust.state.gain)for(const {root,tip} of exhaust.state.ports){
+   for(let i=0;i<3;i++)streak(bend.lerpVectors(root,tip,(i+.5)/3),.16-i*.02,.23,6,exhaust.state.tint)
+  }
   sheen.visible=sheen.count>0;sheen.instanceMatrix.needsUpdate=true
+  if(sheen.instanceColor)sheen.instanceColor.needsUpdate=true
  }
- return Object.assign(pose,{lamps,casters:[body,suit,head,...limbs.map(l=>l.foot)]})
+ return Object.assign(pose,{lamps,exhaust:exhaust.state,casters:[body,suit,head,...limbs.map(l=>l.foot)]})
 }
