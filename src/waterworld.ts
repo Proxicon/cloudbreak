@@ -13,7 +13,7 @@ import type {createFortress} from './fortress'
 import {instruments} from './bridge'
 import {harbour} from './harbour'
 import {reef,journal} from './ocean'
-import {fleet,pack,floats} from './fleet'
+import {fleet,floats} from './fleet'
 import {group,piece,relicNames} from './models'
 import {fleetNames,dives,reach,reservoir,breach} from './tides'
 import {biome,clamp,damX,damZ,hash,riverX,shore,track} from './terrain-data'
@@ -30,7 +30,7 @@ const pose=(v:{x:number,y:number,z:number},q:T.Vector3)=>{v.x=q.x;v.y=q.y;v.z=q.
 export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<typeof createWorld>,trip:ReturnType<typeof expedition>,p:T.Vector3,fort:ReturnType<typeof createFortress>,move:(v:T.Vector3)=>void,notice:(s:string)=>void,save:()=>void,burst:(v:T.Vector3,power?:number)=>void,blocked:(x:number,y:number,z:number,r:number,h:number)=>boolean,plasma:import('./plasma').Plasma){
  const cabinParts=instruments(scene,cam)
  const dock=harbour(scene,w,notice),life=reef(scene,cam,w,trip,p,notice,save)
- const machines=fleet(scene),jumper=pack(scene),pontoons=floats(trip.hull)
+ const machines=fleet(scene),pontoons=floats(trip.hull)
  const beam=new T.Mesh(new T.CylinderGeometry(.86,4,1,24,1,true),new T.MeshBasicMaterial({color:0x64fff4,transparent:true,opacity:.25,depthWrite:false,side:T.DoubleSide}))
  const guide=new T.Mesh(new T.RingGeometry(5.4,5.65,42),new T.MeshBasicMaterial({color:0x62ffdf,side:T.DoubleSide}))
  guide.rotation.x=-Math.PI/2
@@ -877,7 +877,6 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    const q=ship.clone();guide.material.color.set(loads.some(i=>!dropIssue(i))?0x50ffe0:0xff6442)
    guide.position.set(q.x,Math.max(water(q.x,q.z),h(q.x,q.z))+.21,q.z)
   }
-  jumper.visible=id===4;jumper.position.copy(p);jumper.rotation.set(.09,yaw,-drive*.001)
   if(active&&!trip.menu){
    if(seatView){
     cam.position.copy(p)

@@ -13,6 +13,8 @@ import {mountMixer} from './mixer'
 import {sound} from './audio'
 import {weather} from './weather'
 import {explorer} from './explorer'
+import {bootSurface,createGait,sampleGait,stride,type Stride} from './gait'
+import {soloLamps} from './dive.js'
 import {thrust} from './thrust'
 import {recovery} from './rescue'
 import { expedition } from './expedition';
@@ -170,6 +172,7 @@ async function startGame() {
   // Keep the same light count on every planet. Adding a spotlight at dusk
   // forces both Three renderers to rebuild the lit scene's shader programs.
   scene.add(headlamp, headlamp.target);
+  const helmetLights=soloLamps(scene,nativeWebGPU)
   const navigation = createNavigation(
     (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y),valley.ice.top(x,z)), (x,z,y)=>{
       const rail=track(x,z)
@@ -522,6 +525,8 @@ let walkPitch = 0.039;
   })
   trip.clock=(v?:number)=>{if(v!==undefined)setTime(v);return hour}
   const scout=explorer(scene),wash=thrust(scene,trip.model,valley,trip.hull)
+  let gait=createGait(),lastStride:Stride|undefined,bootPlanet=-1
+  const lastBootPosition=new THREE.Vector3()
   const rescue=recovery(scene,valley,trip.ship,v=>roads.close(v.x,v.y,v.z,1.9)||navigation.blocked(v.x,v.y,v.z,1.5,3)||vehicles.some((o,i)=>trip.state.rescue?.slot!==i&&o.root.visible&&o.root.getWorldPosition(focus).distanceTo(v)<4),notify)
   const submerged=(i:number)=>{const v=vehicles[i].root.getWorldPosition(focus);return valley.water(v.x,v.z)-v.y>1.5}
   const listen=listenToWorld(camera,valley,trip,fortress,ocean,navigation)
@@ -1019,6 +1024,7 @@ let walkPitch = 0.039;
     return ok
   }
   function restoreGame(source:Playground){
+    bootPlanet=-1
     const {game:s,report}=migrate(source,valley.homeData())
     reset(s.seed);industry.restore(s.industry);valley.restore(s.world as ReturnType<typeof valley.snapshot>);fortress.restore(s.fortress as ReturnType<typeof fortress.snapshot>);builder.restore(s.building as ReturnType<typeof builder.snapshot>);
     const legacy=!(s.fortress as {deck?:number}).deck;
@@ -1563,15 +1569,6 @@ let walkPitch = 0.039;
   }
 
   function updateHeadlamp(night: number) {
-    if(mode==='explore'&&!trip.state.ride&&trip.state.sea.pilot<0&&!trip.state.sky.piloting&&
-      (waterAt(player.x,player.y,player.z)>player.y+1.5||Number.isFinite(valley.caves.roof(player.x,player.y,player.z)))){
-      headlamp.position.copy(player);headlamp.position.y+=1.46
-      headlamp.target.position.set(-Math.sin(walkYaw)*Math.cos(walkPitch),Math.sin(walkPitch),-Math.cos(walkYaw)*Math.cos(walkPitch)).multiplyScalar(12).add(headlamp.position)
-      headlamp.intensity=36
-      headlamp.angle=.72
-      headlamp.color.setHex(0xd6f7ff)
-      return
-    }
     if (!wheeled() || (night<=.06 && !Number.isFinite(valley.caves.roof(player.x,player.y,player.z)))) {
       headlamp.intensity=0
       return
@@ -1590,7 +1587,7 @@ let walkPitch = 0.039;
   // The cached light matrix is valid only while nearby caster poses stay fixed.
   // Sample after the deck, ship, passengers and boarding ramps have moved.
   const casters=[fortress.root,fortress.door,trip.model,trip.hull.parent!,trip.door,complex.yaw,complex.pitch,
-    fortress.complex.yaw,fortress.complex.pitch,...vehicles.map(v=>v.root)]
+    fortress.complex.yaw,fortress.complex.pitch,...vehicles.map(v=>v.root),...scout.casters]
   const lastPose=casters.map(()=>new THREE.Matrix4()),lastFocus=new THREE.Vector3(Infinity,0,0)
   function updateShadows(){
     if(prefs.quality==='low')return
@@ -1675,6 +1672,7 @@ let walkPitch = 0.039;
     dirtyFrame=false;
     const elapsed = Math.max(0, now - lastFrame);
     const dt = Math.min(0.045, elapsed / 1000);
+    let stepX=0,stepZ=0,stepY=0
     lastFrame = now;
     updateTool(dt)
     if(player.y<7500)valley.tick(player.x,player.z);
@@ -1730,6 +1728,9 @@ let walkPitch = 0.039;
       else if(trip.state.sky.piloting||trip.state.ride||trip.menu||trip.state.sea.pilot>=0||ocean.busy){
         // The expedition controller owns movement while aboard or choosing a route.
       }else if (mode === 'explore' || mode === 'build') {
+        // The carrier and the ship have already moved. Count only the
+        // distance that navigation actually accepts, after collisions.
+        const fromX=player.x,fromY=player.y,fromZ=player.z
         const waterY=waterAt(player.x,player.y,player.z)
       const fast=pressed.has('ShiftLeft')||pressed.has('ShiftRight')
       if(player.y<waterY-.85&&waterY-valley.caves.floor(player.x,player.z,player.y)>1.08){
@@ -1745,8 +1746,12 @@ let walkPitch = 0.039;
         const y=Math.max(floor,Math.min(Math.max(surface-1.22,player.y-distance),player.y+distance*vertical+(vertical>0?Math.min(12*dt,Math.max(0,surface-player.y-1.22)):0)))
         if(y<player.y+1.5&&!navigation.blocked(x,y,z,.36,1.7)){
           navigation.moveTo(followPosition.set(x,y,z))
+          stepX=x-fromX-drift.u*dt;stepZ=z-fromZ-drift.v*dt;stepY=y-fromY
         }
-      }else navigation.walk(dt,walkYaw,forward,right,fast,valley.grip(player.x,player.y,player.z))
+      }else{
+        navigation.walk(dt,walkYaw,forward,right,fast,valley.grip(player.x,player.y,player.z))
+        stepX=player.x-fromX;stepZ=player.z-fromZ
+      }
       } else if (wheeled()) {
         drive(waterDt,forward,right,true)
       } else if (mode === 'cannon'||mode==='fortress') {
@@ -1810,8 +1815,30 @@ let walkPitch = 0.039;
     }
     const riding=mode==='atv'&&!inside?vehicles[vehicleSlot]?.root:undefined
     const water=waterAt(player.x,player.y,player.z)
-    const swim=water-player.y>1
-    scout(dt,player,riding,walkYaw,mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0,Math.min(1,Math.abs(axis('KeyW','KeyS'))+Math.abs(axis('KeyD','KeyA'))),axis('KeyA','KeyD'),water,swim,camera.position,lightEffects(),false,false,undefined,'flame',valley.air().flow.gust)
+    const jet=trip.state.sea.pilot===4
+    const walking=(mode==='explore'||mode==='build')&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0
+    const floor=walking?valley.caves.floor(player.x,player.z,player.y):-Infinity
+    const covered=(walking||jet)&&Number.isFinite(valley.caves.roof(player.x,player.y,player.z))
+    const swim=walking&&water-player.y>.85&&water-floor>1.08
+    if(started&&!paused&&(mode==='explore'||mode==='build')&&(walking||jet)){
+      if(bootPlanet!==trip.planet||lastBootPosition.distanceToSquared(player)>9){
+        gait=createGait();lastStride=undefined
+      }
+      const {x,y,z}=player
+      const support=jet?'jet':swim?'swim':!navigation.touching?'air':
+        bootSurface(y>Math.max(floor,valley.ice.top(x,z))+.02,water>y+.08,
+          trip.planet===2&&valley.grip(x,y,z)<1,covered,
+          trip.planet===0?biome(x,z):trip.planet===5?'Woodland':'')
+      const vertical=jet&&dt>0&&lastStride?(y-lastBootPosition.y)/dt:navigation.verticalSpeed
+      lastStride=stride(lastStride,support,stepX,stepZ,walkYaw,dt,stepY)
+      sampleGait(gait,dt,lastStride,vertical)
+      lastBootPosition.copy(player);bootPlanet=trip.planet
+    }else if(!paused&&bootPlanet!==-1){
+      gait=createGait();lastStride=undefined;bootPlanet=-1
+    }
+    const helmetAim=jet?ocean.aim:undefined
+    const helmetPitch=helmetAim?.pitch??walkPitch
+    const helmetOn=mode==='explore'&&(walking||jet)&&(water>player.y+1.5||covered)
     const heavy=mode==='fortress'
     wash(dt,ark.local()&&(trip.state.flight!=='park'||trip.closing),pressed.has('ShiftLeft')||pressed.has('ShiftRight'),trip.state.velocity,trip.closing,heavy?fortress.root:undefined,Math.abs(heavy?fortress.speed():speed),heavy,prefs.quality==='low'?.3:1-budget.level*.16)
     if(activeRescue)element('key-guide').textContent='ATV recovery • Y to board ship';else if(swim&&mode==='explore'&&!trip.state.ride)element('key-guide').textContent='WASD Swim   Q Dive   Space Rise   C Pickup   Y Rescue'
@@ -1828,17 +1855,21 @@ let walkPitch = 0.039;
       }
       if(effects.inFlight())sound.flight(effects.inFlight())
       listen(dt,hour,mode,speed,pressed,false,()=>{valley.geologySound();beamView(emitter?[emitter]:[],'local',prefs.reducedFlash,lightEffects())},
-        roads.active(),roads.state().rider?'solo-'+roads.state().rider:vehicleSlot>=0?'atv-'+vehicleSlot:undefined,inside)
+        roads.active(),roads.state().rider?'solo-'+roads.state().rider:vehicleSlot>=0?'atv-'+vehicleSlot:undefined,inside,gait)
     }
     if(trip.state.sea.pilot>=0){
       camHeading()
     }
     if(debugView){camera.position.fromArray(debugView.slice(0,3));camera.lookAt(debugView[3],debugView[4],debugView[5]);camera.updateMatrixWorld()}
     if(inspection)inspectionCamera()
+    // Use the eye actually rendering this frame, including the jetpack chase view.
+    scout(dt,player,riding,helmetAim?.yaw??walkYaw,mode==='explore'&&(walking||jet),
+      jet?Math.min(1,Math.abs(ocean.speed)/30):gait.weight,axis('KeyA','KeyD'),water,swim,
+      camera.position,lightEffects(),jet,false,undefined,'flame',valley.air().flow.gust,0,false,helmetOn,helmetPitch,gait)
+    helmetLights(helmetOn?scout.lamps:null,helmetAim?.yaw??walkYaw,helmetPitch)
     const cameraDepth=Math.max(0,waterAt(camera.position.x,camera.position.y,camera.position.z)-camera.position.y)
     clouds(camera,dt,hour,prefs.weatherQuality,cameraDepth>0)
-    const onFoot=mode==='explore'&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0&&!swim
-    const jet=trip.state.sea.pilot===4
+    const onFoot=mode==='explore'&&walking&&!swim
     valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit,false,urgentDetail)
     valley.lightFocus(debugView?camera.position:player)
     details(scene,camera,budget.level)

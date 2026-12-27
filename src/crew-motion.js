@@ -1,4 +1,5 @@
 import {profiles} from './driving.ts'
+import {createGait,sampleGait,unpackStride} from './gait.ts'
 import {Vector3,MathUtils} from 'three'
 
 // One timeline for the pilot, camera and every moving object. Packets can
@@ -52,12 +53,14 @@ export function motionClock(){
 export function recordPose(old,q,seat,tick,cutting=false){
   const at=tick*step,pos=new Vector3(q.x,q.y,q.z)
   const vehicle=seat||q,ship=vehicle.kind==='Kestrel',rail=vehicle.kind==='Rail'
-  const sample={at,pos,yaw:q.yaw||0,pitch:q.pitch||0,drive:q.drive}
+  const sample={at,pos,yaw:q.lookYaw??q.yaw??0,pitch:q.pitch||0,drive:q.drive,
+    boots:q.boots&&unpackStride(q.boots),vy:q.vy||0,flare:q.flare}
   const last=old?.path.at(-1)
   const jump=vehicle.task?.jump&&vehicle.task.crossAt*step
   const span=last?at-last.at:0
   const limit=ship?Math.max(365,span*3):rail?Math.max(96,span*.27):Math.max(42,span*.22)
   if(!last||span<0||span>500||old.seat!==q.seat||old.epoch!==vehicle.epoch||
+    (last.boots&&sample.boots&&last.boots.epoch!==sample.boots.epoch)||
     (jump&&last.at<jump&&at>=jump)||pos.distanceToSquared(last.pos)>limit*limit){
     return {path:[sample],pos:pos.clone(),yaw:sample.yaw,pitch:sample.pitch,seat:q.seat,
       epoch:vehicle.epoch,radius:profiles[q.kind]?.radius??1,speed:0,walk:0,lean:0}
@@ -70,6 +73,7 @@ export function recordPose(old,q,seat,tick,cutting=false){
   if(before){
     old.speed=pos.distanceTo(before.pos)*1000/(at-before.at)
     old.walk=Math.min(1,old.speed*.0875)
+    if(q.jet&&!q.flare)sample.vy=(pos.y-before.pos.y)*1000/(at-before.at)
   }
   // Bridge a late packet only along the measured trajectory. Reserve
   // longer gaps for established straight cruise and cap its distance.
@@ -112,6 +116,25 @@ export function samplePose(m,time,dt,caves){
   const angle=b.yaw-a.yaw
   m.yaw=a.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*Math.min(1,u)
   m.pitch=MathUtils.lerp(a.pitch,b.pitch,Math.min(1,u))
+  // Advance through the acknowledged distance on the presentation clock.
+  // The camera may bridge missing packets. A predicted bootfall cannot be
+  // unheard if the next packet says the pilot stopped against a wall.
+  const current=u<1?a:b
+  if(current.boots){
+    const from=a.boots,to=b.boots
+    if(m.bootEpoch!==current.boots.epoch){
+      m.gait=createGait()
+      m.bootEpoch=current.boots.epoch
+    }
+    const foot=current.boots
+    const same=from&&to&&from.epoch===to.epoch
+    const walking=same&&to.steps>from.steps
+    const steps=walking?MathUtils.lerp(from.steps,to.steps,Math.min(u,1)):foot.steps
+    sampleGait(m.gait,dt,foot,current.vy,steps,walking?to:foot)
+    m.gait.drop=same?MathUtils.lerp(from.drop,to.drop,Math.min(1,u)):foot.drop
+    m.flare=current.flare
+    m.vy=current.vy
+  }else m.gait=m.bootEpoch=undefined
   // The wheel samples bracket the same instant as the body. A forward
   // wheel may travel more than half a revolution when a packet is lost.
   if(a.drive&&b.drive){

@@ -335,14 +335,6 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(item)o.position.copy(item)
     }
     clock.observe(f.tick,performance.now(),!moving.size)
-    for(const p of f.pilots){
-      const prior=state?.planet===f.planet&&state.pilots.find(q=>q.id===p.id)
-      if(p.swim&&prior&&!prior.swim&&!prior.seat){
-        const y=world.caves.level(p.x,p.y,p.z)
-        world.motion.hit(p.x,y,p.z,1.7)
-        spray({x:p.x,y,z:p.z,type:'splash',power:14},true)
-      }
-    }
     driver.observe(f,player,f.fleet.find(v=>v.id===player.seat))
     if(f.industry?.prospect)world.prospect.sync(f.industry.prospect)
     world.industryTime(f.tick/20)
@@ -354,7 +346,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       moving.set(q.id,recordPose(moving.get(q.id),q,seat,f.tick,f.cutters?.some(c=>c.contact&&c.id===(seat||q).id)))
     }
     for(const id of moving.keys())if(!present.has(id))moving.delete(id)
-    audio.sample(f,player,world.fluids())
+    audio.sample(f,player)
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
@@ -563,8 +555,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
     const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
     shower(world.air(),camera.position,wet||covered||!!(inside&&crew)||world.baseworks.dry(pos.x,pos.y,pos.z))
-    const headlamp=settings.torch&&(!crew||road||ship||suit)?{local:true,height:ship?5:suit?6:road?road.height*.72:1.6}:null
-    subView(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
+    const headlamp=settings.torch&&(road||ship||suit)?{local:true,height:ship?5:suit?6:road.height*.72}:null
+    subView.start(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
@@ -689,15 +681,36 @@ export async function createView(settings={},send,notify,replaceCanvas){
     scene.userData.swimmer=null
     let closestSwimmer=Infinity
     for(const p of state.pilots){
-      if(p.seat||p.id===me.id&&(inside||shot&&camera.position.distanceTo(pos)<2.4))continue
+      if(p.seat)continue
       const m=moving.get(p.id),d=m.pos.distanceTo(pos)
+      if(m.gait&&!p.transit){
+        audio.boots(p,m,me)
+        if(m.gait.splash){
+          const {x,y,z}=m.pos,level=world.caves.level(x,y,z)
+          world.motion.hit(x,level,z,1.7)
+          spray({x,y:level,z,type:'splash',power:14},true)
+        }
+      }
+      const local=p.id===me.id,lit=!p.transit&&!!(local?settings.torch:p.torch)
+      const hidden=local&&(inside||shot&&camera.position.distanceTo(pos)<2.4)
+      // First person still needs the posed lenses. Hide the whole rig from
+      // both renderers only after obtaining this frame's attachment points.
+      if(hidden&&!lit)continue
       if(d>480)continue
       const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p)}})
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
-      const reflection=a.pose(dt,m.pos,undefined,m.yaw,true,p.jet?m.lean:m.walk,0,y,!p.jet&&p.swim,camera.position,d>35,p.jet,!p.jet&&!p.swim&&p.vy< -7,p.color,exhaustColour(p.color,p.flame),world.air().flow.gust,p.flare,!!renderer.engine)
+      const facing=local?yaw:m.yaw,lookPitch=local?pitch:m.pitch
+      const jet=m.gait?m.gait.last==='jet':p.jet,swim=m.gait?.swim??p.swim
+      const reflection=a.pose(dt,m.pos,undefined,facing,true,jet?m.lean:m.walk,0,y,!jet&&swim,camera.position,d>35,jet,!jet&&!swim&&(m.gait?m.vy:p.vy)< -7,p.color,exhaustColour(p.color,p.flame),world.air().flow.gust,m.gait?m.flare:p.flare,!!renderer.engine,lit,lookPitch,m.gait)
+      if(lit){
+        if(local)subView.helmet(a.pose.lamps,facing,lookPitch)
+        else subView.remote(p.id,a.pose.lamps,facing,lookPitch,d)
+      }
+      if(hidden){a.root.visible=false;continue}
       if(reflection&&d<closestSwimmer){scene.userData.swimmer=reflection;closestSwimmer=d}
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
+    subView.finish()
     for(const p of state.pilots)if(p.jet&&!p.seat)audio.pack(p,moving.get(p.id),me)
     for(const [i,q] of (me.points||[]).entries())if(q?.planet===me.planet){
       const a=get('portal'+i,()=>portal(scene,i))
@@ -798,7 +811,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(Math.abs(a[i+12]-x)<.002&&Math.abs(a[i+14]-z)<.002)return a[i+13]
       return null
     }
-    window.crewField=()=>({scene,quality})
+    window.crewField=()=>({scene,quality,render:renderer.info.render,memory:renderer.info.memory})
     function shotReport(){
       if(!shot)return
       const {kind,phase,weight,ship,cargo}=shot
@@ -817,7 +830,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     lights(null,camera.position)
     const samples=new T.Group()
     samples.add(new T.Mesh(softCube,world.caves.stone))
-    for(const c of [Ti,windowBlue,0x0102fe])piece(samples,c,0,0,0,1,1,1)
+    for(const c of [Ti,windowBlue])piece(samples,c,0,0,0,1,1,1)
+    // Warm the shared enamel, sun shield and packed shell materials before
+    // the first remote pilot appears or the local camera switches to chase.
+    const warmPilot=explorer(samples,{color:'#3399dd',suit:0,mark:1})
+    warmPilot(0,new T.Vector3(),undefined,0,true,0,0,-5,false,camera.position,false,false,false,undefined,'flame',0,0,false,true)
     // Road shells and instanced wheels use vertex-colour variants of
     // the fleet shaders. Compile both before the first timed transfer.
     prepared.set('Kudu',createGroundModel(samples,'Kudu'))
