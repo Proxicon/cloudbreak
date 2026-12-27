@@ -68,7 +68,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       return store
     }
     let local:PlanetFluids=localState(),coating=-1,observed=-1
-    const phases=phaseView(scene,bare.floor)
+    const phases=phaseView(scene,bare.floor,waterMat)
     let parked=(x:number,z:number,y:number,top:number,r=0)=>false
     const exchange=(x:number,z:number,q:number,head?:number)=>local.owns(x,z)?local.exchange(x,z,q,head):!planet(data.seed)?flow.exchange(x,z,q,head):0
     let cleared=new Set<string>();

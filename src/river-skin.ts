@@ -97,6 +97,10 @@ export function riverSkin(modern: boolean) {
         'uniform float riverTime;\n' +
         shader.fragmentShader
           .replace('#include <opaque_fragment>',`
+             // Compress only bright direct reflections. Near the twin lamps
+             // the reflected spot can otherwise swamp the moving normal map.
+             vec3 hot=max(outgoingLight-vec3(.62),vec3(0.));
+             outgoingLight+=hot/(1.+hot*1.7)-hot;
              float grazing=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),4.);
              outgoingLight+=vec3(.29,.44,.57)*(.54*grazing+.17*smoothstep(.26,.67,a.x+b.y+c.x));
              vec2 chute=riverFace.xy-vec2(0.,.53*riverTime);

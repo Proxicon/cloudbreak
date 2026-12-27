@@ -4,7 +4,7 @@ import {sampleThermalColor} from '../vendor/fireyjs/thermal.js'
 
 // Keep the authoritative deposits separate from the existing distant sea
 // and lava fields. One reusable buffer per material, independent of tile count.
-export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>number){
+export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>number,water?:T.Material){
  function layer<M extends T.Material>(name:string,material:M){
   const mesh=new T.Mesh(new T.BufferGeometry(),material)
   mesh.name=name;mesh.visible=false;mesh.frustumCulled=false;mesh.receiveShadow=true
@@ -48,14 +48,17 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
    if(!(material instanceof T.MeshBasicMaterial))mesh.geometry.computeVertexNormals()
    for(const v of Object.values(mesh.geometry.attributes))v.needsUpdate=true
   }
-  return {mesh,face,start,finish,get count(){return count},dispose(){scene.remove(mesh);mesh.geometry.dispose();material.dispose()}}
+  return {mesh,face,start,finish,get count(){return count},dispose(){scene.remove(mesh);mesh.geometry.dispose();if(material!==water)material.dispose()}}
  }
  const stone=layer('Cooled basalt',new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide}))
  stone.mesh.castShadow=true
  stone.mesh.material.userData.surface=20
  const liquid=layer('Molten channels',new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
  liquid.mesh.material.userData.surface=28
- const pools=layer('Runoff and trapped pools',new T.MeshStandardMaterial({vertexColors:true,roughness:.17,side:T.DoubleSide}))
+ // A breach can expose the surface solver and a cave pool side by side.
+ // Share the animated normals and water lighting across the seam.
+ const pools=layer('Runoff and trapped pools',water??new T.MeshStandardMaterial({vertexColors:true,roughness:.33,side:T.DoubleSide}))
+ if(!water)pools.mesh.material.userData.surface=2
  let prior:PlanetFluids|undefined,version=-1,cx=0,cz=0
  const ink=[0,0,0]
  type Channel=PlanetFluids['rock']['layers'][number]

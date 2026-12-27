@@ -528,7 +528,8 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     let result=mix(sky+stars,space,altitude);
     return vec4f(select(result,vec3f(.026,.31,.39),f.flags.z>0.),1.);
   }
-  if(kind==2. || kind==4. || kind==5. || kind==13. || kind==15.){
+  let liquid=kind==2. || kind==4. || kind==5. || kind==13. || kind==15.;
+  if(liquid){
     let k=1.-smoothstep(120.,1500.,dist);
     let shore=3710.+180.*sin(p.x/480.)+80.*sin(p.x/127.);
     let coast=select(select(0.,smoothstep(-168.,-34.,p.z-shore),kind==15.),1.,kind==4.);
@@ -939,13 +940,25 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     rgb*=mix(vec3f(1.),vec3f(.68,.94,1.)*(.81+.27*ray),smoothstep(0.,7.,f.lens.z))*ambient;
   }
   if(f.beam.w>0.&&dist<145.){
-      let across=normalize(cross(f.axis.xyz,vec3f(0.,1.,0.)));
+      // Keep the twin beams well defined even when aiming straight down.
+      let side=cross(f.axis.xyz,vec3f(0.,1.,0.));
+      let across=side/max(length(side),.0001);
+      var illumination=0.;
       for(var i=-1;i<=1;i+=2){
         let delta=f.beam.xyz+across*(select(1.68,.1,f.beam.w>1.5)*f32(i))-p;
         let r=max(1.,length(delta));
         let cone=smoothstep(.837,.965,dot(-delta/r,f.axis.xyz));
         let lamp=cone*(1.-smoothstep(70.,125.,r))*3100./(125.+r*r);
-        rgb+=base*vec3f(.85,1.36,1.58)*lamp*(.33+.67*abs(dot(n,delta/r)));
+        illumination+=lamp*(.33+.67*abs(dot(n,delta/r)));
+      }
+      if(liquid){
+        // Light the existing wave and transmission result. A white vertex
+        // tint on a pool is not its albedo. Limit both lamps together.
+        let fill=illumination/(2.5+illumination);
+        let sheen=pow(max(0.,dot(reflect(f.axis.xyz,n),eye)),48.);
+        rgb+=fill*(.58*rgb+vec3f(.009,.090,.105)+vec3f(.16,.22,.26)*sheen);
+      }else{
+        rgb+=base*vec3f(.85,1.36,1.58)*illumination;
       }
     }
   if(f.flags.z>0.){
