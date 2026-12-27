@@ -1,3 +1,4 @@
+import {replaceStatus} from './status-file.mjs'
 import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
@@ -447,7 +448,7 @@ export async function run(dir,port,origin,options={}){
       requested=false
       await writeFile(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,
       at:Date.now(),water:waterStatus(),tick:game.s.tick,saved,maxMs,late,saveMs,frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
-      await rename(file+'.tmp',file)
+      await replaceStatus(file)
     }
     publishing=undefined
   }
