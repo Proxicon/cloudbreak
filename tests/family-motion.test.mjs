@@ -368,6 +368,7 @@ test('a stalled worker keeps a bounded queue including last edits, cave addition
   const done=land.solver.stats()
   assert.equal(done.pending,0)
   assert.equal(done.completed+done.coalesced,82000)
+  assert.equal(land.p.hydro.ticks,82000)
   assert.equal(done.processed.seconds,8199.9)
   assert.equal(done.processed.edits,land.p.changes.length)
   assert.equal(done.processed.rows,land.p.caves.length)

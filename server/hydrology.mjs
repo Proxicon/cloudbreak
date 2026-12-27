@@ -3,6 +3,7 @@ import {once} from 'node:events'
 import {floodRooms} from '../src/modules.ts'
 import {gradeKey} from '../src/cutter.ts'
 import {network,cellId} from '../src/cave-water.ts'
+import {routeWave} from '../src/tides.ts'
 import {Land} from './land.mjs'
 import {localPacket,receiveLocal,receivePressure} from './local-water.mjs'
 import {HeadChanges} from './cave-runs.mjs'
@@ -101,11 +102,23 @@ async function advance(job){
   }
   if(land.flow){
     land.seconds=job.seconds
-    land.p.hydro=hydro
-    if(!pressure)job.arrival=land.streams.step()
-    else if(job.tributaries)land.streams.receivePressure(job.tributaries)
-    if(!pressure)land.surfaceStep()
-    else if(surface)land.flow.receive(surface)
+    if(pressure){
+      land.p.hydro=hydro
+      if(job.tributaries)land.streams.receivePressure(job.tributaries)
+      if(surface)land.flow.receive(surface)
+    }else{
+      const d=land.p.hydro
+      d.lock.height=job.lockHeight
+      // A coalesced interval has a spring sample only on its last tick.
+      // Keep releasing and transporting existing water on every tick.
+      for(const run of job.gates){
+        if(run.pump!==undefined)d.pump=run.pump
+        for(let i=1;i<=run.count;i++)
+          routeWave(d,run.rate,run===job.gates.at(-1)&&i===run.count?land.streams.step():undefined)
+      }
+      job.hydro=d
+      land.surfaceStep()
+    }
   }
   if(offshore)await offshore
   // Pumps and airlocks may transfer across a lane boundary. Use the
@@ -173,7 +186,9 @@ async function handle(message){
     }
     const streams=land.streams?.packet()
     if(streams){
-      streams.arrivals=message.jobs.map(job=>job.arrival)
+      const {ticks,stored,entered,spill,wave,exited,pump}=land.p.hydro
+      streams.river={ticks,stored,entered,spill,wave,exited}
+      streams.pump=pump
       buffers.push(streams.rows.buffer)
     }
     parentPort.postMessage({heads,local,editsThrough,flood,streams,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)

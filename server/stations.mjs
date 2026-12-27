@@ -78,7 +78,10 @@ export function stationAction(g,p,v,m,w,a){
       check(!h.repair,'Spillway under repair')
       h.gate=(h.gate+1)%4;h.gateTime=30
     }else if(m.op==='breach')breach(h)
-    else h.pump=reach(p.z)
+    else{
+      h.pump=reach(p.z)
+      w.pumpEpoch=(w.pumpEpoch??0)+1
+    }
     w.p.revision++
   }else if(m.op==='ramp'){
     const f=v||s.fleet[rampStation(g,p)]

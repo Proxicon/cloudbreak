@@ -186,11 +186,9 @@ export class Land {
       })
       if(p.ice.waves.length!==count){this.iceNodes?.clear();p.revision++}
     }
-    if(this.flow){
-      // A background solver returns actual spring discharge after the
-      // cave debit. Keep gate controls and downstream waves on this clock.
-      route(p.hydro,.1,this.solver?undefined:this.streams.step)
-      if(!this.solver)this.surfaceStep()
+    if(this.flow&&!this.solver){
+      route(p.hydro,.1,this.streams.step)
+      this.surfaceStep()
     }
     if(!this.solver&&p.modules?.length&&this.waterTick%2===0){
       const airlock=p.modules.some(m=>m.cycle)

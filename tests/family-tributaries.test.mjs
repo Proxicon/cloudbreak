@@ -59,6 +59,14 @@ test('a severed tributary drains downstream and fills the cut across worker lane
   })
   let previous=0
   for(let n=0;n<12;n++){
+    // Start full, change the gate mid-batch, then breach while a pump
+    // runs. Arrival after release would change both spill and wave height.
+    for(const w of [a,...variants]){
+      const d=w.p.hydro
+      if(n===0){d.gate=1;d.gateTime=1.2}
+      if(n===2){d.pump=0;w.pumpEpoch=1}
+      if(n===4){d.repair=51;d.breachWidth=70}
+    }
     step(a,8)
     for(const w of variants)step(w,8)
     for(const w of variants){
