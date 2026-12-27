@@ -75,15 +75,19 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   function cut(pose:Pose){
     const hit=world.prospect.target(pose,time)
     if(hit){
-      if((stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Pack full'
+      if((!hit.rock||hit.health===1)&&(stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Pack full'
       const result=world.strikeResource(hit,time)
-      if(!result)return 'Move closer'
+      if(!result)return hit.rock?'Clear the fall zone':'Move closer'
       active=true
       scan=guide=undefined
       const tree=hit.kind!=='ore'
-      industrySound(tree?'chop':'mine',hit)
-      if(result.finished)industrySound(tree?'fell':'fracture',hit)
-      if(!result.amount)o.notice(items[hit.item].name+' · '+Math.max(0,hit.health-1)+' / '+hit.max)
+      if(hit.rock)industrySound(result.amount?'breakRock':'chipRock',hit,true,hit.item)
+      else{
+        industrySound(tree?'chop':'mine',hit)
+        if(result.finished)industrySound(tree?'fell':'fracture',hit)
+      }
+      if(result.falls?.length)o.notice('Rockfall · mine the fallen slab')
+      else if(!result.amount)o.notice(items[hit.item].name+(hit.rock?' '+hit.rock:'')+' · '+Math.max(0,hit.health-1)+' / '+hit.max)
       collect(result.item,result.amount)
       return 'cut'
     }

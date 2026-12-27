@@ -3,7 +3,8 @@
 import {biome,habitatAt,hash,key,planet,smooth,track,type TerrainData} from './terrain-data'
 import {radii} from './globe'
 import {forestTile,type ForestTree} from './forest'
-import type {Pose} from './cutter'
+import {Outcrops,type Formation,type Fall} from './outcrops'
+import type {Pose,Grade} from './cutter'
 import type {VoidCell} from './caverns'
 import {validTime,validProspect,type ProspectState,type Mark,type Cut} from './prospect-save'
 export {validProspect,type ProspectState} from './prospect-save'
@@ -17,6 +18,7 @@ type Env={
   cleared:()=>ReadonlySet<string>
   wet?:(x:number,z:number)=>number
   occupied?:(x:number,y:number,z:number,r:number)=>boolean
+  hazard?:(x:number,y:number,z:number,r:number)=>boolean
   forest?:(x:number,z:number,r:number)=>boolean
   wall?:(x:number,y:number,z:number)=>boolean
   fits?:(count:number)=>boolean
@@ -38,8 +40,8 @@ export const replacementDelay=1200
 const sizes=['hand','small','medium','large','giant'] as const
 const reach=[32,240,820,5200]
 export type Reading=Point & {distance:number,depth:number,item?:string,size?:string}
-export type Hit=Point & {id:string,item:string,kind:'ore'|'tree'|'stump',r:number,health:number,max:number,amount:number}
-type Result={item:string,amount:number,finished:boolean,rows:VoidCell[]}
+export type Hit=Point & {id:string,item:string,kind:'ore'|'tree'|'stump',rock?:'formation'|'slab',r:number,health:number,max:number,amount:number}
+type Result={item:string,amount:number,finished:boolean,rows:VoidCell[],falls?:Fall[]}
 
 // Packed, convex rings give the same hard planes in Three, Gelatin and the
 // authority. Each face is ordered counter-clockwise as seen from outside.
@@ -160,7 +162,7 @@ export const stumpHeight=.72
 const range=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
 const tile=(v:number)=>Math.floor(v/pitch)
 const near=(p:Point,x:number,z:number,r:number)=>(p.x-x)**2+(p.z-z)**2<=r*r
-type Contact={epoch:number,pose:Pose,tree?:ForestTree,body?:Deposit,patch?:number}
+type Contact={epoch:number,pose:Pose,tree?:ForestTree,body?:Deposit,patch?:number,rock?:Formation}
 function trunkHit(t:ForestTree,p:Pose,stump:boolean){
   const radius=stem(t)*(stump?1.1:1),top=stump?stumpHeight:t.height*.56
   const x=p.x-t.x,y=p.y+p.eye-t.y,z=p.z-t.z
@@ -185,8 +187,19 @@ export class Prospect{
   private contacts=new WeakMap<Hit,Contact>()
   private next=Infinity
   private epoch=0
-  constructor(env:Env){this.env=env}
+  private rocks:Outcrops
+  constructor(env:Env){this.env=env;this.rocks=new Outcrops(env)}
   get revision(){return this.epoch}
+  get worldSeed(){return this.env.data().seed}
+  formations(x:number,z:number,r:number){return this.rocks.nearby(x,z,r)}
+  feet(x:number,z:number,r:number){return this.rocks.feet(x,z,r)}
+  safeErosion(x:number,z:number,r:number,depth=0){return this.rocks.safeErosion(x,z,r,depth)}
+  safeCut(rows:VoidCell[],profiles?:Grade[]){return this.rocks.safeCut(rows,profiles)}
+  recheck(x:number,z:number,r:number){
+    const falls=this.rocks.recheck(x,z,r)
+    if(falls.length)this.epoch++
+    return falls
+  }
   private body(i:number,k:number){
     const id=key(i,k),m=this.marks.get(id)
     if(m?.skip||m?.due!==undefined)return
@@ -221,7 +234,9 @@ export class Prospect{
     return result
   }
   private surface(x:number,y:number,z:number,test:'floor'|'roof'|'solid'){
-    let floor=-Infinity,roof=Infinity
+    const outcrop=this.rocks.surface(x,y,z,test)
+    if(test==='solid'&&outcrop)return 1
+    let floor=test==='floor'?outcrop:-Infinity,roof=test==='roof'?outcrop:Infinity
     for(let i=tile(x-halo);i<=tile(x+halo);i++)for(let k=tile(z-halo);k<=tile(z+halo);k++){
       const b=this.body(i,k)
       if(!b||Math.abs(b.x-x)>halo||Math.abs(b.z-z)>halo)continue
@@ -239,6 +254,7 @@ export class Prospect{
   }
   solid(x:number,y:number,z:number){return this.surface(x,y,z,'solid')===1}
   obstructs(x:number,y:number,z:number,r:number,h:number){
+    if(this.rocks.obstructs(x,y,z,r,h))return true
     // Expand the same rock planes by the actor's horizontal footprint.
     // A small ankle clearance lets the pilot step onto a low facet.
     for(let i=tile(x-r-halo);i<=tile(x+r+halo);i++)for(let k=tile(z-r-halo);k<=tile(z+r+halo);k++){
@@ -285,6 +301,14 @@ export class Prospect{
         contact.body=b;contact.patch=n
       }
     })
+    const rock=this.rocks.target(x,y,z,dx,dy,dz,distance)
+    if(rock){
+      const {f,d,health,max,amount}=rock
+      distance=d
+      found={id:'rock:'+f.id,item:f.item,kind:'ore',rock:f.fallen?'slab':'formation',
+        x:x+d*dx,y:y+d*dy,z:z+d*dz,r:f.radius,health,max,amount}
+      contact.rock=f
+    }
     this.trunkSites(x,z,distance+3,t=>{
       const m=this.trees.get(t.key),stump=m?.cut!==undefined
       if(m?.removed||stump&&(now-m.cut!<fallDuration||now-m.cut!>=sprout))return
@@ -309,6 +333,9 @@ export class Prospect{
     this.contacts.set(found,contact)
     return found
   }
+  justMined(p:Pose,now:number){
+    return this.rocks.justMined(now,p.x,p.y+p.eye,p.z,p.dx*p.flat,p.dy,p.dz*p.flat,p.reach)
+  }
   strike(hit:Hit,now:number):Result|undefined{
     const c=this.contacts.get(hit)
     if(!c||c.epoch!==this.epoch||!validTime(now))return
@@ -317,6 +344,7 @@ export class Prospect{
     if(!current||current.id!==hit.id||current.health!==hit.health||current.kind!==hit.kind)return
     const finished=current.health===1
     let rows:VoidCell[]=[]
+    let falls:Fall[]|undefined
     if(c.tree){
       const t=c.tree
       if(!this.trees.has(t.key)&&this.trees.size>=100000)return
@@ -330,6 +358,9 @@ export class Prospect{
         this.next=Math.min(this.next,now+maturity)
       }
       this.trees.set(t.key,m)
+    }else if(c.rock){
+      falls=this.rocks.strike(c.rock,now)
+      if(!falls)return
     }else{
       const b=c.body!,n=c.patch!
       if(!this.marks.has(b.id)&&this.marks.size>=100000)return
@@ -347,7 +378,7 @@ export class Prospect{
       this.marks.set(b.id,m)
     }
     this.epoch++
-    return {item:current.item,amount:finished?current.amount:0,finished,rows}
+    return {item:current.item,amount:finished?current.amount:0,finished,rows,falls}
   }
 
   // A first strike can open a dry geode around a giant. The approach cut
@@ -386,7 +417,7 @@ export class Prospect{
     // cave cell. A pristine centre alone would allow a new overhanging shard.
     const radius=Math.ceil(Math.max(...b.patches.map(p=>Math.hypot(p.x-b.x,p.z-b.z)+p.rx*1.4)))
     const pad=radius+3
-    if(e.blocked(b.x,b.y,b.z,pad)||e.occupied?.(b.x,b.y,b.z,pad))return false
+    if(e.blocked(b.x,b.y,b.z,pad)||e.occupied?.(b.x,b.y,b.z,pad)||this.rocks.obstructs(b.x,b.y-pad,b.z,pad,2*pad))return false
     for(let i=Math.floor((b.x-pad)/4);i<=Math.ceil((b.x+pad)/4);i++)
       for(let k=Math.floor((b.z-pad)/4);k<=Math.ceil((b.z+pad)/4);k++){
         const x=i*4,z=k*4
@@ -474,6 +505,14 @@ export class Prospect{
         if(advanced||!tier){reading.item=s.item;reading.size=s.size}
         results.push(reading)
       }
+    if(!orbit)for(const f of this.formations(origin.x,origin.z,r)){
+      if(!f.fallen)continue
+      const x=f.x,y=f.y+f.height*.5,z=f.z,distance=range(origin,{x,y,z})
+      if(distance>r)continue
+      const reading:Reading={x,y,z,distance,depth:0}
+      if(advanced||!tier){reading.item=f.item;reading.size='slab'}
+      results.push(reading)
+    }
     results.sort((a,b)=>a.distance-b.distance)
     if(!tier)return results
     // Avoid crowding the extended-range display with the same eight nearby
@@ -542,12 +581,16 @@ export class Prospect{
       if(!origin||near(origin,m.i*64+32,m.k*64+32,400))ore.push({...m,wear:m.wear.slice()})
     }
     for(const t of this.trees.values())if(!origin||near(origin,t.x,t.z,1900))trees.push({...t})
-    return {seed:this.env.data().seed,ore,trees}
+    const state:ProspectState={seed:this.env.data().seed,ore,trees}
+    const fractures=this.rocks.save(origin)
+    if(fractures.length)state.fractures=fractures
+    return state
   }
   save(){return this.state()}
   nearby(origin:Point,_now:number){return this.state(origin)}
   private load(s:ProspectState){
     this.trees.clear();this.marks.clear();this.next=Infinity
+    this.rocks.load(s.fractures)
     for(const t of s.trees){
       this.trees.set(t.id,{...t})
       if(!t.removed&&t.cut!==undefined)this.next=Math.min(this.next,t.cut+maturity)

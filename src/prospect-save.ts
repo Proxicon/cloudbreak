@@ -2,14 +2,34 @@
 type Point={x:number,y:number,z:number}
 export type Cut=Point & {id:string,wear:number,cut?:number,removed?:boolean,when:number,angle:number}
 export type Mark={i:number,k:number,wear:number[],opened?:boolean,due?:number,retry?:number,extra?:boolean,skip?:boolean}
-export type ProspectState={seed:number,ore:Mark[],trees:Cut[]}
+// A site has one ledger, even after several falls. The destination is
+// relative to its original rock. A spent site keeps its tombstone.
+export type Fracture={i:number,k:number,wear:number,rest?:{dx:number,y:number,dz:number}}
+export const release=4,depleted=8,fractureLimit=100000
+export type ProspectState={seed:number,ore:Mark[],trees:Cut[],fractures?:Fracture[]}
 export const validTime=(n:number)=>Number.isFinite(n)&&n>=0&&n<1e12
 const index=(n:number)=>Number.isInteger(n)&&Math.abs(n)<5000
 const flag=(x:unknown)=>x===undefined||typeof x==='boolean'
+function validFractures(marks:Fracture[]){
+  if(!Array.isArray(marks)||marks.length>fractureLimit)return false
+  const seen=new Set<string>()
+  for(const m of marks){
+    if(!m||!index(m.i)||!index(m.k)||!Number.isInteger(m.wear)||m.wear<0||m.wear>depleted)return false
+    const id=m.i+','+m.k
+    if(seen.has(id))return false
+    seen.add(id)
+    const r=m.rest
+    if(r===undefined){
+      if(m.wear===0||m.wear>=release)return false
+    }else if(!r||![r.dx,r.y,r.dz].every(Number.isFinite)||Math.abs(r.y)>10000||Math.hypot(r.dx,r.dz)>16)return false
+  }
+  return true
+}
 export function validProspect(v:unknown):v is ProspectState{
   if(!v||typeof v!=='object')return false
   const s=v as ProspectState
-  return Number.isSafeInteger(s.seed)&&Array.isArray(s.ore)&&s.ore.length<=100000&&
+  return Number.isSafeInteger(s.seed)&&(s.fractures===undefined||validFractures(s.fractures))&&
+    Array.isArray(s.ore)&&s.ore.length<=100000&&
     Array.isArray(s.trees)&&s.trees.length<=100000&&s.ore.every(m=>m&&index(m.i)&&index(m.k)&&
       Array.isArray(m.wear)&&m.wear.length<=16&&m.wear.every(w=>Number.isInteger(w)&&w>=0&&w<=32)&&
       flag(m.extra)&&flag(m.opened)&&flag(m.skip)&&(m.due===undefined||validTime(m.due))&&

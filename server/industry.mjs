@@ -157,16 +157,18 @@ export function cutResource(g,w,p,pose,a){
     if(shield(g,w.p,hit,hit.r))return 'Base protected'
     if(hit.health===1&&(p.stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Inventory full'
     const result=w.prospect.strike(hit,now)
-    if(!result)return 'Target unavailable'
+    if(!result)return hit.rock?'Clear the fall zone':'Target unavailable'
     if(result.rows.length)w.append(result.rows)
+    if(result.falls?.length)w.falls.push(...result.falls)
     const {amount,finished,item}=result
     if(amount)check(addStock(p.stock,item,amount),'Invalid material yield')
-    const action=hit.kind==='ore'?finished?'fracture':'mine':finished?'fell':'chop'
+    const action=hit.rock?amount?'breakRock':'chipRock':hit.kind==='ore'?finished?'fracture':'mine':finished?'fell':'chop'
     sound(g,w.p.id,p.id,action,hit,item,amount)
     w.saveProspect()
     g.industryDirty=true
     return 'cut'
   }
+  if(w.prospect.justMined(pose,now))return 'Already mined'
   const result=w.excavate(pose)
   if(result==='cut'&&pose.strike){
     const [x,y,z]=pose.strike

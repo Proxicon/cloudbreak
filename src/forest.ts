@@ -1,5 +1,6 @@
 import {homeRegion,radii} from './globe'
 import {basaltAt} from './coast'
+import {outcropAnchor} from './outcrops'
 import {springs,streamZ} from './headwaters'
 import {biome,damX,damZ,habitatAt,hash,key,lakeWidth,planet,riverX,shore,track,type TerrainData} from './terrain-data'
 
@@ -168,6 +169,9 @@ export function forestTile(data:TerrainData,cx:number,cz:number,cleared:Readonly
   if(id!==0&&id!==3&&id!==5&&id!==6)return trees
   const half=Math.round(Math.PI*radii[id]),n=2*Math.round(half/32),pitch=half/n
   const x0=cx*128,z0=cz*128,gap=(id===5?7.9:3.35)/pitch
+  // Leave the arch passage and the landing apron clear. Never shift the
+  // reservation in response to wear or a fallen block moving downhill.
+  const outcrop=outcropAnchor(data,cx,cz)
   const maxDensity=id===3?density.hollow:id===6?density.islandRim:id===5?density.canopy:density.ridge
   // Longitude offset keeps neighbour candidates from always straddling a
   // 4 m clearance boundary. Each slot still has a unique canonical address.
@@ -176,6 +180,7 @@ export function forestTile(data:TerrainData,cx:number,cz:number,cleared:Readonly
       const s=slot(i,j,n,seed)
       const x=(i+.125+s.dx)*pitch,z=(j+(s.flip?1-s.dz:s.dz))*pitch
       if(x<x0||x>=x0+128||z<z0||z>=z0+128)continue
+      if(outcrop&&(x-outcrop.x)**2+(z-outcrop.z)**2<13**2)continue
       const lon=(s.u+.125+s.dx)*pitch,u=lon>=half?lon-2*half:lon,v=(s.v+s.dz)*pitch
       // Preserve the island launch, family arrival berths and objective sites.
       // The caller supplies additional reservations for solo sites and pads.
