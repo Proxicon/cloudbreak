@@ -58,8 +58,11 @@ try{
   await page.click('#join')
   await page.waitForFunction(()=>window.crewReport?.().position&&document.querySelector('canvas')?.dataset.fps,null,{timeout:90000})
   const snap=async label=>{
-    console.log(label,await page.evaluate(()=>{const {backend,eye,ray,cells,frame}=crewReport()
-      return {backend,eye,ray,cells,frame,fps:document.querySelector('canvas').dataset.fps}}))
+    const view=await page.evaluate(()=>{const {backend,eye,ray,cells,frame}=crewReport()
+      const clouds=crewField().scene.getObjectByName('Regional cloud layers').visible
+      return {backend,eye,ray,cells,frame,clouds,fps:document.querySelector('canvas').dataset.fps}})
+    console.log(label,view)
+    assert.equal(view.clouds,!label.endsWith('-under'),label+' cloud visibility')
     if(!out)return
     mkdirSync(out,{recursive:true})
     await page.screenshot({path:join(out,label+'.png')})
