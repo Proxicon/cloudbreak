@@ -120,10 +120,10 @@ test('busy near water does not starve distant banks on a slow connection',()=>{
 test('descent interleaves small nearby patches with atomic cave updates and clears partial data on reset',()=>{
   const pilot={x:0,y:150,z:0}
   const caves=Array.from({length:12000},(_,i)=>[0,0,0,i%2+.2])
-  const wetRows=new Set(Array.from(caves.keys()).reverse())
+  const knownHeads=new Uint8Array(caves.length).fill(1)
   const cells=[]
   for(let i=2999;i>=0;i--)cells.push(cell(i%250*4,Math.floor(i/250)*4),i+.245)
-  const land={p:{changes:[],caves},wetRevision:1,wetRows,spills:[],flow:{nearby:()=>({cells,ticks:5})}}
+  const land={p:{changes:[],caves},wetRevision:1,knownHeads,spills:[],flow:{nearby:()=>({cells,ticks:5})}}
   const send=waterStream(),read=receiveWater(),seen=new Map()
   let layout,parts=0,surfaces=0,at=0
   for(;at<100&&!layout;at++){

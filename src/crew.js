@@ -324,7 +324,8 @@ function connect(id){
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · V Land':
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':''
     text('contextHint',status)
-    text('checkpoint',f.excavationFull?'Low server memory · Drilling paused':!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago')
+    const checkpoint=!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago'
+    text('checkpoint',f.excavationFull?checkpoint+' · Drilling paused to protect saves':checkpoint)
     const cut=f.cutters?.find(c=>c.id===(v?.id||p.id))
     if(!cut||change)contactUntil=-Infinity
     if(cut?.contact)contactUntil=f.tick+(v?7:14)

@@ -29,7 +29,27 @@ function walls(parts:Module[]){
 
 export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?:(i:number)=>void,ramps?:Map<number,import('./cutter').Grade>){
   const bases:number[]=[]
-  const blocked=walls(parts),neighbors:number[][]=[]
+  const blocked=walls(parts)
+  // A voxel has six faces. Preserve connection order (it sets pressure
+  // rounding) in pages so growing a gallery never copies the whole world.
+  const pageBits=10,pageSize=1<<pageBits
+  const pages:Uint32Array[]=[],extra=new Map<number,number[]>()
+  // Each row stores a count followed by up to six adjacent row indices.
+  const slot=(i:number)=>(i&(pageSize-1))*7
+  const degree=(i:number)=>pages[i>>>pageBits][slot(i)]
+  const faceAt=(i:number,n:number)=>n<6?pages[i>>>pageBits][slot(i)+1+n]:extra.get(i)![n-6]
+  function addFace(i:number,j:number){
+    const p=pages[i>>>pageBits],s=slot(i),n=++p[s]
+    if(n<=6){p[s+n]=j;return}
+    // Legacy saves can repeat coordinates. Keep any additional links
+    // separate so an overlapping row cannot overwrite the next cell.
+    if(n===7)extra.set(i,[])
+    extra.get(i)!.push(j)
+  }
+  function linked(i:number,j:number){
+    for(let k=0,n=degree(i);k<n;k++)if(faceAt(i,k)===j)return true
+    return false
+  }
   const index=new Map<number,number>(),outlets=new Set<number>()
   const beds:number[]=[],source:number[]=[]
   const heights=new Map<number,number>()
@@ -50,7 +70,10 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   function faces(id:number,basin:Basin){
     if(basin.faces)return basin.faces
     const edges:number[]=[]
-    for(const i of basin.rim)for(const j of neighbors[i])if(owner(j)!==id)edges.push(i,j)
+    for(const i of basin.rim)for(let k=0,n=degree(i);k<n;k++){
+      const j=faceAt(i,k)
+      if(owner(j)!==id)edges.push(i,j)
+    }
     return basin.faces=Int32Array.from(edges)
   }
   // The two transport passes share one pressure value per compact
@@ -80,7 +103,8 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       if(owners[i]||list[i][3]<=bases[i]+eps)continue
       const h=list[i][3]
       todo.length=0;todo.push(i);owners[i]=i+1
-      for(let q=0;q<todo.length;q++)for(const j of neighbors[todo[q]]){
+      for(let q=0;q<todo.length;q++)for(let k=0,n=degree(todo[q]);k<n;k++){
+        const j=faceAt(todo[q],k)
         if(owners[j]||list[j][3]!==h||h<=bases[j]+eps)continue
         owners[j]=i+1;todo.push(j)
       }
@@ -94,7 +118,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         const floor=bases[j]
         levels.set(floor,(levels.get(floor)??0)+1)
         high=Math.max(high,floor)
-        for(const k of neighbors[j])if(owners[k]!==i+1){rim.push(j);break}
+        for(let k=0,n=degree(j);k<n;k++)if(owners[faceAt(j,k)]!==i+1){rim.push(j);break}
         if(j!==i)candidates[j>>>5]&=~(1<<(j&31))
       }
       const mouths=[]
@@ -150,7 +174,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       bases[upper]=(y+1)*4;mark(upper)
     }
     source[i]=dry
-    neighbors.push([])
+    if(!(i&(pageSize-1)))pages.push(new Uint32Array(pageSize*7))
     const key=Math.floor(x/32)+','+Math.floor(z/32)
     if(!tiles.has(key))tiles.set(key,[])
     tiles.get(key)!.push(i)
@@ -165,7 +189,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       const j=index.get(cellId(u,v,w))
       if(j===undefined||j===i)continue
       if(blocked.size&&blocked.has(d>0?edge(x,y,z,a):edge(u,v,w,a)))continue
-      neighbors[i].push(j);neighbors[j].push(i)
+      addFace(i,j);addFace(j,i)
       if(owners[j]){
         const basin=basins.get(owner(j))!
         basin.faces=undefined
@@ -277,7 +301,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       if(cached){
         const edges=faces(i,cached)
         for(let k=0;k<edges.length;k+=2)link(i,h,edges[k],edges[k+1])
-      }else for(const j of neighbors[i])link(i,h,i,j)
+      }else for(let k=0,n=degree(i);k<n;k++)link(i,h,i,faceAt(i,k))
     }
     function link(id:number,front:number,i:number,j:number){
       if(front<=bases[j]+eps)return
@@ -294,7 +318,8 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     if(exchange)for(let n=0;n<count;n++){
       const i=active[n]
       if(basins.has(i))continue // wet volumes already visited their entire rim
-      for(const j of neighbors[i]){
+      for(let k=0,end=degree(i);k<end;k++){
+        const j=faceAt(i,k)
         if(list[j][1]>=list[i][1])continue
         const to=owner(j)
         if(parent[to]<0){parent[to]=to;active[count++]=to}
@@ -330,7 +355,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
           const u=index.get(cellId(x+dir*dz,y,z+dir*dx))
           const v=index.get(cellId(x+dx+dir*dz,y,z+dz+dir*dx))
           if(u!==undefined&&v!==undefined&&h>bases[u]&&h>bases[v]&&
-            neighbors[i].includes(u)&&neighbors[j].includes(v)&&neighbors[u].includes(v)){
+            linked(i,u)&&linked(j,v)&&linked(u,v)){
             broad=true;break
           }
         }
@@ -347,7 +372,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       if(basin){
         const edges=faces(i,basin)
         for(let k=0;k<edges.length;k+=2)flow(a,h,edges[k],edges[k+1])
-      }else for(const j of neighbors[i])flow(a,h,i,j)
+      }else for(let k=0,end=degree(i);k<end;k++)flow(a,h,i,faceAt(i,k))
     }
     // Preserve the individual debits of finite surfaces even when many
     // submerged mouths feed a common pressure volume.
@@ -487,7 +512,8 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         total+=surfaceExchange?surfaceExchange(4*u+2,4*v+2,rest):rest
         if(total<=request+eps)break
       }
-      for(const k of neighbors[j]){
+      for(let n=0,end=degree(j);n<end;n++){
+        const k=faceAt(j,n)
         if(visited.has(k))continue
         visited.add(k)
         const t=list[k],floor=bases[k],level=Math.max(t[3],floor)
@@ -501,7 +527,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     }
     return total
   }
-  return {transfer,refresh,regrade,tick,neighbors,outlets,append,at:(x:number,y:number,z:number)=>{
+  return {transfer,refresh,regrade,tick,degree,faceAt,outlets,append,at:(x:number,y:number,z:number)=>{
     const i=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
     return i===undefined?undefined:list[owner(i)][3]
   }}

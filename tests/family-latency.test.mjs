@@ -7,7 +7,7 @@ import {Game,firstWorld} from '../dist-server/index.mjs'
 
 test('water pressure sends exact shared levels and catches up after moving between basins',()=>{
   const caves=Array.from({length:6000},(_,i)=>[i<3000?1:2000,i%8,2,32.0123])
-  const land={p:{caves},wetRevision:1,wetRows:new Set(caves.keys())}
+  const land={p:{caves},wetRevision:1,knownHeads:new Uint8Array(caves.length).fill(1)}
   const link=waterLink(),other=waterLink()
   const frame=(tick,x=0,send=link)=>{
     const f={tick};send(f,land,{x,z:0});return f

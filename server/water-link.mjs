@@ -136,7 +136,7 @@ function pressureBlocks(land){
     const runs=[],end=Math.min(rows.length,(b+1)*1024)
     let left=Infinity,right=-Infinity,near=Infinity,far=-Infinity
     for(let i=b*1024;i<end;i++){
-      if(!(land.knownHeads?land.knownHeads[i]:land.wetRows.has(i)))continue
+      if(!land.knownHeads[i])continue
       const [x,,z,h]=rows[i]
       left=Math.min(left,x);right=Math.max(right,x)
       near=Math.min(near,z);far=Math.max(far,z)
@@ -154,7 +154,7 @@ export function waterLink(){
   let revision=-1,x=Infinity,z=Infinity,tick=-Infinity
   let previous=[],levels=[]
   return (f,land,pilot)=>{
-    if(f.tick-tick<2||!land.wetRows.size)return
+    if(f.tick-tick<2||!land.knownHeads.length)return
     if(revision===land.wetRevision&&Math.abs(pilot.x-x)<=256&&Math.abs(pilot.z-z)<=256)return
     revision=land.wetRevision;x=pilot.x;z=pilot.z;tick=f.tick
     const groups=new Map(),runs=[],heads=[]

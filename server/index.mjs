@@ -1,4 +1,5 @@
 import {replaceStatus} from './status-file.mjs'
+import {excavationMemory} from './excavation-memory.mjs'
 import {actionSave,cursors} from './action-save.mjs'
 import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
@@ -449,7 +450,7 @@ export async function run(dir,port,origin,options={}){
     const file=flag('status.json')
     while(requested){
       requested=false
-      await writeFile(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,
+      await writeFile(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,excavation:excavationMemory(),
       at:Date.now(),water:waterStatus(),tick:game.s.tick,saved,maxMs,late,saveMs,frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
       await replaceStatus(file)
     }

@@ -6,6 +6,10 @@ import {applyCaveDelta,caveDelta,CheckpointCaves,HeadChanges,packCaves} from '..
 import {Game,firstWorld,waterJobs} from '../dist-server/index.mjs'
 import {channel,cell} from '../src/flow.ts'
 
+// Publication timing can change buffer capacity, but never which rows
+// have changed since this world's initial snapshot.
+const changedRows=w=>w.p.caves.flatMap((_,i)=>w.knownHeads[i]?[i]:[])
+
 test('a river wake survives checkpoint, later terrain packets and reload',async t=>{
   const state=firstWorld()
   state.planets[0].caves=[]
@@ -142,12 +146,12 @@ test('background water matches synchronous exchange across queued explosions and
       await b.solver.idle()
       assert.deepEqual(a.p.caves,b.p.caves)
       assert.deepEqual(a.flow.wet,b.flow.wet)
-      assert.deepEqual(a.wetRows,b.wetRows)
+      assert.deepEqual(changedRows(a),changedRows(b))
       assert.equal(a.flow.snapshot().ticks,b.flow.snapshot().ticks)
       assert.deepEqual(a.spills,b.spills)
     }
   }
-  assert(b.wetRows.size>0)
+  assert(changedRows(b).length>0)
 })
 
 test('queued surface steps wait for every pressure debit and publish both passes together',async t=>{
@@ -166,7 +170,7 @@ test('queued surface steps wait for every pressure debit and publish both passes
     await b.solver.idle()
     assert.deepEqual(b.p.caves,a.p.caves)
     assert.deepEqual(b.flow.snapshot(),a.flow.snapshot())
-    assert.deepEqual(b.wetRows,a.wetRows)
+    assert.deepEqual(changedRows(b),changedRows(a))
     assert.equal(b.solver.stats().pending,0)
   }
   assert.equal(b.solver.stats().pressureSteps,25)
@@ -192,7 +196,7 @@ test('parallel pressure agrees with one solver after two islands merge and a sil
       await b.solver.idle()
       assert.deepEqual(b.flow.wet,a.flow.wet)
       assert.deepEqual(b.p.caves,a.p.caves)
-      assert.deepEqual(b.wetRows,a.wetRows)
+      assert.deepEqual(changedRows(b),changedRows(a))
       assert.deepEqual(b.spills,a.spills)
     }
   }

@@ -3,7 +3,7 @@ import {rainfall,routeGuard,settle,runoffSound} from '../src/runoff.ts'
 import {Prospect} from '../src/prospect.ts'
 import {members,shield,trace} from './bases.mjs'
 import {HeadChanges} from './cave-runs.mjs'
-import {getHeapStatistics} from 'node:v8'
+import {excavationMemory} from './excavation-memory.mjs'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms} from '../src/modules.ts'
@@ -60,8 +60,9 @@ export class Land {
     // Append-only cell indices let each socket consume water revisions at
     // its own pace. Track cells that have actually changed since startup.
     this.wetRevision=0
-    this.wetRows=new Set()
     this.unsavedHeads=new HeadChanges();this.dirtyBlocks=new Set()
+    // Empty until the first change. Keep dry transitions visible to slow
+    // readers without retaining a second Set of millions of row indices.
     this.knownHeads=new Uint8Array(0)
     this.cells=new Map()
     this.ramps=grades(record.ramps)
@@ -156,6 +157,9 @@ export class Land {
   }
   step(tick=this.waterTick*2,people=[]){
     const p=this.p
+    // A transient peak during a save must clear even if nobody tries
+    // another cut. Every new attempt also checks current headroom.
+    if(this.full&&tick%20===0)this.lowMemory()
     if(tick%200===0)this.erode(tick/20)
     if(tick%20===0&&this.prospect?.step(tick/20))this.saveProspect()
     if((p.id===2||p.id===6)&&this.waterTick%10===0){
@@ -202,10 +206,7 @@ export class Land {
       const bits=new Uint8Array(Math.max(this.p.caves.length,this.knownHeads.length*2))
       bits.set(this.knownHeads);this.knownHeads=bits
     }
-    if(!this.knownHeads[i]){
-      this.knownHeads[i]=1
-      this.wetRows.add(i)
-    }
+    this.knownHeads[i]=1
   }
   // Keep both solvers at their original frequencies, on separate ticks.
   cavesStep(){
@@ -213,7 +214,7 @@ export class Land {
     if(!this.solver&&this.waterTick%2===1&&this.cells.size){
       // Dry tunnels on planets without an ocean have no source
       // until a room, a pump or an existing water head needs the graph.
-      if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.wetRows.size&&!p.modules?.length)return
+      if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.knownHeads.length&&!p.modules?.length)return
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.noteHead(i),this.ramps)
       if(this.graph.tick((x,z)=>this.water(x,z),this.exchange))this.wetRevision++
     }
@@ -271,15 +272,12 @@ export class Land {
   }
   solid(x,y,z){return this.rock(x,y,z)||!!this.prospect?.solid(x,y,z)}
   rock(x,y,z){return !!this.local.rock.solid(x,y,z)||y<=this.terrain.height(x,z)&&solidAt(this.cells,this.ramps,x,y,z)}
-  // Check current headroom for both tools. The number of historic cuts
-  // is not a useful estimate of how much heap a new section will need.
   lowMemory(){
-    const heap=getHeapStatistics()
-    this.full=heap.used_heap_size>heap.heap_size_limit*.65
+    this.full=!!excavationMemory().blockedBy
     return this.full
   }
   excavate(pose){
-    if(this.lowMemory())return 'Low server memory · Drilling paused'
+    if(this.lowMemory())return 'Drilling paused to protect saves'
     const from={x:pose.x,y:pose.y+pose.eye,z:pose.z}
     const blocked=(x,y,z)=>!!trace(this.p,from,{x,y,z})
     if(this.local.rock.layers.length)for(let t=0;t<=pose.reach;t+=.25){
@@ -306,7 +304,7 @@ export class Land {
     this.append(rows)
     if(rows.length)this.collapse(rows)
     this.recheck(pose.strike[0],pose.strike[2],pose.width*1.6+10)
-    if(this.graph&&profiles.length&&this.wetRows.size)this.wetRevision++
+    if(this.graph&&profiles.length&&this.knownHeads.length)this.wetRevision++
     return 'cut'
   }
   drill(b){

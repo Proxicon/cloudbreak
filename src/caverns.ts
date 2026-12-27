@@ -224,7 +224,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     for(let i=0;i<todo.length;i++){
       const [x,y,z]=list[todo[i]]
       if(g.outlets.has(todo[i])&&lake(x*4+2,z*4+2)-bed(x,z)>=.8)return new T.Vector3(x*4+2,y*4+2,z*4+2)
-      for(const j of g.neighbors[todo[i]]){
+      for(let n=0,end=g.degree(todo[i]);n<end;n++){
+        const j=g.faceAt(todo[i],n)
         const next=list[j]
         if(!seen.has(j)&&next[3]>next[1]*4+.8){seen.add(j);todo.push(j)}
       }

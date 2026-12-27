@@ -68,6 +68,8 @@ Ship the entire dist-server directory, including hydrology.mjs. The checkpoint w
 
 ## Water and update diagnostics
 
+The private `control/status.json` heartbeat reports `excavation` in bytes. Compare `heapAvailable` in the game thread's V8 heap with `available` for the process in its guest. Both must meet the save reserve, one fifth of `heapLimit` capped at 512 MiB. The current `blockedBy` value is `heap`, `ram` or null. A refused cut changes no cave rows. The warning clears on a successful check, either at the next attempt or within one simulated second. Water and lava continue to step during a drilling pause.
+
 For large Home saves the coordinator divides independent cave columns among up to three pressure workers, leaving a core for gameplay on the four-core guest. A cut between two partitions rebuilds the assignments before the next exchange. One coordinator publishes the combined surface and cave results. Small worlds retain one background worker or the synchronous path.
 
 Large Home, Frostfall and ocean excavations keep finite surface water and cave pressure on the worker. The game publishes the completed surface and cave heads together. Only Home splits disjoint passages across additional pressure lanes. A large dry excavation without a source or rooms needs no pressure graph.

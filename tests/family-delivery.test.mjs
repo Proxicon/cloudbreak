@@ -125,7 +125,7 @@ test('continuous excavation cannot starve a fragmented pressure layout or the su
  const p={revision:1,caves,changes:[]},pilot={x:0,y:0,z:0}
  const flow={ticks:0,nearby:()=>({cells:[cell(0,0),flow.ticks],ticks:flow.ticks}),
   depthAt:k=>k===cell(0,0)?flow.ticks:undefined}
- const land={p,flow,spills:[],wetRows:new Set(caves.keys()),wetRevision:1,appended:0}
+ const land={p,flow,spills:[],knownHeads:new Uint8Array(caves.length).fill(1),wetRevision:1,appended:0}
  let parts=0,surface=0,complete=false
  for(let tick=1;tick<=40;tick++){
   flow.ticks=tick
