@@ -35,7 +35,10 @@ export class Land {
     const actors=game?[...Object.values(game.s.players),...Object.values(game.s.fleet)].filter(a=>a.planet===record.id):[]
     const geology=upgradeGround(record,actors)
     this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights,geology)
-    for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth,e.drift)
+    const through=record.waterEditsThrough??record.changes.length
+    delete record.waterEditsThrough
+    const restored=record.changes.slice(0,through)
+    for(const e of restored)this.terrain.deform(e.x,e.z,e.radius,e.depth,e.drift)
     this.local=new PlanetFluids(this.terrain,record.id,radii[record.id])
     this.local.solver.kernel=swashKernel()
     this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
@@ -52,7 +55,7 @@ export class Land {
     if(record.id===4){
       this.local.rock.cut(record.fluids?[]:record.caves??[],record.ramps)
       if(!record.fluids)for(const e of record.changes)this.local.patch(e.x,e.z,e.radius,true)
-    }else if(!record.fluids&&!mirror)for(const e of record.changes)if(this.local.owns(e.x,e.z))this.local.patch(e.x,e.z,e.radius,true)
+    }else if(!record.fluids&&!mirror)for(const e of restored)if(this.local.owns(e.x,e.z))this.local.patch(e.x,e.z,e.radius,true)
     this.waterTick=0
     // Append-only cell indices let each socket consume water revisions at
     // its own pace. Track cells that have actually changed since startup.
@@ -69,6 +72,15 @@ export class Land {
       this.cells.set(cellId(...c),c)
       this.support.record(c)
     }
+    this.spills=[]
+    if(record.id===0){
+      this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
+      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell,inlandKernel())
+      if(record.flood)this.flow.restore(record.flood)
+    }
+    // A recovered action may include craters newer than the last water
+    // checkpoint. Reopen those beds and river sources in edit order.
+    for(const e of record.changes.slice(through))this.deform(e.x,e.z,e.radius,e.depth,e.drift)
     if(!mirror){
       const cleared=new Set(record.cleared??[])
       this.resourceEpoch=0
@@ -93,12 +105,6 @@ export class Land {
       this.prospect.restore(record.prospect,record.caves,members(record))
       if(!record.prospect)this.saveProspect()
       if(this.cells.size)this.collapse()
-    }
-    this.spills=[]
-    if(record.id===0){
-      this.streams=mountainFlow((x,z)=>this.terrain.height(x,z),z=>riverX(z)+lakeWidth(z),record.streams)
-      this.flow=basin((x,z)=>this.terrain.vertex(x/4,z/4),undefined,homeSwell,inlandKernel())
-      if(record.flood)this.flow.restore(record.flood)
     }
   }
   exchange=(x,z,q,head)=>this.local.owns(x,z)?this.local.exchange(x,z,q,head):this.flow?.exchange(x,z,q,head)??0

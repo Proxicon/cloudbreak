@@ -1,4 +1,5 @@
 import {replaceStatus} from './status-file.mjs'
+import {actionSave,cursors} from './action-save.mjs'
 import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
@@ -50,6 +51,7 @@ export async function run(dir,port,origin,options={}){
     try{db.backup(temp);await rename(temp,backup)}
     catch(error){db.close();throw error}
   }
+  let base=cursors(initial),serial=0
   const game=new Game(initial),sessions=new Map(),clients=new Map()
   const control=options.control||dir,flag=name=>join(control,name)
   const version=options.version||'local'
@@ -65,27 +67,42 @@ export async function run(dir,port,origin,options={}){
     const stalled=solvers.some(w=>w.pending&&Date.now()-w.lastProgress>30000)
     return {pending,elapsedMs,stalled,solvers}
   }
-  function save(profile){
+  const foreground=new Int32Array(new SharedArrayBuffer(4))
+  function persist(write){
     const before=performance.now()
-    try{db.save(game.snapshot(),profile);saved=game.s.tick;saveMs=performance.now()-before}
-    catch(e){stopped=true;console.error('Save failed. Stopping simulation.',e.code);throw e}
+    Atomics.store(foreground,0,1)
+    try{
+      write()
+      saved=game.s.tick;saveMs=performance.now()-before
+    }catch(e){
+      stopped=true
+      // No queued writer may encode an uncommitted seat or reward.
+      for(const ws of clients.values())ws.terminate()
+      console.error('Save failed. Stopping simulation.',e.code)
+      throw e
+    }finally{
+      Atomics.store(foreground,0,0)
+      Atomics.notify(foreground,0)
+    }
   }
-  // Hits can coincide on every simulation step. Flush them through the
-  // existing single writer, keeping one active checkpoint plus a request
-  // for the latest state. Manual inventory, identity and seat changes still
-  // commit synchronously. No socket may acknowledge uncommitted gains.
-  let worker,writing,dirty=false,closing=false
+  function save(profile){
+    persist(()=>db.action(actionSave(game,base),++serial,profile))
+  }
+  function flush(){
+    persist(()=>db.save(game.snapshot()))
+    base=cursors(game.s)
+  }
+  // Only one full checkpoint can be in flight. Capturing its cursor here
+  // keeps all subsequent action saves independent of the worker's latency.
+  let worker,writing,dirty=false
   const sent=new Map()
-  function periodic(){
-    if(writing){dirty=true;return}
-    dirty=false
+  function writer(){
     if(!worker){
-      worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:dir})
+      worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:{dir,foreground}})
       worker.on('message',m=>{
-        writing.resolve()
+        base=writing
         writing=undefined
         if(m.tick>saved){saved=m.tick;saveMs=m.ms}
-        if(!closing&&!stopped&&game.industryTick>saved)periodic()
       })
       worker.on('error',err=>{
         stopped=true
@@ -93,7 +110,17 @@ export async function run(dir,port,origin,options={}){
         throw err
       })
     }
-    writing=Promise.withResolvers()
+    return worker
+  }
+  function caveBatch(id,w){
+    const delta=caveDelta(w.p.caves,sent.get(id)??0,w.unsavedHeads)
+    sent.set(id,w.p.caves.length)
+    return delta
+  }
+  function periodic(){
+    if(writing){dirty=true;return}
+    dirty=false
+    writing=cursors(game.s)
     // Transfer large numeric buffers rather than cloning every JS number.
     // The worker restores plain arrays to preserve the on-disk save format.
     const transfer=[]
@@ -116,40 +143,22 @@ export async function run(dir,port,origin,options={}){
         }
       }
       if(copy.caves?.length){
-        const delta=caveDelta(copy.caves,sent.get(id)??0,w.unsavedHeads)
-        sent.set(id,copy.caves.length)
+        const delta=caveBatch(id,w)
         copy.caves=delta
         transfer.push(delta.runs.buffer,delta.heads.buffer)
       }
     }
-    worker.postMessage({...game.s,planets},transfer)
-  }
-  function publicationBarrier(){
-    const tick=game.industryTick
-    if(tick>saved)return committed(tick)
-  }
-  async function committed(tick){
-    while(saved<tick&&!closing&&!stopped){
-      if(!writing)periodic()
-      await writing.promise
-    }
-    if(saved<tick)throw Error('Checkpoint unavailable')
+    writer().postMessage({snapshot:{...game.s,planets},through:serial},transfer)
   }
   function drop(id){
     const ws=clients.get(id)
     if(!ws)return
     clients.delete(id)
-    const released=game.disconnect(id)
+    game.disconnect(id)
     if(!clients.size)emptySince=Date.now()
-    if(!stopped){
-      // Keep a seat handover and the final departure durable immediately.
-      // This includes the timed seat reservation of a garage passenger.
-      if(released||!clients.size)save()
-      else{
-        ws.record.departed=game.s.tick
-        periodic()
-      }
-    }
+    // Record departure, including any seat reservation, even when the
+    // socket closes before the browser's Save and exit request arrives.
+    if(!stopped)save()
     ws.terminate()
   }
   function invalidate(filter){
@@ -175,12 +184,6 @@ export async function run(dir,port,origin,options={}){
     if(path==='logout'){
       const leaving=sessions.get(session)
       invalidate(s=>s===leaving)
-      // The browser can close its socket before posting Save and exit.
-      // If a previous snapshot was already in flight, wait for ours too.
-      while(saved<(leaving?.departed??0)){
-        if(!writing)periodic()
-        await writing.promise
-      }
       cookie(res,'session','',0);return {}
     }
     if(path==='login'){
@@ -379,9 +382,9 @@ export async function run(dir,port,origin,options={}){
     if(blocked()||req.url!=='/play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
-      ws.record=s;ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
+      ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
-      ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames),undefined,publicationBarrier)
+      ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames))
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
@@ -420,7 +423,7 @@ export async function run(dir,port,origin,options={}){
             broadcast()
           }
         }catch(e){
-          ws.send(JSON.stringify({error:e instanceof SyntaxError||e instanceof TypeError?'Invalid message':e.message}))
+          if(ws.readyState===1)ws.send(JSON.stringify({error:e instanceof SyntaxError||e instanceof TypeError?'Invalid message':e.message}))
         }
       })
       ws.publish(true)
@@ -470,7 +473,7 @@ export async function run(dir,port,origin,options={}){
       // No new simulation steps while parked. Polling the login page
       // must not restart the clock or extend the water queue.
       if(!frozen&&!busy&&!writing&&![...game.land.values()].some(w=>w.solver?.busy)){
-        save();db.checkpoint();frozen=true;heartbeatAt=0
+        flush();db.checkpoint();frozen=true;heartbeatAt=0
       }
       if(now>=heartbeatAt){heartbeatAt=now+1000;report()}
       return
@@ -494,10 +497,10 @@ export async function run(dir,port,origin,options={}){
       for(const w of game.land.values()){
         if(!w.solver&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
       }
-      if(game.step()){
-        if(game.industryTick===game.s.tick)periodic()
-        else save() // automatic pickups and seat changes
-      }
+      // Commit hits, inventory and automatic seat changes before exposing
+      // the corresponding frame. Movement never queues behind serialization
+      // of the whole map on the periodic worker.
+      if(game.step())save()
       next+=50
       // Skip obsolete poses when catching up, retaining the newest edits.
       if(n===5||performance.now()<next)broadcast()
@@ -506,11 +509,30 @@ export async function run(dir,port,origin,options={}){
       if(game.s.tick%20===0)report()
     }
   }
-  await new Promise((ok,fail)=>http.once('error',fail).listen(port,options.bind||'127.0.0.1',ok))
-  await report()
+  try{
+    await new Promise((ok,fail)=>http.once('error',fail).listen(port,options.bind||'127.0.0.1',ok))
+    // Bind before changing the database. A second launch on the service
+    // port must never mistake an active writer's action for crash recovery.
+    // Fold recovered actions and legacy room identifiers into the base
+    // before accepting another action against it.
+    if(db.startPlay()||copies.length)flush()
+    // Seed the writer before the first pilot can connect. The first
+    // autosave in a deep world should only pack new cuts and head changes.
+    for(const [id,w] of game.land)if(w.p.caves?.length>=16384){
+      const initial=caveBatch(id,w)
+      writer().postMessage({id,initial},[initial.runs.buffer,initial.heads.buffer])
+    }
+    await report()
+  }catch(error){
+    clearInterval(heartbeat)
+    await worker?.terminate()
+    http.close();db.close()
+    throw error
+  }
+  next=performance.now()+50
   const clock=setInterval(advance,10)
   return {game,async close(){
-    closing=true;clearInterval(clock);clearInterval(heartbeat)
+    clearInterval(clock);clearInterval(heartbeat)
     for(const id of clients.keys())drop(id)
     await new Promise(ok=>http.close(ok))
     await Promise.all([...game.land.values()].map(w=>w.solver?.close()))
@@ -519,7 +541,7 @@ export async function run(dir,port,origin,options={}){
       worker.postMessage(null)
       await exit
     }
-    if(!stopped){save();db.checkpoint();await report()}
+    if(!stopped){flush();db.endPlay();db.checkpoint();await report()}
     else process.exitCode=1
     db.close()
   }}
