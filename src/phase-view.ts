@@ -146,7 +146,7 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
   }
   uv.needsUpdate=true
  }
- function update(state:PlanetFluids,x:number,z:number,crust:T.Texture|null,dt=0){
+ function update(state:PlanetFluids,x:number,z:number,crust:T.Texture|null,dt=0,patch?:{x:number,z:number,range:number}){
   if(crust&&texture!==crust){
    texture=crust
    liquid.mesh.material.map?.dispose()
@@ -155,13 +155,14 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
    liquid.mesh.material.map=map;liquid.mesh.material.needsUpdate=true
   }
   const revision=state.revision+state.rock.revision
-  const moved=state!==prior||Math.abs(cx-x)>=48||Math.abs(cz-z)>=48
+  const moved=state!==prior||(patch?cx!==patch.x||cz!==patch.z:Math.abs(cx-x)>=48||Math.abs(cz-z)>=48)
   if(!moved&&revision===version){animate(dt);return}
   const rebuild=moved||stoneVersion!==state.rock.stoneRevision
   const previous=state===prior?streams:undefined
   prior=state;version=revision
-  if(moved){cx=x;cz=z}
-  const rock=state.rock.layers.filter(s=>Math.abs(cx-s.x)<360&&Math.abs(cz-s.z)<360&&!s.source)
+  if(moved){cx=patch?.x??x;cz=patch?.z??z}
+  const range=patch?.range??360
+  const rock=state.rock.layers.filter(s=>Math.abs(cx-s.x)<range&&Math.abs(cz-s.z)<range&&!s.source)
   // One continuous depression in a cut lake. Keep the original rim
   // at the reservoir level and all copies of an inside corner together,
   // even where the centre samples differ by several metres.

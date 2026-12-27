@@ -6,7 +6,7 @@ import type {Basalt} from './basalt.js'
 
 // Inferno's existing ember plains are the reservoir. The local survey
 // uses the same 4 m intervals as the cave cut, never the swimming layer.
-const datum=16,reach=112,width=reach*2+1
+const datum=16,reach=112,width=reach*2+1,thermalRange=360
 type Span={x:number,z:number,floor:number,roof:number,source:boolean,head:number,links:Span[]}
 type Columns=(x:number,z:number)=>ReadonlySet<number>|undefined
 
@@ -41,7 +41,7 @@ function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,rock:Basalt){
  // The close survey and its previous frame cannot cover the moving
  // phase mesh. Keep the natural lake above a sealed underground room.
  const open=new Set<number>()
- for(const s of rock.layers)if(!s.source&&s.high===Infinity&&Math.abs(s.x-4*cx)<240&&Math.abs(s.z-4*cz)<240)
+ for(const s of rock.layers)if(!s.source&&s.high===Infinity&&Math.abs(s.x-4*cx)<thermalRange&&Math.abs(s.z-4*cz)<thermalRange)
   open.add(Math.floor(s.x/4)*160001+Math.floor(s.z/4))
  // Reuse one row of terrain samples. Each cell centre lies on the
  // shared diagonal of two terrain triangles.
@@ -79,9 +79,8 @@ function* reservoirs(data:TerrainData,cx:number,cz:number){
   const z=cz+j*step
   for(let i=-edge;i<edge;i++){
    const x=cx+i*step
-   // The 4 m near survey has guaranteed coverage here, even at the
-   // farthest movement threshold. Don't cap a newly drained passage.
-   if(Math.abs(x+6-cx)<316&&Math.abs(z+6-cz)<316)continue
+   // Both centres and the moving patch boundary fall on the 12 m grid.
+   if(Math.abs(x+6-cx)<thermalRange&&Math.abs(z+6-cz)<thermalRange)continue
    if(data.raw(x+6,z+6)>=datum)continue
    const h=datum-.18
    for(const [dx,dz] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]]){
@@ -106,8 +105,7 @@ export function magma(scene:T.Scene){
  const lakes=new T.Mesh(new T.BufferGeometry(),stone)
  lakes.name='Inferno • outlying reservoirs'
  lakes.visible=false;lakes.frustumCulled=false;scene.add(lakes)
- let distant:ReturnType<typeof reservoirs>|undefined
- let lx=Infinity,lz=Infinity
+ let center:{x:number,z:number,range:number}|undefined
  const sheet=new T.Mesh(new T.BufferGeometry(),stone)
  sheet.name='Inferno • magma channels'
  const smoke=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),
@@ -116,11 +114,17 @@ export function magma(scene:T.Scene){
  scene.add(sheet,smoke);smoke.visible=sheet.visible=false
  let cx=Infinity,cz=Infinity,rev=-1,seed=0,clock=0,topology=-1
  let survey:ReturnType<typeof rebuild>|undefined
- // Scanning the columns and emitting their triangles share one frame
- // budget. Keep displaying the previous complete mesh until both finish.
+ // Publish the survey, distant sheet and phaseView centre together. While
+ // rebuilding, the old moving patch still owns every masked lake square.
  function* rebuild(data:TerrainData,cuts:Columns,cx:number,cz:number,rock:Basalt){
+  const x=4*cx,z=4*cz
+  const distant=center?.x===x&&center.z===z?undefined:yield* reservoirs(data,x,z)
   const spans=yield* scan(data,cuts,cx,cz,rock)
   yield* draw(spans)
+  if(distant){
+   lakes.geometry.dispose();lakes.geometry=distant;lakes.visible=!!distant.attributes.position.count
+   center={x,z,range:thermalRange}
+  }
  }
  const puff=new T.Object3D()
  const top=(s:Span)=>Math.min(s.head,s.roof-.05)
@@ -189,7 +193,7 @@ export function magma(scene:T.Scene){
   sheet.geometry.setDrawRange(0,count);sheet.frustumCulled=false;sheet.visible=count>0
  }
  function reset(){
-  lakes.visible=false;distant=undefined;lx=lz=Infinity
+  lakes.visible=false;center=undefined
   survey=undefined;rev=topology=-1;cx=Infinity
   p=new Float32Array(0);c=new Float32Array(0);uv=new Float32Array(0)
   sheet.visible=smoke.visible=false
@@ -198,22 +202,10 @@ export function magma(scene:T.Scene){
   if(seed!==data.seed){reset();seed=data.seed}
   clock+=dt
   if(stone.map)stone.map.offset.set((.031*clock)%1,(.014*clock)%1)
-  if(!distant&&(Math.abs(x-lx)>48||Math.abs(z-lz)>48)){
-   lx=Math.round(x/12)*12;lz=Math.round(z/12)*12
-   distant=reservoirs(data,lx,lz)
-  }
-  if(distant){
-   const start=performance.now()
-   do{
-    const result=distant.next()
-    if(result.done){
-     lakes.geometry.dispose();lakes.geometry=result.value;lakes.visible=!!result.value.attributes.position.count
-     distant=undefined;break
-    }
-   }while(performance.now()-start<1.4)
-  }
-  if(!survey&&(rev!==revision||topology!==rock.topology||Math.abs(x-4*cx)>48||Math.abs(z-4*cz)>48)){
-   cx=Math.floor(x/4);cz=Math.floor(z/4);rev=revision;topology=rock.topology
+  const moved=Math.abs(x-4*cx)>=48||Math.abs(z-4*cz)>=48
+  if(!survey&&(rev!==revision||topology!==rock.topology||moved)){
+   if(moved){cx=Math.round(x/12)*3;cz=Math.round(z/12)*3}
+   rev=revision;topology=rock.topology
    survey=rebuild(data,cuts,cx,cz,rock)
   }
   if(survey){
@@ -238,7 +230,7 @@ export function magma(scene:T.Scene){
   }
   smoke.instanceMatrix.needsUpdate=true
  }
- return {step,reset,crust:()=>stone.map,dispose(){
+ return {step,reset,get center(){return center},crust:()=>stone.map,dispose(){
   scene.remove(lakes);lakes.geometry.dispose()
   scene.remove(sheet,smoke);sheet.geometry.dispose();stone.map?.dispose();stone.dispose()
   smoke.geometry.dispose();smoke.material.dispose();smoke.dispose()

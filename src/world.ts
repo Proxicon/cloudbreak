@@ -399,7 +399,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const birdGeo=swallowFlight(),birdMat=new THREE.MeshBasicMaterial({color:'#293f4d',side:THREE.DoubleSide});const birds=Array.from({length:12},()=>{const b=new THREE.Mesh(birdGeo[0],birdMat);scene.add(b);return b;});let time=0,windTime=0;
   let baseFog=.0012,weatherTime=0
   function update(dt:number,hour:number,quality:'low'|'balanced'|'high',fog=1,simulation=dt,light=false,wind=1,seconds=weatherTime+simulation,observer=sky.position,reduced=false,advection=seconds){
-    if(planet(data.seed)===4&&!paused)lava.step(data,bare.passages,sky.position.x,sky.position.z,lavaRevision,simulation,local.rock)
+    if(planet(data.seed)===4&&!paused)lava.step(data,bare.passages,observer.x,observer.z,lavaRevision,simulation,local.rock)
     weatherTime=seconds
     observerX=observer.x;observerZ=observer.z
     if(!paused&&!authoritative&&simulation>0&&Math.floor(seconds/10)>data.geology.last){
@@ -417,7 +417,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         parked(x,z,y,top)||baseworks.blocked(x,y,z,2,Math.max(.1,top-y))
       local.step(simulation,seconds,hour,wind)
     }
-    phases.update(local,observer.x,observer.z,lava.crust(),paused?0:dt)
+    phases.update(local,observer.x,observer.z,lava.crust(),paused?0:dt,id===4?lava.center:undefined)
     if(id===2&&coating!==Math.floor(seconds*2)){
       coating=Math.floor(seconds*2)
       for(const c of chunks.values())if(c.step<=8&&Math.abs(c.cx-centerX)<=3&&Math.abs(c.cz-centerZ)<=3)

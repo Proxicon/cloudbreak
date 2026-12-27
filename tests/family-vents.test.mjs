@@ -146,3 +146,34 @@ test('the reservoir mesh yields to the advancing surface when the matching layer
   assert(corners.size>20)
  }finally{phase.dispose();lake.dispose()}
 })
+
+test('a crater 260 m ahead stays uncapped through the last moving tile and the reservoir handoff',()=>{
+ const scene=new T.Scene(),lake=magma(scene),phase=phaseView(scene)
+ const bed=(x,z)=>Math.abs(x)<32&&Math.abs(z)<32?2:40
+ const land={seed:-84477234,raw:bed,vertex:(i,j)=>bed(4*i,4*j)}
+ const client=new PlanetFluids(land,4,44166)
+ for(const a of [x,x+8,x+12])client.rock.add(a,z,2,Infinity,false,3).vent=true
+ const meshes=['Inferno • magma channels','Inferno • outlying reservoirs','Molten channels'].map(name=>scene.getObjectByName(name))
+ const height=a=>{
+  const ray=new T.Raycaster(new T.Vector3(a,30,z),new T.Vector3(0,-1,0))
+  return ray.intersectObjects(meshes.filter(m=>m.visible),false)[0]?.point.y
+ }
+ function move(observer,target){
+  for(let i=0;i<500;i++){
+   lake.step(land,()=>undefined,observer,z,1,.016,client.rock)
+   phase.update(client,observer,z,lake.crust(),.016,lake.center)
+   if(lake.center)assert.equal(height(x),x-lake.center.x<360?5:16)
+   if(lake.center?.x===target)return
+  }
+  assert.fail('Incomplete reservoir handoff')
+ }
+ try{
+  move(x-260,-252)
+  move(-348,-348)
+  move(-395,-348)
+  assert.equal(height(x+8),5)
+  assert.equal(height(x+12),16)
+  move(-396,-396)
+  move(x-260,-252)
+ }finally{phase.dispose();lake.dispose()}
+})
