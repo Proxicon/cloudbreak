@@ -88,12 +88,17 @@ function tread(q:TyreStone,x:number,z:number,floor:number,r:number){
   return top-floor
 }
 
-export function stoneSupport(q:TyreStone,x:number,z:number,floor:number,radius:number,belly:boolean){
+export function stoneSupport(q:TyreStone,x:number,z:number,floor:number,radius:number,belly:boolean,undersideY=-Infinity){
   if(q.top<=floor||!near(q,x,z,belly?0:2*radius))return 0
   if(!q.shoulder||q.top-q.base>radius){
     vertices(q)
-    if(!climbable(q,radius))return 0
-    return tread(q,x,z,floor,belly?0:.75*radius)
+    const wall=!climbable(q,radius)
+    if(wall&&undersideY<floor+.5*radius)return 0
+    const lift=tread(q,x,z,floor,belly?0:.75*radius)
+    // A jump can place the tread or skid plate over an otherwise
+    // impassable face. Accept a landing from above the local contact,
+    // allowing for suspension motion as the chassis tilts in a step.
+    return wall&&undersideY+.2*radius<floor+lift?0:lift
   }
   // Preserve the light suspension stroke on loose field stones.
   const a=q.shoulder!,dx=x-a.x,dz=z-a.z,pad=belly?0:.75*radius

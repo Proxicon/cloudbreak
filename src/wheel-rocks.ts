@@ -105,10 +105,10 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
     cells.set(id,{tick,rocks})
     return rocks
   }
-  function rise(x:number,z:number,floor:number,radius:number,contact?:{large:boolean}){
+  function rise(x:number,z:number,floor:number,radius:number,contact?:{large:boolean},previousHubBottomY?:number){
     let lift=0,large=false
     for(const q of nearby(x,z)){
-      const h=stoneSupport(q,x,z,floor,radius,false)
+      const h=stoneSupport(q,x,z,floor,radius,false,previousHubBottomY)
       if(h>lift){lift=h;large=q.top-q.base>radius}
     }
     // Never support a wheel on a rock overhead in a shaft or on a deck.
@@ -116,13 +116,13 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
     if(contact)contact.large=large&&lift>0
     return lift
   }
-  rise.plate=(x:number,z:number,radius:number,rolling=false)=>{
+  rise.plate=(x:number,z:number,radius:number,rolling=false,undersideY?:number)=>{
     const pad=rolling?2*radius:0
     let top=-Infinity,bed:number|undefined
     for(const q of nearby(x,z)){
       const {min,max}=q.box
       if(q.top-q.base<=radius||x+pad<min.x||x-pad>max.x||z+pad<min.z||z-pad>max.z)continue
-      const floor=bed??=data.height(x,z),lift=stoneSupport(q,x,z,floor,radius,!rolling)
+      const floor=bed??=data.height(x,z),lift=stoneSupport(q,x,z,floor,radius,!rolling,undersideY)
       if(lift&&q.top-q.base>radius)top=Math.max(top,floor+lift)
     }
     return top>-Infinity&&!opened(x,z)?top:-Infinity

@@ -132,7 +132,7 @@ test('frontier sandstone shares near and far placement and keeps its clearance v
 
 const {wheelRocks}=await import('../src/wheel-rocks.ts')
 const {stone}=await import('../src/field-tile.ts')
-const {profiles}=await import('../src/driving.ts')
+const {profiles,createDrive,stepDrives}=await import('../src/driving.ts')
 const dry=()=>-10000,intact=()=>false
 test('tyre support matches full-size field instances on all seven planets',()=>{
   let data
@@ -276,6 +276,16 @@ test('a high face stops the bumper, permits withdrawal and disappears on clearin
   const rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)
   const x=843.94753,z=297.81924,y=data.height(x,z),p=profiles.Pangolin
   assert.equal(rise(x,z,y,p.radius),0)
+  assert.equal(rise(x,z,y,p.radius,{},y),0)
+  assert.equal(rise.plate(x,z,p.radius,false,y+.65),-Infinity)
+  // The same rock can catch a falling vehicle. Its tilted face slopes
+  // away from the highest vertex. Test the local landing and settling.
+  const contact={},lift=rise(x,z,y,p.radius,contact,y+4)
+  assert.ok(lift>1.6&&lift<1.7&&contact.large)
+  assert.equal(rise.plate(x,z,p.radius,true,y+lift),y+lift)
+  const belly=rise.plate(x,z,p.radius,false,y+4)
+  assert.ok(belly>y+1.5&&belly<y+lift)
+  assert.equal(rise.plate(x,z,p.radius,false,belly),belly)
   assert.equal(rise.blocked(x,y,z-4.75,0,p),true)
   assert.equal(rise.blocked(x,y,z-4.75,Math.PI/2,p),false)
   assert.equal(rise.blocked(x,y+3,z,0,p),false)
@@ -285,6 +295,27 @@ test('a high face stops the bumper, permits withdrawal and disappears on clearin
   assert.equal(rise.blocked(x,y,z-3.9,0,p,previous),true)
   cleared.add(key(Math.floor(x/4),Math.floor(z/4)))
   assert.equal(rise.blocked(x,y,z-4.75,0,p),false)
+})
+
+test('a Pangolin landing from above settles on a high rock and drives off',()=>{
+  const data=new TerrainData(2841,new Float32Array(289*265)),cleared=new Set()
+  const x=843.94753,z=297.81924,y=data.height(x,z)
+  const rockRise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)
+  for(const height of [5,50]){
+    const body=createDrive('Pangolin',x,y+height,z,0)
+    const driver={body,rockRise,throttle:0,brake:true,steer:0,clear:()=>true,
+      sample:(x,_y,z)=>({floor:data.height(x,z)})}
+    for(let i=0;i<300;i++){
+      stepDrives([driver],0)
+      assert.ok(body.y>y+.75,'chassis sank through the top')
+    }
+    assert.ok(body.grounded)
+    assert.equal(body.land,1)
+    driver.brake=false
+    driver.throttle=-1
+    for(let i=0;i<200&&body.z>z-6;i++)stepDrives([driver],0)
+    assert.ok(body.z<=z-6)
+  }
 })
 
 test('coastal basalt and frontier ridges keep one contact profile for headless and drawn terrain',()=>{
