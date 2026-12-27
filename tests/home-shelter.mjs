@@ -97,7 +97,13 @@ if(!process.argv.includes('--solo'))test('real shaft, protected ore, excavated u
   assert.equal(actor.stock.granite,undefined)
   assert.ok(w.cells.size>before+200)
   assert.equal(w.p.caves.length,w.cells.size)
-  assert.equal(w.passage(x,y,z).bottom,y)
+  // The geode removed the last support under the central shard. The
+  // walkable surface must follow it down and stop on the new floor.
+  const released=w.passage(x,y,z).bottom
+  assert.ok(released<y&&released>giant.y)
+  advance(30)
+  assert.ok(Math.abs(w.passage(x,y,z).bottom-giant.y-9)<.001)
+  assert.equal(giant.y-9,Math.floor((hit.y-18)/4)*4)
   assert.ok(w.prospect.solid(x,giant.y,z))
   cut(0,-Math.PI/2,hit.max-1)
   assert.equal(actor.stock.granite,24)

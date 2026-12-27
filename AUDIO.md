@@ -201,6 +201,7 @@ The geology update adds 17 mono Ogg edits under 11 keys. The source was generate
 | --- | --- | --- |
 | Environment | `bankrun`, `bankmud`, `bankdrift` | Rain loosens soil at the eroding bank and rolls gravel to the downhill deposit. Transfer volume drives gain and pitch. |
 | Environment | `slabcrack`, `slabslide` | The split starts at the failed support. One crossfaded loop follows the descending mass and ends on contact. |
+| Environment | `oreland` | An exposed mineral strikes the next floor. Height controls impact gain and pitch. Free fall is silent. Simultaneous contacts share one attack within 140 ms. |
 | Environment | `slabland`, `slabice`, `slabwater` | The landing point selects a ground thud, Frostfall crack or splash. Submerged roof fragments also use the splash. |
 | Environment | `slabsettle` | Loose stone rattles briefly after dry or frozen contact. |
 | Combat | `rockchip`, `rockbreak` | The cutter strikes a formation or slab. The final mining stroke breaks the slab. The operator hears the tool centrally and other pilots hear it at the strike. Only the collector hears the Interface pickup. |

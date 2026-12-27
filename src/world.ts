@@ -79,6 +79,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       trees.reserved(x,z,r)||baseworks.save().some(m=>m.hp&&Math.hypot(m.x-x,m.z-z)<r+10)
     const prospect:Prospect=new Prospect({
       hazard,
+      support:(x,z,y)=>Math.max(bare.support(x,z,y),local.rock.floor(x,z,y),
+        y>=ice.bottom?ice.top(x,z):-Infinity,baseworks.floor(x,z,y)),
       data:()=>data,solid:substrate,opened:bare.opened,cleared:()=>cleared,wet:water,fits:bare.fits,
       dug:(i,j,k)=>bare.passages(i,k)?.has(j)??false,liquid:bare.liquid,
       forest:(x,z,r)=>trees.exclude(x,z,r),
@@ -87,7 +89,12 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       blocked:(x,y,z,r)=>trees.reserved(x,z,r)||baseworks.save().some(m=>
         m.hp&&Math.abs(m.y-y)<r+7&&(m.x-x)**2+(m.z-z)**2<(r+9)**2)
     })
-    const mining=prospectView(scene,prospect)
+    function oreLanding(x:number,y:number,z:number,drop:number){
+      // A single contact per patch. Free fall itself has no motor or scrape.
+      const weight=Math.min(1,Math.sqrt(drop/12))
+      sound.play('oreland','environment',.42+.48*weight,1.24-.34*weight,{x,y,z},135,.14)
+    }
+    const mining=prospectView(scene,prospect,oreLanding)
     const rubble=authoritative?null:rockfall(scene,{caves:bare,water,get motion(){return motion}},sound)
     let runSound:ReturnType<typeof runoffSound>|undefined
     const fell=(blocks:unknown[])=>{
@@ -598,6 +605,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         const openings=new Set<string>()
         lavaRevision++
         rebuild(bare.receive(result.rows,[],openings),undefined,-1,openings)
+        prospect.releaseOre(hit.x,hit.z,hit.r)
       }
       return result
     },
@@ -677,7 +685,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       const openings=new Set<string>()
       rebuild(bare.receive(rows,profiles,openings),undefined,-1,openings)
       if(planet(data.seed)===4)local.rock.cut(rows,profiles)
-      if(pose.strike)fell(prospect.recheck(pose.strike[0],pose.strike[2],pose.width+7))
+      if(pose.strike)fell(prospect.recheck(pose.strike[0],pose.strike[2],pose.width*1.6+10))
       return 'cut'
     },
     extendCaves(rows:VoidCell[],profiles:import("./cutter").Grade[]=[]){

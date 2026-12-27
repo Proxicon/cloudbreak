@@ -19,6 +19,46 @@ function family(){
   for(const p of [a,b])g.connect(p.id)
   return {g,a,b,w:g.world(0)}
 }
+
+test('the Kestrel exposes iron over a lower gallery, drops it to the first floor and keeps its yield',()=>{
+  const {g,a,b,w}=family(),x=-58,z=-182
+  const vein=world=>world.prospect.deposits(x,z,0)[0]
+  const {y,id,patches}=vein(w)
+  const cut=h=>w.excavate(cutterPose('Kestrel',{x,y:h,z:z+16},0,0))
+  const centre=world=>vein(world).patches[0].y
+  assert.equal(vein(w).item,'ironOre')
+  assert.equal(vein(w).depth,30)
+  assert.equal(cut(y-52),'cut')
+  assert.equal(w.prospect.movingOre,false,'a separate gallery leaves the supporting rock intact')
+  assert.equal(centre(w),y)
+  const previous=g.frame(b.id).industry.prospect
+  assert.equal(cut(y-5),'cut')
+  const sent=g.frame(b.id).industry.prospect
+  assert.notEqual(sent,previous)
+  const mark=sent.ore.find(m=>m.i===vein(w).i&&m.k===vein(w).k)
+  const drop=mark.drops.find(d=>d.n===0)
+  assert.equal(drop.from,y)
+  assert.ok(Math.abs(drop.rest-patches[0].ry-(y-11))<.001)
+  for(let i=0;i<10;i++)g.step()
+  assert.ok(Math.abs(centre(w)-(y-4.905*.25))<.001)
+  const state=structuredClone(g.snapshot())
+  const next=new Game(state),resumed=next.world(0)
+  assert.equal(centre(resumed),centre(w))
+  for(let i=0;i<30;i++){g.step();next.step()}
+  assert.equal(centre(resumed),drop.rest)
+  assert.equal(centre(w),drop.rest)
+  assert.equal(w.prospect.solid(x,y,z),false)
+  assert.ok(w.prospect.solid(x,drop.rest,z))
+  assert.ok(w.prospect.scan({x,y:drop.rest,z},0,2).some(q=>q.y===drop.rest&&q.item==='ironOre'))
+  assert.equal(a.stock.ironOre,undefined,'a blast never awards ore')
+  const pose=cutterPose('Pilot',{x,y:drop.rest+3,z},0,-Math.PI/2)
+  for(let i=0;i<4;i++){
+    const hit=w.prospect.target(pose,2)
+    assert.equal(hit.id,id+'#0')
+    assert.equal(w.prospect.strike(hit,2).amount,i===3?11:0)
+  }
+  assert.notEqual(w.prospect.target(pose,2)?.id,id+'#0')
+})
 let sequence=0
 const prep=(g,p,op,data={})=>({cmd:'industry-'+(++sequence),rev:g.frame(p.id).industry.rev,
   seat:p.seat,epoch:g.s.fleet[p.seat]?.epoch,planet:p.planet,op,...data})

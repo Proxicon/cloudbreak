@@ -6,7 +6,7 @@ import {HeadChanges} from './cave-runs.mjs'
 import {getHeapStatistics} from 'node:v8'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {Support} from './support.mjs'
-import {floodRooms,moduleBlocked,ds,label,sealRooms} from '../src/modules.ts'
+import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms} from '../src/modules.ts'
 import {bore,passage} from '../src/excavation.ts'
 import {network,cellId,signature} from '../src/cave-water.ts'
 import {riverX,lakeWidth,shore} from '../src/terrain-data.ts'
@@ -86,6 +86,10 @@ export class Land {
       this.resourceEpoch=0
       this.prospect=new Prospect({
         data:()=>this.terrain,
+        support:(x,z,y)=>Math.max(
+          passage(this.cells,this.terrain,x,y,z,this.ramps)?.bottom??this.terrain.height(x,z),
+          this.local.rock.floor(x,z,y),y>=-2.8?this.ice(x,z):-Infinity,
+          record.modules?.length?moduleFloor(record.modules,x,z,y):-Infinity),
         solid:(x,y,z)=>this.rock(x,y,z)||y>=-2.8&&this.ice(x,z)>=y,
         blocked:(x,y,z,r)=>this.guarded({x,y,z},r,true),
         hazard:(x,y,z,r)=>this.hazard(x,z,r),
@@ -102,7 +106,7 @@ export class Land {
         wall:(x,y,z)=>moduleBlocked(record.modules??[],x,y,z,.03,.03),
         fits:()=>!this.lowMemory()
       })
-      this.prospect.restore(record.prospect,record.caves,members(record))
+      this.prospect.restore(record.prospect,record.caves,members(record),(game?.s.tick??0)/20)
       if(!record.prospect)this.saveProspect()
       if(this.cells.size)this.collapse()
     }
@@ -116,11 +120,11 @@ export class Land {
         (['Alpha','Bravo','Delta'].includes(a.kind)?76:a.kind==='Kestrel'?26:a.kind?14:1.5))
   }
   recheck(x,z,r,visible=true){
-    const pieces=this.prospect?.recheck(x,z,r)
-    if(pieces?.length){
-      this.saveProspect()
-      if(visible)this.falls.push(...pieces)
-    }
+    if(!this.prospect)return
+    const prior=this.prospect.revision
+    const pieces=this.prospect.recheck(x,z,r)
+    if(prior!==this.prospect.revision)this.saveProspect()
+    if(visible&&pieces.length)this.falls.push(...pieces)
   }
   erode(seconds){
     const p=this.p,g=this.game
@@ -291,7 +295,7 @@ export class Land {
     if(this.p.id===4)this.local.rock.cut(rows,profiles)
     this.append(rows)
     if(rows.length)this.collapse(rows)
-    this.recheck(pose.strike[0],pose.strike[2],pose.width+7)
+    this.recheck(pose.strike[0],pose.strike[2],pose.width*1.6+10)
     if(this.graph&&profiles.length&&this.wetRows.size)this.wetRevision++
     return 'cut'
   }

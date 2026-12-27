@@ -1,7 +1,10 @@
 // Directly importable by Node storage validation, without loading a renderer.
 type Point={x:number,y:number,z:number}
 export type Cut=Point & {id:string,wear:number,cut?:number,removed?:boolean,when:number,angle:number}
-export type Mark={i:number,k:number,wear:number[],opened?:boolean,due?:number,retry?:number,extra?:boolean,skip?:boolean}
+// Positions refer to the original shard index, just like wear. Keeping the
+// release time lets a late joiner sample the same descent without pose traffic.
+export type Drop={n:number,start:number,from:number,rest:number}
+export type Mark={i:number,k:number,wear:number[],drops?:Drop[],opened?:boolean,due?:number,retry?:number,extra?:boolean,skip?:boolean}
 // A site has one ledger, even after several falls. The destination is
 // relative to its original rock. A spent site keeps its tombstone.
 export type Fracture={i:number,k:number,wear:number,rest?:{dx:number,y:number,dz:number}}
@@ -10,6 +13,11 @@ export type ProspectState={seed:number,ore:Mark[],trees:Cut[],fractures?:Fractur
 export const validTime=(n:number)=>Number.isFinite(n)&&n>=0&&n<1e12
 const index=(n:number)=>Number.isInteger(n)&&Math.abs(n)<5000
 const flag=(x:unknown)=>x===undefined||typeof x==='boolean'
+function validDrops(d:Drop[]){
+  return Array.isArray(d)&&d.length<=13&&d.every(v=>v&&Number.isInteger(v.n)&&v.n>=0&&v.n<13&&
+    validTime(v.start)&&Number.isFinite(v.from)&&Number.isFinite(v.rest)&&v.from>=v.rest&&
+    v.from<10000&&v.rest> -10000)&&new Set(d.map(v=>v.n)).size===d.length
+}
 function validFractures(marks:Fracture[]){
   if(!Array.isArray(marks)||marks.length>fractureLimit)return false
   const seen=new Set<string>()
@@ -32,6 +40,7 @@ export function validProspect(v:unknown):v is ProspectState{
     Array.isArray(s.ore)&&s.ore.length<=100000&&
     Array.isArray(s.trees)&&s.trees.length<=100000&&s.ore.every(m=>m&&index(m.i)&&index(m.k)&&
       Array.isArray(m.wear)&&m.wear.length<=16&&m.wear.every(w=>Number.isInteger(w)&&w>=0&&w<=32)&&
+      (m.drops===undefined||validDrops(m.drops))&&
       flag(m.extra)&&flag(m.opened)&&flag(m.skip)&&(m.due===undefined||validTime(m.due))&&
       (m.retry===undefined||Number.isSafeInteger(m.retry)&&m.retry>=0))&&
     s.trees.every(t=>t&&typeof t.id==='string'&&t.id.length<80&&/^\d:-?\d+:-?\d+,-?\d+:forest:[0-3]$/.test(t.id)&&

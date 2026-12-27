@@ -158,7 +158,10 @@ export function cutResource(g,w,p,pose,a){
     if(hit.health===1&&(p.stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Inventory full'
     const result=w.prospect.strike(hit,now)
     if(!result)return hit.rock?'Clear the fall zone':'Target unavailable'
-    if(result.rows.length)w.append(result.rows)
+    if(result.rows.length){
+      w.append(result.rows)
+      w.prospect.releaseOre(hit.x,hit.z,hit.r)
+    }
     if(result.falls?.length)w.falls.push(...result.falls)
     const {amount,finished,item}=result
     if(amount)check(addStock(p.stock,item,amount),'Invalid material yield')

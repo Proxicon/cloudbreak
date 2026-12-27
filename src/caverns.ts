@@ -1,5 +1,6 @@
 import {grain,lithologies,sediment,stream as rockStream} from '../vendor/geolojs/geology.js'
 import {poolSurface,type Inlets} from './pool-surface'
+import {passage} from './excavation'
 import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,soloCellLimit,type Grade,type Pose} from './cutter'
 import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
@@ -554,6 +555,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
   return {stone,stream,invalidate,receive,levels,exterior,
+    support:(x:number,z:number,y:number)=>passage(cells,get(),x,y,z,ramps)?.bottom??get().height(x,z),
     fits:(count:number)=>cells.size+count<=soloCellLimit,
     liquid:(i:number,j:number,k:number)=>(cells.get(cell(i,j,k))?.[3]??-10000)>4*j,
     ramps:()=>[...ramps.values()],

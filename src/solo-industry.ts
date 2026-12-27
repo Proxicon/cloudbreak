@@ -106,7 +106,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     step(dt:number){
       if(planet!==o.planet()){planet=o.planet();scan=guide=undefined}
       time+=dt;world.industryTime(time)
-      if(world.prospect.step(time))active=true
+      if(world.prospect.step(time)||world.prospect.movingOre)active=true
     },
     snapshot():Supplies|undefined{
       if(!active)return

@@ -945,6 +945,7 @@ export class Game {
     let collected=false
     const actors=this.s.tick%2?[]:[...values(this.s.players),...values(this.s.fleet)]
     for(const w of this.land.values()){
+      w.prospect.gravity(this.s.tick/20)
       if(this.s.tick%2===0)w.step(this.s.tick,actors)
       else w.cavesStep()
     }

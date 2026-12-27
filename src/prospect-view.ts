@@ -100,7 +100,7 @@ function notch(wear:number){
 }
 
 type Batch={mesh:T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>,last:number}
-export function prospectView(scene:T.Scene,prospect:Prospect){
+export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:number,z:number,drop:number)=>void){
   const rock=new T.MeshStandardMaterial({vertexColors:true,roughness:.41,metalness:.24})
   const mineral=new T.MeshStandardMaterial({vertexColors:true,roughness:.87})
   mineral.userData.surface=25
@@ -186,15 +186,15 @@ export function prospectView(scene:T.Scene,prospect:Prospect){
   }
   const dummyTint=new T.Color()
   function begin(camera:T.Vector3,quality:boolean){
-    frame++;eye.copy(camera);low=quality;moving=false
+    frame++;eye.copy(camera);low=quality;moving=prospect.movingOre
     for(const b of batches.values())b.mesh.count=0
     if(camera.y>1800)return
     formations()
     const limit=low?145:218
     for(const b of prospect.deposits(eye.x,eye.z,limit)){
-      const distance=Math.hypot(b.x-eye.x,b.y-eye.y,b.z-eye.z)
-      if(distance>limit)continue
       for(const [n,p] of b.patches.entries()){
+        const distance=Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z)
+        if(distance>limit)continue
         const wear=prospect.wear(b,n)
         if(wear>=p.max)continue
         shard(p,items[b.item].color,wear,distance>Math.max(45,p.ry*(low?21:32)))
@@ -257,6 +257,6 @@ export function prospectView(scene:T.Scene,prospect:Prospect){
     return changed
   }
   return {begin,draw,end,growth:(t:ForestTree)=>prospect.growth(t,seconds),
-    time:(t:number)=>{if(Number.isFinite(t))seconds=t},
+    time:(t:number)=>{if(Number.isFinite(t)){seconds=t;prospect.gravity(t,land)}},
     dispose(){for(const b of batches.values())release(b);batches.clear();detail.clear();rock.dispose();mineral.dispose();bark.dispose()}}
 }

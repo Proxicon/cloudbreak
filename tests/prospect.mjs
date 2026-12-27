@@ -86,6 +86,108 @@ test('the actual render mesh and collider meet the same plane on worn and pristi
   mat.dispose()
 })
 
+test('a crater releases the worn mesh, its collider and aim point together, including a second fall',()=>{
+  const d=home(2841),q=fixture(d),scene=new T.Scene(),impacts=[]
+  const view=prospectView(scene,q,(...p)=>impacts.push(p))
+  const x=-38,z=-102,camera=new T.Vector3(x,1,z+7)
+  const body=()=>q.deposits(x,z,0)[0]
+  const initial=body().y,ry=body().patches[0].ry
+  const pose=aim(d,x,z+6,body(),1.49)
+  assert.equal(q.strike(q.target(pose,1),1).amount,0)
+  const stale=q.target(pose,2)
+  function drawn(time){
+    view.time(time)
+    view.begin(camera,false)
+    view.end()
+    const matrix=new T.Matrix4(),centres=[]
+    for(const mesh of scene.children)if(mesh.visible&&mesh.name.startsWith('Prospecting · ore ')){
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,matrix)
+        const p=new T.Vector3().setFromMatrixPosition(matrix)
+        if(p.x===x&&p.z===z)centres.push(p)
+      }
+    }
+    assert.equal(centres.length,1)
+    const y=centres[0].y
+    assert.ok(Math.abs(body().y-y)<.00001)
+    assert.ok(q.solid(x,y,z))
+    return y
+  }
+  try{
+    assert.ok(Math.abs(drawn(2)-initial)<.00001)
+    d.deform(x,z,44,15)
+    q.recheck(x,z,44)
+    assert.equal(q.strike(stale,2),undefined)
+    const first=drawn(2.5)
+    assert.ok(Math.abs(first-(initial-4.905*.5**2))<.00001)
+    const inFlight=q.save()
+    assert.ok(validProspect(inFlight))
+    const broken=structuredClone(inFlight)
+    broken.ore[0].drops[0].rest=Infinity
+    assert.equal(validProspect(broken),false)
+    const remote=fixture(d)
+    remote.sync(q.nearby(camera,2.5))
+    remote.gravity(2.5)
+    assert.equal(remote.deposits(x,z,0)[0].y,body().y)
+    const next=fixture(d)
+    next.restore(inFlight,[],[],2.5)
+    assert.equal(next.deposits(x,z,0)[0].y,body().y)
+    const final=inFlight.ore[0].drops.find(v=>v.n===0).rest
+    for(let tick=51;tick<=90;tick++)drawn(tick/20)
+    assert.equal(body().y,final)
+    assert.equal(q.solid(x,initial,z),false)
+    assert.equal(q.obstructs(x,initial-1,z,.4,1.7),false)
+    assert.ok(q.obstructs(x,final-1,z,.4,1.7))
+    assert.ok(impacts.some(([u,v,w])=>u===x&&w===z&&Math.abs(v-final+ry)<.00001))
+    const contacts=impacts.length
+    drawn(5)
+    assert.equal(impacts.length,contacts)
+    assert.ok(q.scan({x,y:final,z},0,5).some(p=>p.x===x&&p.y===final&&p.z===z))
+    d.deform(x,z,42,7)
+    q.recheck(x,z,42)
+    assert.ok(drawn(5.5)<final)
+    assert.ok(drawn(7)<final-5)
+    assert.equal(inFlight.ore[0].drops[0].rest,final,'no alias with an earlier checkpoint')
+    const down=cutterPose('Pilot',{x,y:body().y+4,z},0,-Math.PI/2)
+    const hit=q.target(down,7)
+    assert.equal(hit.id,stale.id)
+    assert.equal(hit.health,3)
+    for(let k=0;k<3;k++)assert.equal(q.strike(q.target(down,7+k),7+k).amount,k===2?11:0)
+    assert.equal(q.strike(hit,10),undefined)
+    assert.notEqual(q.target(down,10)?.id,hit.id)
+  }finally{view.dispose()}
+})
+
+test('a rim stays on an intact ledge, a deeper second cut preserves velocity and solo reload uses its clock',()=>{
+  const d=home(2841),x=-38,z=-102
+  let ledge=true,floor=-16
+  const support=(u,v)=>ledge&&Math.hypot(u-x,v-z)>.05?0:floor
+  const env={support,solid:()=>false}
+  const q=fixture(d,env),initial=fixture(d).deposits(x,z,0)[0].y
+  const shard=world=>world.deposits(x,z,0)[0].patches[0]
+  q.gravity(31)
+  q.recheck(x,z,12)
+  assert.equal(shard(q).y,initial)
+  ledge=false
+  q.recheck(x,z,12)
+  q.gravity(31.4)
+  floor=-23
+  q.recheck(x,z,12)
+  q.gravity(31.8)
+  assert.ok(Math.abs(shard(q).y-(initial-4.905*.8**2))<.001)
+  const resumed=fixture(d,env)
+  resumed.gravity(31.8)
+  resumed.restore(q.save())
+  assert.equal(shard(resumed).y,shard(q).y)
+  resumed.gravity(34)
+  assert.equal(shard(resumed).y-shard(resumed).ry,floor)
+  const older=fixture(d,env)
+  older.restore({seed:d.seed,ore:[],trees:[]})
+  assert.equal(shard(older).y,shard(resumed).y,'a previously exposed mineral settles on first use')
+  older.restore(undefined,[[-10,-1,-26,-10000]])
+  assert.equal(older.deposits(x,z,0).length,0,'legacy galleries stay excluded at the original location')
+})
+
 test('Home outcrop is reachable. A closed wall or intact roof shields it. Stale and duplicate claims fail',()=>{
   const d=home(2841),q=fixture(d)
   const seam=q.deposits(-38,-102,0)[0]

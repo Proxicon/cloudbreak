@@ -6,13 +6,14 @@ import {forestTile,type ForestTree} from './forest'
 import {Outcrops,type Formation,type Fall} from './outcrops'
 import type {Pose,Grade} from './cutter'
 import type {VoidCell} from './caverns'
-import {validTime,validProspect,type ProspectState,type Mark,type Cut} from './prospect-save'
+import {validTime,validProspect,type ProspectState,type Mark,type Cut,type Drop} from './prospect-save'
 export {validProspect,type ProspectState} from './prospect-save'
 
 type Point={x:number,y:number,z:number}
 type Env={
   data:()=>TerrainData
   solid:(x:number,y:number,z:number)=>boolean
+  support?:(x:number,z:number,y:number)=>number
   blocked:(x:number,y:number,z:number,r:number)=>boolean
   opened:(x:number,z:number)=>boolean
   cleared:()=>ReadonlySet<string>
@@ -138,6 +139,8 @@ function site(data:TerrainData,i:number,k:number,extra=false){
   return {id:key(i,k),i,k,x,y:bed-depth,z,item,depth,size:sizes[level]}
 }
 type Site=NonNullable<ReturnType<typeof site>>
+const copyMark=(m:Mark):Mark=>({...m,wear:m.wear.slice(),...(m.drops&&{drops:m.drops.map(d=>({...d}))})})
+const dropHeight=(d:Drop,now:number)=>Math.max(d.rest,d.from-4.905*Math.max(0,now-d.start)**2)
 function assemble(s:Site,seed:number):Deposit{
   const level=sizes.indexOf(s.size),patches:Patch[]=[]
   const count=[1,2,4,7,13][level],height=[.4,1.62,3.8,8.4,18][level] // giant = ten 1.8 m pilots
@@ -187,6 +190,8 @@ export class Prospect{
   private contacts=new WeakMap<Hit,Contact>()
   private next=Infinity
   private epoch=0
+  private seconds=0
+  private falling=new Set<string>()
   private rocks:Outcrops
   constructor(env:Env){this.env=env;this.rocks=new Outcrops(env)}
   get revision(){return this.epoch}
@@ -199,15 +204,85 @@ export class Prospect{
   recheck(x:number,z:number,r:number){
     const falls=this.rocks.recheck(x,z,r)
     if(falls.length)this.epoch++
+    this.releaseOre(x,z,r+6)
     return falls
   }
-  private body(i:number,k:number){
+  // Sample the actual sheared lower face, including its rim, so a narrow
+  // bore does not pull a wide crystal through an intact ledge. Use the
+  // connected air column at each foot, not the terrain roof or waterline.
+  private landing(p:Patch){
+    const e=this.env,bottom=p.y-p.ry,c=Math.cos(p.yaw),s=Math.sin(p.yaw)
+    const floor=(x:number,z:number)=>e.support?.(x,z,bottom)??e.data().height(x,z)
+    let bed=floor(p.x,p.z)
+    if(bed>=bottom-.001||e.solid(p.x,p.y,p.z))return p.y
+    for(const [u,,v] of minerals[p.form][0].vertices){
+      const x=(u-p.shear)*p.rx,z=v*p.rz
+      bed=Math.max(bed,floor(p.x+c*x+s*z,p.z-s*x+c*z))
+      if(bed>=bottom-.001)return p.y
+    }
+    return bed+p.ry
+  }
+  releaseOre(x:number,z:number,r:number){
+    this.visited(x,z,r,b=>{
+      let mark=this.marks.get(b.id)
+      for(const [n,p] of b.patches.entries()){
+        if(this.wear(b,n)>=p.max)continue
+        const old=mark?.drops?.find(d=>d.n===n)
+        const rest=this.landing(p)
+        if(rest>=(old?.rest??p.y)-.001)continue
+        if(!mark){
+          if(this.marks.size>=100000)return
+          this.marks.set(b.id,mark={i:b.i,k:b.k,wear:[]})
+        }
+        if(old&&p.y>old.rest)old.rest=rest // further digging must not reset velocity
+        else{
+          const drop={n,start:this.seconds,from:p.y,rest}
+          if(old)Object.assign(old,drop)
+          else (mark.drops??=[]).push(drop)
+        }
+        this.falling.add(b.id)
+        this.epoch++
+      }
+    },true)
+  }
+  get movingOre(){return this.falling.size>0}
+  gravity(now:number,land?:(x:number,y:number,z:number,drop:number)=>void){
+    if(!validTime(now))return
+    const previous=this.seconds
+    this.seconds=now
+    for(const id of this.falling){
+      const mark=this.marks.get(id)!
+      const b=this.body(mark.i,mark.k)
+      let moving=false
+      if(b)for(const d of mark.drops!){
+        const p=b.patches[d.n]
+        if(!p||this.wear(b,d.n)>=p.max)continue
+        p.y=dropHeight(d,now)
+        if(!d.n)b.y=p.y
+        if(p.y>d.rest)moving=true
+        else if(land&&dropHeight(d,previous)>d.rest&&now-previous<.5)
+          land(p.x,p.y-p.ry,p.z,d.from-d.rest)
+      }
+      if(!moving)this.falling.delete(id)
+    }
+  }
+  private body(i:number,k:number,original=false){
     const id=key(i,k),m=this.marks.get(id)
     if(m?.skip||m?.due!==undefined)return
     const cached=this.cache.get(id)
     if(cached!==undefined)return cached??undefined
     const data=this.env.data(),s=site(data,i,k,m?.extra)
     const b=s?assemble(s,data.seed):null
+    if(b){
+      for(const [n,p] of b.patches.entries()){
+        const d=m?.drops?.find(q=>q.n===n)
+        if(d)p.y=dropHeight(d,this.seconds)
+        // Already excavated worlds predate the drop ledger. Resolve them
+        // on first use without claiming ore or scanning the cave journal.
+        else if(!original&&this.env.support)p.y=this.landing(p)
+      }
+      b.y=b.patches[0].y
+    }
     if(this.cache.size>=768)this.cache.delete(this.cache.keys().next().value!)
     this.cache.set(id,b)
     return b??undefined
@@ -222,10 +297,10 @@ export class Prospect{
     if(age<sprout)return 0
     return .09+.91*smooth(sprout,maturity,age)
   }
-  private visited(x:number,z:number,r:number,visit:(b:Deposit)=>void){
+  private visited(x:number,z:number,r:number,visit:(b:Deposit)=>void,original=false){
     const endX=tile(x+r+halo),endZ=tile(z+r+halo)
     for(let i=tile(x-r-halo);i<=endX;i++)for(let k=tile(z-r-halo);k<=endZ;k++){
-      const b=this.body(i,k)
+      const b=this.body(i,k,original)
       if(b&&(b.x-x)**2+(b.z-z)**2<=(r+halo)**2)visit(b)
     }
   }
@@ -296,7 +371,7 @@ export class Prospect{
         const ray=clipPatch(a,x,y,z,dx,dy,dz)
         if(!ray||ray.high<0||ray.low>=distance)continue
         distance=Math.max(0,ray.low)
-        const chamber=b.size==='giant'&&!this.marks.get(b.id)?.opened
+        const chamber=b.size==='giant'&&!this.marks.get(b.id)?.opened&&!this.marks.get(b.id)?.drops
         found={id:b.id+'#'+n,item:b.item,kind:'ore',x:x+dx*distance,y:y+dy*distance,z:z+dz*distance,
           r:chamber?36:Math.max(a.ry,1)*2.6,health,max:a.max,amount:a.amount}
         contact.body=b;contact.patch=n
@@ -367,7 +442,7 @@ export class Prospect{
       if(!this.marks.has(b.id)&&this.marks.size>=100000)return
       const m:Mark=this.marks.get(b.id)??{i:b.i,k:b.k,wear:[]}
       if(!m.opened&&b.size==='giant'){
-        rows=this.chamber(b)
+        if(!m.drops)rows=this.chamber(b)
         m.opened=true
       }
       while(m.wear.length<=n)m.wear.push(0)
@@ -451,6 +526,7 @@ export class Prospect{
     return true
   }
   step(now:number){
+    this.gravity(now)
     if(!validTime(now)||now<this.next)return false
     this.next=Infinity
     let changed=false
@@ -486,21 +562,22 @@ export class Prospect{
         if(m?.skip||m?.due!==undefined)continue
         const s=site(d,i,k,m?.extra)
         if(!s||!near(origin,s.x,s.z,r))continue
+        const b=orbit&&!m?.drops?undefined:this.body(i,k)
+        const p=b?.patches.find((a,n)=>(m?.wear[n]??0)<a.max)
         if(orbit){
           const x=256*Math.floor(s.x/256)+128,z=256*Math.floor(s.z/256)+128,region=key(x,z)
           if(regions.has(region))continue
           regions.add(region)
-          const reading:Reading={x,y:Math.round(s.y/20)*20,z,distance:Math.hypot(origin.x-x,origin.z-z),depth:10*Math.round(s.depth/10)}
+          const depth=p?Math.max(0,d.height(p.x,p.z)-p.y):s.depth
+          const reading:Reading={x,y:Math.round((p?.y??s.y)/20)*20,z,distance:Math.hypot(origin.x-x,origin.z-z),depth:10*Math.round(depth/10)}
           if(advanced){reading.item=s.item;reading.size=s.size}
           results.push(reading)
           continue
         }
-        const b=assemble(s,d.seed)
-        const p=b.patches.find((a,n)=>(m?.wear[n]??0)<a.max)
         if(!p)continue
         const distance=range(origin,p)
         if(distance>r)continue
-        const depth=Math.max(0,d.height(p.x,p.z)-p.y)
+        const depth=Math.max(0,(this.env.support?.(p.x,p.z,p.y)??d.height(p.x,p.z))-p.y)
         if(!tier&&(depth>p.ry||this.env.solid(p.x,p.y+p.ry,p.z)))continue
         const reading:Reading={x:p.x,y:p.y,z:p.z,distance,depth:Math.round(depth/(advanced?1:2))*(advanced?1:2)}
         if(advanced||!tier){reading.item=s.item;reading.size=s.size}
@@ -579,7 +656,7 @@ export class Prospect{
   private state(origin?:Point){
     const ore:Mark[]=[],trees:Cut[]=[]
     for(const m of this.marks.values()){
-      if(!origin||near(origin,m.i*64+32,m.k*64+32,400))ore.push({...m,wear:m.wear.slice()})
+      if(!origin||near(origin,m.i*64+32,m.k*64+32,400))ore.push(copyMark(m))
     }
     for(const t of this.trees.values())if(!origin||near(origin,t.x,t.z,1900))trees.push({...t})
     const state:ProspectState={seed:this.env.data().seed,ore,trees}
@@ -590,14 +667,16 @@ export class Prospect{
   save(){return this.state()}
   nearby(origin:Point,_now:number){return this.state(origin)}
   private load(s:ProspectState){
-    this.trees.clear();this.marks.clear();this.next=Infinity
+    this.trees.clear();this.marks.clear();this.falling.clear();this.next=Infinity
     this.rocks.load(s.fractures)
     for(const t of s.trees){
       this.trees.set(t.id,{...t})
       if(!t.removed&&t.cut!==undefined)this.next=Math.min(this.next,t.cut+maturity)
     }
     for(const m of s.ore){
-      this.marks.set(key(m.i,m.k),{...m,wear:m.wear.slice()})
+      const id=key(m.i,m.k)
+      this.marks.set(id,copyMark(m))
+      if(m.drops?.some(d=>dropHeight(d,this.seconds)>d.rest))this.falling.add(id)
       if(m.due!==undefined)this.next=Math.min(this.next,m.due)
     }
     this.epoch++
@@ -608,12 +687,12 @@ export class Prospect{
     const signature=JSON.stringify(s)
     if(signature===this.last||!validProspect(s))return
     this.last=signature
-    for(const [k,m] of this.marks)if(m.extra)this.cache.delete(k)
+    for(const [k,m] of this.marks)if(m.extra||m.drops)this.cache.delete(k)
     this.load(s)
-    for(const [k,m] of this.marks)if(m.extra)this.cache.delete(k)
+    for(const [k,m] of this.marks)if(m.extra||m.drops)this.cache.delete(k)
   }
-  restore(s?:ProspectState,caves:VoidCell[]=[],modules:Point[]=[]){
-    this.last='';this.cache.clear()
+  restore(s?:ProspectState,caves:VoidCell[]=[],modules:Point[]=[],now=this.seconds){
+    this.last='';this.cache.clear();this.seconds=now
     const d=this.env.data()
     if(validProspect(s)&&s.seed===d.seed){this.load(s);return}
     this.load({seed:d.seed,trees:[],ore:[]})
@@ -624,7 +703,7 @@ export class Prospect{
         if(b.patches.some(p=>range(p,{x,y,z})<=r+p.ry*1.3)){
           this.marks.set(b.id,{i:b.i,k:b.k,skip:true,wear:[]})
         }
-      })
+      },true)
     }
     for(const [i,j,k] of caves)exclude(i*4+2,j*4+2,k*4+2,3.47)
     for(const m of modules)exclude(m.x,m.y,m.z,11)
@@ -646,7 +725,10 @@ export class Prospect{
               return
             }
         }
-      })
+      },true)
     }
+    // Compare legacy overlap against original geometry only. Retained
+    // sites can now resolve their live support on the first query.
+    this.cache.clear()
   }
 }
