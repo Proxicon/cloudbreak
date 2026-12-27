@@ -67,13 +67,21 @@ try{
   console.log('Loaded',await page.evaluate(()=>crewReport().backend),w.cells.size,'cells')
   await page.mouse.click(640,360)
   await page.waitForFunction(()=>document.pointerLockElement)
+  // Include the browser round trip. These broad regression limits catch
+  // multi-second waits without making a single cold render an FPS test.
+  function elapsed(label,start){
+    const ms=Math.round(performance.now()-start)
+    console.log(label,ms,'ms')
+    assert.ok(ms<2000,label+' stalled for '+ms+' ms')
+  }
   async function tap(name){
     await page.keyboard.press('4')
     await page.waitForFunction(()=>document.querySelector('.equipment [aria-current=true] b')?.textContent==='Excavator')
-    const before=w.cells.size
+    const before=w.cells.size,start=performance.now()
     await page.mouse.click(640,360)
     await until(()=>w.cells.size>before,name+' excavation')
     await page.waitForFunction(n=>crewReport().cells>n,before)
+    elapsed(name+' tap to client terrain update',start)
     await until(()=>!game.cutters.length,'beam release')
     assert.equal(game.s.bombs.length,0)
     console.log(name,'tap removed',w.cells.size-before,'cells')
@@ -88,6 +96,70 @@ try{
   await page.keyboard.up('w')
   await page.mouse.up()
   await until(()=>!game.cutters.length,'walking release')
+  // Board from beside the wing, away from the rear ATV. Check both the
+  // server seat and a rendered camera change, not just an input receipt.
+  Object.assign(ship,{x:2114,z:p.z,y:w.floor(2114,p.z),yaw:0})
+  game.carry(ship)
+  await page.waitForFunction(()=>document.querySelector('#help').textContent.includes('Board My Kestrel'))
+  async function pressE(seat,view){
+    const start=performance.now()
+    await page.keyboard.press('e')
+    await page.waitForFunction(([seat,view])=>document.querySelector('#seat').textContent.includes(seat)&&
+      document.querySelector('canvas').dataset.view===view,[seat,view])
+    elapsed('E to '+seat,start)
+  }
+  await pressE('Kestrel · Pilot','chase')
+  assert.equal(p.seat,ship.id)
+  assert.equal(ship.driver,id)
+  await pressE('On foot','eyes')
+  assert.equal(p.seat,null)
+  assert.equal(ship.driver,null)
+
+  // Start two metres from solid rock. A single 4 m room leaves no route
+  // forward until the server cuts the face. Hold W through successive cuts
+  // and measure the rendered motion, including gaps while saving stone.
+  w.append([[525,-51,88,-10000]])
+  Object.assign(p,{x:2102,y:-204,z:354,yaw:0,vy:0,jet:false})
+  await page.waitForFunction(n=>crewReport().cells===n&&crewReport().eye[1]<-200,w.cells.size)
+  await until(()=>game.s.tick>=(game.active.get(id).stoneAt??0),'stone collection cooldown')
+  assert.ok(w.solid(2102,-202.5,351))
+  const stone=p.stock.stone??0
+  await tap('wall')
+  assert.ok(!w.solid(2102,-202.5,351))
+  assert.equal(p.stock.stone,stone+1)
+  const startCells=w.cells.size
+  await page.evaluate(()=>{
+    const samples=window.walkSamples=[]
+    function read(){
+      if(window.walkSamples!==samples)return
+      const {frame,tick,position}=crewReport()
+      samples.push({frame,tick,z:position[2]})
+      requestAnimationFrame(read)
+    }
+    read()
+  })
+  await page.mouse.down()
+  await page.keyboard.down('w')
+  await until(()=>p.z<336,'walking 18 m into the wall')
+  await page.keyboard.up('w')
+  await page.mouse.up()
+  await until(()=>!game.cutters.length,'wall release')
+  await page.waitForFunction(n=>crewReport().cells===n&&crewReport().position[2]<337,w.cells.size)
+  const walk=await page.evaluate(()=>{const samples=window.walkSamples;delete window.walkSamples;return samples})
+  let frameGap=0,tickGap=0,step=0,last=walk[0]
+  for(let i=1;i<walk.length;i++){
+    const a=walk[i-1],b=walk[i]
+    frameGap=Math.max(frameGap,b.frame-a.frame)
+    tickGap=Math.max(tickGap,b.frame-last.frame)
+    step=Math.max(step,Math.abs(b.z-a.z))
+    if(last.tick!==b.tick)last=b
+  }
+  console.log('Wall walk',walk.length,'samples, longest frame',Math.round(frameGap),'ms, longest tick gap',
+    Math.round(tickGap),'ms, largest step',step.toFixed(2),'m')
+  assert.ok(w.cells.size>startCells&&p.stock.stone>stone+1,'held cutter must continue excavating and collecting')
+  assert.ok(walk.at(-1).z<walk[0].z-16&&step<3,'rendered pilot jumped through the wall')
+  assert.ok(frameGap<1000&&tickGap<1000,'wall cutting stalled the renderer or server updates')
+  await snap('wall-walk')
   // Return on foot to a Kestrel-sized chamber. A shallow click may
   // revise just the floor profile, with no additional cave rows.
   const site={x:410,y:38,z:-130}
