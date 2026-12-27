@@ -130,6 +130,33 @@ test('Bubble surfaces in trapped air, exits dry, then vents the shaft and retrie
   assert.equal(g.s.fleet[bubble].carrier,ship)
 })
 
+test('a jetpack pilot can call a nearby Kestrel onto the water in a newly opened pit',()=>{
+  for(const height of [2.6,55]){
+    const g=new Game(firstWorld()),w=g.world(0),p=g.create('Pilot','#88aacc',0)
+    const ship=g.s.fleet[p.id+'-Kestrel'],bubble=g.s.fleet[p.id+'-Bubble']
+    const z=3658,rows=[]
+    for(let a=-10;a<=10;a++)for(let b=-10;b<=10;b++){
+      if(a*a+b*b>100)continue
+      for(let j=-4;j*4<w.terrain.height(x+4*a,z+4*b);j++)
+        rows.push([2500+a,j,Math.floor(z/4)+b,j<=0?.6:-10000])
+    }
+    g.connect(p.id)
+    w.append(rows)
+    Object.assign(bubble,{x,z,y:.6,yaw:0,carrier:null})
+    Object.assign(ship,{x:x+7,z,y:8.6,yaw:0,air:true})
+    Object.assign(p,{x,z,y:height,yaw:0,jet:true})
+    g.action(p.id,{op:'resume',seq:1,seat:null})
+    g.action(p.id,{op:'recall',seq:2,seat:null})
+    const pad=ship.task.to
+    assert.ok(w.passage(pad.x,pad.y,pad.z)?.top===Infinity)
+    assert.ok(Math.hypot(pad.x-x,pad.z-z)<25)
+    assert.equal(pad.y,.6)
+    for(let i=0;i<150;i++)g.step()
+    assert.ok(ship.recalled&&!ship.task&&ship.afloat&&Math.abs(ship.y-.6)<.01)
+    assert.ok(!bubble.carrier&&!p.seat&&p.jet)
+  }
+})
+
 test('pressure workers retain new air while edits queue and refill only after the opening',async t=>{
   const a=new Game(inlet()).world(0),b=new Game(inlet()).world(0)
   b.solver=waterJobs(b,3,false)
