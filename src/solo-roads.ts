@@ -222,7 +222,7 @@ export function soloRoads(options:Options){
   function clearSite(kind:GarageKind,x:number,y:number,z:number,yaw:number){
     if(world.prospect.blocksHull(kind,x,y,z,yaw))return false
     const r=profiles[kind].halfLength+1.5
-    if(Math.hypot(player.x-x,player.z-z)<r||close(x,y,z,r))return false
+    if(Math.abs(player.y-y)<profiles[kind].height&&Math.hypot(player.x-x,player.z-z)<r||close(x,y,z,r))return false
     if(!trip.away&&(track(x,z).d<r+6||gates.some(([u,w])=>Math.abs(x-u)<r+4&&Math.abs(z-w)<r+13)))return false
     if(trip.ark.local()&&Math.abs(trip.ship.y-y)<12&&Math.hypot(x-trip.ship.x,z-trip.ship.z)<r+17)return false
     const a=options.reserve()
@@ -232,6 +232,38 @@ export function soloRoads(options:Options){
     if(trip.ark.busy(point.set(x,y,z),r)||trip.state.sea.craft.some(c=>c.place===trip.planet&&Math.hypot(x-c.x,y-c.y,z-c.z)<r+10))return false
     if(!outline({x,y,z,yaw},kind,(u,w)=>world.ready(u,w)&&!nav.blocked(u,y,w,.6,profiles[kind].height+.25)))return false
     return !!exit({x,y,z,yaw},kind,true)
+  }
+  // Both the rift and the Kestrel refer to these same three rows. Leave
+  // the source body intact until the beam hands it off, even during a save.
+  const vehicle=(kind:GarageKind)=>data.vehicles.find(v=>v.kind===kind)!
+  const bays={
+    vehicle,
+    ready(kind:GarageKind){
+      const v=vehicle(kind)
+      return !writing&&!data.pending&&live(v)&&!!v.body&&resting(v.body)
+    },
+    valid(kind:GarageKind,site:Site){
+      return !writing&&!data.pending&&!vehicle(kind).body&&validGarageSite(kind,site,sample,(...args)=>clearSite(kind,...args))
+    },
+    transfer(kind:GarageKind,site:Site|null){
+      const v=vehicle(kind)
+      if(site){
+        v.body=createDrive(kind,site.x,site.y,site.z,site.yaw)
+        v.place=trip.planet
+      }else{
+        if(data.rider===kind)data.rider=null
+        v.body=null
+        v.place=-1
+        delete v.deck
+      }
+      draw(0,1)
+      world.refreshShadows()
+    },
+    model(kind:GarageKind){
+      let model=models.get(kind)
+      if(!model){model=createGroundModel(scene,kind,0);models.set(kind,model)}
+      return model.root
+    }
   }
   function exit(b:Site,kind:RoadKind,dry=false){
     const {halfWidth,halfLength}=profiles[kind]
@@ -322,12 +354,12 @@ export function soloRoads(options:Options){
   function panel(){
     const ready=canCall()
     const help=!ready?'Step out onto solid ground to call a vehicle.':
-      data.pending?'A vehicle is arriving. Close this menu and press X to cancel.':'Choose a vehicle to bring through a rift. Your ship keeps its cargo.'
+      data.pending?'A vehicle is arriving. Close this menu and press X to cancel.':'Call through a rift or use H from the Kestrel to deploy.'
     return '<small>FLEET &nbsp; / &nbsp; '+worlds[trip.planet]+'</small><h2 id="book-title">Ground fleet</h2><p>'+help+'</p>'+
       data.vehicles.map((v,i)=>{
         const label=data.pending?.kind===v.kind?'Arriving':data.rider===v.kind?'Occupied':v.body?
           (v.deck?v.deck.hull+' deck':resting(v.body)?'Parked':'Moving')+' · '+worlds[v.place]+
-          (v.place===trip.planet?' · '+Math.round(player.distanceTo(pos(v.body)))+' m':''):'Stored'
+          (v.place===trip.planet?' · '+Math.round(player.distanceTo(pos(v.body)))+' m':''):'Aboard Kestrel'
         const enabled=ready&&!data.pending&&(!v.body||resting(v.body))
         return '<article><div><strong>'+v.kind+'</strong><span>'+description[v.kind]+'</span><span class="garage-status">'+label+
           '</span></div><div class="cargo-actions"><button type="button" data-command="Digit'+(i+1)+'" '+(enabled?'':'disabled')+
@@ -436,6 +468,6 @@ export function soloRoads(options:Options){
     clock=0
     return true
   }
-  return {snapshot,restore,active,root,draw,rift,rampUsers,rampBlocker,park,setQuad,nearest,exit,mount,sample,
+  return {snapshot,restore,active,root,draw,rift,rampUsers,rampBlocker,park,setQuad,nearest,exit,mount,sample,bays,
     fleet:()=>data.vehicles,state:()=>data,panel,choose,close,call,cancel,advance,move,get writing(){return writing}}
 }

@@ -68,9 +68,11 @@ assert(valid(q.snapshot()))
 const twin=structuredClone(q.snapshot());const loads=twin.expedition.sea.craft
 loads[0].place=-1;assert(valid(twin))
 loads[2].place=-1;assert(valid(twin))
-loads[3].place=-1;assert(!valid(twin))
+loads[3].place=-1;assert(valid(twin))
+twin.expedition.reserve.machines[0].place=-1;assert(!valid(twin))
+twin.expedition.reserve.machines[0].place=-2
 loads[3].place=loads[2].place=-2;assert(!valid(twin))
-console.log('One through three heavy loads, fourth and duplicate cradle rejected PASS')
+console.log('One through four heavy loads, fifth and duplicate cradle rejected PASS')
 console.log('Parked save + two owners + recall + regeneration PASS')
 travel(0);q.reset(2841)
 const a=t.state.sea,v=a.craft[0]

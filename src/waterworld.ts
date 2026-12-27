@@ -1,5 +1,8 @@
 import {visibility} from './dive.js'
-import {approachShip,counts,distanceXZ,loadCount,manifest,names,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
+import {approachShip,counts,distanceXZ,loadCount,manifest,names as heavyNames,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
+import {garageKinds,heavyBays,type GarageKind} from './garage'
+import type {soloRoads} from './solo-roads'
+import {blendShot} from './crew-camera.js'
 import {outline,sweep,afloat,trail} from './swell'
 import {Ti,Au,carbon} from './forge'
 import {sound} from './audio'
@@ -17,6 +20,11 @@ import {biome,clamp,damX,damZ,hash,riverX,shore,track} from './terrain-data'
 const V=T.Vector3,el=(id:string)=>document.getElementById(id)!
 const modes=['Twin pulse','Terrain cannon','Flame arc']
 const worlds=['Home','Ember','Frostfall','Lumina','Inferno','Verdara','Ocean World']
+// Keep the four existing craft and jetpack index unchanged in old saves.
+// The additional indices are used by the transport panel and beam only.
+const names=[...heavyNames,'Jetpack',...garageKinds]
+const rover=(id:number):GarageKind|undefined=>garageKinds[id-5]
+const dropSite=(q:T.Vector3,yaw:number)=>({x:q.x,y:q.y,z:q.z,yaw:yaw+Math.PI})
 const pt=(v:{x:number,y:number,z:number})=>new V(v.x,v.y,v.z)
 const pose=(v:{x:number,y:number,z:number},q:T.Vector3)=>{v.x=q.x;v.y=q.y;v.z=q.z}
 export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<typeof createWorld>,trip:ReturnType<typeof expedition>,p:T.Vector3,fort:ReturnType<typeof createFortress>,move:(v:T.Vector3)=>void,notice:(s:string)=>void,save:()=>void,burst:(v:T.Vector3,power?:number)=>void,blocked:(x:number,y:number,z:number,r:number,h:number)=>boolean,plasma:import('./plasma').Plasma){
@@ -32,7 +40,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  const dummy=new T.Object3D(),colour=new T.Color()
  const s=()=>trip.state.sea, water=w.water,h=w.heightAt,ship=trip.ship
  const wake=trail(scene,water,h,w.motion.current,(x,z)=>surface(x,z,water(x,z)))
- const full=()=>loadCount(trip.state)>=3
+ const full=()=>loadCount(trip.state)>=heavyBays
  const passengerModel=group(scene)
  piece(passengerModel,carbon,0,.7,0,.6,1.35,.42)
  piece(passengerModel,Ti,0,1.65,0,.58,.58,.58,new T.SphereGeometry(.5,20,16))
@@ -40,6 +48,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  passengerModel.visible=false
  let job:Rendezvous|null=null,shipSpeed=0
  const approachView=new V()
+ const tractorEye=new V(),tractorRay=new V()
+ let outside=0,viewPlanet=-1
  let time=0,drive=0,pitch=-.17,yaw=0,auto=0,lastJump=-1,book='',lastBook='',shield=-1
  let warning=0,previous=s(),subDir=-1,lockWas=false
  let to: null|{id:number,from:T.Vector3,target:T.Vector3,load:boolean,board:boolean,t:number,launch?:boolean,recover?:boolean,playerOnly?:boolean}=null
@@ -54,8 +64,26 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  }
  const home=(i:number)=>fort.toWorld(i===0?-41:-39,fort.deck+.88,i===0?31:-18)
  const ark=trip.ark
- const here=(i:number)=>s().craft[i].place===trip.planet||s().craft[i].place===-2&&fort.root.visible
- function xy(i:number){return s().craft[i].place===-2?home(i):pt(s().craft[i])}
+ let groundFleet:ReturnType<typeof soloRoads>,groundSeat:(kind:GarageKind|null)=>void
+ function setGroundFleet(fleet:typeof groundFleet,seat:typeof groundSeat){
+  groundFleet=fleet;groundSeat=seat
+ }
+ function here(i:number){
+  const kind=rover(i)
+  if(kind)return groundFleet.bays.vehicle(kind).place===trip.planet
+  return s().craft[i].place===trip.planet||s().craft[i].place===-2&&fort.root.visible
+ }
+ function xy(i:number){
+  const kind=rover(i)
+  if(kind)return pt(groundFleet.bays.vehicle(kind).body!)
+  return s().craft[i].place===-2?home(i):pt(s().craft[i])
+ }
+ function heading(i:number){
+  const kind=rover(i)
+  if(kind)return groundFleet.bays.vehicle(kind).body!.yaw-Math.PI
+  const v=s().craft[i]
+  return v.place===-2?fort.root.rotation.y:v.yaw
+ }
  function nearby(from:T.Vector3,d:number){
   let result=-1
   s().craft.forEach((_,i)=>{if(here(i)){
@@ -105,14 +133,18 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   s().pilot=-1;drive=auto=0;trip.key('KeyY');save()
  }
  function issue(i:number,playerOnly=false){
-  const a=s(),at=xy(i)
+  const a=s(),kind=rover(i)
   if(!ark.local()||trip.state.sky.dispatch||trip.state.sky.shipBay||trip.state.sky.route||trip.state.sky.portal)return 'Use C on the fortress deck to call the ship first'
   if(!here(i))return 'Vehicle moved'
-  if(!playerOnly&&full())return 'Heavy hold full · deploy a vehicle first'
+  const at=xy(i)
+  if(!kind&&!playerOnly&&full())return 'Heavy hold full · deploy a vehicle first'
+  if(kind&&!groundFleet.bays.ready(kind))return 'Stop on solid ground first'
   if(a.hydro.lock.pilot===i)return 'Wait for the lock to open'
   if(i===1&&life.held&&a.pilot===1)return 'Wait for the guardian to release Bubble'
   if(iRoof(i,at))return 'Move clear of the rock arch'
-  if(a.craft[i].place!==-2&&!(i>=2&&ark.here()&&fort.aboard(at))&&!clearView(at))return 'Move into the open first'
+  if(kind){
+   if(h(at.x,at.z)>at.y+2||!clearView(at)&&!(ark.here()&&fort.aboard(at)))return 'Move into the open first'
+  }else if(a.craft[i].place!==-2&&!(i>=2&&ark.here()&&fort.aboard(at))&&!clearView(at))return 'Move into the open first'
   if(trip.state.flight==='park'&&trip.obstructed())return 'Reverse ATV '+trip.blocker()+' clear of the ramp'
   return ''
  }
@@ -151,7 +183,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const terrain=Math.max(floor(ship.x,ship.z,ship.y),water(ship.x,ship.z),
    ark.here()&&fort.overHull(ship.x,ship.z)?fort.root.position.y+fort.deck:-Infinity)
   const before={x:ship.x,y:ship.y,z:ship.z,yaw:state.yaw}
-  let aligned=approachShip(r,state,ship,at,v.place===-2?fort.root.rotation.y:v.yaw,terrain,dt)
+  let aligned=approachShip(r,state,ship,at,heading(id),terrain,dt)
   if(w.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,state.yaw,before)){
    // A turn beside a pier can clip the inside wing before the first
    // forward step. Keep the climb, then retry the turn higher up.
@@ -203,6 +235,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const aquatic=i<2
   const a=water(pos.x,pos.z),b=h(pos.x,pos.z)
   if(!clearView(pos))return false
+  const kind=rover(i)
+  if(kind){
+   pos.y=b
+   return groundFleet.bays.valid(kind,dropSite(pos,heading))
+  }
+  if(check&&groundFleet.close(pos.x,aquatic?a:b,pos.z,aquatic?10:5))return false
   if(check&&s().craft.some((_,j)=>i!==j&&here(j)&&overlaps(i,pos,heading,j,xy(j),s().craft[j].place===-2?fort.root.rotation.y:s().craft[j].yaw)))return false
   if(aquatic&&!outline(i,pos.x,pos.z,heading,(x,z)=>
    water(x,z)-h(x,z)>=(i===1?4:.85)&&dockClear(x,z)&&
@@ -250,7 +288,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   notice('No clear water nearby • H to airlift the boat')
  }
  function dropIssue(id:number){
-  if(s().craft[id].place!==-1)return 'Vehicle no longer aboard'
+  const kind=rover(id)
+  if((kind?groundFleet.bays.vehicle(kind):s().craft[id]).place!==-1)return 'Vehicle no longer aboard'
   const pos=ship.clone(),base=id<2?water(ship.x,ship.z):h(ship.x,ship.z)
   if(ship.y-base>(id<2?145:180))return 'Fly lower to deploy'
   if(!s().afloat&&ship.y-base<13)return 'Rise above 13 m'
@@ -269,8 +308,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(load)target.y-=4
   else if(!validDrop(id,target))return
   if(playerOnly)from.y+=id>=2?6:2
-  const heading=load?s().craft[id].yaw:trip.state.yaw
-  if(w.prospect.blocksHull(playerOnly?'Pilot':names[id],target.x,target.y,target.z,heading,from)){
+  const yaw=load?heading(id):trip.state.yaw
+  if(w.prospect.blocksHull(playerOnly?'Pilot':names[id],target.x,target.y,target.z,yaw,from)){
    abort('Move clear of the rock before transfer')
    return
   }
@@ -282,18 +321,29 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const task=to
   if(!task||!dt)return
   const {id,load,board,from,target,playerOnly}=task
-  const a=s(),v=a.craft[id]
+  const a=s(),v=a.craft[id],kind=rover(id)
   if(load){
    const error=issue(id,playerOnly)
    if(error){abort(error);return}
-   if(v.place===-2&&task.t<.7)from.copy(home(id))
-   else if(v.place!==-2&&!playerOnly&&xy(id).distanceTo(from)>6){abort('Vehicle moved');return}
+   if(!kind&&v.place===-2&&task.t<.7)from.copy(home(id))
+   else if((kind||v.place!==-2)&&!playerOnly&&xy(id).distanceTo(from)>(kind?.5:6)){abort('Vehicle moved');return}
   }
   if(!load&&!task.launch&&!validDrop(id,target)){abort('Site changed • cargo retained');return}
   if(task.recover&&(!clearCradle()||Math.abs(fort.speed())>.3||home(0).distanceTo(target)>2)){abort('Cradle obstructed');return}
   task.t+=dt
   if(task.t<1.5)return
   to=null;beam.visible=false
+  if(kind){
+   if(w.prospect.blocksHull(kind,target.x,target.y,target.z,load?heading(id):trip.state.yaw,from)){
+    abort('Site changed • transfer cancelled');return
+   }
+   groundFleet.bays.transfer(kind,load?null:dropSite(target,trip.state.yaw))
+   if(board)groundSeat(load?null:kind)
+   notice((load?'Secured • ':'Deployed • ')+kind)
+   sound.play(load?'click':'mech','vehicles',.69,.85)
+   if(!load||!board)save()
+   return
+  }
   if(task.recover){
    v.place=-2;a.pilot=-1;drive=auto=0;move(fort.toWorld(-31,fort.deck,30))
    sound.play('skylock','vehicles',.49);notice('Anchor secured');save();return
@@ -332,14 +382,17 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const hook=to.recover?target:to.launch?from:ship,end=hook.clone().sub(at)
   beam.scale.y=end.length()
   beam.position.copy(at).lerp(hook,.5);beam.quaternion.setFromUnitVectors(T.Object3D.DEFAULT_UP,end.normalize())
-  const m=to.playerOnly?passengerModel:machines[id].root;m.visible=true;m.position.copy(at)
-  if(to.recover)m.rotation.y=T.MathUtils.lerp(yaw,fort.root.rotation.y,f)
+  const kind=rover(id)
+  const m=kind?groundFleet.bays.model(kind):to.playerOnly?passengerModel:machines[id].root;m.visible=true;m.position.copy(at)
+  if(kind)m.rotation.y=(to.load?heading(id):trip.state.yaw)+Math.PI
+  else if(to.recover)m.rotation.y=T.MathUtils.lerp(yaw,fort.root.rotation.y,f)
   else if(to.launch)m.rotation.y=fort.root.rotation.y+(Math.PI-fort.root.rotation.y)*T.MathUtils.smoothstep(f,.26,.71)
   else if(!to.load)m.rotation.y=trip.state.yaw
  }
  function inRange(i:number){
+  if(!here(i))return false
   const v=xy(i)
-  return here(i)&&((i===1&&v.y<water(v.x,v.z)-1)?distanceXZ(ship,v)<=115&&ship.y-water(v.x,v.z)<=115:v.distanceTo(ship)<=115)
+  return (i===1&&v.y<water(v.x,v.z)-1)?distanceXZ(ship,v)<=115&&ship.y-water(v.x,v.z)<=115:v.distanceTo(ship)<=115
  }
  function panel(){
   const a=s(),id=a.pilot,state=trip.state
@@ -347,14 +400,17 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    {name:names[id],detail:'The ship can collect just you. Find your vehicle again in Fleet.',choices:[
     {code:'park',label:'Park '+names[id]+' here and pick me up'},{code:'stay',label:'Keep driving'}]}]]])
   const nearby:Card[]=[],aboard:Card[]=[]
-  for(let i=0;i<a.craft.length;i++){
-   const name=names[i],v=a.craft[i]
+  let ground=0
+  for(let i=0;i<names.length;i++){
+   if(i===4)continue
+   const name=names[i],kind=rover(i),v=kind?groundFleet.bays.vehicle(kind):a.craft[i]
    if(v.place===-1){
+    if(kind)ground++
     const reason=dropIssue(i)
     aboard.push({name,detail:i<2?'Open water':'Level ground',choices:[{code:'drop'+i,label:'Deploy',reason},{code:'board'+i,label:'Deploy and board',reason}]})
    }else if(inRange(i)){
-    const sub=i===1&&v.y<water(v.x,v.z)-1
-    nearby.push({name,detail:(v.place===-2?'Fortress deck · ':'')+Math.round(xy(i).distanceTo(ship)/5)*5+' m',choices:[
+    const at=xy(i),sub=i===1&&at.y<water(at.x,at.z)-1
+    nearby.push({name,detail:(v.place===-2?'Fortress deck · ':'')+Math.round(at.distanceTo(ship)/5)*5+' m',choices:[
      {code:'load'+i,label:sub?'Surface and pick up':'Pick up',reason:issue(i)}]})
    }
   }
@@ -363,7 +419,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(v.place===-1)aboard.push({name:names[i?3:0]+' • '+other,detail:'Tab then F to transfer crew for deployment',choices:[]})
   })
   if(state.reserve?.stowed!=null)aboard.push({name:'ATV '+(state.reserve.stowed+1)+' • '+other,detail:'Tab then F to transfer crew to drive out',choices:[]})
-  return transportPanel('Heavy transport',counts(state),[['In tractor range',nearby],['On board',aboard]])
+  return transportPanel('Kestrel transport',counts(state)+' · Ground '+ground+'/'+garageKinds.length,[['In tractor range',nearby],['On board',aboard]])
  }
  function choose(code:string){
   if(/^Digit[1-9]$/.test(code))code=el('book-content').querySelectorAll<HTMLButtonElement>('button')[+code.slice(-1)-1]?.dataset.command||''
@@ -372,7 +428,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    if(code==='stay')closeBook()
    return
   }
-  if(!/^(load|board|drop)[0-3]$/.test(code))return
+  if(!/^(load|board|drop)[0-35-7]$/.test(code))return
   const id=Number(code.slice(-1))
   closeBook()
   if(code.startsWith('load')){
@@ -408,7 +464,6 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   ship.copy(at);ship.y=Math.max(ship.y,h(ship.x,ship.z)+34,water(ship.x,ship.z)+28,floor(ship.x,ship.z,100)+32)
   move(ship);w.prepare(ship.x,ship.z);auto=drive=0
  }
- const groundFleet={panel:()=>'',choose:(_key:string)=>false}
  function closeBook(){
   book=lastBook=''
   el('ocean-book').hidden=true
@@ -428,7 +483,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   }
   if(!book&&code!=='Tab'&&ark.inHall()&&id<0&&(!state.ride||code==='KeyL'||code==='KeyH'))return false
   if(to||job){
-   if(code==='KeyX'||code==='KeyY'){abort();if(code==='KeyY')rescue()}
+   if(code==='KeyX'||code==='KeyY'){abort();if(code==='KeyY'&&mode!=='rover')rescue()}
    else if(job?.stage==='approach'&&job.id===0&&code==='KeyK')a.views^=1
    return true
   }
@@ -452,6 +507,11 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   }
   if(!trip.away&&['Backslash','KeyU','KeyO'].includes(code)&&mode!=='build'){dock.key(code,a,p.z);save();return true}
   if(mode==='fortress'&&code==='KeyH'){notice('Leave the controls • H from the deck');return true}
+  if(mode==='rover'&&code==='KeyC'){
+   const kind=groundFleet.state().rider
+   if(kind)beginPickup(5+garageKinds.indexOf(kind),true,false)
+   return true
+  }
   if(mode!=='explore'||state.ride==='train')return false
   if(state.ride==='ship'){
    if(code==='KeyK'){a.cockpit=!a.cockpit;sound.play('click','vehicles',.41,a.cockpit?.84:1.21);return true}
@@ -730,6 +790,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   }
  }
  function reset(){
+  outside=0
   wake.clear();warning=0;to=null;job=null;shipSpeed=0;beam.visible=false;passengerModel.visible=false;closeBook();previous=s();auto=drive=0;life.reset();lockWas=false;lastJump=-1
   const id=s().pilot
   if(id>=0&&id<4){move(xy(id));yaw=s().craft[id].yaw}
@@ -762,12 +823,34 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    if(i>1)v.y=floor(v.x,v.z,v.y)
   }
  }
+ // Follow one uninterrupted exterior shot across approach, surfacing and
+ // beam handover. Frame the two ends even when the pilot switches seats.
+ function tractorView(){
+  const i=(to??job)!.id,rising=job?.stage==='rise'
+  const at=rising?ship.clone():to?.recover?to.from:to?.launch?to.target:to?.load||job?xy(i):to!.target
+  const hook=to?.recover?to.target:to?.launch?to.from:ship
+  if(rising)at.y=i<2?water(at.x,at.z):h(at.x,at.z)
+  const towards=!rising&&(job||to?.load)?approachView:new V(Math.sin(trip.state.yaw+1.08),0,Math.cos(trip.state.yaw+1.08))
+  const deep=i===1?T.MathUtils.smoothstep(water(at.x,at.z)-at.y,3,32):0
+  const span=Math.min(180,Math.abs(at.y-hook.y))
+  const half=Math.tan(cam.fov*Math.PI/360)
+  const dist=to?.launch?Math.max(58,distanceXZ(at,hook)*1.2):Math.max(54,20/(half*cam.aspect),(span*.5+12)/half+9)
+  tractorEye.copy(at)
+  if(to?.launch)tractorEye.lerp(hook,.5)
+  tractorEye.addScaledVector(towards,T.MathUtils.lerp(dist,26,deep))
+  tractorEye.y+=to?.launch?22:T.MathUtils.lerp(clamp(.42*span+5,12,85),8,deep)
+  tractorEye.y=Math.max(tractorEye.y,h(tractorEye.x,tractorEye.z)+1.8)
+  // Ease from an underwater follow to the angular midpoint as Bubble surfaces.
+  tractorRay.copy(at).sub(tractorEye).normalize().addScaledVector(hook.clone().sub(tractorEye).normalize(),1-deep).normalize()
+ }
  function render(dt:number,active:boolean,low:boolean,quiet:boolean,steady=quiet,exploring=true){
   const a=s(),id=a.pilot,shipRide=trip.state.ride==='ship'
   const pilotView=id>=0&&id<4&&id!==1&&!!(a.views&(1<<id))
-  const watching=!!to||!!job&&job.stage!=='rise'&&(job.stage!=='approach'||job.id!==1||id!==1)
-  const inside=!watching&&(shipRide&&a.cockpit||id===1||pilotView)
   if(!active||trip.menu||book)dt=0
+  if(viewPlanet!==trip.planet){viewPlanet=trip.planet;outside=0}
+  const watching=!!to||!!job,seatView=shipRide&&a.cockpit||id===1||pilotView
+  outside=clamp(outside+dt*(watching?1/.5:-1/.65),0,1)
+  const blend=T.MathUtils.smoothstep(outside,0,1),inside=seatView&&blend<.035
   if(!active)dock.step(a,trip.planet,0)
   trip.model.visible=ark.local()&&!(shipRide&&inside)&&!(trip.state.dock>=0&&!fort.root.visible)
   for(const [i,g] of pontoons.entries()){
@@ -796,27 +879,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   }
   jumper.visible=id===4;jumper.position.copy(p);jumper.rotation.set(.09,yaw,-drive*.001)
   if(active&&!trip.menu){
-   if(watching&& (to||job)){
-    const i=(to??job)!.id,at=to?.recover?to.from:to?.launch?to.target:to?.load||job?xy(i):to!.target
-    const hook=to?.recover?to.target:to?.launch?to.from:ship
-    const towards=job||to?.load?approachView:new V(Math.sin(trip.state.yaw+1.08),0,Math.cos(trip.state.yaw+1.08))
-    const centre=at.clone()
-    if(i===1&&at.y<water(at.x,at.z)-12){
-     cam.position.copy(at).addScaledVector(towards,26);cam.position.y+=8
-     cam.position.y=Math.max(cam.position.y,h(cam.position.x,cam.position.z)+1.8)
-     cam.lookAt(at)
-    }else{
-     const elevation=Math.abs(at.y-hook.y)
-     const dist=to?.launch?Math.max(58,distanceXZ(at,hook)*1.2):clamp(elevation*1.6,54,125)
-     if(to?.launch)centre.lerp(hook,.5)
-     cam.position.copy(centre).addScaledVector(towards,dist)
-     cam.position.y+=to?.launch?22:clamp(.32*elevation+4,11,26)
-     cam.position.y=Math.max(cam.position.y,h(cam.position.x,cam.position.z)+1.8)
-     // Bisect the viewing angle rather than the distance. Both subjects stay in frame at 1 km.
-     const ray=at.clone().sub(cam.position).normalize().add(hook.clone().sub(cam.position).normalize())
-     cam.lookAt(centre.copy(cam.position).add(ray))
-    }
-   }else if(inside){
+   if(seatView){
     cam.position.copy(p)
     if(pilotView){
      const deck=id===0
@@ -838,6 +901,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
      cam.rotateX(motion.rotation.x*.18)
      cam.rotateZ(motion.rotation.z*.19)
     }else if(shipRide&&a.cockpit)cam.rotateZ(trip.bank*.16)
+   }
+   if(blend>0){
+    if(watching)tractorView()
+    blendShot(cam,tractorEye,tractorRay,blend)
+    if(shipRide&&a.cockpit&&cam.position.distanceTo(ship)<13)trip.model.visible=false
+    if(id===1&&cam.position.distanceTo(p)<6)machines[1].root.visible=false
    }
    cam.updateMatrixWorld()
   }
@@ -900,8 +969,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    const y=waterAt(x,atY,z)
    return y===.6?w.sampleWater(x,atY,z,time).height:y
  }
- return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&job.stage!=='approach'},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
-   groundFleet,look(dx:number,dy:number){yaw-=dx;pitch=clamp(pitch-dy,-1.34,1.1)},
+ return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&(job.stage!=='approach'||!!rover(job.id))},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
+   setGroundFleet,look(dx:number,dy:number){yaw-=dx;pitch=clamp(pitch-dy,-1.34,1.1)},
   pad(v:T.Vector3){return s().craft.some((o,i)=>o.place===trip.planet&&xy(i).distanceTo(v)<11)}
  }
 }

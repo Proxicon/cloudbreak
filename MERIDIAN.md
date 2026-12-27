@@ -21,7 +21,7 @@ The fleet uses separate current and backup checkpoints. The first upgrade reads 
 ## Try the expedition
 
 1. With the ship parked, drive any ATV straight up the rear ramp. Keep moving forward until you hear the latch and see **ATV 1/1**. If one is stuck partway up, use **E** beside it, reverse clear and line up again.
-2. Board with **E**. **H** opens Heavy transport. Collect Anchor and Nova near the fortress. Fly to Bubble and use **H** again. The ship has three heavy slots, one ATV bay and space for three treasures.
+2. Board with **E**. **H** opens Kestrel transport. Collect Anchor and Nova near the fortress. Fly to Bubble and use **H** again. The ship has four heavy slots, one ATV bay, one bay each for Kudu, Springbok and Pangolin, and space for three treasures.
 3. Climb to 1,500 m and choose **T**, then **7**. Over Ocean World use **Tab**, then **6** to get above the reef. Press **H** and choose **Deploy and board** beside Anchor. **Deploy** alone keeps you flying.
 4. **K** opens the bridge. Try holding the left mouse button over water. The coral plasma leaves a wake of smoke and throws up spray and steam. With **Drag to look** on, hold the right button to look around.
 5. Sail away at speed and press **C**. Keep steering until the ship lines up and Anchor coasts to a stop. **X** cancels, **P** leaves the vehicle behind and **Y** is the emergency return.

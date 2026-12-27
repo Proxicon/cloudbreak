@@ -47,6 +47,7 @@ restore();assert.deepEqual(count(),[0,3])
 console.log('Nova first, deck displacement 9.6 m during lift, cancel, reload, then Anchor PASS')
 ship()
 for(const i of [0,1,3])sea().craft[i].place=-1
+t.state.reserve.machines[0].place=-1
 act('Tab');act('Digit3');assert.equal(sea().pilot,2)
 act('KeyC');assert(o.open);act('stay')
 assert.equal(sea().pilot,2);assert.equal(o.phase,'');assert.deepEqual(count(),[0,1,3])
@@ -55,7 +56,7 @@ assert.equal(sea().pilot,2);assert.deepEqual(count(),[0,1,3])
 act('KeyC');act('park');advance()
 assert.equal(t.state.ride,'ship');assert.equal(sea().craft[2].place,0)
 restore();assert.deepEqual(count(),[0,1,3])
-console.log('Full offer, decline, cancel passenger lift, park Sol, reload Heavy 3/3 PASS')
+console.log('Full offer, decline, cancel passenger lift, park Sol, reload Heavy 4/4 PASS')
 const travel=i=>{t.state.flight='hover';t.ship.y=1650;t.key('KeyT');t.key('Digit'+(i+1));assert.equal(t.planet,i)}
 ship();travel(6)
 const seed=t.state.visit.seed
@@ -71,7 +72,9 @@ menu('load1');assert(!o.phase);assert.equal(v1.place,6)
 sea().hydro.lock.pilot=-1
 const places=sea().craft.map(v=>v.place)
 for(const i of [0,2,3])sea().craft[i].place=-1
+t.state.reserve.machines[0].place=-1
 menu('load1');assert(!o.phase);assert.equal(v1.place,6)
+t.state.reserve.machines[0].place=-2
 sea().craft.forEach((v,i)=>v.place=places[i])
 console.log('Parked and piloted under the arch, active lock, full hold all reject pickup PASS')
 let depth=0

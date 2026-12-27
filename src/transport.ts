@@ -1,13 +1,14 @@
 import * as T from 'three'
 import type {State} from './expedition'
 import {fleetNames} from './tides'
+import {heavyBays} from './garage'
 import {clamp} from './terrain-data'
 
 // Positions remain authoritative. Never derive identity from the order of a filtered list.
 export const manifest=(s:State)=>s.sea.craft.flatMap((v,i)=>v.place===-1?[i]:[])
 export const loadCount=(s:State)=>manifest(s).length+(s.reserve?.machines.filter(v=>v.place===-1).length??0)
 export const atvFull=(s:State)=>s.carrier.stowed||s.reserve?.stowed!=null
-export const counts=(s:State)=>'Heavy '+loadCount(s)+'/3 · ATV '+Number(atvFull(s))+'/1 · Treasures '+s.cargo.length+'/3'
+export const counts=(s:State)=>'Heavy '+loadCount(s)+'/'+heavyBays+' · ATV '+Number(atvFull(s))+'/1 · Treasures '+s.cargo.length+'/3'
 export const names=fleetNames.map(n=>n.split(' •')[0])
 export const distanceXZ=(a:T.Vector3,b:T.Vector3)=>Math.hypot(a.x-b.x,a.z-b.z)
 
@@ -52,7 +53,7 @@ export type Card={name:string,detail:string,choices:Choice[]}
 export function transportPanel(title:string,summary:string,groups:[string,Card[]][]){
  let n=0
  const button=(c:Choice)=>'<button type="button" data-command="'+c.code+'"'+(c.reason?' disabled':'')+'>'+
-  '<kbd>'+(++n)+'</kbd> '+c.label+'</button>'
+  (++n<=9?'<kbd>'+n+'</kbd> ':'')+c.label+'</button>'
  return '<small>FLIGHT DECK &nbsp; / &nbsp; TRANSPORT</small><h2 id="book-title">'+title+'</h2>'+
   '<div class="load-count">'+summary+'</div>'+groups.map(([heading,cards])=>
   '<h3>'+heading+'</h3>'+(cards.length?cards.map(card=>'<article><div><strong>'+card.name+'</strong><span>'+

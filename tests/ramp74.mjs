@@ -57,7 +57,7 @@ if(!process.env.BASELINE74){
  for(let j=0;j<70;j++)q.drive(.016,-1,0)
  assert(t.local(staged.position).z>11)
  q.dismount();q.mount(4)
- for(const i of [0,1,3])t.state.sea.craft[i].place=-1
+ for(const v of t.state.sea.craft)v.place=-1
  for(let j=0;j<190&&!t.state.carrier.stowed;j++)q.drive(.016,1,0)
  assert(t.state.carrier.stowed);assert.equal(t.state.carrier.slot,4)
  t.board()
@@ -65,7 +65,7 @@ if(!process.env.BASELINE74){
  assert.equal(t.state.flight,'hover')
  t.ship.y=1650;t.key('KeyT');t.key('Digit7');assert.equal(t.planet,6)
  q.restore(structuredClone(q.snapshot()))
- assert.deepEqual(t.state.sea.craft.map(v=>v.place),[-1,-1,0,-1])
+ assert.deepEqual(t.state.sea.craft.map(v=>v.place),[-1,-1,-1,-1])
  assert.deepEqual(t.state.carrier,{slot:4,stowed:true,rider:-1})
  Object.assign(t.state,{flight:'park',ride:'',yaw:0,dock:-1})
  t.ship.set(42,q.sample(42,62),62)
@@ -75,7 +75,7 @@ if(!process.env.BASELINE74){
  assert(t.local(staged.position).z>11)
  assert.deepEqual(t.state.sea.atvs,[0,0,0,0,6,0])
  assert(valid(q.snapshot()))
- console.log('Reload jam, H and Space block, mounted reverse, Heavy 3/3 takeoff, travel, restore, V exit, six accounted for PASS')
+ console.log('Reload jam, H and Space block, mounted reverse, Heavy 4/4 takeoff, travel, restore, V exit, six accounted for PASS')
  q.reset(2841)
  const loose=approach(4,0,.03,.7,12)
  Object.assign(t.state.carrier,{slot:0,stowed:true})

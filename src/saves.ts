@@ -1,5 +1,6 @@
 import {validFluids} from './planet-fluids.js'
 import {validGarage,type GarageSave} from './ground-save'
+import {heavyBays} from './garage'
 import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
@@ -124,7 +125,7 @@ export function valid(s: unknown): s is Playground {
          typeof m.afloat!=='boolean'||typeof m.cockpit!=='boolean'||(m.views!==undefined&&!idx(m.views,0,15))||m.afloat&&(e.flight!=='park'||e.dock!==-1)||
          m.pilot>=0&&(e.ride||e.carrier.rider>=0)||!Array.isArray(m.craft)||m.craft.length!==4||
          m.craft.some((v,i)=>!v||!idx(v.place,-2,6)||v.place===-2&&i===1||!point([v.x,v.y,v.z])||!Number.isFinite(v.yaw)||i===m.pilot&&v.place!==place)||
-         m.craft.filter(v=>v.place===-1).length+(e.reserve?.machines.filter(v=>v.place===-1).length??0)>3||m.craft.slice(2).filter(v=>v.place===-2).length>1||!Array.isArray(m.atvs)||m.atvs.length!==6||!m.atvs.every(v=>idx(v,0,6))||
+         m.craft.filter(v=>v.place===-1).length+(e.reserve?.machines.filter(v=>v.place===-1).length??0)>heavyBays||m.craft.slice(2).filter(v=>v.place===-2).length>1||!Array.isArray(m.atvs)||m.atvs.length!==6||!m.atvs.every(v=>idx(v,0,6))||
          !Array.isArray(m.journal)||!m.journal.every(i=>idx(i,0,3))||new Set(m.journal).size!==m.journal.length||
          !m.worlds||typeof m.worlds!=='object'||Array.isArray(m.worlds)||!Array.isArray(m.burns)||m.burns.length>50||
          m.burns.some(b=>!b||!point([b.x,0,b.z])||!idx(b.place,0,6)||!range(b.t,0,161)||!Array.isArray(b.origin)||b.origin.length!==2||!b.origin.every(Number.isFinite)))return rejectField('fleet or transport')

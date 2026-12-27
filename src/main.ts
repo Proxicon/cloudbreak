@@ -90,7 +90,7 @@ const modesHelp: Record<Mode, string> = {
   fortress:'<span><kbd>WASD</kbd> Drive</span><span><kbd>G</kbd> Ramp</span><span><kbd>C</kbd> Deck pickup</span><span><kbd>Mouse</kbd> Aim</span><span><kbd>Hold left</kbd> Charge / plasma</span><span><kbd>Wheel</kbd> Weapon</span><span><kbd>Space</kbd> Brake</span><span><kbd>E</kbd> Park & exit</span>',
   explore: '<span><kbd>WASD</kbd> Walk</span><span><kbd>Space</kbd> Hop</span><span><kbd>Shift</kbd> Run</span><span><kbd>E</kbd> Interact</span><span><kbd>B</kbd> Build</span><span><kbd>Esc</kbd> Settings</span>',
   atv: '<span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Brake</span><span><kbd>K</kbd> View</span><span><kbd>E</kbd> Exit</span><span><kbd>R</kbd> Recover</span>',
-  rover: '<span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Brake</span><span><kbd>K</kbd> View</span><span><kbd>E</kbd> Park & exit</span>',
+  rover: '<span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Brake</span><span><kbd>C</kbd> Pickup</span><span><kbd>K</kbd> View</span><span><kbd>E</kbd> Park & exit</span>',
   cannon: '<span><kbd>Mouse / arrows</kbd> Aim</span><span><kbd>Click / Space</kbd> Launch pulse</span><span><kbd>F</kbd> Center on valley</span><span><kbd>E</kbd> Exit</span>',
   build: '<span><kbd>WASD</kbd> Move</span><span><kbd>Click</kbd> Place</span><span><kbd>B</kbd> Exit</span><span><kbd>Esc</kbd> Settings</span>'
 };
@@ -352,8 +352,16 @@ let walkPitch = 0.039;
     if(started&&!paused&&!trip.menu&&!ocean.open&&!trip.warping&&!roads.writing)kit?.open()
   }
   element('inventory').addEventListener('click',openPack)
-  ocean.groundFleet.panel=roads.panel
-  ocean.groundFleet.choose=roads.choose
+  ocean.setGroundFleet(roads,kind=>{
+    if(kind){
+      trip.state.ride=''
+      mountRover(kind)
+    }else{
+      speed=0
+      showMode('explore')
+      trip.board()
+    }
+  })
   function reserve(){
     const s=trip.state
     if(!s.reserve)s.reserve={
@@ -1353,7 +1361,7 @@ let walkPitch = 0.039;
     equip(Number(code.slice(-1))-1);return
   }
   if(trip.wild.held&&!['KeyC','KeyY'].includes(code))return;
-    if(wheeled()&&code==='KeyP'){
+    if(wheeled()&&code==='KeyP'&&!ocean.holding){
       const slot=vehicleSlot,kind=roads.active()!.kind
       if(!dismount())return
       const a=trip.state.carrier
@@ -1528,7 +1536,7 @@ let walkPitch = 0.039;
     } else if (mode === 'rover') {
       const b=roads.active()!
       element('mode-title').textContent=b.kind+' · '+Math.round(Math.abs(b.speed)*3.6)+' km/h'
-      element('travel-status').textContent=!b.grounded?'Airborne':b.slip>.65?'Wheel slip':b.wet>.8?'Wet ground':'P Park · Y Rescue'
+      element('travel-status').textContent=ocean.holding?'Kestrel pickup · X Cancel':!b.grounded?'Airborne':b.slip>.65?'Wheel slip':b.wet>.8?'Wet ground':'P Park · Y Rescue'
     } else if (mode === 'atv') {
       const [gx,gz]=fordRun.goal();
       dot(gx,gz,'#67ffda',2.5);

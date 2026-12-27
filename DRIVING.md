@@ -20,6 +20,15 @@ Every pilot also has these three vehicles from the first visit. You can call one
 4. Walk up and press **E**. In family play the owner takes the wheel. Friends can board the other seats. Keep **W** down to pull away. Use **A/D** to steer, **S** to slow and reverse and **Space** to brake. **K** switches between chase and cabin views. Mouse aim is independent of steering.
 5. Stop, then press **E** to park and step out. The same vehicle can be called to another planet once empty and stationary. A passenger or a reconnect reservation keeps it in place. A family pilot has a 15-second reconnect window. The Kestrel's ATV bay stays available for a quad.
 
+## Kestrel transport
+
+Kudu, Springbok and Pangolin each have a dedicated bay alongside the ATV and the four heavy bays. A rift and a bay use the same vehicle. If you left one on another planet, call it to you on foot before picking it up.
+
+- Hover over clear, level ground. Press **H**, choose a vehicle, then deploy it or take the controls at touchdown. In solo keep the ship at least 13 m above the ground.
+- To pick up a parked vehicle, use **H** within tractor range. In family you can also hover directly over the highlighted vehicle and press **X**.
+- To return with your vehicle, stop in the open and press **C** from the driver's seat. Your Kestrel must be free on this planet. Let passengers out first.
+- Press **X** during a transfer to cancel. If the landing site becomes blocked, the vehicle stays aboard.
+
 ## Terrain and tracks
 
 Home sets the reference gravity. Lumina has 80% of that pull for wheeled vehicles and Ocean World has 120%. The other worlds fall between them according to the game's globe radii. Walking, flying and water timing keep their existing rules.
@@ -36,6 +45,7 @@ Use Node 24 and pnpm 11.25.0 with a fresh checkout. Build with `pnpm install --f
 | --- | --- |
 | Springs, braking, gravity, steering, bumps, contacts and timing | `pnpm test` |
 | Solo terrain, all 28 combinations, old saves and recovery | `node tests/solo-roads.mjs` |
+| Kestrel bays, pickup, cancellation and checkpoint restore | `node tests/solo-cargo.mjs` and `node --test tests/family-cargo.test.mjs` |
 | Family authority, seats, rifts, storage and stale input | `pnpm run test:family` |
 | Two real family clients | Set `FAMILY_GROUND=1` and run `node tests/family-browser.mjs`. |
 | Travel with delayed updates | `node tests/family-coast.mjs` |
@@ -52,6 +62,6 @@ For Edge captures set `GAME` to the staged index URL and `WWQA` to a new evidenc
 
 ## Checkpoints and rollback
 
-Solo reads versions 2–9. Version 9 stores the garage and active wheel state. Family reads schemas 1–4. A stored model has an identity without a physical vehicle. A deployed model has one owner and a single location. The first upgrade keeps a pre-fleet copy. Do not load a new checkpoint into an earlier app.
+Solo reads versions 2–10. Version 9 introduced the garage and active wheel state. Family reads schemas 1–6. A stored model has an identity without a physical vehicle. A deployed model has one owner and a single location. The family server saves transfers in progress. Solo saves the source location until handover. The first upgrade keeps a pre-fleet copy. Do not load a checkpoint with personal cargo into an earlier app.
 
 Before an upgrade, retain the complete older build and a matching frozen data copy. Validate both together in isolation. For a failed switch before play resumes, restore the original app and its matching data together. Once players have made progress, preserve the newest data and repair forward with a compatible reader. Follow the [family operations guide](operations/README.md).
