@@ -15,6 +15,12 @@ parentPort.on('message',message=>{
     parentPort.close()
     return
   }
+  if(message.initial){
+    const journal=new CheckpointCaves()
+    journal.update(message.initial)
+    caves.set(message.id,journal)
+    return
+  }
   const {snapshot,through}=message
   const start=performance.now()
   for(const p of Object.values(snapshot.planets)){

@@ -63,7 +63,7 @@ export class CheckpointCaves {
   columns=[]
   heads=new Float64Array(0)
   size=0
-  apply({offset,runs,heads,ranges}){
+  update({offset,runs,heads,ranges}){
     if(offset!==this.size)throw Error('Checkpoint cave sequence mismatch')
     if(runs.length%5)throw Error('Incomplete cave run')
     let size=offset
@@ -90,6 +90,10 @@ export class CheckpointCaves {
       if(start<0||end>size||end<=start)throw Error('Invalid cave head range')
       depth.fill(heads[i+(ranges?2:1)],start,end)
     }
+  }
+  apply(delta){
+    this.update(delta)
+    const {heads:depth,columns:cols,size}=this
     const packed=[]
     for(let i=0,start=0;i<cols.length;i+=4){
       const end=start+cols[i+3]

@@ -94,9 +94,7 @@ export async function run(dir,port,origin,options={}){
   // keeps all subsequent action saves independent of the worker's latency.
   let worker,writing,dirty=false
   const sent=new Map()
-  function periodic(){
-    if(writing){dirty=true;return}
-    dirty=false
+  function writer(){
     if(!worker){
       worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:{dir,foreground}})
       worker.on('message',m=>{
@@ -110,6 +108,16 @@ export async function run(dir,port,origin,options={}){
         throw err
       })
     }
+    return worker
+  }
+  function caveBatch(id,w){
+    const delta=caveDelta(w.p.caves,sent.get(id)??0,w.unsavedHeads)
+    sent.set(id,w.p.caves.length)
+    return delta
+  }
+  function periodic(){
+    if(writing){dirty=true;return}
+    dirty=false
     writing=cursors(game.s)
     // Transfer large numeric buffers rather than cloning every JS number.
     // The worker restores plain arrays to preserve the on-disk save format.
@@ -133,13 +141,12 @@ export async function run(dir,port,origin,options={}){
         }
       }
       if(copy.caves?.length){
-        const delta=caveDelta(copy.caves,sent.get(id)??0,w.unsavedHeads)
-        sent.set(id,copy.caves.length)
+        const delta=caveBatch(id,w)
         copy.caves=delta
         transfer.push(delta.runs.buffer,delta.heads.buffer)
       }
     }
-    worker.postMessage({snapshot:{...game.s,planets},through:serial},transfer)
+    writer().postMessage({snapshot:{...game.s,planets},through:serial},transfer)
   }
   function drop(id){
     const ws=clients.get(id)
@@ -500,9 +507,16 @@ export async function run(dir,port,origin,options={}){
     // Fold recovered actions and legacy room identifiers into the base
     // before accepting another action against it.
     if(db.startPlay()||copies.length)flush()
+    // Seed the writer before the first pilot can connect. The first
+    // autosave in a deep world should only pack new cuts and head changes.
+    for(const [id,w] of game.land)if(w.p.caves?.length>=16384){
+      const initial=caveBatch(id,w)
+      writer().postMessage({id,initial},[initial.runs.buffer,initial.heads.buffer])
+    }
     await report()
   }catch(error){
     clearInterval(heartbeat)
+    await worker?.terminate()
     http.close();db.close()
     throw error
   }
