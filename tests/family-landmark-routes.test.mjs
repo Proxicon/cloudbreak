@@ -52,8 +52,12 @@ function expedition({id,seed}){
     const key=orbit?'meridian':train?'train':kind==='Base'?'base':'test'
     const old=fleet[key]
     const surface=water?w.surface(at.x,at.z,start):w.floor(at.x,at.z)
-    const y=orbit?17980:train?3:surface+(kind==='Kestrel'?(mode==='tour'||mode==='landing'?85:4):0)
-    const v=foot?pilot:{...(old??fleet.nova),id:key,kind,...at,y,planet:id,driver:null,epoch:0,air:kind==='Kestrel'}
+    // Flying tours begin on approach, clear of both the starting slope
+    // and the landmark. The arch cases exercise takeoff from the ground.
+    const overflight=mode==='tour'&&!orbit
+    const y=orbit?17980:train?3:overflight?Math.max(surface,w.floor(site.x,site.z))+85:
+      surface+(kind==='Kestrel'?(mode==='landing'?85:4):0)
+    const v=foot?pilot:{...(old??fleet.nova),id:key,kind,...at,y,planet:id,driver:null,epoch:0,air:kind==='Kestrel'||overflight}
     if(!foot)fleet[key]=v
     if(mode==='wing sweep')v.velocity=370
     if(train)v.route={...old.route,x:v.x,z:v.z,dx:0,dz:-1}
@@ -76,6 +80,9 @@ function expedition({id,seed}){
       input(pilot,move,lift,extra)
       g.step()
       assert.ok(Number.isFinite(v.x+v.y+v.z+v.yaw),label+' finite pose')
+      if(!foot)assert.equal(v.driver,pilot.id,label+' lost driver')
+      if(overflight)assert.ok(v.air&&Math.abs(side(site,v))<10,label+' left flight path')
+      if(mode==='tour detour')assert.ok(Math.abs(side(site,v)-lane)<1.5,label+' left the lane')
       for(const p of riders){
         assert.equal(p.seat,foot?null:key,label+' seat')
         assert.ok(p.x===v.x&&p.z===v.z&&p.y===v.y&&p.planet===id,label+' lost rider')
@@ -204,13 +211,19 @@ for(const route of routes)test('two pilots drive the seeded landmark routes on p
   // beside the formation, including the granite tor and the sea arch.
   const [turn,lane]=[[3,-9],[0,11],[0,-8],[3,9],[2,-10],[0,-8],[1,-11]][id]
   const tangent={...landmark,yaw:landmark.yaw+turn*Math.PI/8}
-  run('ATV',tangent,14,lane,'tour detour',({v,distance,until,label})=>{
-    until(()=>distance()<-14)
-    assert.ok(Math.abs(side(tangent,v)-lane)<1.5,label+' left the lane')
+  for(const [kind,profile] of Object.entries(profiles))run(kind,tangent,14,lane,'tour detour',({v,distance,until,label})=>{
+    until(()=>distance()<-14,9/profile.speed)
+    assert.ok(v.road.grounded&&!v.road.bump,label+' lost traction or struck a rock')
+    return {deviation:round(side(tangent,v)-lane)}
   })
-  for(const kind of ['Kestrel','Meridian'])run(kind,landmark,70,0,'tour',({v,distance,until,label})=>{
+  const aircraft=['Kestrel','Meridian','Sol','Nova','Alpha','Bravo','Delta']
+  for(const kind of aircraft)run(kind,landmark,70,0,'tour',({v,distance,until,label})=>{
+    until(()=>distance()<=0)
+    const clearance=v.y-tour.y-tour.height
+    assert.ok(clearance>5&&Math.abs(side(landmark,v))<10,label+' missed the summit')
     until(()=>distance()<-65)
     assert.ok(v.y>tour.y+tour.height&&Math.abs(side(landmark,v))<10,label+' overflight')
+    return {clearance:round(clearance)}
   })
   if(sea){
     const [x,z]=sea.near
