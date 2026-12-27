@@ -1,6 +1,11 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {Game,firstWorld} from '../dist-server/index.mjs'
+import {Game,firstWorld,cutterPose,waterJobs} from '../dist-server/index.mjs'
+import {network,trappedAir} from '../src/cave-water.ts'
+import {store} from '../server/storage.mjs'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
 
 // A previously dug, flooded shaft off the Home coast. The shaft turns
 // under the seabed at -24 m. The last section has only a 4 m throat.
@@ -65,4 +70,97 @@ test('solid and dry cells stop the bow without lifting the pilot',()=>{
   steer(1,0,32,true)
   assert.ok(v.z>=3995 && v.z<3997)
   assert.equal(v.y,depth)
+})
+
+// An offshore mouth charges the horizontal tunnel. The last 12 m of
+// overburden at the inland end takes two actual upward cutter passes.
+const x=10002,z=3762
+function inlet(){
+  const state=firstWorld(),rows=state.planets[0].caves=[]
+  for(let i=2499;i<=2501;i++)for(let k=937;k<=960;k++)for(let j=-6;j<-2;j++)rows.push([i,j,k,.6])
+  return state
+}
+test('Bubble surfaces in trapped air, exits dry, then vents the shaft and retrieves through it',()=>{
+  let g=new Game(inlet()),p=g.create('Diver','#88aacc',0),w=g.world(0)
+  g.connect(p.id)
+  const bubble=p.id+'-Bubble',ship=p.id+'-Kestrel'
+  const act=(op,data={})=>g.action(p.id,{op,seat:p.seat,epoch:g.s.fleet[p.seat]?.epoch,
+    seq:g.active.get(p.id).seq+1,...data})
+  function swim(n,lift=0,cut=false){
+    for(let i=0;i<n;i++){
+      act('input',{pitch:1.5,move:0,strafe:0,lift,yaw:0,cut})
+      g.step()
+    }
+  }
+  Object.assign(g.s.fleet[bubble],{x,z,y:-12,yaw:0,carrier:null})
+  Object.assign(g.s.fleet[ship],{x:x+25,z,y:23,yaw:0})
+  Object.assign(p,{x,z,y:-12})
+  act('board',{target:bubble});act('resume')
+  swim(1,0,true)
+  assert.ok(g.cutters[0].contact)
+  swim(80,1)
+  assert.equal(p.y,-8)
+  assert.equal(w.passage(x,-10,z).water,-8)
+  assert.equal(w.passage(x,-3,z).water,-10000)
+  assert.ok(w.passage(x,-12,z+24).water>-12)
+  assert.throws(()=>act('retrieve'),/overhang/)
+  act('exit')
+  swim(10)
+  assert.ok(!p.swim&&Math.abs(p.x-x)>=6&&Math.abs(p.y+8)<.02)
+  const dir=mkdtempSync(join(tmpdir(),'bubble-air-'))
+  try{
+    const db=store(dir,{admin:'unused',world:g.snapshot()})
+    try{g=new Game(db.read())}finally{db.close()}
+  }finally{rmSync(dir,{recursive:true,force:true})}
+  p=g.connect(p.id);w=g.world(0)
+  act('resume')
+  swim(80)
+  assert.ok(!p.swim&&Math.abs(p.y+8)<.02)
+  assert.equal(w.passage(x,-10,z).water,-8)
+  act('board',{target:bubble});act('resume')
+  swim(1,0,true)
+  assert.equal(w.passage(x,-10,z).top,Infinity)
+  swim(240,1)
+  assert.ok(Math.abs(p.y-.6)<.1)
+  assert.ok(w.floor(x,z)>p.y+2,'undisturbed height still above the new opening')
+  act('retrieve')
+  assert.ok(g.s.fleet[ship].task.to.y>w.floor(x,z))
+  for(let i=0;i<140;i++)g.step()
+  assert.equal(p.seat,ship)
+  assert.equal(g.s.fleet[bubble].carrier,ship)
+})
+
+test('pressure workers retain new air while edits queue and refill only after the opening',async t=>{
+  const a=new Game(inlet()).world(0),b=new Game(inlet()).world(0)
+  b.solver=waterJobs(b,3,false)
+  t.after(()=>b.solver.close())
+  for(let i=0;i<116;i++){
+    for(const w of [a,b]){
+      if(i===4||i===28)assert.equal(w.excavate(cutterPose('Bubble',{x,y:i===4?-12:-8,z},0,1.5)),'cut')
+      w.step();w.cavesStep()
+    }
+    if(i%8===7||i===115){
+      await b.solver.idle()
+      assert.deepEqual(b.p.caves,a.p.caves)
+      if(i<28)assert.equal(b.passage(x,-10,z).water,-8)
+    }
+  }
+  assert.ok(Math.abs(b.passage(x,-10,z).water-.6)<.1)
+})
+
+test('a blast door seals the only side vent and a higher blind pocket stays dry when it opens',()=>{
+  const rows=[[0,-3,0,.6],[1,-3,0,.6],[2,-3,0,.6],[2,-2,0,trappedAir],
+    [2,-1,0,trappedAir],[3,-2,0,trappedAir]]
+  for(let j=-2;j<=1;j++)rows.push([4,j,0,-10000])
+  const door={k:4,r:3,x:6,y:-8,z:2,hp:100,open:false}
+  function run(){
+    const g=network(rows,{height:x=>x===2?-8:8},[door])
+    for(let i=0;i<160;i++)g.tick(()=>.6,(x,z,q)=>q)
+  }
+  run()
+  assert.equal(rows[3][3],trappedAir)
+  door.open=true
+  run()
+  assert.ok(rows[3][3]>=-4)
+  assert.equal(rows[4][3],trappedAir)
 })

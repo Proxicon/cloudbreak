@@ -3,7 +3,7 @@ import {grain,lithologies,sediment,stream as rockStream} from '../vendor/geolojs
 import {poolSurface,type Inlets} from './pool-surface'
 import {passage,openDrop} from './excavation'
 import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,soloCellLimit,type Grade,type Pose} from './cutter'
-import {network,type Exchange,signature,cellId as cell} from './cave-water'
+import {network,type Exchange,signature,cellId as cell,waterSurface} from './cave-water'
 import type {Module} from './habitat'
 import * as T from 'three'
 import {exposure,thickness} from './strata'
@@ -155,7 +155,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   function level(x:number,y:number,z:number){
     if(cells.size){
       const c=cells.get(cell(grid(x),grid(y+.2),grid(z)))
-      if(c)return c[3]
+      if(c)return waterSurface(cells,c)
     }
     return lake(x,z)
   }

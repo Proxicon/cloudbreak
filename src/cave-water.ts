@@ -4,10 +4,29 @@ import type {VoidCell} from './caverns'
 
 export type Exchange=(x:number,z:number,request:number,head?:number)=>number
 const dry=-10000, eps=1e-7
+// A second dry head identifies air caught by a rising Bubble cut. Keep it
+// in the four-number row so saved worlds, pressure lanes and late arrivals
+// agree even if the dig reaches them ahead of the next water tick.
+export const trappedAir=-10001
 const dirs=[[0,-1],[-1,0],[0,1],[1,0]]
 // Save coordinates are integer cell indices in (-80000,80000). This
 // packing is exact in a JS number, including one extra neighbour cell.
 export const cellId=(x:number,y:number,z:number)=>(x*160001+z)*160001+y
+// Pressure can exceed the top of a full cell. At a trapped interface the
+// physical surface stops there, including when a hull sits on the seam.
+export function waterSurface(cells:Map<number,VoidCell>,c:VoidCell){
+  const [x,y,z,h]=c
+  if(h===dry||h<=(y+1)*4&&h!==trappedAir)return h
+  let id=cellId(x,y,z)
+  if(h===trappedAir)return (cells.get(id-1)?.[3]??dry)>=y*4?y*4:dry
+  for(let top=(y+1)*4;top<h;top+=4){
+    const above=cells.get(++id)
+    if(!above)break
+    if(above[3]===trappedAir)return top
+    if(above[3]<=top)break
+  }
+  return h
+}
 const edge=(x:number,y:number,z:number,axis:number)=>[x,y,z,axis].join()
 
 // Label the positive face of each 4 m cell whose centre-to-centre segment
@@ -51,6 +70,25 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     return false
   }
   const index=new Map<number,number>(),outlets=new Set<number>()
+  // Air escapes sideways or uphill. A path back down through a submerged
+  // throat cannot vent the chamber. Use the actual open faces, so doors,
+  // caps and breached walls obey the same topology as the water solver.
+  const vents=new Map<number,boolean>()
+  function trapped(i:number){
+    if(list[i][3]!==trappedAir)return false
+    if(vents.has(i))return !vents.get(i)
+    const level=list[i][1],seen=new Set([i])
+    let open=false
+    for(const j of seen){
+      if(outlets.has(j)||list[j][1]===level&&vents.get(j)){open=true;break}
+      for(let k=0,n=degree(j);k<n;k++){
+        const next=faceAt(j,k)
+        if(list[next][1]>=level)seen.add(next)
+      }
+    }
+    for(const j of seen)if(list[j][1]===level)vents.set(j,open)
+    return !open
+  }
   const beds:number[]=[],source:number[]=[]
   const heights=new Map<number,number>()
   let parent=new Int32Array(list.length),active=new Int32Array(list.length)
@@ -202,6 +240,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   // Refresh only columns whose corner heights could change. Edits can
   // wrap across a pole, and a tile's first vertex borders its predecessor.
   function refresh(changed:Set<string>){
+    vents.clear()
     const dirty=new Set<string>()
     for(const key of changed){
       const [x,z]=key.split(',').map(Number)
@@ -239,6 +278,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     settled=false
   }
   function append(c:VoidCell){
+    if(vents.size)vents.clear()
     const i=list.push(c)-1
     if(i>=parent.length){
       const size=Math.max(64,list.length*2)
@@ -304,7 +344,11 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       }else for(let k=0,n=degree(i);k<n;k++)link(i,h,i,faceAt(i,k))
     }
     function link(id:number,front:number,i:number,j:number){
-      if(front<=bases[j]+eps)return
+      // Keep the first dry band of a newly vented column in the pressure
+      // volume at an exactly full seam. Otherwise the supply pass lowers
+      // the head to the seam and pass two restores pressure without ever
+      // admitting the missing water.
+      if(front<=bases[j]+eps&&(list[j][1]<=list[i][1]||front<bases[j]-eps)||trapped(j))return
       const to=owner(j)
       if(parent[to]<0){parent[to]=to;active[count++]=to}
       if(exchange&&list[j][1]===list[i][1]){
@@ -320,7 +364,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       if(basins.has(i))continue // wet volumes already visited their entire rim
       for(let k=0,end=degree(i);k<end;k++){
         const j=faceAt(i,k)
-        if(list[j][1]>=list[i][1])continue
+        if(list[j][1]>=list[i][1]||trapped(j))continue
         const to=owner(j)
         if(parent[to]<0){parent[to]=to;active[count++]=to}
         const a=root(i),b=root(to)
@@ -484,7 +528,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       }
     }
     function publish(i:number,surface:number){
-      const c=list[i],next=surface>bases[i]+eps?surface:dry
+      const c=list[i],next=surface>bases[i]+eps?surface:c[3]===trappedAir?trappedAir:dry
       if(Math.abs(next-c[3])>eps){
         c[3]=next;mark(i);changed?.(i);settled=false
         if(next!==dry)loose++
@@ -514,7 +558,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       }
       for(let n=0,end=degree(j);n<end;n++){
         const k=faceAt(j,n)
-        if(visited.has(k))continue
+        if(visited.has(k)||trapped(k))continue
         visited.add(k)
         const t=list[k],floor=bases[k],level=Math.max(t[3],floor)
         if(level<floor+4){

@@ -1,5 +1,5 @@
 import {surface,type Grade} from './cutter'
-import {cellId} from './cave-water'
+import {cellId,waterSurface} from './cave-water'
 import type {VoidCell} from './caverns'
 import type {TerrainData} from './terrain-data'
 
@@ -40,7 +40,7 @@ export function passage(cells:Map<number,VoidCell>,land:TerrainData,x:number,y:n
   while(cells.has(cellId(i,a-1,k)))a--
   while(cells.has(cellId(i,b+1,k)))b++
   const open=(b+1)*4>=bed
-  const water=c[3]
+  const water=waterSurface(cells,c)
   return {bottom:Math.min(surface(ramps?.get(cellId(i,a,k)),a,x,z),bed),top:open?Infinity:(b+1)*4,water}
 }
 

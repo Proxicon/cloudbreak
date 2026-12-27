@@ -1,6 +1,8 @@
 // Timed manoeuvres are part of the saved world. One ship owns a transfer
 // until the final tick. Cargo stays attached until touchdown.
 import {isRoad} from '../src/driving.ts'
+import {liftOpening} from '../src/bubble.ts'
+import {moduleBlocked} from '../src/modules.ts'
 import {heavyBays,isGarage} from '../src/garage.ts'
 import {garageDrop,reserved} from './garage.mjs'
 const values=Object.values
@@ -95,14 +97,25 @@ export function retrieve(g,p,o){
   check(!ship.claimAt||ship.last===p.id||ship.claimAt<=g.s.tick,'Ship reserved')
   check(freeBay(g,ship,o),'Bay full')
   const w=g.world(o.planet)
-  check(w.floor(o.x,o.z)<=o.y+2,'Move clear of ice or an overhang')
-  const q={...pose(o),y:Math.max(o.y,w.water(o.x,o.z))+26},rise=pickupRise(ship,q)
+  let lip=Math.max(o.y,w.water(o.x,o.z))
+  if(o.kind==='Bubble'){
+    check(liftOpening(o,o.yaw,(x,z)=>{
+      lip=Math.max(lip,w.floor(x,z))
+      return openColumn(w,o.y,x,z)
+    }),'Move clear of ice or an overhang')
+  }else check(w.floor(o.x,o.z)<=o.y+2,'Move clear of ice or an overhang')
+  const q={...pose(o),y:lip+26},rise=pickupRise(ship,q)
   check(!w.prospect.blocksHull(o.kind,q.x,q.y,q.z,o.yaw,o)&&
     !w.prospect.blocksHull(ship.kind,ship.x,ship.y+rise,ship.z,ship.yaw,ship)&&
     !w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw,{...q,y:q.y+rise}),'Move clear of the rock before retrieval')
   approach(g,ship,q,'retrieve',3+Math.min(range(ship,o)/110,7),{cargo:o.id,site:pose(o),operator:p.id})
   delete o.road
   o.lock=ship.id
+}
+function openColumn(w,y,x,z){
+  const room=w.passage(x,y,z)
+  if((room?room.top<Infinity||room.bottom>y:w.floor(x,z)>y)||w.ice(x,z)>y)return false
+  return !w.p.modules?.length||!moduleBlocked(w.p.modules,x,y,z,.25,Math.max(w.floor(x,z)-y,0)+26)
 }
 export function cancel(g,v){
   const o=g.s.fleet[v.task.cargo]
@@ -169,7 +182,8 @@ export function advance(g,v){
     }else next.y=lerp(from.y,to.y,ease(u/.27))
     // Also protect transfers resumed from a checkpoint made before
     // hull checks. Cancel before changing seats or detaching cargo.
-    if(w.prospect.blocksHull(v.kind,next.x,next.y,next.z,next.yaw,v)||
+    if(returning&&o.kind==='Bubble'&&!liftOpening(t.site,t.site.yaw,(x,z)=>openColumn(w,t.site.y,x,z))||
+      w.prospect.blocksHull(v.kind,next.x,next.y,next.z,next.yaw,v)||
       u>=gate&&w.prospect.blocksHull(o.kind,to.x,to.y,to.z,t.site.yaw,t.site)){
       cancel(g,v)
       return true
