@@ -1,7 +1,7 @@
 // Wheel integration is independent of Three, the camera and the network clock.
 // Metres, seconds, radians. A level vehicle's origin is on the road, +Z is the
 // nose, +X is the driver's left. Rates and positions are always in world units.
-import type {RoadTree} from './prospect'
+import type {Prospect,RoadTree} from './prospect'
 
 export type RoadKind = 'ATV' | 'Kudu' | 'Springbok' | 'Pangolin'
 export type RoadProfile = {
@@ -53,6 +53,7 @@ export type Driver = {
   body:Drive, throttle:number, steer:number, brake:boolean, boost?:boolean,
   parked?:boolean, protected?:boolean, limit?:number,
   sample:(x:number,y:number,z:number)=>RoadSurface,
+  formations?:Pick<Prospect,'blocksHull'>,
   rockRise?:RockRise, trees?:RoadTrees, flatten?:(tree:RoadTree,angle:number)=>boolean,
   clear:(x:number,y:number,z:number,yaw:number)=>boolean,
   moved?:(x:number,y:number,z:number)=>void
@@ -111,6 +112,11 @@ export function roadSiteFree(p:RoadProfile,x:number,y:number,z:number,yaw:number
   trees:RoadTrees,rocks:RockRise){
   return !rocks.blocked?.(x,y,z,yaw,p)&&
     !trees(x,z,Math.hypot(p.halfWidth,p.halfLength)).some(t=>treeGap(t,p,x,y,z,yaw)<0)
+}
+
+function clearPath(d:Driver,x:number,y:number,z:number,yaw:number){
+  const b=d.body
+  return !d.formations?.blocksHull(b.kind,x,y,z,yaw,b)&&d.clear(x,y,z,yaw)
 }
 
 // Called for an otherwise valid move, including a vehicle pushed by a
@@ -434,7 +440,7 @@ function driveOne(driver:Driver,planet:number){
       const ledge=next.floor-b.y>=step&&next.floor-bed>=Math.max(step,run*maxGrade)
       if(!Number.isFinite(next.floor)||ledge||
           (water>1.5&&b.grounded&&water>=depth)||(next.roof??Infinity)-ny<p.height-.02||
-          !driver.clear(nx,ny,nz,newYaw)){
+          !clearPath(driver,nx,ny,nz,newYaw)){
         clear=false
         break
       }
@@ -503,6 +509,12 @@ function driveOne(driver:Driver,planet:number){
   if(b.y>ceiling-p.height){
     b.y=Math.max(mid.floor,ceiling-p.height);b.vy=Math.min(0,b.vy)
   }
+  // Even with the bumper stopped, a climbing tyre or a rebounding spring
+  // can raise the roof into an overhanging pier beyond the wheel probes.
+  // Limit only this lift so the driver can still reverse out.
+  if(b.y>previousY&&driver.formations?.blocksHull(b.kind,b.x,b.y,b.z,b.yaw,{x:b.x,y:previousY,z:b.z})){
+    b.y=previousY;b.vy=0
+  }
 }
 
 export function closingImpulse(closing:number,inverseMass:number,rebound=.18){
@@ -535,7 +547,7 @@ function bump(a:Driver,b:Driver){
     const body=entry.body,sign=A?-1:1
     const shift=sign*Math.min(.65,Math.max(0,overlap-.006))*m/(ma+mb)
     const x=body.x+shift*nx,z=body.z+shift*nz
-    if(shift&&entry.clear(x,body.y,z,body.yaw)&&!sweepObstacles(entry,x,z,body.yaw)){
+    if(shift&&clearPath(entry,x,body.y,z,body.yaw)&&!sweepObstacles(entry,x,z,body.yaw)){
       body.x=x;body.z=z
     }
     if(!hit)continue

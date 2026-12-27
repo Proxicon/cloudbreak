@@ -375,7 +375,6 @@ export function soloRoads(options:Options){
 
   function allowed(body:Drive,x:number,y:number,z:number,yaw:number){
     if(!world.ready(x,z))return false
-    if(world.prospect.blocksHull(body.kind,x,y,z,yaw,body))return false
     const isQuad=body.kind==='ATV',p=profiles[body.kind]
     if(trip.ark.local()&&trip.state.flight==='park'&&Math.abs(trip.ship.y-y)<4&&Math.hypot(x-trip.ship.x,z-trip.ship.z)<19){
       const q=trip.local(point.set(x,y,z)),old=trip.local(point.set(body.x,body.y,body.z))
@@ -425,7 +424,7 @@ export function soloRoads(options:Options){
         const pilot=body===rider,close=!!rider&&Math.hypot(rider.x-body.x,rider.z-body.z)<12
         if(!pilot&&!close&&(attached||(dormant.get(body)??0)>elapsed))return
         entries.push({body,rockRise:world.rockRise,throttle:pilot?throttle:0,steer:pilot?steer:0,brake:!pilot||brake,parked:!pilot,
-          trees:options.trees,flatten:options.flatten,
+          formations:world.prospect,trees:options.trees,flatten:options.flatten,
           limit:world.cutSpeed,protected:!pilot||assist,clear:pilot?(...args)=>allowed(body,...args):frozen,
           moved:pilot&&gate?(x,_y,z)=>{x1=x;z1=z}:undefined,sample:body.kind==='ATV'?quadSurface:sample})
       }

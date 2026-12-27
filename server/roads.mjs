@@ -98,13 +98,12 @@ function driverFor(g,v,field,body){
     platforms.some(f=>sameHeight(v,f,23)&&distance(v,f)<100)
   const prior={x:v.x,y:v.y,z:v.z,planet,driver:v.driver}
   const entry={
-    body,sample,rockRise:w.rockRise,trees:field.trees,flatten:field.flatten,
+    body,sample,rockRise:w.rockRise,formations:w.prospect,trees:field.trees,flatten:field.flatten,
     throttle:control?.move??0,steer:control?.strafe??0,brake:!control||control.brake,
     parked:!control&&body.grounded,boost:control?.boost,limit:feed,protected:onRamp||aboard||!control,
     clear(x,y,z,yaw){
       const q={x,y,z,yaw,planet}
       if(aboard&&!hangar(ark,q))return false
-      if(w.prospect.blocksHull(v.kind,x,y,z,yaw,body))return false
       if(w.prospect.obstructs(x,y,z,cfg.halfWidth,cfg.height)&&
          !w.prospect.obstructs(body.x,body.y,body.z,cfg.halfWidth,cfg.height))return false
       if(w.p.modules?.length&&moduleBlocked(w.p.modules,x,y,z,cfg.halfWidth,cfg.height))return false
