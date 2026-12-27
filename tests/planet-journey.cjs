@@ -77,19 +77,35 @@ const quality=process.argv[3]||'balanced'
    for(let h=bed+1;h>y-6;h-=6)q.excavate(vector(x,h,z),down,false)
    q.excavate(vector(x,y+4,z),across,true)
    q.excavate(vector(x+16,y+4,z),across,true)
-   const tick=n=>{for(let j=0;j<n;j++)t.step(.04,keys)}
+   // This accelerated loop skips the normal world update. Advance the
+   // finite ocean before the cave pressure step, just as in a game frame.
+   const ocean=q.fluids(),hour=q.state().hour
+   let seconds=q.weatherTime()
+   const tick=n=>{for(let j=0;j<n;j++){
+     ocean.step(.04,seconds+=.04,hour)
+     t.step(.04,keys)
+   }}
    tick(4200)
    const wet=q.caves.level(x,y+1,z)
+   // Load the expedition's cargo. The editor still checks clearance
+   // and charges each foundation, wall and ceiling against this pack.
+   const cargo=q.industry.snapshot()??{stock:{},time:0,stores:{}}
+   const timber=Math.max(14,cargo.stock.timber??0)
+   cargo.stock.timber=timber
+   q.industry.restore(cargo)
    const room=q.habitat
    room.key('Digit5')
    function place(){
-     const a=vector(x+12,y+1,z)
-     room.update(a,across,()=>y)
-     room.place(a,()=>{})
+     const a=vector(x+12,y+1,z),before=room.save().length
+     const preview=room.update(a,across,q.caves.floor)
+     let notice=''
+     room.place(a,message=>{notice=message})
+     if(room.save().length!==before+1)throw Error(preview+' · '+notice)
    }
    place();room.key('BracketRight')
    for(let i=0;i<4;i++){place();room.key('KeyR')}
    room.key('BracketRight');place();room.key('Digit5')
+   if(timber-(q.industry.read().stock.timber??0)!==14)throw Error('Unexpected room material cost')
    tick(240)
    const dry=room.dry(x+24,y+1,z)
    s.ride='';s.flight='hover';t.ship.set(x-100,80,z);s.sea.afloat=false
