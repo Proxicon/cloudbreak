@@ -105,19 +105,25 @@ function scout(site){
   record('Pilot','walk and jetpack',{passed,back})
   want(passed>=11&&back<=-12,'walk and jetpack')
 }
+function mountRoad(kind,start){
+  const {x,z,yaw}=start
+  q.jumpTo(x,q.sample(x,z),z)
+  if(kind==='ATV'){
+    t.state.sea.atvs[0]=t.planet
+    q.mount(0);q.syncBay()
+  }else{
+    const row=r.fleet().find(v=>v.kind===kind)
+    row.place=t.planet
+    row.body=createDrive(kind,x,q.sample(x,z),z,yaw+Math.PI)
+    assert(r.mount(kind),'mount '+kind)
+  }
+  assert(r.move(x,q.sample(x,z),z,yaw+Math.PI))
+  assert.equal(r.active().kind,kind)
+}
 function cars(site){
   const support=lithicForms[site.rock.form].boxes[0][0]*site.rock.scale
   for(const kind of Object.keys(profiles)){
-    const start=at(site,-13)
-    q.jumpTo(start.x,q.sample(start.x,start.z),start.z)
-    if(kind==='ATV'){
-      t.state.sea.atvs[0]=t.planet
-      q.mount(0);q.syncBay()
-    }else{
-      const row=r.fleet().find(v=>v.kind===kind)
-      row.place=t.planet;row.body=createDrive(kind,start.x,q.sample(start.x,start.z),start.z,site.yaw+Math.PI)
-      assert(r.mount(kind),'mount '+kind)
-    }
+    mountRoad(kind,at(site,-13))
     const place=side=>{
       const {x,z}=at(site,-13,side)
       assert(r.move(x,q.sample(x,z),z,site.yaw+Math.PI))
@@ -130,7 +136,6 @@ function cars(site){
       }
       return progress(r.active(),site)
     }
-    place(0)
     const end=go(1,11),back=go(-1,-10)
     record(kind,'arch',{end,back})
     want(end>=11&&back<=-10,kind+' crossing')
@@ -276,21 +281,43 @@ function tour(site){
   }
   paths.sort((a,b)=>a.grade-b.grade)
   if(!paths.length){want(false,'No dry landmark detour');return}
-  const {track}=paths[0],{x,z,yaw}=at(track,-13)
-  q.jumpTo(x,q.sample(x,z),z)
-  const row=r.fleet().find(v=>v.kind==='Pangolin')
-  row.body=createDrive(row.kind,x,q.sample(x,z),z,yaw+Math.PI)
-  assert(r.mount(row.kind))
-  const b=r.active()
-  for(let i=0;i<210&&progress(b,track)<12;i++){
-    q.drive(dt,b.speed>7?0:1,0)
-    clear(b.kind,b)
+  const {track}=paths[0],start=at(track,-13)
+  for(const [i,kind] of Object.keys(profiles).entries()){
+    mountRoad(kind,start)
+    const b=r.active()
+    for(let j=0;j<210&&progress(b,track)<12;j++){
+      q.drive(dt,b.speed>7?0:1,0)
+      clear(kind,b)
+    }
+    record(kind,'tour '+site.form,{end:progress(b,track),x:track.x,z:track.z,yaw:track.yaw})
+    want(progress(b,track)>=12,kind+' landmark detour on '+site.form)
+    const park=at(track,-30,24+9*i)
+    r.move(park.x,q.sample(park.x,park.z),park.z,0)
+    q.jumpTo(park.x,q.sample(park.x,park.z),park.z)
   }
-  record(row.kind,'tour '+site.form,{end:progress(b,track),x:track.x,z:track.z,yaw:track.yaw})
-  want(progress(b,track)>=12,'landmark detour on '+site.form)
-  q.jumpTo(x,q.sample(x,z),z)
+  for(let id=2;id<4;id++){
+    const kind=id===2?'Sol':'Nova',v=t.state.sea.craft[id]
+    const {x,z,yaw}=at(site,-26)
+    Object.assign(v,{x,z,yaw,place:t.planet,y:Math.max(w.heightAt(x,z),w.water(x,z))})
+    board(id)
+    for(let i=0;i<90&&v.y<site.rock.y+site.rock.height+14;i++)o.step(dt,keys('Space'))
+    overflight(site,kind,v,24,()=>o.step(dt,forward))
+    t.state.sea.pilot=-1;o.reset()
+  }
 }
-function fortress(site,kind){
+function overflight(site,kind,b,exit,step){
+  const top=site.rock.y+site.rock.height
+  let clearance=b.y-top
+  assert(progress(b,site)< -exit)
+  for(let i=0;i<90&&progress(b,site)<exit;i++){
+    step()
+    clear(kind,b,b.yaw??f.root.rotation.y)
+    clearance=Math.min(clearance,b.y-top)
+  }
+  record(kind,'over '+site.form,{end:progress(b,site),clearance})
+  want(progress(b,site)>=exit&&clearance>0,kind+' overflight on '+site.form)
+}
+function fortress(site,kind,landmark){
   const sky=t.state.sky
   const side=t.planet===3?10:t.planet===6?-10:0
   const {x,z,yaw}=at(site,-54,side)
@@ -322,10 +349,17 @@ function fortress(site,kind){
   record(kind,'launch and flight',{rise,end:progress(b,site)})
   want(sky.flying&&rise>site.rock.height&&progress(b,site)>=58,kind+' flight')
   for(let i=0;i<80;i++)t.step(dt,idle)
+  // Continue under the active crew at cruise height above the tour site.
+  const approach=at(landmark,-89)
+  w.prepare(approach.x,approach.z)
+  const cruise=Math.max(landmark.rock.y+landmark.rock.height,w.heightAt(approach.x,approach.z))+68
+  f.restore({position:[approach.x,cruise,approach.z],yaw:approach.yaw,ramp:false})
+  overflight(landmark,kind,b,80,()=>t.step(dt,forward))
+  for(let i=0;i<80;i++)t.step(dt,idle)
   sky.piloting=sky.flying=false
   f.park()
 }
-function secondFortress(site){
+function secondFortress(site,landmark){
   // Change crew through the same transfer command as the deck terminal.
   // Keep the off-duty ship and crew clear of the test approach.
   const s=t.state
@@ -338,7 +372,7 @@ function secondFortress(site){
   f.root.position.set(wait.x,q.sample(wait.x,wait.z),wait.z)
   t.transferCrew()
   assert(s.bravo,'transfer to Bravo')
-  fortress(site,'Bravo')
+  fortress(site,'Bravo',landmark)
   t.transferCrew()
   assert(!s.bravo,'transfer to Alpha')
 }
@@ -377,8 +411,8 @@ for(const route of structuredClone(routes)){
   assist(route.arch)
   if(route.sea)boats(route.sea)
   if(route.rail)rail(route.rail)
-  fortress(route.arch,'Alpha')
-  secondFortress(route.arch)
+  fortress(route.arch,'Alpha',route.landmark)
+  secondFortress(route.arch,route.landmark)
   if(route.id===6)beach()
 }
 if(process.env.WWQA){
