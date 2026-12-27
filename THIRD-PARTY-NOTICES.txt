@@ -250,6 +250,7 @@ Unmodified renderer-independent core (index.js and its relative imports) in vend
 Cloudbreak compiles, normalises and packs field specimens with tools/bake-landscapes.mjs.
 tools/bake-geology.mjs samples bank and gorge relief, bakes projected stone finishes and
 ambient occlusion into mesh colours, and derives collision boxes and ground contacts.
+tools/bake-soils.mjs samples horizon depths and colours. See GEOLOJS.md for the catalogue.
 No optional map, scan, gallery, renderer or demo assets are included.
 MIT licence and attribution in public/GeoloJS-LICENSE.txt and vendor/geolojs/LICENSE.
 
