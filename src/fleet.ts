@@ -44,9 +44,6 @@ function boat(g:T.Group){
  loft(shell,Ti,[[-3.18,4.45,1.48,.097],[-1.84,4.65,2.11,.22],[1.87,4.72,2.22,.26],[4.35,4.56,1.8,.19]],.55)
  panel(shell,navy,0,2.05,6.99,3.4,.39,2.48)
  for(let i=0;i<6;i++)panel(rails,steel,0,2.27,6.02+i*.36,3.19,.062,.21,0)
- // A swept saddle ties the lens to the pressure hull above the glazing.
- loft(shell,Ti,[[-6.42,2.79,.19,.14],[-5.88,2.57,.42,.34],[-5.1,2.21,.55,.48],[-4.26,1.97,.69,.35],[-3.14,1.92,.44,.2]],.78,24)
- for(const side of sides)line(detail,Au,[[side*.32,2.75,-5.86],[side*.52,2.37,-5.03],[side*.62,2.08,-4.37],[side*.45,2.04,-3.72]],.033)
  // A recessed coral lens on a fairing forward of the windscreen.
  loft(shell,carbon,[[-7.54,3.14,.28,.24],[-6.7,3.04,.56,.46],[-5.8,2.91,.67,.54],[-5.12,2.77,.29,.18]],.7,24)
  for(const [z,r,c] of [[-7.42,.34,Ti],[-7.5,.29,Au],[-7.56,.21,0xff5364]])collar(shell,c,0,3.16,z,r,1.3)
