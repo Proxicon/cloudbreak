@@ -127,3 +127,20 @@ test('shared view reuses batches, follows landing state, and releases meshes',as
   view.dispose()
   assert.equal(scene.children.length,0)
 })
+
+test('runoff across an uneven bank fits the live vertex and draw buffers',async()=>{
+  const {phaseView}=await import('../src/phase-view.ts')
+  const scene=new T.Scene(),view=phaseView(scene)
+  const water=new Map()
+  for(let i=0;i<10;i++)for(let j=0;j<10;j++){
+    const x=i*4,z=j*4
+    water.set(x+','+z,{x,z,h:.2,bed:(i+j)%2,foam:0})
+  }
+  const state={revision:1,water,lookup:(x,z)=>water.get(x+','+z),rock:{revision:0,stoneRevision:0,layers:[]}}
+  view.update(state,0,0,null)
+  const g=scene.getObjectByName('Runoff and trapped pools').geometry
+  assert.ok(g.userData.liveVertices>water.size*12)
+  assert.equal(g.drawRange.count,g.userData.liveVertices)
+  for(const a of Object.values(g.attributes))assert.ok(g.drawRange.count<=a.count)
+  view.dispose()
+})
