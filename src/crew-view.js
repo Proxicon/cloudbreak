@@ -185,7 +185,15 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const diver=new T.Vector3(),trip={state:{sea},finds:Array.from({length:18},()=>new T.Object3D())}
   const life=reef(scene,camera,world,trip,diver,notify,()=>send('scan',{species:sea.journal.at(-1)}))
   const hint=document.getElementById('instruments')
+  const prepared=new Map()
   function model(v){
+    // Reuse the precompiled shells for the first actual transfer.
+    const ready=prepared.get(v.kind)
+    if(ready){
+      prepared.delete(v.kind)
+      scene.add(ready.root)
+      return ready
+    }
     const q=point(v)
     if(['Alpha','Bravo','Delta'].includes(v.kind)){
       const fort=createFortress(scene,world)
@@ -396,6 +404,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
     }
   }
+  let warmFleet
   function draw(now){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
@@ -759,6 +768,13 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     for(const a of pool.values())if(!a.used){a.root.visible=false;a.wash?.hide();a.hardware?.(camera,dt,t,0,false,false,0)}
     sound.end();renderer.render(scene,camera)
+    if(warmFleet){
+      // Only this first populated frame includes the actual fortress and
+      // base lights. Their count is part of each WebGL program key.
+      const samples=warmFleet
+      warmFleet=undefined
+      void renderer.compileAsync(samples,camera,scene).catch(error=>console.warn('Fleet warm-up',error))
+    }
     if(feedback&&!feedback.drawn)feedback.drawn=performance.now()
     elapsed+=measured;frames++
     if(elapsed>2){
@@ -804,7 +820,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
     for(const c of [Ti,windowBlue,0x0102fe])piece(samples,c,0,0,0,1,1,1)
     // Road shells and instanced wheels use vertex-colour variants of
     // the fleet shaders. Compile both before the first timed transfer.
-    createGroundModel(samples,'Kudu')
+    prepared.set('Kudu',createGroundModel(samples,'Kudu'))
+    const [anchor,bubble]=fleet(samples,[0,1],true)
+    prepared.set('Anchor',anchor)
+    prepared.set('Bubble',bubble)
+    transfer(samples)
+    warmFleet=samples
     await renderer.compileAsync(samples,camera,scene)
     await renderer.compileAsync(tools,camera,scene)
   }
