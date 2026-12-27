@@ -91,6 +91,7 @@ export async function createView(settings={},send,notify){
   if(!renderer.engine)compatibilityFlight(scene)
   const clouds=weather(scene,false),shower=weatherAudio(sound)
   const rubble=rockfall(scene,world,sound)
+  let runoffSound
   const subView=dive(scene,world,renderer)
   const wind=slipstream(scene),lights=bayLighting(scene)
   let cells=[],waterRuns=[],hour
@@ -245,10 +246,15 @@ export async function createView(settings={},send,notify){
       const m=f.map
       const append=f.editOffset!==undefined
       if(!append){waterRuns=[];previews.clear();nextPreview=0}
-      const changedWorld=!map||map.seed!==m.seed||!state||f.tick<state.tick||cells.length>f.offset
+      const changedWorld=!map||map.seed!==m.seed||m.generator!==undefined&&map.generator!==m.generator||!state||f.tick<state.tick||cells.length>f.offset
       if(append){
         if(changedWorld||map.changes.length!==f.editOffset||cells.length!==f.offset){
           return false
+        }
+        if(!f.caveOnly){
+          const washes=m.changes.filter(e=>e.drift).length
+          if((map.erosion??0)+washes!==(m.erosion??0))return false
+          m.geology=map.geology
         }
         m.changes=f.caveOnly?map.changes:map.changes.concat(m.changes)
       }
@@ -258,7 +264,7 @@ export async function createView(settings={},send,notify){
       for(const c of batch)cells.push(c)
       if(changedWorld){
         hour=hourAt(f.sky,f.tick)
-        rubble.clear();treads.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
+        runoffSound=undefined;rubble.clear();treads.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
         for(const fx of effects)fx.mesh.visible=false
       }
       // A full checkpoint can replace the tail of a prior save.
@@ -266,15 +272,16 @@ export async function createView(settings={},send,notify){
         if(m.hydro)Object.assign(hydro,m.hydro)
         for(let i=map.changes.length;i<m.changes.length;i++){
           const e=m.changes[i]
-          world.deform(new T.Vector3(e.x,0,e.z),e.radius,e.depth,true)
+          if(e.drift)world.runoff(e)
+          else world.deform(new T.Vector3(e.x,0,e.z),e.radius,e.depth,true)
         }
         if(m.ice)world.ice.sync(m.ice)
       }else{
         hydro=m.hydro
         if(hydro){sea.hydro=hydro;world.hydro(hydro)}
-        const data=new TerrainData(m.seed,world.homeData())
-        for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth)
-        world.restore({ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
+        const data=new TerrainData(m.seed,world.homeData(),m.geology)
+        for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth,e.drift)
+        world.restore({geology:m.geology,ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
       }
       if(!f.caveOnly){
         world.baseworks.restore(m.modules||[],append)
@@ -342,6 +349,7 @@ export async function createView(settings={},send,notify){
         sound.play(e.entering?'arrive':'rift','vehicles',.65,1,point(e),1500)
         continue
       }
+      if(e.type==='erosion'){if(f.tick-e.tick<10)runoffSound=e;continue}
       if(e.type==='collapse'){rubble.add(e);continue}
       if(e.mode==='plasma'){observe(e,true);continue}
       const wet=f.planet===2||e.ice||e.type==='steam'||world.water(e.x,e.z)>=e.y-.5
@@ -510,6 +518,7 @@ export async function createView(settings={},send,notify){
     bolts.step(dt,low||quality<.72,settings.flashes)
     explosions.step(dt)
     rubble.draw(t)
+    if(runoffSound){sound.erosion(runoffSound.bank,runoffSound.bar,runoffSound.volume);runoffSound=undefined}
     world.tick(pos.x,pos.z);world.lightFocus(pos)
     // Submit the same ocean meshes as solo play. Only the server routes water.
     dock.step(sea,state.planet,dt,0,true)

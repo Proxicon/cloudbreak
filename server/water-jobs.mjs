@@ -13,7 +13,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   parallelShore=land.p.id===0&&land.flow.wetCount>=65536&&land.local.water.size>=8192&&availableParallelism()>=3){
   const p=land.p
   const worker=new Worker(new URL('./hydrology.mjs',import.meta.url))
-  const initial={id:p.id,seed:p.seed,changes:p.changes,fluids:land.local.save(),ice:p.ice,streams:land.streams?.save(),flood:land.flow?.packet()}
+  const initial={id:p.id,seed:p.seed,geology:p.geology,changes:p.changes,fluids:land.local.save(),ice:p.ice,streams:land.streams?.save(),flood:land.flow?.packet()}
   worker.postMessage({initial,lanes,parallelShore},initial.flood?[initial.flood.cells.buffer]:[])
   let edits=p.changes.length,grades=0,count=0,panels
   const waiting=[],inFlight=[],spare=[]

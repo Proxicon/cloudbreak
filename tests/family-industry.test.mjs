@@ -94,7 +94,7 @@ test('old mixed-builder forts stay locked until claimed, including breaches and 
   const db=store(dir)
   try{
     const data=db.read()
-    assert.equal(data.schema,5)
+    assert.equal(data.schema,6)
     assert.equal(data.industry.bases[base].owner,a.id)
     const fresh=new Game(data)
     fresh.connect(a.id)

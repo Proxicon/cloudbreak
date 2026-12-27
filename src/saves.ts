@@ -5,6 +5,7 @@ import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
 import {validSupplies,maxHP,materials,type Supplies} from './industry'
+import {validGeology} from './geology.js'
 import {validProspect} from './prospect-save'
 export type Playground = {
   version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
@@ -203,6 +204,7 @@ export function valid(s: unknown): s is Playground {
   const world = a.world as {
       seed: number;
       count: number;
+      geology?:unknown;
       prospect?:import("./prospect-save").ProspectState;
       modules?:import("./habitat").Module[];
       ice?:import('./pack').IceState;
@@ -214,6 +216,7 @@ export function valid(s: unknown): s is Playground {
       cleared?: unknown;
     },
     fort = a.fortress as { position: number[]; yaw: number; ramp: boolean };
+  if(world.geology!==undefined&&!validGeology(world.geology))return rejectField('geology')
   if(world.fluids!==undefined&&!validFluids(world.fluids))return rejectField('planetary fluids')
   if (
     world.flood !== undefined && (!world.flood || world.flood.version!==1 || !Number.isSafeInteger(world.flood.ticks) || world.flood.ticks<0 ||
@@ -357,6 +360,7 @@ export async function createSaves(status: (text: string) => void,practice=false)
   }
   return {
     async beforeWater(value:Playground){
+      if(!(value.world as {geology?:unknown}).geology)await writeOnce('before-geology',value)
       if(value.version<10)await writeOnce('before-mining',value)
       if(value.version<9)await writeOnce('before-ground-fleet',value)
       if(value.version<=7&&!(value.world as {fluids?:unknown}).fluids)await writeOnce('before-planet-fluids',value)

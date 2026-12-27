@@ -16,7 +16,7 @@ export function evacuate(input:Playground,id:number,heights:Float32Array){
   if(s.charges.some(v=>v.place===id))throw Error('Wait for all impacts before regenerating')
   if(a.meridian===id)throw Error('Summon Meridian away with M first')
   const [cx,cz]=a.anchor??[CX,CZ]
-  const home=candidate.world as Ground,land=new TerrainData(home.seed,heights)
+  const home=candidate.world as Ground,land=new TerrainData(home.seed,heights,home.geology)
   land.edits=home.edits
   const occupied:number[][]=[]
   const garage=candidate.garage

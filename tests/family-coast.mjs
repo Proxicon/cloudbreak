@@ -128,7 +128,7 @@ try{
  await server.close();server=null
  const check=store(dir),state=check.read();check.close()
  assert(state.tick>=end)
- assert.equal(state.schema,5)
+ assert.equal(state.schema,6)
  for(const w of [north,sea])assert.deepEqual(state.planets[w.p.id].fluids,w.local.save())
  console.log(JSON.stringify({seconds,duration,rate,held,stepP95:pct(steps,.95),stepP99:pct(steps,.99),slowSteps:steps.filter(x=>x>50).length,stepMax:Math.max(...steps),
   saved:state.tick,sqlite:statSync(join(dir,'family.sqlite')).size,cells:[north,sea].map(w=>w.local.water.size),

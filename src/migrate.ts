@@ -1,9 +1,41 @@
+import {upgradeGround} from './geology.js'
 import {FLOOR,CX,CZ,pad} from './orbital'
 import {TerrainData,riverX,shore,damZ,lakeWidth,track,clamp} from './terrain-data'
 import {newSea,level} from './tides'
 import type {Playground} from './saves'
 type Point=number[]
 export function migrate(source:Playground,home:Float32Array){
+ const result=legacy(source,home)
+ const previous=result.game,away=previous.expedition
+ if(!(previous.world as {geology?:unknown}).geology||away?.visit&&!away.visit.geology||
+    Object.values(away?.sea?.worlds??{}).some(v=>!v.ground?.geology)){
+   // Preserve the read-only source and the backup, including remote records.
+   if(previous===source)result.game=structuredClone(previous)
+ }
+ const g=result.game,e=g.expedition
+ // Upgrade the original bed first, including stored away worlds. The old
+ // record is still available in the write-once backup for recovery.
+ const actors=(id:number)=>{
+   const group=(e?.visit?-e.visit.seed%10:0)===id
+   const sites:unknown[]=group?[g.player,...e?.pads??[],...e?.sites??[]]:id?[]:[...e?.homePads??[]]
+   if(!id)sites.push(...g.building as unknown[])
+   if((e?.sky?.shipPlace??0)===id)sites.push(e?.ship)
+   if((e?.sky?.fortPlace??0)===id)sites.push(g.fortress)
+   if(e?.reserve?.place===id)sites.push(e.reserve.hull)
+   for(const [i,v] of (g.vehicles as unknown[]).entries())if((e?.sea?.atvs?.[i]??0)===id)sites.push(v)
+   for(const v of [...e?.reserve?.atvs??[],...e?.reserve?.machines??[]])if(v.place===id)sites.push(v)
+   for(const v of g.garage?.vehicles??[])if(v.place===id)sites.push(v.body)
+   if(g.garage?.pending?.place===id)sites.push(g.garage.pending.site)
+   return [...sites,...e?.sea?.craft.filter(c=>c.place===id)??[]]
+ }
+ upgradeGround(g.world,actors(0))
+ if(e?.visit)upgradeGround(e.visit,actors(-e.visit.seed%10))
+ if(e?.sea)for(const [k,world] of Object.entries(e.sea.worlds)){
+   if(world.ground)upgradeGround(world.ground,[...actors(+k),...world.pads,...world.sites])
+ }
+ return result
+}
+function legacy(source:Playground,home:Float32Array){
  // Translate only old orbital attachments. Surface saves keep their metre coordinates.
  if(source.version===6&&source.expedition?.sky&&source.expedition.sky.meridian===undefined){
    source=structuredClone(source)
@@ -22,7 +54,7 @@ export function migrate(source:Playground,home:Float32Array){
    if(source.expedition?.sea?.hydro.streams)return {game:source,report:''}
    const game=structuredClone(source),e=game.expedition!
    const edits=(game.world as {edits:TerrainData['edits']}).edits
-   const land=new TerrainData(game.seed,home)
+   const land=new TerrainData(game.seed,home,{version:0,preserved:[],sites:[],revision:0,wear:{},shower:0,dry:0,spent:0,last:-1,vacant:false})
    // Preserve the original bed around occupied sites, edited vertices and stored water.
    const keep=new Map<number,number>()
    function protect([x,,z]:Point,r:number){
@@ -58,7 +90,7 @@ export function migrate(source:Playground,home:Float32Array){
    return {game,report:count?'Protected '+count+' heights near saved sites':''}
  }
  const g=structuredClone(source),e=g.expedition,world=g.world as {edits:TerrainData['edits'],flood?:{cells:number[],sources:number[]}}
- const terrain=new TerrainData(g.seed,home),d=newSea().hydro
+ const terrain=new TerrainData(g.seed,home,{version:0,preserved:[],sites:[],revision:0,wear:{},shower:0,dry:0,spent:0,last:-1,vacant:false}),d=newSea().hydro
  let adjusted=0,moved=0
  const current=(x:number,z:number)=>level(d,0,x,z,Math.abs(x-riverX(z))<29?.6:-1000)
  const affected=(x:number,z:number)=>z>shore(x)-140||z<damZ+134&&z>-4910&&Math.abs(x-riverX(z))<lakeWidth(z)+110||track(x,z).y>3

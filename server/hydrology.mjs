@@ -49,7 +49,7 @@ function advanceShore({debits,parts,edits,wakes,seconds,hour,wind,rows}){
     if(local.exchange(debits[i],debits[i+1],debits[i+2])!==debits[i+2])throw Error('Inconsistent offshore exchange')
   }
   land.p.modules=parts
-  if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
+  if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth,e.drift)
   for(const [x,z,,force] of wakes??[])if(local.owns(x,z))local.disturb(x,z,force/.04)
   local.step(.1,seconds,hour,wind)
   const packet=localPacket(local,rows)
@@ -74,7 +74,7 @@ async function advance(job){
   }
   if(job.cuts){land.p.ice.cuts=job.cuts;land.iceNodes?.clear()}
   if(job.floes)land.p.ice.floes=job.floes
-  if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth)
+  if(edits)for(const e of edits)land.deform(e.x,e.z,e.radius,e.depth,e.drift)
   for(const g of job.ramps||[]){
     const id=gradeKey(g)
     land.ramps.set(id,g)

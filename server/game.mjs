@@ -73,7 +73,7 @@ export class Game {
       this.land.set(p.id,new Land(p,{game:this}))
     }
     industrySchema(state)
-    state.schema=5
+    state.schema=6
     // Build 25 rendered and flew "rail" as a fortress. Preserve it in place.
     if(state.fleet.rail?.kind==='Rail')state.fleet.rail.kind='Delta'
     state.fleet.train??={...craft('train','Rail',point(-108,148,0,track(-108,148).y)),route:freshRail()}

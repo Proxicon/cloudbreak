@@ -17,6 +17,9 @@ import {specimen} from './field'
 import { landmarks } from './landmarks';
 import {counts} from './transport'
 import * as T from 'three';
+import {Prospect} from './prospect'
+import {rainfall,routeGuard,settle} from './runoff'
+import {upgradeGround} from './geology.js'
 import { TerrainData, hash, track, clamp, planet, LIMITS } from './terrain-data';
 import { freshRail, motion, railway, nodes, names, snap, followGrade, type Pair } from './rail';
 import { models, group, piece, relic, relicNames } from './models';
@@ -344,7 +347,7 @@ export function expedition(
     const active=planet(s.visit?.seed??0)===2
     const legacy=active?s.visit:s.sea.worlds[2]?.ground
     if(legacy&&!legacy.waterVersion&&!legacy.ice){
-      const terrain=new TerrainData(legacy.seed,world.homeData())
+      const terrain=new TerrainData(legacy.seed,world.homeData(),legacy.geology)
       terrain.edits=legacy.edits
       const region=active?s:s.sea.worlds[2]
       for(const [x,,z] of [...region.pads,...region.sites])terrain.retainFoundation(x,z,32)
@@ -885,7 +888,7 @@ export function expedition(
   function remoteFlow(g:Ground,id:number){
     let store=absent.get(g)
     if(!store){
-      const land=new TerrainData(g.seed,world.homeData());land.edits=g.edits
+      const land=new TerrainData(g.seed,world.homeData(),upgradeGround(g));land.edits=g.edits
       store=new PlanetFluids(land,id,radii[id]);store.restore(g.fluids)
       if(id===4)store.rock.cut(g.fluids?[]:g.caves??[],g.ramps)
       const ice=g.ice??freshIce()
@@ -900,6 +903,52 @@ export function expedition(
     }
     return store
   }
+  // Erosion has to run on untouched, dry sites too. Keep sparse support
+  // indices with the dormant planet, never with a former observer's camera.
+  const dormant=new WeakMap<Ground,{rocks:Prospect,blocked:(x:number,z:number,r:number)=>boolean}>()
+  function awayRocks(g:Ground,id:number,store:PlanetFluids){
+    let view=dormant.get(g)
+    if(view)return view
+    const land:TerrainData=store.land
+    const cuts=new Set(g.caves?.map(([i,,k])=>i*160001+k))
+    const ground=(x:number,z:number)=>cuts.has(Math.floor(x/4)*160001+Math.floor(z/4))
+    const blocked=(x:number,z:number,r:number,protectEdits=true)=>{
+      if(routeGuard(land,x,z,r)||parkedGround(x,z,id)||g.modules?.some(m=>m.hp&&Math.hypot(m.x-x,m.z-z)<r+10)||
+        s.sea.craft.some(c=>c.place===id&&Math.hypot(c.x-x,c.z-z)<r+15)||
+        s.sky.shipPlace===id&&Math.hypot(ship.x-x,ship.z-z)<r+26||
+        s.sea.worlds[id]?.sites.some(([u,,v])=>Math.hypot(u-x,v-z)<r+25))return true
+      for(let i=Math.floor((x-r)/4);i<=Math.ceil((x+r)/4);i++)for(let k=Math.floor((z-r)/4);k<=Math.ceil((z+r)/4);k++){
+        if(cuts.has(i*160001+k))return true
+        const value=land.edits[(i>>5)+','+(k>>5)]?.[(k&31)*32+(i&31)]
+        if(protectEdits&&Number.isFinite(value)&&land.geology.wear[(i*4)+','+(k*4)]===undefined)return true
+      }
+      return false
+    }
+    const cleared=new Set(g.cleared)
+    const rocks=new Prospect({data:()=>land,opened:ground,cleared:()=>cleared,
+      solid:(x,y,z)=>!ground(x,z)&&land.height(x,z)>=y,
+      wet:(x,z)=>store.owns(x,z)?store.level(x,z):id?-10000:world.homeLevel(x,z),
+      blocked:(x,y,z,r)=>blocked(x,z,r,false)})
+    rocks.restore(g.prospect,g.caves,g.modules)
+    view={rocks,blocked}
+    dormant.set(g,view)
+    return view
+  }
+  function awayRain(g:Ground,id:number){
+    const time=world.weatherTime()
+    if(id===1||id===2||id===4||g.geology&&Math.floor(time/10)<=g.geology.last)return
+    const store=remoteFlow(g,id),land:TerrainData=store.land
+    const {rocks,blocked}=awayRocks(g,id,store)
+    const e=rainfall(land,time,[],rocks,blocked)
+    if(!e)return
+    const publish=!id&&homeRegion(e.x,e.z)?world.awayRunoff(e.x,e.z,land):undefined
+    const tiles=land.deform(e.x,e.z,e.radius,0,e.drift)
+    settle(land,e)
+    if(store.owns(e.x,e.z))store.patch(e.x,e.z,e.radius)
+    publish?.(tiles)
+    if(rocks.recheck(e.x,e.z,e.radius).length)g.prospect=rocks.save()
+    g.fluids=store.save()
+  }
   function falling(dt:number){
     s.floodClock+=dt
     while(s.floodClock>=.2-1e-8){
@@ -908,6 +957,7 @@ export function expedition(
       world.baseworks.flow(world.caves.level,(x,y,z,q)=>world.caves.transfer(x,y,z,q)??world.exchange(x,z,q))
       for(const id of [0,1,2,3,4,5,6]){
         const g=id===0?base:s.sea.worlds[id]?.ground
+        if(g&&id!==place)awayRain(g,id)
         if(g?.ice&&id!==place)advanceIce(g.ice,.2)
         if(!g||id===place||!g.caves?.length&&!g.modules?.length&&!g.fluids)continue
         const store=remoteFlow(g,id)
@@ -933,7 +983,7 @@ export function expedition(
       const away=c.place?s.sea.worlds[c.place]:null
       const record=local?null:c.place?away?.ground:base
       if(!local&&!record)continue
-      const data=record?new TerrainData(record.seed,world.homeData()):null
+      const data=record?new TerrainData(record.seed,world.homeData(),record.geology):null
       if(data&&record)data.edits=record.edits
       const bed=data?data.height(x,z):world.bedAt(x,z)
       if(c.seed!==undefined&&c.seed!==(record?.seed??world.seed())){s.charges.splice(i,1);continue}
@@ -964,7 +1014,9 @@ export function expedition(
           else if(wet&&!c.deep)plasma.contact({point:new V(x,lake,z),wet:true},shot)
           if(!wet||c.deep)plasma.contact({point,wet:false},shot)
         }else if(record&&frozen&&!c.deep)fracture(record.ice??=freshIce(),x,z,145)
-        else if(record&&data&&(!wet||c.deep)&&data.deform(x,z,145,160).size){
+        else if(record&&data&&(!wet||c.deep)&&awayRocks(record,c.place,remoteFlow(record,c.place)).rocks.safeErosion(x,z,145,160)&&data.deform(x,z,145,160).size){
+          const {rocks}=awayRocks(record,c.place,remoteFlow(record,c.place))
+          if(rocks.recheck(x,z,145).length)record.prospect=rocks.save()
           if(c.deep&&wet&&(c.place===2||!c.place&&Math.abs(z)>1.28*radii[0]))(record.ice??=freshIce()).waves.push([x,z,Math.max(.18,(lake-bed)/112)])
           if(store){
             if(c.place===4)store.rock.mine(x,target,z,145)

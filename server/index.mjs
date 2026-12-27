@@ -40,6 +40,7 @@ export async function run(dir,port,origin,options={}){
   // Preserve the complete pre-upgrade SQLite database including pilots.
   // Never serve a writable world until VACUUM and the rename have succeeded.
   const copies=initial.schema<5?['before-industry.sqlite']:[]
+  if(initial.schema<6)copies.push('before-geology.sqlite')
   if(initial.schema<4)copies.push(initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
   for(const file of copies){
     const backup=join(dir,file)
@@ -302,6 +303,13 @@ export async function run(dir,port,origin,options={}){
       const delta=!reset&&(ws.caves<caves.length||ws.grades<ramps.length)&&ws.edits===p.changes.length&&
         p.revision-ws.rev===land.appended-ws.appended
       const map=delta?{seed:p.seed,revision:p.revision}:full
+      // The protection map is immutable. Send it once, then only the new
+      // terrain edit range, with a separate generator and erosion revision.
+      if(!delta){
+        if(!reset)delete map.geology
+        map.generator=p.geology.version
+        map.erosion=p.geology.revision
+      }
       if(!delta)map.buildings=p.buildings.filter(b=>b.hp)
       if(delta)f.caveOnly=true
       ws.appended=land.appended

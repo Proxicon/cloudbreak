@@ -416,7 +416,7 @@ test('schema 3 rollback is retained, pending calls resume once, invalid ownershi
   const db=store(dir)
   try{
     const restarted=new Game(db.read())
-    assert.equal(restarted.s.schema,5)
+    assert.equal(restarted.s.schema,6)
     assert.equal(restarted.s.groundCalls[a.id].kind,'Kudu')
     step(restarted,50)
     const key=a.id+'-Kudu'

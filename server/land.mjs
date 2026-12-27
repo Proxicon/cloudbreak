@@ -1,3 +1,5 @@
+import {freshGeology,upgradeGround} from '../src/geology.js'
+import {rainfall,routeGuard,settle,runoffSound} from '../src/runoff.ts'
 import {Prospect} from '../src/prospect.ts'
 import {members,shield,trace} from './bases.mjs'
 import {HeadChanges} from './cave-runs.mjs'
@@ -22,7 +24,7 @@ import {radii,homeRegion} from '../src/globe.ts'
 import {amplitude,crest,homeSwell} from '../src/swell.ts'
 
 export function planet(id,seed){
-  return {id,seed,changes:[],buildings:[],ice:freshIce(),revision:0,hydro:id===0?newSea().hydro:undefined}
+  return {id,seed,geology:freshGeology(),changes:[],buildings:[],ice:freshIce(),revision:0,hydro:id===0?newSea().hydro:undefined}
 }
 export class Land {
   appended=0
@@ -30,8 +32,10 @@ export class Land {
   constructor(record,{mirror=false,game}={}){
     this.game=game
     this.p=record
-    this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights)
-    for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth)
+    const actors=game?[...Object.values(game.s.players),...Object.values(game.s.fleet)].filter(a=>a.planet===record.id):[]
+    const geology=upgradeGround(record,actors)
+    this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights,geology)
+    for(const e of record.changes)this.terrain.deform(e.x,e.z,e.radius,e.depth,e.drift)
     this.local=new PlanetFluids(this.terrain,record.id,radii[record.id])
     this.local.solver.kernel=swashKernel()
     this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
@@ -72,7 +76,8 @@ export class Land {
         data:()=>this.terrain,
         solid:(x,y,z)=>this.rock(x,y,z)||y>=-2.8&&this.ice(x,z)>=y,
         blocked:(x,y,z,r)=>this.guarded({x,y,z},r,true),
-        occupied:(x,y,z,r)=>record.changes.some(q=>Math.hypot(q.x-x,q.z-z)<=r+q.radius)||
+        hazard:(x,y,z,r)=>this.hazard(x,z,r),
+        occupied:(x,y,z,r)=>record.changes.some(q=>!q.drift&&Math.hypot(q.x-x,q.z-z)<=r+q.radius)||
           game&&[...Object.values(game.s.players),...Object.values(game.s.fleet)].some(q=>
             q.planet===record.id&&Math.hypot(q.x-x,q.y-y,q.z-z)<r+(q.kind?12:1)),
         dug:(i,j,k)=>this.cells.has(cellId(i,j,k)),
@@ -97,8 +102,43 @@ export class Land {
     }
   }
   exchange=(x,z,q,head)=>this.local.owns(x,z)?this.local.exchange(x,z,q,head):this.flow?.exchange(x,z,q,head)??0
+  hazard(x,z,r){
+    if(routeGuard(this.terrain,x,z,r)||this.guarded({x,z,y:0,h:100000},r,true))return true
+    const state=this.game?.s
+    return !!state&&[...Object.values(state.players),...Object.values(state.fleet)].some(a=>
+      a.planet===this.p.id&&Math.hypot(a.x-x,a.z-z)<r+(a.kind?14:1.5))
+  }
+  recheck(x,z,r,visible=true){
+    const pieces=this.prospect?.recheck(x,z,r)
+    if(pieces?.length){
+      this.saveProspect()
+      if(visible)this.falls.push(...pieces)
+    }
+  }
+  erode(seconds){
+    const p=this.p,g=this.game
+    if(!g||!this.prospect)return
+    const people=Object.values(g.s.players).filter(a=>a.planet===p.id&&g.active.has(a.id))
+    const blocked=(x,z,r)=>{
+      if(this.hazard(x,z,r))return true
+      // Protect intact floors and roofs, not only visible cave mouths.
+      for(let i=Math.floor((x-r)/4);i<=Math.ceil((x+r)/4);i++)
+        for(let k=Math.floor((z-r)/4);k<=Math.ceil((z+r)/4);k++)
+          if(this.support.columns.has(i*160001+k))return true
+      return p.changes.some(e=>!e.drift&&Math.hypot(e.x-x,e.z-z)<r+e.radius)
+    }
+    const e=rainfall(this.terrain,seconds,people,this.prospect,blocked)
+    if(!e)return
+    this.deform(e.x,e.z,e.radius,e.depth,e.drift)
+    settle(this.terrain,e)
+    p.changes.push(e)
+    p.revision++
+    this.recheck(e.x,e.z,e.radius,people.length>0)
+    if(people.length)g.events.push({id:g.s.nextId++,type:'erosion',planet:p.id,tick:g.s.tick,...runoffSound(e)})
+  }
   step(tick=this.waterTick*2,people=[]){
     const p=this.p
+    if(tick%200===0)this.erode(tick/20)
     if(tick%20===0&&this.prospect?.step(tick/20))this.saveProspect()
     if((p.id===2||p.id===6)&&this.waterTick%10===0){
       for(const actor of people)if(actor.planet===p.id&&actor.y<200){
@@ -233,6 +273,7 @@ export class Land {
     }
     const {rows,profiles,reason}=section(this.terrain,this.cells,pose,this.ramps)
     if(reason||!rows.length&&!profiles.length)return reason
+    if(!this.prospect.safeCut(rows,profiles))return 'Unsafe rockfall'
     if(blocked(...pose.strike)||this.unsafe(rows)||this.unsafe(profiles,true))return 'Base protected'
     this.p.gradeVersion=1
     for(const g of profiles){
@@ -243,6 +284,7 @@ export class Land {
     if(this.p.id===4)this.local.rock.cut(rows,profiles)
     this.append(rows)
     if(rows.length)this.collapse(rows)
+    this.recheck(pose.strike[0],pose.strike[2],pose.width+7)
     if(this.graph&&profiles.length&&this.wetRows.size)this.wetRevision++
     return 'cut'
   }
@@ -251,19 +293,27 @@ export class Land {
     if(this.prospect?.solid(b.x,b.y,b.z)||this.p.id===4&&this.unsafeRock(b.x,b.y,b.z,b.power))return false
     if(this.p.id===4&&this.local.rock.mine(b.x,b.y,b.z,b.power)){this.p.revision++;return true}
     const add=bore(this.terrain,this.cells,b,dir,b.power)
-    if(!add.length||this.unsafe(add))return false
+    if(!add.length||this.unsafe(add)||!this.prospect.safeCut(add))return false
     if(this.lowMemory())return false
     if(this.p.id===4)this.local.rock.cut(add)
     this.append(add)
     this.collapse(add)
+    this.recheck(b.x,b.z,Math.max(80,b.power+5))
     return true
   }
   collapse(add,impact){
     const {cells,falls}=this.support.loose(add,impact)
-    if(!cells.length||this.unsafe(cells))return
+    if(!cells.length||this.unsafe(cells)||!this.prospect.safeCut(cells))return
     if(this.p.id===4)this.local.rock.cut(cells)
     this.append(cells)
     if(add||impact){
+      const patches=new Set()
+      for(const [i,,k] of cells){
+        const a=i>>4,b=k>>4,key=a*16384+b
+        if(patches.has(key))continue
+        patches.add(key)
+        this.recheck(a*64+32,b*64+32,48)
+      }
       for(const f of falls){
         f.bottom=this.passage(f.x,f.y,f.z)?.bottom??f.y
         if(f.bottom<f.y)this.falls.push(f)
@@ -336,17 +386,18 @@ export class Land {
   }
   dig(x,z,radius,depth){
     const p=this.p
-    if(this.unsafeCrater(x,z,radius,depth)||this.p.id===4&&this.unsafeRock(x,this.terrain.height(x,z),z,radius+depth))return false
+    if(!this.prospect.safeErosion(x,z,radius,depth)||this.unsafeCrater(x,z,radius,depth)||this.p.id===4&&this.unsafeRock(x,this.terrain.height(x,z),z,radius+depth))return false
     if(this.flow&&Math.abs(z-damZ)<radius+12&&Math.abs(x-damX)<radius+115)breach(p.hydro)
     this.deform(x,z,radius,depth)
     if(this.cells.size)this.collapse(null,{x,z,radius})
+    this.recheck(x,z,radius)
     p.changes.push({x,z,radius,depth})
     p.revision++
     return true
   }
-  deform(x,z,radius,depth){
+  deform(x,z,radius,depth,drift){
     const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
-    const tiles=this.terrain.deform(x,z,radius,depth)
+    const tiles=this.terrain.deform(x,z,radius,depth,drift)
     if(tiles.size){
       this.iceNodes?.clear()
       if(this.p.id===4)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)

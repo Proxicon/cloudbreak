@@ -1818,7 +1818,7 @@ let walkPitch = 0.039;
        }
       }
       if(effects.inFlight())sound.flight(effects.inFlight())
-      listen(dt,hour,mode,speed,pressed,false,()=>beamView(emitter?[emitter]:[],'local',prefs.reducedFlash,lightEffects()),
+      listen(dt,hour,mode,speed,pressed,false,()=>{valley.geologySound();beamView(emitter?[emitter]:[],'local',prefs.reducedFlash,lightEffects())},
         roads.active(),roads.state().rider?'solo-'+roads.state().rider:vehicleSlot>=0?'atv-'+vehicleSlot:undefined,inside)
     }
     if(trip.state.sea.pilot>=0){

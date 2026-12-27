@@ -35,8 +35,8 @@ test('updater compares the stored schema before and after the first writable upg
   writeFileSync(join(copy,'closed'),'')
   const server=await run(copy,0,'http://127.0.0.1')
   await server.close()
-  const upgraded={...prior,schema:5}
-  assert.equal(storedSchema(copy),5)
+  const upgraded={...prior,schema:6}
+  assert.equal(storedSchema(copy),6)
   assert.deepEqual(inspect(copy,'--backup',backup),upgraded)
   assert.deepEqual(inspect(backup,'--check'),upgraded)
   assert.deepEqual(inspect(old,'--check'),prior)
@@ -74,7 +74,7 @@ test('isolated release persists industry and planetary fluids on its first perio
       state=reader.read()
     }while(state.tick<200&&Date.now()<end)
     assert.equal(state.id,g.s.id)
-    assert.equal(state.schema,5)
+    assert.equal(state.schema,6)
     assert.deepEqual(state.players[pilot.id].stock,{iron:1})
     assert.equal(state.industry.history[pilot.id][0].cmd,'test-first-smelt')
     assert.ok(state.tick>=200,'writer must commit before shutdown')

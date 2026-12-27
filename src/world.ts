@@ -17,6 +17,9 @@ import {setGlobe} from './projection'
 import {bendSurface} from './projection'
 import {MeshStandardNodeMaterial} from 'three/webgpu'
 import {distantCanopy} from './canopy'
+import {rockfall} from './rockfall.js'
+import {rainfall,routeGuard,settle,runoffSound,type Wash} from './runoff'
+import {upgradeGround} from './geology.js'
 import {Prospect,type Hit,type ProspectState} from './prospect'
 import {prospectView} from './prospect-view'
 import {islandGroves} from './coast'
@@ -70,7 +73,12 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     const exchange=(x:number,z:number,q:number,head?:number)=>local.owns(x,z)?local.exchange(x,z,q,head):!planet(data.seed)?flow.exchange(x,z,q,head):0
     let cleared=new Set<string>();
     const substrate=(x:number,y:number,z:number)=>bare.solid(x,y,z)||ice.solid(x,y,z)||!!local.rock.solid(x,y,z)
+    let observerX=0,observerZ=0
+    const hazard=(x:number,y:number,z:number,r:number)=>routeGuard(data,x,z,r)||
+      Math.hypot(observerX-x,observerZ-z)<r+1.5||parked(x,z,y-r,y+r)||
+      trees.reserved(x,z,r)||baseworks.save().some(m=>m.hp&&Math.hypot(m.x-x,m.z-z)<r+10)
     const prospect:Prospect=new Prospect({
+      hazard,
       data:()=>data,solid:substrate,opened:bare.opened,cleared:()=>cleared,wet:water,fits:bare.fits,
       dug:(i,j,k)=>bare.passages(i,k)?.has(j)??false,liquid:bare.liquid,
       forest:(x,z,r)=>trees.exclude(x,z,r),
@@ -80,6 +88,42 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         m.hp&&Math.abs(m.y-y)<r+7&&(m.x-x)**2+(m.z-z)**2<(r+9)**2)
     })
     const mining=prospectView(scene,prospect)
+    const rubble=authoritative?null:rockfall(scene,{caves:bare,water,get motion(){return motion}},sound)
+    let runSound:ReturnType<typeof runoffSound>|undefined
+    const fell=(blocks:unknown[])=>{
+      if(blocks.length)rubble?.add({planet:planet(data.seed),blocks,tick:weatherTime*20})
+    }
+    function clearedForRunoff(x:number,z:number,r:number){
+      if(hazard(x,data.height(x,z),z,r))return true
+      for(let i=Math.floor((x-r)/4);i<=Math.ceil((x+r)/4);i++)
+        for(let k=Math.floor((z-r)/4);k<=Math.ceil((z+r)/4);k++){
+          if(bare.passages(i,k)?.size||cleared.has(key(i,k)))return true
+          const n=data.edits[key(i>>5,k>>5)]?.[(k&31)*32+(i&31)]
+          if(Number.isFinite(n)&&data.geology.wear[key(i*4,k*4)]===undefined)return true
+        }
+      return false
+    }
+    function runoff(e:Wash){
+      const {x,z,radius,drift}=e,here=new THREE.Vector3(x,drift[2],z)
+      const inland=!planet(data.seed)&&homeRegion(x,z)
+      const before=inland?flow.before(x,z,radius):[]
+      const tiles=data.deform(x,z,radius,0,drift)
+      settle(data,e)
+      if(!authoritative){
+        if(local.owns(x,z))local.patch(x,z,radius)
+        fell(prospect.recheck(x,z,radius))
+        runSound=runoffSound(e)
+      }
+      if(inland){
+        streams.edit(x,z,radius)
+        if(authoritative)flow.refresh(x,z,radius)
+        else flow.edit(x,z,radius,Object.fromEntries([...tiles].map(id=>[id,data.edits[id]])),before)
+      }
+      rebuild(tiles,here,radius)
+      bare.invalidate(x,z,radius)
+      distant.invalidate()
+      coastRevision++
+    }
     const caves={...bare,
       floor:(x:number,z:number,y:number)=>Math.max(bare.floor(x,z,y),local.rock.floor(x,z,y),prospect.floor(x,z,y),y>=ice.bottom?ice.top(x,z):-Infinity),
       roof:(x:number,y:number,z:number)=>Math.min(bare.roof(x,y,z),prospect.roof(x,y,z),y<ice.bottom&&ice.top(x,z)>ice.bottom?ice.bottom:Infinity),
@@ -185,7 +229,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   refreshHorizon();
   let worker=new Worker(new URL('./terrain-worker.ts',import.meta.url),{type:'module'});
   let result:MeshData|null=null;
-  const initWorker=()=>worker.postMessage({type:'init',seed:data.seed,home:data.home});initWorker();
+  const initWorker=()=>worker.postMessage({type:'init',seed:data.seed,home:data.home,geology:data.geology});initWorker();
   worker.onmessage=e=>{busy=false;if(e.data.generation===generation)result=e.data;};
   worker.onerror=e=>{console.error('Terrain worker',e.message);busy=false;};
   function dummyMatrix(){dummy.updateMatrix();return dummy.matrix;}
@@ -341,6 +385,11 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function update(dt:number,hour:number,quality:'low'|'balanced'|'high',fog=1,simulation=dt,light=false,wind=1,seconds=weatherTime+simulation,observer=sky.position,reduced=false,advection=seconds){
     if(planet(data.seed)===4&&!paused)lava.step(data,bare.passages,sky.position.x,sky.position.z,lavaRevision,simulation,local.rock)
     weatherTime=seconds
+    observerX=observer.x;observerZ=observer.z
+    if(!paused&&!authoritative&&simulation>0&&Math.floor(seconds/10)>data.geology.last){
+      const event=rainfall(data,seconds,[observer],prospect,clearedForRunoff)
+      if(event)runoff(event)
+    }
     const id=planet(data.seed)
     const air=skyModel(data.seed,id,hour,dt,wind,seconds,observer.x,observer.z,radii[id],reduced,advection)
     if(!paused&&!authoritative&&simulation>0){
@@ -526,12 +575,25 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     return {planet:id,body,level,bed,swell,height:Math.min(ceiling,level+swell),current:motion.current(x,y,z),ceiling,lid,
       support,grip:local.grip(x,y,z),snow:id===2?local.snowDepth(x,z):0,wetness:c?.wet??(level>bed?1:0)}
   }
-  return {prospect,industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
+  return {prospect,runoff,
+    geologySound(){
+      rubble?.draw(weatherTime)
+      if(runSound){sound.erosion(runSound.bank,runSound.bar,runSound.volume);runSound=undefined}
+    },
+    awayRunoff(x:number,z:number,land:TerrainData){
+      const before=flow.before(x,z,12)
+      return (tiles:Set<string>)=>{
+        flow.edit(x,z,12,Object.fromEntries([...tiles].map(k=>[k,land.edits[k]])),before)
+        streams.edit(x,z,12)
+      }
+    },
+    industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
     strikeResource(hit:Hit,now:number){
       if(authoritative)return
       const result=prospect.strike(hit,now)
       if(!result)return
       edits++
+      if(result.falls?.length)fell(result.falls)
       if(result.rows.length){
         const openings=new Set<string>()
         lavaRevision++
@@ -539,12 +601,16 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       }
       return result
     },
-    forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:(x:number,y:number,z:number,r:number,h:number)=>wilds.obstructs(x,y,z,r,h)||prospect.obstructs(x,y,z,r,h),exchange,homeExchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined);if(!changed.size)return false;edits++;rebuild(changed,at,40);return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
+    forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:(x:number,y:number,z:number,r:number,h:number)=>wilds.obstructs(x,y,z,r,h)||prospect.obstructs(x,y,z,r,h),exchange,homeExchange:flow.exchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined,rows=>prospect.safeCut(rows));if(!changed.size)return false;edits++;rebuild(changed,at,40);fell(prospect.recheck(at.x,at.z,40));return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);horizon.visible=ground.visible=p.y<6000;sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
     settled:()=>!busy&&!result&&[...want.entries()].every(([k,v])=>!redraw.has(k)&&chunks.get(k)?.step===v.step),
     ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
     // A server edit already chose the seabed or the ice and advanced the water.
     // Reuse the normal tile/halo rebuild without triggering another local impact.
     deform(point:THREE.Vector3,radius=52,depth=65,fromServer=false){
+      if(!fromServer&&!prospect.safeErosion(point.x,point.z,radius,depth)){
+        const before=data.height(point.x,point.z)
+        return {before,after:before}
+      }
       const lid=ice.top(point.x,point.z)
       if(!fromServer&&lid>data.height(point.x,point.z)&&point.y>=ice.bottom&&point.y<=lid+1){
         ice.cut(point.x,point.z,radius)
@@ -553,6 +619,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       if(!fromServer&&!planet(data.seed)&&Math.abs(point.z-damZ)<radius+12&&Math.abs(point.x-damX)<115+radius)breach(hyd,Math.min(210,2*Math.sqrt(Math.max(0,radius**2-Math.max(0,Math.abs(point.z-damZ)-12)**2))));const before=data.height(point.x,point.z);const remote=planet(data.seed)||!homeRegion(point.x,point.z);const previous=remote||fromServer?[]:flow.before(point.x,point.z,radius);const touched=data.deform(point.x,point.z,radius,depth);const half=Math.PI*radii[planet(data.seed)]
     const seam=Math.abs(point.x)+radius+4>=half||Math.abs(point.z)+radius+4>=half/2
     rebuild(touched,seam?undefined:point,radius);if(touched.size){
+    if(!fromServer)fell(prospect.recheck(point.x,point.z,radius))
     if(seam){spill=undefined;trees.invalidateTerrain()}
     else if(!remote)spill?.edit(point.x,point.z,radius)
     edits++;
@@ -578,9 +645,11 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(relight){p.needsUpdate=true;lightHorizon()}
     }
     original.refreshShadows();return {before,after:data.height(point.x,point.z)};},
-    reset(seed:number){field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
-    snapshot:()=>({prospect:prospect.save(),waterVersion:1,fluids:local.save(),ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
-    restore(saved:{prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
+    reset(seed:number){rubble?.clear();runSound=undefined;field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
+    snapshot:()=>({geology:data.geology,prospect:prospect.save(),waterVersion:1,fluids:local.save(),ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
+    restore(saved:{geology?:import('./terrain-data').Geology;prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
+      data.restoreGeology(upgradeGround(saved))
+      initWorker();distant.invalidate();rubble?.clear();runSound=undefined
       local=localState();coating=observed=-1
       local.restore(saved.fluids)
       if(!authoritative&&planet(data.seed)===4)local.rock.cut(saved.fluids?[]:saved.caves??[],saved.ramps)
@@ -602,11 +671,13 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       if(local.rock.drill(pose,bare.solid)){edits++;return 'cut'}
       const {rows,profiles,reason}=bare.excavate(pose)
       if(reason||!rows.length&&!profiles.length)return reason
+      if(!prospect.safeCut(rows,profiles))return 'Unsafe rockfall'
       edits++
       lavaRevision++
       const openings=new Set<string>()
       rebuild(bare.receive(rows,profiles,openings),undefined,-1,openings)
       if(planet(data.seed)===4)local.rock.cut(rows,profiles)
+      if(pose.strike)fell(prospect.recheck(pose.strike[0],pose.strike[2],pose.width+7))
       return 'cut'
     },
     extendCaves(rows:VoidCell[],profiles:import("./cutter").Grade[]=[]){
