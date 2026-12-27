@@ -1,6 +1,7 @@
 import {phaseSound} from './phase-sound.js'
 import {strongest} from './scene-audio'
 import {sound} from './audio'
+import {suitContact,warmSuit} from './suit-audio'
 import {isRoad} from './driving'
 import {warmGround,groundRiftSound,contactSound,driveSound,ignition,trackSound} from './drive-sound'
 import {damX,damZ,riverX,shore,biome} from './terrain-data'
@@ -10,14 +11,13 @@ const dam={x:damX,y:10,z:damZ}
 const {bed,play}=sound
 const powered=v=>!v.docked&&!!(v.task||v.air||v.spool)
 export function crewSound(){
-  let last,hydro,walk=0,seat,spill,spillAt=0
+  let last,hydro,seat,spill,spillAt=0
   const phases=phaseSound(sound)
   const trim=new Map()
   const strides=new Map()
-  function reset(){last=hydro=seat=spill=undefined;spillAt=0;walk=0;strides.clear();trim.clear();sound.charge(0)}
-  // Measure travelled metres between authoritative poses. Step cadence
-  // stays the same in a hidden cockpit, on a low preset or at high FPS.
-  function sample(f,me,store){
+  function reset(){last=hydro=seat=spill=undefined;spillAt=0;strides.clear();trim.clear();sound.charge(0)}
+  function sample(f,me){
+    if(!last||last.planet!==f.planet)warmSuit()
     if(me.seat!==seat){
       const kind=f.fleet.find(v=>v.id===me.seat)?.kind
       if(isRoad(kind))warmGround(kind)
@@ -39,9 +39,7 @@ export function crewSound(){
       const at=p.id===me.id?undefined:p
       if(p.flare&&!q.flare)play('packbrake','vehicles',.83,1,at,130)
       else if(p.jet&&!q.jet)play('packfire','vehicles',.86,1,at,125)
-      if(p.swim&&!q.swim)play('packwater','environment',.95,1,at,92)
-      else if(!p.jet&&q.flare)play('packstep','vehicles',.75,1,at,60)
-      else if(!p.jet&&q.jet)play('packbrake','vehicles',.37,1.35,at,92)
+      if(!p.swim&&!p.jet&&q.jet&&!q.flare)play('packbrake','vehicles',.37,1.35,at,92)
     }
     for(const v of f.fleet){
       const q=before.fleet.find(o=>o.id===v.id)
@@ -103,19 +101,10 @@ export function crewSound(){
     if(!old||me.seat||me.jet||old.seat)return
     if(!!old.transit!==!!me.transit)play(me.transit?'aperture':'arrive','vehicles',.42)
     if(me.transit||me.vy< -7)return
-    if(old.vy< -7){
-      play(me.swim?'paddle':me.y>900?'steel':'grass','environment',.65)
-      walk=0
-      return
-    }
     if(Math.abs(old.y-me.y)>21&&me.y>14000)play('lift','vehicles',.64)
-    const delta=Math.hypot(old.x-me.x,old.z-me.z)
-    if(delta<4)walk+=delta
-    const powder=me.planet===2&&!me.swim&&store.grip(me.x,me.y,me.z)<1
-    if(walk>(powder?1.55:1.85)){
-      walk=0
-      play(me.swim?'paddle':powder?'powder':me.y>9?'steel':me.planet?'step':'grass','environment',powder?.52:.41)
-    }
+  }
+  function boots(p,m,me){
+    suitContact(m.gait,p.id===me.id?undefined:m.pos)
   }
   function scene(f,p,v,inside,wet,h,dt,w){
     const n=f.planet
@@ -137,8 +126,11 @@ export function crewSound(){
     if(n===5)bed('canopy','environment',.28)
     if(n===4)bed('fire','environment',.16,.71)
     if(!n&&h){
-      const near=p.y-w.heightAt(p.x,p.z)<55
-      if(near&&biome(p.x,p.z)==='Woodland'){
+      // A deep gallery can share its coordinates with a forest overhead.
+      // Keep the close canopy and bird calls outside the rock ceiling.
+      const height=p.y-w.heightAt(p.x,p.z)
+      if(Math.abs(height)<55&&biome(p.x,p.z)==='Woodland'&&
+          (height>=0||!Number.isFinite(w.caves.roof(p.x,p.y+1,p.z)))){
         bed('canopy','environment',.23)
         if(8.5+(f.tick/24000)%13>18.8)bed('crickets','environment',.2)
         else play('bird','environment',.29,1,undefined,105,12)
@@ -207,5 +199,5 @@ export function crewSound(){
     bed('jet','vehicles',.23+.1*load,.84+.13*load,at,115,!!at,'packwash'+p.id)
     bed('packburn','vehicles',.71+.3*load,1.06+.42*load,at,135,!!at,'pack'+p.id)
   }
-  return {reset,sample,scene,vehicle,pack,groundRift:e=>groundRiftSound(e,e.entering)}
+  return {reset,sample,scene,vehicle,pack,boots,groundRift:e=>groundRiftSound(e,e.entering)}
 }

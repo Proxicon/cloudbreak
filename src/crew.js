@@ -109,14 +109,20 @@ const version=document.querySelector('meta[name="cloudbreak-build"]')?.content||
 let selected,admin,me,ws,view,frame,seq=0,leaving=false,noticeAt=0
 function showError(err){text('status',err.message)}
 function portrait(p){
-  const w=p.suit?26:32
-  return `<svg viewBox="0 0 100 100" aria-hidden="true" fill="${p.color}">
-    <path d="M7 94L${50-w} 71 36 62H64L${50+w} 71 93 94Z"/>
-    <path d="M26 72L48 96H52L74 72 62 64H38" fill="#172536"/>
-    <path d="M17 45Q18 7 50 7T83 45L74 66 59 75H41L26 66Z" stroke="#dbeef0" stroke-width="2"/>
-    <rect x="22" y="28" width="56" height="31" rx="14" fill="#0a1d2b"/>
-    <path d="M27 45Q32 31 69 34L47 42Z" fill="#bafaff"/><path d="M36 64H64" stroke="#20354a" stroke-width="4"/>
-    <text x="50" y="90" text-anchor="middle" font-size="12" fill="white">${p.mark}</text></svg>`
+  const w=p.suit?34:42
+  return `<svg viewBox="0 0 100 100" aria-hidden="true" fill="#162435">
+    <path d="M${50-w} 96V70L31 57H69L${50+w} 70V96Z" fill="#a4b2bf"/>
+    <path d="M${50-w-5} 93V77L${50-w+4} 67 42 83 58 83 ${50+w-4} 67 ${50+w+5} 77V93Z" fill="${p.color}"/>
+    <path d="M19 64L26 56H74L81 64 69 88H31Z" stroke="#e6edeb" stroke-width="5"/>
+    <path d="M21 44Q20 11 50 11T79 44L73 60 61 69H39L27 60Z" fill="#e3e8e6" stroke="#394859" stroke-width="3"/>
+    <path d="M38 14L44 8H56L62 14 60 29 40 29Z"/>
+    <path d="M20 38L31 28 44 31H56L69 28 80 38 71 52 60 59H40L29 52Z" fill="#8b4714" stroke="#172333" stroke-width="4"/>
+    <path d="M25 38L36 31 50 35 67 31 75 38 48 41Z" fill="#ecab4c"/>
+    <path d="M28 43L48 45 73 42 63 48H35Z" fill="#ffd982"/>
+    <path d="M42 67L44 57H56L58 67Z"/>
+    <path d="M8 35H21V50H8ZM79 35H92V50H79Z" fill="#a9faff" stroke="#182e3c" stroke-width="3"/>
+    <rect x="34" y="74" width="32" height="21" rx="5" stroke="#b9c7cd" stroke-width="2"/>
+    <text x="50" y="90" text-anchor="middle" font-size="15" font-weight="bold" fill="white">${p.mark}</text></svg>`
 }
 let retryUpdate
 async function refresh(){
@@ -506,7 +512,7 @@ function controls(edge=false){
   if(!edge&&v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
   const cut=digging&&shooting&&!view.editor.enabled
   const aim=cut?view.cutDirection(v?.kind||'Pilot'):undefined
-  if(!v||v.driver===me.id&&!v.inLock)send('input',{cut,...aim,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost},edge)
+  if(!v||v.driver===me.id&&!v.inLock)send('input',{cut,...aim,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,torch:v?undefined:!!settings.torch},edge)
   camera(!edge)
 }
 setInterval(controls,50)
@@ -582,6 +588,7 @@ const canIlluminate=v=>!v||['Kestrel','Sol','Nova'].includes(v.kind)
 function toggleTorch(){
   if(!canIlluminate(vehicle()))return
   settings.torch=!settings.torch
+  if(!vehicle())controls(true)
   $('torch').setAttribute('aria-pressed',String(settings.torch))
   sound.play('lampswitch','interface',.68,settings.torch?1.12:.85)
   notify('Torch '+(settings.torch?'on':'off'))

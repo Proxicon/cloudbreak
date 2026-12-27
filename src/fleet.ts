@@ -300,27 +300,6 @@ export function fleet(scene:T.Scene,indices=fleetNames.map((_,i)=>i),externalPlu
   }}
  })
 }
-export function pack(scene:T.Scene){
- const g=group(scene);g.name='Plasma flight pack'
- b(g,navy,0,1.13,0,.61,.85,.46,ball)
- b(g,cream,0,2,0,.41,.42,.4,ball)
- b(g,ink,0,2,-.22,.4,.29,.3,ball)
- b(g,orange,0,1.34,.42,.79,1,.39)
- rim(g,0,1.4,.64,.25,ink);b(g,light,0,1.4,.63,.21,.21,.08,ball,true)
- for(const k of sides){
-  b(g,cream,k*.63,1.18,0,.22,.49,.2,ball).rotation.z=k*.48
-  b(g,ink,k*.25,.52,.13,.19,.54,.24,ball).rotation.x=-.44
-  b(g,steel,k*.48,1.27,.53,.17,.82,.17,rod)
-  b(g,light,k*.48,.45,.53,.14,1.13,.14,cone,true).rotation.x=3.14
- }
- for(const k of sides){
-  line(g,Au,[[k*.28,1.82,.34],[k*.46,1.68,.63],[k*.46,1.1,.72]],.036)
-  for(const y of [.89,1.31,1.64])collar(g,Ti,k*.48,y,.53,.185).rotation.x=Math.PI/2
-  panel(g,navy,k*.26,.17,.06,.38,.26,.63)
- }
- batch(g)
- return g
-}
 export function floats(ship:T.Group){
  return sides.map(k=>{
   const hinge=pivot(ship,k*5,1.2,0)

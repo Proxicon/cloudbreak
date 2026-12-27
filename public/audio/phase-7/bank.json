@@ -1337,6 +1337,33 @@
    "loop": false,
    "score": false
   },
+  "evaboot": {
+   "files": [
+    "evaboot-0.ogg",
+    "evaboot-1.ogg",
+    "evaboot-2.ogg",
+    "evaboot-3.ogg",
+    "evaboot-4.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "evajoint": {
+   "files": [
+    "evajoint-0.ogg",
+    "evajoint-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "evaland": {
+   "files": [
+    "evaland-0.ogg",
+    "evaland-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
   "tyrerock": {
    "files": [
     "tyrerock-0.ogg",

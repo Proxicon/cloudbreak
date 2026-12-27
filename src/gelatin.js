@@ -29,7 +29,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(208)
+  const frame=new Float32Array(236)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   // One immutable destination per swath, shared across tiles, views and shadows.
   // Keep the standard vertex layout for all geometry, including non-grass.
@@ -424,8 +424,18 @@ export async function createCinema(){
     frame.set([air?.rain??0,air?.snow??0,air?.flash??0,air?.wetness??0],168)
     const beam=scene.userData.subBeam
     if(beam?.on){
-      frame.set(beam.origin.toArray(),132);frame[135]=beam.narrow?2:1
-      frame.set(beam.direction.toArray(),136)
+      beam.origin.toArray(frame,132);frame[135]=beam.narrow?2:1
+      beam.direction.toArray(frame,136)
+      beam.offset.toArray(frame,208)
+    }
+    // The local pair never competes with remote pilots or the eight point
+    // lights. Only nearby helmets use the two extra surface-light slots.
+    const crew=scene.userData.crewBeams
+    for(let i=0;i<2&&crew?.[i]?.on;i++){
+      const lamp=crew[i],j=212+12*i
+      lamp.origin.toArray(frame,j);frame[j+3]=lamp.gain
+      lamp.direction.toArray(frame,j+4)
+      lamp.offset.toArray(frame,j+8)
     }
     if(scene.userData.calving)frame.set(scene.userData.calving,128)
     if(scene.userData.downwash)frame.set(scene.userData.downwash,116)

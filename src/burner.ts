@@ -74,8 +74,9 @@ export function burner(parent:T.Object3D,x:number,y:number,z:number,rear=false){
 
 // Sample the balloon valve at actual throttle, never the demo's periodic
 // auto-ignition. Both pilot flames stay attached to the moving backpack.
+export const nozzle={offset:.21,height:.025,back:-.32} as const
 export function backpack(suit:T.Group){
- const ports=[-1,1].map(s=>burner(suit,s*.21,.025,-.32))
+ const ports=[-1,1].map(s=>burner(suit,s*nozzle.offset,nozzle.height,nozzle.back))
  let throttle=0
  return (dt:number,t:number,on:boolean,show:boolean,accent:string)=>{
   throttle=T.MathUtils.damp(throttle,on?1:0,18,dt)

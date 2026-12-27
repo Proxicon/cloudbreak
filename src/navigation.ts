@@ -77,6 +77,7 @@ export function createNavigation(
   let awaySolid=(x:number,y:number,z:number,width:number,height:number)=>false
   let verticalVelocity = 0;
   let grounded = true;
+  let support = -Infinity;
   const radius = 0.34;
 
   function surface(x: number, z: number, y: number) {
@@ -113,6 +114,7 @@ export function createNavigation(
     if (!blocked(x, player.y, player.z, radius, 1.7) && surface(x, player.z, player.y) <= player.y + 0.7) player.x = x;
     if (!blocked(player.x, player.y, z, radius, 1.7) && surface(player.x, z, player.y) <= player.y + 0.7) player.z = z;
     const floor = surface(player.x, player.z, player.y);
+    support=floor
     if (verticalVelocity <= 0 && (player.y <= floor + 0.04 || (grounded && player.y - floor < 0.52))) {
       player.y = floor;
       grounded = true;
@@ -138,6 +140,10 @@ export function createNavigation(
 
   return {
     get grounded(){return grounded},
+    // The descending position clamps to the floor one update before
+    // another jump is allowed. Show and sound that first point of contact.
+    get touching(){return grounded||verticalVelocity<0&&player.y<=support},
+    get verticalSpeed(){return verticalVelocity},
     roaming(surface:typeof awaySurface,solid:typeof awaySolid){awaySurface=surface;awaySolid=solid},
     setModular(fn:typeof modular){modular=fn},setCeiling(fn:typeof ceiling){ceiling=fn},setAway(v:boolean){away=v},player, surface, blocked, walk, moveTo,
     jump(onDeck=false) {
