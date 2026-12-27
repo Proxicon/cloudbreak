@@ -228,7 +228,7 @@ export class TerrainData {
   protected(x: number, z: number) {
     return !planet(this.seed) && (track(x, z).d < 15 || (x > -102 && x < 75 && z > -50 && z < 95));
   }
-  deform(x: number, z: number, radius: number, depth: number, drift?:number[]) {
+  deform(x: number, z: number, radius: number, depth: number, drift?:number[],changed?:(x:number,z:number)=>void) {
     const touched = new Set<string>();
     // Storms transport a measured volume between two lattice samples.
     // Absolute heights allow exact, idempotent replay in the water worker.
@@ -247,14 +247,14 @@ export class TerrainData {
     // reversed latitude and half-turn in longitude across a pole.
     const half=Math.round(Math.PI*radii[planet(this.seed)])
     const stamp=(u:number,v:number)=>{
-      this.stamp(u,v,radius,depth,touched)
+      this.stamp(u,v,radius,depth,touched,u===x&&v===z?changed:undefined)
       if(Math.abs(u)+radius+4>=half)this.stamp(u-Math.sign(u)*2*half,v,radius,depth,touched)
     }
     stamp(x,z)
     if(Math.abs(z)+radius+4>=half/2)stamp(x+(x<0?half:-half),Math.sign(z)*half-z)
     return touched
   }
-  private stamp(x:number,z:number,radius:number,depth:number,touched:Set<string>){
+  private stamp(x:number,z:number,radius:number,depth:number,touched:Set<string>,changed?:(x:number,z:number)=>void){
     for (let gz = Math.floor((z - radius) / 4); gz <= Math.ceil((z + radius) / 4); gz++)
       for (let gx = Math.floor((x - radius) / 4); gx <= Math.ceil((x + radius) / 4); gx++) {
         const wx = gx * 4,
@@ -276,6 +276,7 @@ export class TerrainData {
         if (next === Math.fround(old)) continue;
         const values = this.edits[k] ?? (this.edits[k] = new Float32Array(1024).fill(NaN));
         values[(gz - cz * 32) * 32 + gx - cx * 32] = next;
+        changed?.(wx,wz)
         touched.add(k);
       }
   }
