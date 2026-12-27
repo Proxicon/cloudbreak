@@ -12,6 +12,8 @@ Walking or driving through a fire is harmless. Grass and ground colour recover o
 
 Ground vehicles turn their lights on in the dark and under cover. Press **L** while driving to override them for this drive. Dim red tail lights follow the headlights. Braking lights the rear lamps even in daylight. White lights show reverse. See [driving controls](DRIVING.md) and [sound checks](AUDIO.md).
 
+See [the fire simulation and renderer](FIRE.md) for tuning, timing and verification.
+
 ## Play on a new PC
 
 Use a current desktop Edge or Chrome with hardware acceleration enabled, a keyboard and a mouse. Windows with Edge is the tested configuration. A WebGPU-capable GPU and driver give the full ocean effects. A WebGL 2 path is available on other hardware.
