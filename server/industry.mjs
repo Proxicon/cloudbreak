@@ -150,7 +150,7 @@ export function industryAction(g,w,p,m,a){
   return true
 }
 
-export function cutResource(g,w,p,pose,a){
+export function cutResource(g,w,p,pose,a,press){
   const now=g.s.tick/20,hit=w.prospect.target(pose,now)
   if(hit){
     if(trace(w.p,{x:pose.x,y:pose.y+pose.eye,z:pose.z},hit))return 'Clear the line of sight'
@@ -158,6 +158,7 @@ export function cutResource(g,w,p,pose,a){
     if(hit.health===1&&(p.stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Inventory full'
     const result=w.prospect.strike(hit,now)
     if(!result)return hit.rock?'Clear the fall zone':'Target unavailable'
+    if(hit.kind==='ore')a.miningPress=press
     if(result.rows.length){
       w.append(result.rows)
       w.prospect.releaseOre(hit.x,hit.z,hit.r)
@@ -171,6 +172,9 @@ export function cutResource(g,w,p,pose,a){
     g.industryDirty=true
     return 'cut'
   }
+  // Holding on a deposit can collect adjacent faces. Starting a bore
+  // through the exposed floor needs a fresh authoritative trigger press.
+  if(press!==undefined&&a.miningPress===press)return 'Release and press again to dig'
   if(w.prospect.justMined(pose,now))return 'Already mined'
   const result=w.excavate(pose)
   if(result==='cut'&&pose.strike){

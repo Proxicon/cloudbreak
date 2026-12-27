@@ -657,7 +657,7 @@ export class Game {
     if(tap)a.contact=undefined
     if(this.s.tick>=(a.nextCut??0)){
       a.nextCut=this.s.tick+3
-      const result=cutResource(this,w,this.s.players[t.kind?t.driver:t.id],pose,a)
+      const result=cutResource(this,w,this.s.players[t.kind?t.driver:t.id],pose,a,input.press)
       if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike;a.strikeRevision=w.p.revision}
       a.contact=result
     }

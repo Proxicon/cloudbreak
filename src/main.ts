@@ -259,8 +259,8 @@ async function startGame() {
       const {cutYaw,cutPitch}=cutAim(camera,valley,k,at)
       const pose:Pose=cutterPose(k,at,cutYaw,cutPitch)
       if(cutTime>=nextCut){
+        contact=industry.cut(pose,nextCut===0)
         nextCut=cutTime+.15
-        contact=industry.cut(pose)
         strike=pose.strike
         if(contact==='cut')coasting=cutTime+.5
       }

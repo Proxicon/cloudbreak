@@ -178,6 +178,29 @@ test('old mixed-builder forts stay locked until claimed, including breaches and 
   }finally{db.close()}
 })
 
+test('holding the cutter on a mineral never bores through the newly exposed floor',()=>{
+  const {g,a,w}=family(),x=-38,z=-102
+  Object.assign(a,{x,y:w.floor(x,z)+3,z})
+  const aim={move:0,strafe:0,lift:0,cut:true,yaw:0,pitch:0,cutYaw:0,cutPitch:-Math.PI/2}
+  act(g,a,'resume')
+  const hit=w.prospect.target(cutterPose('Pilot',a,0,-Math.PI/2),0)
+  assert.equal(hit.item,'ironOre')
+  const held=()=>{
+    act(g,a,'input',aim)
+    for(let i=0;i<3;i++)g.step()
+  }
+  for(let i=0;i<hit.health+15;i++)held()
+  assert.ok(a.stock.ironOre>=hit.amount)
+  assert.equal(w.prospect.target(cutterPose('Pilot',a,0,-Math.PI/2),g.s.tick/20),undefined)
+  assert.equal(w.cells.size,0)
+  assert.equal(a.stock.stone,undefined)
+  act(g,a,'input',{...aim,cut:false})
+  g.step()
+  held()
+  assert.ok(w.cells.size>0)
+  assert.equal(a.stock.stone,1)
+})
+
 test('a contested exposed ore face pays once, persists wear and crafts once across reconnect',t=>{
   const {g,a,b,w}=family(),dir=tmp(t)
   const x=-38,z=-102,y=w.floor(x,z)+3
