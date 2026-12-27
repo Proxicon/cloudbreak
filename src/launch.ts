@@ -1,4 +1,4 @@
-import {burner} from './burner'
+import {vehicleBurner as burner} from './vehicle-light'
 import * as T from 'three'
 import {Au,Ti,carbon,joint,nickel,ice,windowBlue,panel,part,batch,layer,ring,sides} from './forge'
 import type {createFortress} from './fortress'

@@ -13,10 +13,21 @@ const texture=new T.DataTexture(mask,64,64)
 texture.magFilter=texture.minFilter=T.LinearFilter
 texture.needsUpdate=true
 
-export function exhaustLight(pack:T.Group){
- const tint=new T.Color(),source=new T.Vector3()
+function lightMaterial(){
  const material=new T.SpriteMaterial({map:texture,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false})
  material.userData.surface=27
+ return material
+}
+
+export function corona(){
+ const halo=new T.Sprite(lightMaterial())
+ halo.visible=false
+ return halo
+}
+
+export function exhaustLight(pack:T.Group){
+ const tint=new T.Color(),source=new T.Vector3()
+ const material=lightMaterial()
  const ports=[-1,1].map(side=>{
   const halo=new T.Sprite(material)
   halo.name='Nozzle corona'

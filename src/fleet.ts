@@ -1,4 +1,5 @@
 import {sound} from './audio'
+import {vehicleBurner} from './vehicle-light'
 import * as T from 'three'
 import {group,piece as b} from './models'
 import {fleetNames} from './tides'
@@ -202,8 +203,7 @@ function titan(g:T.Group,index:number,externalPlume=false){
   for(const j of sides)b(jet,steel,j*.61,-.53,.74,.14,2.76,.14,rod)
   b(jet,navy,0,-.74,1.04,.72,2.21,.16)
   for(let i=0;i<5;i++)b(jet,i<4?light:gold,0,-1.44+i*.34,1.14,.43,.15,.08,undefined,true)
-  const plume=b(jet,0xff9229,0,-4.45,0,.86,3.65,.86,cone,true);plume.rotation.x=Math.PI
-  const core=b(jet,0xfff6b2,0,-3.98,0,.56,2.7,.56,cone,true);core.rotation.x=Math.PI
+  const plume=vehicleBurner(jet,0,-2.61,0)
   for(const side of sides){
    line(arm,Ti,[[side*.76,.85,-1.28],[side*.9,1.03,-.67],[side*.9,1.04,.63],[side*.76,.76,1.24]],.096)
    line(thigh,Au,[[side*.62,-.26,.24],[side*.85,-1,.54],[side*.59,-1.94,.59]],.067)
@@ -214,14 +214,14 @@ function titan(g:T.Group,index:number,externalPlume=false){
     a.traverse(o=>{if(o instanceof T.Mesh&&o.geometry.type==='BoxGeometry')o.geometry=softCube})
   }
   for(const a of [arm,hand,thigh,gear,elbow,...tools])batch(a)
-  return {k,elbow,thigh,knee,ankle,gear,ram,toes,arm,tools,jet,plume,core}
+  return {k,elbow,thigh,knee,ankle,gear,ram,toes,arm,tools,jet,plume}
  })
  for(const node of [body,pod,hip]){
   for(const o of node.children)if(o instanceof T.Mesh&&o.geometry.type==='BoxGeometry')o.geometry=softCube
   batch(node)
  }
  let phase=0,last=0,seal=0,thrust=0
- return (t:number,power:number,flying=false,mode=0,rider=false)=>{
+ return (t:number,power:number,flying=false,mode=0,rider=false,accent='flame')=>{
   const dt=Math.min(.09,t-last);seal=T.MathUtils.damp(seal,rider?1:0,5,dt);thrust=T.MathUtils.damp(thrust,flying?1:0,8,dt)
   const stance=Math.floor(phase/Math.PI)
   phase+=Math.min(.09,t-last)*power*7;last=t
@@ -242,8 +242,7 @@ function titan(g:T.Group,index:number,externalPlume=false){
    j.arm.rotation.x=-a*.31+(rider?.08:-.63)
    j.tools.forEach((q,i)=>q.visible=i===mode)
    j.jet.rotation.x=-thrust*.26;j.jet.rotation.z=j.k*.18*thrust
-   j.plume.visible=j.core.visible=flying&&!externalPlume
-   j.plume.scale.y=5.44+Math.sin(t*39);j.core.scale.y=3.98+Math.sin(t*26)*.57
+   j.plume('hall',t+j.k,.64*Math.min(1,thrust*3),5.44*thrust,accent)
   }
  }
 }
@@ -289,14 +288,14 @@ export function fleet(scene:T.Scene,indices=fleetNames.map((_,i)=>i),externalPlu
    }
   }
   batch(distant);distant.visible=false
-  return {root,pose,update(d:number,t:number,power:number,air:boolean,mode:number,rider:boolean,low=false){
+  return {root,pose,update(d:number,t:number,power:number,air:boolean,mode:number,rider:boolean,low=false,accent?:string){
    distant.visible=!rider&&d>(low?134:274)*(distant.visible?.92:1.06);detail.visible=!distant.visible
    if(secured){
     if(rider||air||power||mode!==0)lastActive=t
     secured.visible=detail.visible&&t-lastActive>1.7
     if(secured.visible)detail.visible=false
    }
-   if(detail.visible)animate(t,power,air,mode,rider)
+   if(detail.visible)animate(t,power,air,mode,rider,accent)
   }}
  })
 }

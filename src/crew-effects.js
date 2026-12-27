@@ -1,17 +1,10 @@
 import * as T from 'three'
 import {group} from './models'
-import {burner} from './burner'
 import {panel,Ti} from './forge'
 
 const up=new T.Vector3(0,1,0)
 const glow=(color,opacity=1)=>new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,toneMapped:false})
 const ring=new T.TorusGeometry(1,.036,6,36)
-const puff=new T.IcosahedronGeometry(1,1)
-
-export function burners(root,width,y,z,size){
-  const ports=[-width,width].map(x=>burner(root,x,y,z))
-  return (on,t,accent)=>ports.forEach((fire,i)=>fire('hall',t+i,.36*size,on?3.25*size:0,accent))
-}
 
 export function transfer(scene){
   const root=group(scene),beam=new T.Mesh(new T.CylinderGeometry(1.6,4.6,1,24,1,true),glow(0x43dafa,.18))
@@ -63,27 +56,4 @@ export function portal(scene,i){
     panel(root,color,sign*1.55,.8,0,.28,.11,.7)
   }
   return {root,disc}
-}
-
-export function flamePatches(scene){
-  const cloud=new T.InstancedMesh(puff,new T.MeshBasicMaterial({toneMapped:false}),48*12)
-  const body=new T.Object3D(),tint=new T.Color()
-  cloud.frustumCulled=false
-  cloud.count=0;scene.add(cloud)
-  return (burns,t,low,reduced,eye)=>{
-    cloud.count=0
-    for(const b of burns){
-      if(eye.distanceToSquared(b)>265**2)continue
-      const fade=Math.min(1,Math.max(0,b.until/20-t))
-      for(let j=0;j<(low?4:12);j++){
-        const f=(j*.732+t*.82)%1
-        body.position.set(b.x+Math.cos(j)*1.39+f,b.y+.3+f*4,b.z+Math.sin(j)*1.3)
-        body.scale.set(.38,.66,.42).multiplyScalar(fade)
-        body.updateMatrix()
-        cloud.setColorAt(cloud.count,tint.setHex(f>.68?0x606469:reduced?0xfd7037:j%2?0xffce38:0xf14521))
-        cloud.setMatrixAt(cloud.count++,body.matrix)
-      }
-    }
-    if(cloud.count){cloud.instanceMatrix.needsUpdate=true;cloud.instanceColor.needsUpdate=true}
-  }
 }

@@ -1,4 +1,4 @@
-import {burner} from './burner'
+import {vehicleBurner as burner} from './vehicle-light'
 import * as T from 'three'
 import {piece} from './models'
 import {biome,clamp,hash,planet} from './terrain-data'
