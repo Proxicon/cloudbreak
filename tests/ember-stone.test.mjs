@@ -129,3 +129,58 @@ test('frontier sandstone shares near and far placement and keeps its clearance v
   assert.equal(variants.size,rockDetails.badlands.length)
   world.dispose()
 })
+
+const {wheelRocks}=await import('../src/wheel-rocks.ts')
+const {stone}=await import('../src/field-tile.ts')
+const dry=()=>-10000,intact=()=>false
+test('tyre support matches full-size field instances on all seven planets',()=>{
+  let data
+  const cleared=new Set(),rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined)
+  const scene=new T.Scene(),field=livingField(scene,dry,intact)
+  const eye=new T.Vector3(561,0,-194),matrix=new T.Matrix4()
+  for(let id=0;id<7;id++){
+    data=new TerrainData(id?-2000-id:2841,new Float32Array(289*265))
+    eye.y=data.height(eye.x,eye.z)+2
+    field.reset()
+    for(let i=0;i<3;i++)field.draw(data,cleared,eye,.016,{x:0,z:0,gust:0},true,true,[])
+    let count=0
+    for(const mesh of scene.children){
+      if(!mesh.count||!stone(mesh.name.slice('Habitat · '.length)))continue
+      mesh.geometry.computeBoundingBox()
+      const box=mesh.geometry.boundingBox
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,matrix)
+        const p=box.getCenter(new T.Vector3())
+        p.y=box.max.y
+        p.applyMatrix4(matrix)
+        const floor=data.height(p.x,p.z),top=p.y-floor
+        if(top<.1)continue
+        const support=rise(p.x,p.z,floor,.73)
+        assert.ok(support>=Math.min(.73,top)-.001&&support<=.73+1e-9,
+          'planet '+id+' '+mesh.name+' at '+p.x+','+p.z+' supported '+support+' of '+top)
+        count++
+      }
+    }
+    assert.ok(count>5,'planet '+id+' should include several stones')
+  }
+  field.dispose()
+})
+
+test('rolling contact eases onto one Ember rock, clears after cuts, and never props up a tunnel',()=>{
+  const x=163.07082513349596,z=379.0442529720627
+  const data=new TerrainData(-2001,new Float32Array()),cleared=new Set()
+  const rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined)
+  const at=offset=>rise(x,z+offset,data.height(x,z+offset),.76)
+  const top=at(0)
+  assert.ok(Math.abs(top-.6328157763790294)<1e-6)
+  assert.ok(at(.5)>at(.75)&&at(.75)>0&&at(.5)<top)
+  assert.equal(at(1.4),0)
+  assert.equal(rise(x,z,data.height(x,z)-4,.76),0)
+  cleared.add('40,94')
+  assert.equal(at(0),0)
+  cleared.clear()
+  assert.equal(at(0),top)
+  data.deform(x,z,13,12)
+  rise.invalidate()
+  assert.equal(at(0),0)
+})
