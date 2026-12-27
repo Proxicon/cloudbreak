@@ -27,8 +27,10 @@ export function landingSite(w:World,x:number,z:number,yaw:number,home:boolean,ob
   if(water-bed>2.1)wet++
  }
  const water=wet>=n*.8&&surface>high+1.6
+ const y=water?surface-1.35:high*.7+low*.3
+ busy||=w.prospect.blocksHull('Fortress',x,y,z,yaw)
  const kind=busy?3:water?1:high-low>10||wet>n*.45?2:0
- return {kind,y:water?surface-1.35:high*.7+low*.3,top:Math.max(surface,high)}
+ return {kind,y,top:Math.max(surface,high)}
 }
 
 export function liftHardware(scene:T.Scene,fort:Fort){

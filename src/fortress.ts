@@ -4,7 +4,7 @@ import {createComplex} from './complex';
 import {deckFloor,rampFit} from './deck'
 import {trackStep} from './driving'
 import {LIMITS,riverX} from './terrain-data';
-type World={grip:(x:number,y:number,z:number)=>number;cutSpeed:number;caves:ReturnType<typeof import("./world").createWorld>["caves"];displace:(x:number,z:number,yaw:number,amount:number)=>void;water:(x:number,z:number)=>number;heightAt:(x:number,z:number)=>number;ready:(x:number,z:number)=>boolean};
+type World=Pick<ReturnType<typeof import('./world').createWorld>,'grip'|'cutSpeed'|'caves'|'displace'|'water'|'heightAt'|'ready'|'prospect'>
 import {metal,Ti,carbon,nickel,joint,Au,layer,range,ring,panel,line,batch} from './forge'
 
 export function createFortress(scene:THREE.Scene,world:World){
@@ -460,7 +460,14 @@ export function createFortress(scene:THREE.Scene,world:World){
     // Do not drive the mobile chassis through the original fixed complex.
     const homeBlocked=!away&&Math.abs(x)<125&&z>-105&&z<110;
     const previousX=root.position.x,previousZ=root.position.z,previousYaw=root.rotation.y;
-    if(!air&&!inHangar&&!homeBlocked&&high-low<25&&samples.every(([a,b])=>world.ready(a,b))){root.position.set(x,THREE.MathUtils.damp(root.position.y,(high+low)/2,7,dt),z);root.rotation.y=yaw;left+=travel-turn*52*scaleX;right+=travel+turn*52*scaleX;}
+    const y=THREE.MathUtils.damp(root.position.y,(high+low)/2,7,dt)
+    // A narrow spire can slip between all four suspension probes.
+    if(!air&&!inHangar&&!homeBlocked&&high-low<25&&samples.every(([a,b])=>world.ready(a,b))&&
+       (!(turn||travel)||!world.prospect.blocksHull('Fortress',x,y,z,yaw,
+         {x:previousX,y:at.y,z:previousZ,yaw:previousYaw}))){
+      root.position.set(x,y,z);root.rotation.y=yaw
+      left+=travel-turn*52*scaleX;right+=travel+turn*52*scaleX
+    }
     else speed=0;
     if(suspension(dt,air||inHangar)||travel||turn){rotateWheels();tracks()}
     if(rampOpen){fitRamp();if(rampAngle<1||limited)checkSweep(occupants)}

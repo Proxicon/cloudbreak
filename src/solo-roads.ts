@@ -220,6 +220,7 @@ export function soloRoads(options:Options){
     return sample(x,y,z)
   }
   function clearSite(kind:GarageKind,x:number,y:number,z:number,yaw:number){
+    if(world.prospect.blocksHull(kind,x,y,z,yaw))return false
     const r=profiles[kind].halfLength+1.5
     if(Math.hypot(player.x-x,player.z-z)<r||close(x,y,z,r))return false
     if(!trip.away&&(track(x,z).d<r+6||gates.some(([u,w])=>Math.abs(x-u)<r+4&&Math.abs(z-w)<r+13)))return false
@@ -341,6 +342,7 @@ export function soloRoads(options:Options){
 
   function allowed(body:Drive,x:number,y:number,z:number,yaw:number){
     if(!world.ready(x,z))return false
+    if(world.prospect.blocksHull(body.kind,x,y,z,yaw,body))return false
     const isQuad=body.kind==='ATV',p=profiles[body.kind]
     if(trip.ark.local()&&trip.state.flight==='park'&&Math.abs(trip.ship.y-y)<4&&Math.hypot(x-trip.ship.x,z-trip.ship.z)<19){
       const q=trip.local(point.set(x,y,z)),old=trip.local(point.set(body.x,body.y,body.z))

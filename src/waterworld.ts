@@ -202,6 +202,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    }else if(Math.abs(h(x,z)-b)>3||water(x,z)>h(x,z)+1||blocked(x,b,z,2,9))return false
   }
   if((aquatic||i===4)&&a-b<(i===1?4:1))return false
+  if(w.prospect.blocksHull(i===4?'Kestrel':names[i],pos.x,aquatic||i===4?a:b,pos.z,heading))return false
   pos.y=aquatic||i===4?a:b
   return true
  }
@@ -682,6 +683,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(Math.abs(drive)>.45&&time>warning){notice('Clearance low • reverse or C to recover');warning=time+3}
    }
   }
+  // The former centre probe could clear an opening narrower than a pod
+  // or shorter than a Titan. Sweep the complete body, including turns.
+  if(v&&w.prospect.blocksHull(names[id],x,y,z,yaw,v)){
+   yaw=v.yaw
+   fail=true
+  }
   if(!fail&&!obstacle(x,y,z,id)){
    if(id<2&&Math.abs(drive)>.02&&p.y>=surface-3){
     const travel=Math.abs(drive)*dt
@@ -694,7 +701,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    drive=0
    const vertical=clamp(p.y+rise*dt*18,ground+(id===1?2.37:0),id===1?surface:315)
    if((id>1||id===1&&surface>ground+2.37&&outline(id,p.x,p.z,yaw,(x,z)=>
-    vertical>=w.caves.floor(x,z,p.y)+2.11&&vertical+2<=w.caves.roof(x,p.y,z)&&vertical<=waterAt(x,p.y,z)&&(trip.planet!==6||!life.rock(x,vertical,z))))&&!obstacle(p.x,vertical,p.z,id))p.y=vertical
+    vertical>=w.caves.floor(x,z,p.y)+2.11&&vertical+2<=w.caves.roof(x,p.y,z)&&vertical<=waterAt(x,p.y,z)&&(trip.planet!==6||!life.rock(x,vertical,z))))&&!obstacle(p.x,vertical,p.z,id)&&
+    (!v||!w.prospect.blocksHull(names[id],p.x,vertical,p.z,yaw,v)))p.y=vertical
    if(auto===1&&!a.hydro.repair)auto=0
   }
   if(v){pose(v,p);v.yaw=yaw}

@@ -251,12 +251,17 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
    if(hit.kind>1){stop();notice('Site changed • holding');return}
    const d=Math.hypot(body.x-x,body.z-z)
    const target=new V(x,d>1?Math.max(body.y,hit.top+32,world.heightAt(body.x,body.z)+30):hit.y,z)
-   if(glide(body,target,d>1?73:clamp((body.y-hit.y)*.94,6,148),dt)&&d<=1)land(hit)
+   const old=body.clone()
+   const arrived=glide(body,target,d>1?73:clamp((body.y-hit.y)*.94,6,148),dt)
+   if(world.prospect.blocksHull('Fortress',body.x,body.y,body.z,f.root.rotation.y,old)){
+    body.copy(old);stop();notice('Approach blocked • climb and try again')
+   }else if(arrived&&d<=1)land(hit)
    return
   }
   const old=body.clone(),near=distance(body,entry)<560&&Math.abs(body.y-FLOOR)<360
   const fast=!near&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
   const input=axis('Space','KeyQ')-Number(keys.has('ControlLeft')&&!keys.has('KeyQ'))
+  const heading=f.root.rotation.y
   const yaw=f.root.rotation.y+=axis('KeyA','KeyD')*dt*.66
   const speed=near?48:fast?198:91
   thrust=T.MathUtils.damp(thrust,axis('KeyW','KeyS')*speed,3.4,dt)
@@ -270,6 +275,10 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
     Math.hypot(body.x-reserve.hull.position[0],body.z-reserve.hull.position[2])<142
   if(collision||present()&&hullContact(body,true,door)){
    body.copy(old);vertical=thrust=0;notice('Hull • back away and align with the opening');return
+  }
+  if(world.prospect.blocksHull('Fortress',body.x,body.y,body.z,f.root.rotation.y,
+    {x:old.x,y:old.y,z:old.z,yaw:heading})){
+   body.copy(old);f.root.rotation.y=heading;vertical=thrust=0;return
   }
   if(present()&&inside(body)){
    if(body.y<=FLOOR+3&&input<0){

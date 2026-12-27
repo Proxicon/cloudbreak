@@ -9,6 +9,7 @@ let grip=1
 const dry=()=>-1000
 const f = createFortress(new T.Scene(), {
   heightAt, ready: () => true, water: dry, displace() {}, grip:()=>grip, cutSpeed:Infinity,
+  prospect:{blocksHull:()=>false},
   caves:{floor:heightAt,level:dry,roof:()=>Infinity}
 });
 const nav = createNavigation(heightAt, f.floorAt, [], [], f.blocked);

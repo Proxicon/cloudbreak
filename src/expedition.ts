@@ -501,6 +501,7 @@ export function expedition(
     if (
       (ark.here()&&fortress.overHull(x,z,16))||
       !flat(x, z, 14) ||
+      world.prospect.blocksHull('Kestrel',x,h(x,z),z,heading) ||
       finds.some((o) => o.visible && Math.hypot(o.position.x - x, o.position.z - z) < 100)
     )
       return false;
@@ -514,6 +515,7 @@ export function expedition(
   }
   function waterPad(x:number,z:number){
     const at=world.water(x,z)
+    if(world.prospect.blocksHull('Kestrel',x,at,z,s.yaw))return null
     if(world.ridge(x,at-1,z,16,10)||world.baseworks.blocked(x,at,z,12,9)||at-h(x,z)<2||ark.here()&&fortress.overHull(x,z,22))return null
     for(let i=0;i<16;i++){
       const a=x+Math.cos(i*Math.PI/8)*17,b=z+Math.sin(i*Math.PI/8)*17
@@ -1183,6 +1185,7 @@ export function expedition(
       const cruise = s.flight === 'cruise',
         boost = down('ShiftLeft') || down('ShiftRight');
       if (landing) {
+        const before=ship.clone()
         const climb=s.dock>=0&&Math.hypot(landing.x-ship.x,landing.z-ship.z)>16&&ship.y<landing.y+39
         if(climb)ship.y=Math.min(landing.y+40,ship.y+dt*70)
         else {
@@ -1191,7 +1194,12 @@ export function expedition(
         }
         const d = Math.hypot(ship.x - landing.x, ship.z - landing.z);
         if(!climb)ship.y = Math.max(ship.y - dt * Math.min(3600,138+Math.max(0,ship.y-landing.y-200)*.52), s.dock>=0&&d>14?landing.y+40:d > 0.4 ? Math.max(landing.y,support(ship.x, ship.z)) + 10 : landing.y);
-        if (d < 0.4 && ship.y <= landing.y + 0.1) {
+        if(world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,before)){
+          ship.copy(before)
+          s.dock=-1
+          landing=null
+          notify('Approach blocked • climb and try again')
+        }else if (d < 0.4 && ship.y <= landing.y + 0.1) {
           const afloat=s.dock<0&&!!waterPad(landing.x,landing.z)&&Math.abs(world.water(landing.x,landing.z)-landing.y)<1
           if (afloat||(s.dock>=0?!padBusy(landing):clear(landing.x, landing.z) && Math.abs(h(landing.x, landing.z) - landing.y) < 0.8)) {
             s.sea.afloat=afloat
@@ -1206,7 +1214,7 @@ export function expedition(
           save();
         }
       } else if (s.flight !== 'park') {
-        const before=ship.clone()
+        const before=ship.clone(),heading=s.yaw
         const closeBay=s.sky.meridian===place&&Math.abs(ship.y-FLOOR)<500&&ship.distanceTo(ark.entry)<1200
           const orbitalGain=closeBay?(cruise?.45:.29):1+10*T.MathUtils.smoothstep(ship.y,2000,24000)
         const speed = cruise ? orbitalGain*(boost ? 390 : 185) * (1 + forward * 0.8) : (boost ? 147 : 64) * forward;
@@ -1244,6 +1252,12 @@ export function expedition(
             }
           }
           if(blocked){ship.copy(before);s.velocity=0}
+        }
+        if(world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,
+          {x:before.x,y:before.y,z:before.z,yaw:heading})){
+          ship.copy(before)
+          s.velocity=0
+          s.view=s.yaw=heading
         }
         ark.shipMove(before,!!down('KeyQ')||!!down('ControlLeft'))
       }
