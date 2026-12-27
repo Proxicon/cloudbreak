@@ -67,14 +67,28 @@ mkdirSync(WWQA,{recursive:true})
   })
   assert.ok(cut.opening)
   assert.equal(cut.issue,'')
-  const view=[505,cut.bed-1.1,1536,500,cut.bed-1.4,1536]
+  await capture('undercut',[505,cut.bed-1.1,1536,500,cut.bed-1.4,1536])
+  // On a steep bank the cell centre can be more than a voxel below
+  // the crest. Keep that overhang, then open a vertical section on
+  // the terrace above it so the soil and gravel are directly visible.
+  const terrace=await qa(()=>{
+    const q=cloudbreakQA,bed=q.bedAt(468,1536),v=q.trip.ship.clone()
+    for(const x of [470,474])for(const z of [1534,1538]){
+      const down=v.clone().set(0,-1,0)
+      for(let y=bed+2;y>bed-9;y-=6)q.excavate(v.set(x,y,z),down,false)
+    }
+    const cells=q.caves.save()
+    return {bed,count:cells.length,open:[383,384].every(k=>cells.some(([x,,z])=>x===117&&k===z))}
+  })
+  assert.ok(terrace.open&&terrace.count>cut.count)
+  const view=[472,terrace.bed-.65,1536,468,terrace.bed-1.48,1536]
   await capture('soil',view)
   assert.ok(await qa(()=>cloudbreakQA.save()))
   await page.reload()
   await ready()
   await page.click('#play')
-  const restored=await qa(()=>({count:cloudbreakQA.caves.save().length,bed:cloudbreakQA.bedAt(500,1536)}))
-  assert.deepEqual(restored,{count:cut.count,bed:cut.bed})
+  const restored=await qa(()=>({count:cloudbreakQA.caves.save().length,bed:cloudbreakQA.bedAt(500,1536),terrace:cloudbreakQA.bedAt(468,1536)}))
+  assert.deepEqual(restored,{count:terrace.count,bed:cut.bed,terrace:terrace.bed})
   await capture('reloaded',view)
   if(cut.saved&&process.env.CHECK_SAVES){
     const issue=await qa(async()=>{

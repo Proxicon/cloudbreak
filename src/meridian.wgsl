@@ -747,7 +747,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     if(kind==1.||kind==7.||kind==20.){
       let weight=pow(abs(n),vec3f(4.));
       let w=weight/max(.001,weight.x+weight.y+weight.z);
-      let q=p.xz+vec2f(.58,1.2)*p.y;
+      let q=p.xz+vec2f(.58,1.2)*p.y+smoothstep(.11,.49,1.-n.y)*vec2f(.36,-.41)*sin(.22*p.y+.13*p.z-.061*p.x);
       let far=fbm(q*.043);
       let small=fbm(q*1.32);
       let grain=mix(noise(q*14.),.5,smoothstep(30.,135.,dist));
@@ -842,6 +842,25 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
         if(kind==1.&&v.uv.z<1.){
           base=mix(base,vec3f(.91,1.,1.09)*(.91+.15*small),clamp(v.uv.z,0.,1.));
         }
+      }
+      // Bedding crosses triangle edges in world metres. Break the seams
+      // with local weathering and fade their fine detail in the distance.
+      if(kind==1. && cliff>.035 && dist<690.){
+        let exposure=cliff*(1.-smoothstep(260.,690.,dist));
+        let fold=p.y+.08*p.x-.034*p.z+2.6*sin(dot(p.xz,vec2f(.039,.019)))+.34*sin(dot(p.xz,vec2f(.12,.2)));
+        let face=vec2f(dot(p.xz,vec2f(.71,.74)),p.y);
+        let cleft=relief(face*vec2f(.026,.011)+vec2f(.02*chips,.023*far),log2(max(1.,dist*.046)));
+        let course=fold+4.3*(far-.5)+1.37*(chips-.5)+.55*(small-.5)+.86*(cleft.r-.5);
+        let hard=smoothstep(.17,.8,noise(vec2f(course*.32,far+.72*chips)));
+        let split=fract(course*.18+.23*sin(course*.43))-.5;
+        let lip=1.-smoothstep(.01,.147+.096*(1.-hard),abs(split));
+        let wear=smoothstep(.22,.74,far+.85*(chips-.5)+.48*(cleft.r-.5));
+        let fracture=1.-smoothstep(.14,.405,cleft.r+.23*(small-.5));
+        let oxide=mix(vec3f(.66,.48,.35),vec3f(1.34,1.28,1.19),hard);
+        let tone=select(mix(vec3f(.58),vec3f(1.25),hard),oxide,f.flags.w==0.||f.flags.w==1.||f.flags.w==5.);
+        let ledge=.91+.22*cleft.r-.46*lip*wear-.57*fracture;
+        base*=mix(vec3f(1.),tone*max(.23,ledge),exposure);
+        n=normalize(n+exposure*vec3f(.29*(cleft.g-.5),lip*wear*split*3.,.29*(cleft.b-.5)));
       }
       if(kind==20.){
         // Preserve the mineral colour under the triplanar crags and moss.
