@@ -29,6 +29,7 @@ const {rainfall,settle,routeGuard}=await import('../src/runoff.ts')
 const {Game,firstWorld}=await import('../server/game.mjs')
 const {cutResource}=await import('../server/industry.mjs')
 const {soloIndustry}=await import('../src/solo-industry.ts')
+const {createNavigation}=await import('../src/navigation.ts')
 const {MAX_STACK}=await import('../src/industry.ts')
 const {upgradeGround}=await import('../src/geology.js')
 const home=()=>new TerrainData(2841,homeElevations(2841).heights)
@@ -209,6 +210,35 @@ test('family last strike is atomic across both pilots, reconnect and a late join
   const restart=new Game(structuredClone(resumed.snapshot()))
   assert.deepEqual(restart.world(0).prospect.formations(f.x,f.z,0),[])
   assert.deepEqual(restart.s.players[players[0].id].stock,{stone:12})
+})
+
+test('solo and family pilots can jump onto a settled slab and stand on its actual crown',()=>{
+  const g=new Game(firstWorld()),w=g.world(0),q=w.prospect
+  const p=g.create('Climb','#aaccee',0)
+  g.connect(p.id)
+  const f=q.formations(-554,486,0)[0],aim=player(f)
+  for(let i=0;i<4;i++)q.strike(q.target(aim(f.height*.82),i),i)
+  w.saveProspect()
+  const [slab]=q.formations(f.x,f.z,0)
+  const {x,z}=slab,top=slab.y+slab.height
+  Object.assign(p,{x,z:z-3.5,y:w.floor(x,z-3.5)})
+  g.action(p.id,{op:'resume',seq:1,seat:null,planet:0})
+  for(let i=0;i<20;i++){
+    g.action(p.id,{op:'input',seq:2+i,seat:null,planet:0,move:i<14?1:0,
+      strafe:0,lift:i<6?1:0,yaw:Math.PI,pitch:0})
+    g.step()
+  }
+  assert.ok(Math.hypot(p.x-x,p.y-top,p.z-z)<.01)
+
+  const d=home(),solo=fixture(d)
+  solo.restore(w.p.prospect)
+  const nav=createNavigation((u,v,y)=>Math.max(d.height(u,v),solo.floor(u,v,y)),()=>-Infinity,[],[])
+  nav.setModular(solo.obstructs.bind(solo))
+  nav.setCeiling(solo.roof.bind(solo))
+  nav.moveTo(nav.player.set(x+3.5,d.height(x+3.5,z),z))
+  nav.jump()
+  for(let i=0;i<66;i++)nav.walk(1/60,Math.PI/2,i<33?1:0,0,false)
+  assert.ok(nav.grounded&&Math.hypot(nav.player.x-x,nav.player.y-top,nav.player.z-z)<.04)
 })
 
 test('real unattended storm detaches a dry slab, never through a parked vehicle, with no replay on join',()=>{
