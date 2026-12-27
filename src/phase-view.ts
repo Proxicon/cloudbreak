@@ -215,9 +215,9 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
   if(rebuild)stone.finish()
   liquid.finish();joinSurface();animate(dt)
   // The sea grid already carries the height of every submerged column.
-  // Thawing snow already exposes the ice through snowTint. Millimetres
-  // of melt on a moving floe must not leave a fixed 4 m water quad.
-  const runoff=(c:{lid:boolean,bed:number,h:number})=>c.lid?c.h>.02:c.h>.0001&&(!water||c.bed>=.6)
+  // A tracked ice lid can fracture or drift away from its cell. Show
+  // thaw through snowTint on the actual ice, never a fixed 4 m quad.
+  const runoff=(c:{lid:boolean,bed:number,h:number})=>c.h>.0001&&(!water||!c.lid&&c.bed>=.6)
   const wet=Array.from(state.water.values()).filter(c=>runoff(c)&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)
   // A shared corner above this pool can expose both side triangles.
   // Each of the four edges then needs nine vertices including the top.

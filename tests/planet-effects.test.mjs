@@ -9,9 +9,9 @@ import {climate} from '../src/climate.ts'
 import {burner,backpack} from '../src/burner.ts'
 import * as T from 'three'
 
-test('sea columns and thin ice melt leave no runoff tiles, independent pools remain visible',()=>{
+test('sea columns and ice lids leave no runoff tiles, independent pools remain visible',()=>{
   const scene=new T.Scene(),water=new T.MeshStandardMaterial(),view=phaseView(scene,undefined,water)
-  const cells=[{x:2,z:2,bed:-50,h:50.6,lid:false},{x:6,z:2,bed:2,h:.001,lid:true}]
+  const cells=[{x:2,z:2,bed:-50,h:50.6,lid:false},{x:6,z:2,bed:2,h:.001,lid:true},{x:6,z:6,bed:1.4,h:.75,lid:true}]
   const lookup=(x,z)=>cells.find(c=>c.x===x&&c.z===z)
   const state={revision:0,water:cells,lookup,rock:{revision:0,stoneRevision:0,layers:[]}}
   const mesh=scene.getObjectByName('Runoff and trapped pools')

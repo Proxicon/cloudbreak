@@ -139,6 +139,8 @@ try{
   assert.ok(r>=40&&frost.local.water.size>0)
   await snap('frost-above')
   await sample('frost-above',x,z)
+  // This deep-water site has only sea, pack ice and drifting floes.
+  assert.equal(await page.evaluate(()=>crewField().scene.getObjectByName('Runoff and trapped pools').visible),false)
   game.exit(p,ship)
   await move({planet:2,x,y:-22,z:z+19})
   await tilt(.89)

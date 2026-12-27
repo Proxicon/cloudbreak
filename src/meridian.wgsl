@@ -554,7 +554,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
             let z=textureLoad(sceneDepth,hit,0);
             let uv=select(hit,pix,z>v.clip.z||z<depth*.5);
             let cover=textureLoad(background,uv,0).rgb;
-            return vec4f(mix(sea,cover,window*(1.-smoothstep(45.,120.,gap))*.91),1.);
+            return vec4f(mix(sea,cover,window*(1.-smoothstep(45.,120.,gap))),1.);
           }
         }
         return vec4f(sea,1.);
