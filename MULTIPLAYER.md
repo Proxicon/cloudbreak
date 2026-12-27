@@ -25,6 +25,9 @@
 
 - Scroll to change tools. Press **1–3** for the displayed weapons and **4** for excavation. Only the driver can operate vehicle tools. Click to cut the first nearby surface under the crosshair. Hold left and aim freely to keep cutting, even while stationary. Cut into an existing floor with the hand tool to make a narrow walkway. Use **Tab** to open Actions.
 
+- With the cutter (**4**) selected, hold the left mouse button over a mineral to mine exposed faces. Release and press again to dig into the ground behind them.
+- Cutting through a spring bed above Beacon Reservoir diverts water into the opening. The lower reach can dry out until the pool fills. A lower outlet can keep the flow diverted. On Inferno, dig below the lava level and connect the cut to an open vent or lake. An intact roof or a cooled plug can block that route.
+
 ## Regression checklist
 
 | Solo reference and issue | Multiplayer check |
@@ -46,7 +49,7 @@ An existing Kestrel with room and no boat aboard receives one personal Anchor. T
 
 Use two pilots on a disposable world. Let one fly and the other watch or ride. Disconnect, reconnect and restart the test server before checking the result again.
 
-- Fire Kestrel over open water and a dry wall. Expect two wing projectiles, separate trails, sprays on the water and plumes on rock. Overlapping surface shots share a crater. Drill sideways in a deep shaft and fly through the mouth. The roof must remain solid. The family server stores up to 60,000 excavated 4 m cells per planet.
+- Fire Kestrel over open water and a dry wall. Expect two wing projectiles, separate trails, sprays on the water and plumes on rock. Overlapping surface shots share a crater. Drill sideways in a deep shaft and fly through the mouth. The roof must remain solid. Check that the HUD still shows save age if drilling pauses for memory.
 - On Nova and Sol use **1** for twin pulse, **2** for terrain cannon or **3** for flame arc. The wheel lists all three. Anchor fires from the bow. Fixed and mobile artillery have three settings. Hold left for up to two seconds to charge, then release. **K** switches between gun sight and chase. Check aim, smoke, impact, engine, footfalls and landing.
 - Use **E** beside the rear ramp, clear of its sweep, or **G** from the fortress helm. Follow the lit path to the flight console. Use **E** there for the flight view and on the gun deck for the sight. Land Nova on the aft markings. Drive, turn, fly and exit. Verify both riders, the rotating tracks and the six lift jets. A legacy fortress named Rail remains in place as Delta. The train has its own seat.
 - Approach Meridian in the Kestrel and press **V** over a clear bay or use **M** for assistance. On foot in the hangar press **P**, choose one of six stops and press **Enter** to ride. Walk up your parked Kestrel's rear ramp. **E** at the ATV takes its seat, **W** drives out and **G** loads it again at the ramp. From the Meridian helm **R** recalls a clear fortress. **T** opens the chart and **1–7** chooses a planet. A free Kestrel can travel independently above 1,500 m.

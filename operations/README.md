@@ -94,6 +94,10 @@ Keep the pre-switch SQLite checkpoint and application together. Verify the world
 
 ### Planetary water and thermal deposits
 
+Beacon springs use the existing version 1 stream record. Optional `drains` pairs record a slot and up to two remaining surface steps while water falls through a cut. A family viewer receives nearby depths through `tributaries` on the water receipt channel. The server keeps the full precision, momentum and discharge counters. The Inferno loader recovers lowered reservoir beds and replays saved grades to reconnect openings without cutting new rock. Vent flags travel in the nearby lava updates. They are derived from the bed on reload. The eight-field lava save format stays unchanged.
+
+To reproduce the cut by the dam, build and run `node tests/family-tributaries.mjs` with a disposable Edge profile. Set `FAMILY_EVIDENCE` to a separate directory and repeat with `FAMILY_RENDERER=webgl` and `FAMILY_RENDERER=compat`. Run `node --test tests/family-tributaries.test.mjs tests/family-vents.test.mjs tests/family-motion.test.mjs` for conservation, saved and sealed passages, and the advancing-clock backlog test.
+
 The family server reads schemas 1–3. New planetary fluids use schema 3. On opening an older world it creates a recovery copy using SQLite VACUUM INTO and renames it to `before-planet-fluids.sqlite` before admitting writers. The normal controller backup and pre-switch bundle remain the rollback pair. A copy made by the game is an extra recovery point. Avoid restoring it over later progress. Solo uses version 8 for planetary records and preserves `before-planet-fluids`.
 
 After building, run `node tests/family-coast.mjs` in an isolated checkout. It owns loopback port 4299 and a temporary database. The default two-minute run exercises three sockets, edited shores, delayed acknowledgements, a reconnect, travel, checkpoints and an empty interval. Set COAST_SECONDS to adjust the run. Compare raw fluid bytes per second with total compressed socket bytes, and watch p95 and p99 arrival gaps. Fluid updates have a separate receipt from cave and Home water. Delaying one should leave controls and the other channel moving.
