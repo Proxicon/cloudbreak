@@ -146,9 +146,9 @@ function inspect({kind,point}){
      // exclude scatter. Common roots must still agree in yaw and size.
      const key=q=>q.x+','+q.z
      const now=new Set(list.map(key)),was=new Set(old.list.map(key))
-     const common=list.filter(q=>was.has(key))
-     assert.ok(common.length>=.7*Math.max(now.size,was.size),kind+' lost most of its seeded sites')
-     assert.deepEqual(roots(common),roots(old.list.filter(q=>now.has(key))))
+     const common=list.filter(q=>was.has(key(q)))
+     assert.ok(common.length>=.7*Math.max(now.size,was.size),kind+' lost most of its seeded sites (prior '+was.size+', current '+now.size+', common '+common.length+')')
+     assert.deepEqual(roots(common),roots(old.list.filter(q=>now.has(key(q)))))
      console.log('terrain comparison',kind,{prior:was.size,current:now.size,common:common.length,
        cameraRise:survey.camera[1]-old.camera[1]})
     }else assert.deepEqual(roots(list),roots(old.list),kind+' seeded roots, yaw or scale changed')
