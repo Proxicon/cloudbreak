@@ -951,7 +951,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    const a1=id===1?'Depth '+Math.max(0,waterAt(p.x,p.y,p.z)-p.y).toFixed(1)+' m  •  Floor '+Math.max(0,height).toFixed(1)+' m':'ALT '+Math.round(p.y)+' m  •  '+(a.afloat?'FLOAT':trip.state.dock>=0?'DECK':trip.state.flight)
    el('sonar').textContent=pilotView?names[id]+'   /   '+String(heading).padStart(3,'0')+'°':heading+'°    /    '+a1
    el('cargo-display').textContent=pilotView?id===0?Math.round(3.6*Math.abs(drive))+' km/h   ·   Coral':Math.round(height)+' m   ·   '+modes[a.mode]:
-    id===1?life.sonar+'   /   ◆ '+trip.state.cargo.length+' of 3':counts(trip.state)
+    id===1?life.sonar:counts(trip.state)
    el('scan-ring').hidden=!life.scanning
   }
   if(id>=0||to||a.afloat&&shipRide){el('interaction').hidden=true;el('guide-pin').hidden=true}
