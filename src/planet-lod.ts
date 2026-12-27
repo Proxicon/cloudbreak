@@ -46,7 +46,7 @@ export function orbitalSurface(scene:T.Scene){
      if(last!==data||dirty){
        generation++
        if(last!==data)for(let i=0;i<roots.length;i++)install(patch(data,i,24))
-       worker.postMessage({home:data.home,seed:data.seed,edits:data.edits})
+       worker.postMessage({home:data.home,geology:data.geology,seed:data.seed,edits:data.edits})
        last=data;dirty=false
      }
      const R=radii[planet(data.seed)],lon=p.x/R,lat=p.z/R

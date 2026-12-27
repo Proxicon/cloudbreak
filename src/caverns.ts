@@ -4,7 +4,8 @@ import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,soloC
 import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
 import * as T from 'three'
-import {key,planet,type TerrainData} from './terrain-data'
+import {exposure,thickness} from './strata'
+import {biome,key,planet,type TerrainData} from './terrain-data'
 
 export type VoidCell=[number,number,number,number]
 const sectionsByPlanet=[
@@ -373,6 +374,24 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
           }
           if(base)face=clip(face,p=>p.y-rampSurface(base,y,p.x,p.z))
           if(neighbour)face=clip(face,p=>rampSurface(neighbour,y,p.x,p.z)-p.y)
+          // Split only exposed walls at the surface. These coplanar strips
+          // preserve the exact cutting plane and grade while revealing thin
+          // contacts in the top 3 m of a four-metre cave voxel.
+          if(face.length&&typeof get().raw==="function"&&min<(y+2)*4){
+            const data=get()
+            const l=data.raw(left.x,left.z),r=data.raw(right.x,right.z)
+            const sl=thickness(data.seed,left.x,left.z),sr=thickness(data.seed,right.x,right.z)
+            for(const depth of [.07,.12,.2,.32,.4,.57,.72,.98,1.16,1.3,1.43,1.59,1.94,2.1]){
+              const plane=(p:T.Vector3)=>{
+                const t=((p.x-left.x)*d-(p.z-left.z)*a)/4
+                return l+(r-l)*t-p.y-depth*(sl+(sr-sl)*t)
+              }
+              if(!face.some(p=>plane(p)<0))continue
+              if(!face.some(p=>plane(p)>0))break
+              emit(points,clip(face,p=>-plane(p)))
+              face=clip(face,plane)
+            }
+          }
           emit(points,face)
         }
       }
@@ -401,7 +420,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const y=points[i+1],h=sediment(x*.19,y*.19+offset,z*.19)
       const band=Math.floor(h*.43)
       const rock=rocks[(band%rocks.length+rocks.length)%rocks.length]
-      const rgb=lithologies[rock].color
+      const id=planet(seed),top=depth<4?(get().raw?.(x,z)??bed)-y:depth
+      const rgb=top<3.8?exposure(id,biome(x,z),seed,x,y,z,top,lithologies[rock].color):lithologies[rock].color
       const shade=(.48+.52*Math.exp(-depth/14))*grain(rock,x*.19,y*.19,z*.19)
       for(let j=0;j<3;j++)shades[i+j]=shade*rgb[j]
     }
@@ -430,20 +450,25 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     shell.visible=!!points.length
   }
-  function carve(origin:T.Vector3,dir:T.Vector3,titan:boolean,opened?:(row:VoidCell)=>void){
+  function carve(origin:T.Vector3,dir:T.Vector3,titan:boolean,opened?:(row:VoidCell)=>void,safe?:(rows:VoidCell[])=>boolean){
+    const plan=new Map<number,VoidCell>()
     const changed=new Set<string>(),dirty=new Set<number>(),data=get()
     const r=titan?2:0
     for(let n=0;n<=(titan?19:7);n++){
       const p=origin.clone().addScaledVector(dir,n)
       for(let a=-r;a<=r;a++)for(let d=-r;d<=r;d++)for(let b=titan?-1:0;b<=(titan?2:0);b++){
         const x=grid(p.x)+a,z=grid(p.z)+d,y=grid(p.y)+b
-        if(cells.has(cell(x,y,z))||cells.size>=soloCellLimit)continue
+        if(cells.has(cell(x,y,z))||cells.size+plan.size>=soloCellLimit)continue
         const wx=x*4+2,wz=z*4+2
         if(y*4>=bed(x,z)||y*4<data.raw(wx,wz)-2112||data.protected(wx,wz))continue
-        put([x,y,z,-10000],dirty)
-        opened?.([x,y,z,-10000])
-        mark(x,z,changed)
+        plan.set(cell(x,y,z),[x,y,z,-10000])
       }
+    }
+    if(safe&&!safe([...plan.values()]))return changed
+    for(const row of plan.values()){
+      put(row,dirty)
+      opened?.(row)
+      mark(row[0],row[2],changed)
     }
     for(const id of dirty)rebuildSection(id)
     return changed

@@ -1,4 +1,8 @@
 import {landscape, homeRegion, radii, canonical} from './globe'
+import {exposure,mineral} from './strata'
+import {landform} from './landforms'
+import {freshGeology,retainWeight} from './geology.js'
+export type Geology={version:number,preserved:number[],sites:number[][],revision:number,wear:Record<string,number>,shower:number,dry:number,spent:number,last:number,vacant:boolean}
 import {highlands} from './headwaters'
 export const LIMITS = { x: 9216, z: 8448, chunk: 128, step: 4, near: 4, far: 6 };
 export type Edits = Record<string, Float32Array>;
@@ -61,21 +65,42 @@ export function track(x: number, z: number) {
 }
 export class TerrainData {
   edits: Edits = {};
+  geology:Geology
+  private frozen=new Set<number>()
+  retained(x:number,z:number){return retainWeight(this.frozen,x,z)<1}
+  restoreGeology(state?:Geology){
+    this.geology=state??freshGeology()
+    this.frozen=new Set(this.geology.preserved)
+    this.cache=undefined
+  }
   constructor(
     public seed: number,
     public home: Float32Array,
-  ) {}
-  raw(x:number,z:number,classic=false,meridian=false,legacyIce=false):number {
+    state?:Geology,
+  ){
+    this.geology=state??freshGeology()
+    if(state)this.frozen=new Set(state.preserved)
+  }
+  raw(x:number,z:number,classic=false,meridian=false,legacyIce=false){
+    const base=this.original(x,z,classic,meridian,legacyIce)
+    if(classic||meridian||legacyIce||!this.geology.version||base<=-3)return base
+    const id=planet(this.seed),half=Math.PI*radii[id]
+    // Fade back to the shared spherical relief across the date line and poles.
+    const fade=Math.min(half-Math.abs(x),half/2-Math.abs(z))
+    if(fade<=0)return base
+    return landform(x,z,base,id,this.seed,id?0:riverX(z),id?0:shore(x),smooth(0,350,fade)*retainWeight(this.frozen,x,z))
+  }
+  private original(x:number,z:number,classic=false,meridian=false,legacyIce=false):number {
     if(!classic && !homeRegion(x,z)){
       const id=planet(this.seed), R=radii[id]
       if(Math.abs(x)>R*Math.PI||Math.abs(z)>R*Math.PI/2){
         const at=canonical(x,z,R)
-        return this.raw(at.x,at.z,false,false,legacyIce)
+        return this.original(at.x,at.z,false,false,legacyIce)
       }
       const base=landscape(x,z,this.seed,id,legacyIce)
       const distance=Math.max(Math.abs(x)-LIMITS.x,Math.abs(z)-LIMITS.z)
       if(distance>=1100)return base
-      const old=this.raw(clamp(x,-LIMITS.x,LIMITS.x),clamp(z,-LIMITS.z,LIMITS.z),false,false,legacyIce)
+      const old=this.original(clamp(x,-LIMITS.x,LIMITS.x),clamp(z,-LIMITS.z,LIMITS.z),false,false,legacyIce)
       return old+(base-old)*smooth(0,1100,distance)
     }
     const n = noise(x / 160, z / 160, this.seed),
@@ -202,8 +227,20 @@ export class TerrainData {
   protected(x: number, z: number) {
     return !planet(this.seed) && (track(x, z).d < 15 || (x > -102 && x < 75 && z > -50 && z < 95));
   }
-  deform(x: number, z: number, radius: number, depth: number) {
+  deform(x: number, z: number, radius: number, depth: number, drift?:number[]) {
     const touched = new Set<string>();
+    // Storms transport a measured volume between two lattice samples.
+    // Absolute heights allow exact, idempotent replay in the water worker.
+    if(drift){
+      const set=(x:number,z:number,y:number)=>{
+        const i=Math.floor(x/128),k=Math.floor(z/128),id=key(i,k)
+        const values=this.edits[id]??(this.edits[id]=new Float32Array(1024).fill(NaN))
+        values[(z/4-k*32)*32+x/4-i*32]=y
+        touched.add(id)
+      }
+      set(x,z,drift[2]);set(drift[0],drift[1],drift[3])
+      return touched
+    }
     // The renderer streams Cartesian tiles on either side of the seam.
     // Stamp the same footprint in each adjacent chart, including the
     // reversed latitude and half-turn in longitude across a pole.
@@ -328,19 +365,19 @@ export function terrainMesh(data: TerrainData, cx: number, cz: number, step: num
           : region === 'Riverlands'
             ? [0.25, 0.3, 0.22]
             : [0.63 + t * 0.14, 0.4 + t * 0.19, 0.24 + t * 0.16];
-      // Expose rock on slopes and charred earth where saved edits cut the surface.
+      // Expose the same minerals and soil contacts on steep slopes and cut faces.
       const rock = smooth(0.12, 0.64, 1 - 8 / length);
       const delta = data.edits[key(Math.floor(x / 128), Math.floor(z / 128))] ? data.raw(x, z) - y : 0;
-      const scar = smooth(0.02, 2.5, delta),
-        dust = smooth(0.01, 1, -delta);
-      const shade = f * (1 - 0.21 * rock - 0.56 * scar + 0.2 * dust);
-      const stone = Math.max(p ? rock * 0.38 : rock, scar);
+      const cut=smooth(.012,.24,Math.abs(delta))
+      const stone=Math.max(rock,cut)
       const c=stone===1?substrate:groundTint(x,z,data.seed,y,region,substrate)
-      colors.push(
-        (c[0] + (0.46 - c[0]) * stone) * shade,
-        (c[1] + (0.31 - c[1]) * stone) * shade,
-        (c[2] + (0.23 - c[2]) * stone) * shade,
-      );
+      const shade=f*(1-.11*rock-.07*cut)
+      if(stone===0)colors.push(c[0]*shade,c[1]*shade,c[2]*shade)
+      else{
+        let face=mineral(p,region,x,y,z)
+        if(cut)face=exposure(p,region,data.seed,x,y,z,delta,face)
+        for(let j=0;j<3;j++)colors.push((c[j]+(face[j]-c[j])*stone)*shade)
+      }
     }
   for (let j = 0; j < cells; j++)
     for (let i = 0; i < cells; i++) {

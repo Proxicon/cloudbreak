@@ -787,9 +787,11 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
         let rockTone=.39*strata.r+.35*chips+.26*far;
         let wetRock=mix(vec3f(.028,.061,.086),vec3f(.413,.37,.313),smoothstep(.22,.84,rockTone));
         let lichen=mix(vec3f(.016,.054,.022),vec3f(.09,.17,.025),smoothstep(.32,.78,fine.r+.25*far));
-        let mossMask=smoothstep(.14,.87,mantle*(.69+.47*small))*.79*select(1.,smoothstep(1.,12.,p.y),p.z>2600.);
+        let humid=select(0.,1.,f.flags.w==0.||f.flags.w==5.||f.flags.w==6.);
+        let mossMask=humid*smoothstep(.14,.87,mantle*(.69+.47*small))*.79*select(1.,smoothstep(1.,12.,p.y),p.z>2600.);
         let seam=1.-smoothstep(.153,.317,strata.r);
-        let patina=mix(wetRock,lichen,mossMask)*(.26+.39*strata.r+.91*fine.r)*(1.-.27*seam);
+        let stoneColor=select(wetRock,mix(v.tint.rgb,wetRock,.22),kind==1.);
+        let patina=mix(stoneColor,lichen,mossMask*.63)*(.26+.39*strata.r+.91*fine.r)*(1.-.27*seam);
         base=mix(base,patina*(.76+.24*vein),cliff*.99);
         let reliefNormal=vec3f((c.g-.5)*w.z+(b.g-.5)*w.y,(a.b-.5)*w.x+(c.b-.5)*w.z,(a.g-.5)*w.x+(b.b-.5)*w.y);
         n=normalize(n+reliefNormal*cliff*.82+vec3f(fine.g-.5,fine.b-.5,fine.r-.5)*cliff*.42);
@@ -845,7 +847,8 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
         // Preserve the mineral colour under the triplanar crags and moss.
         let bedding=p.y-.085*p.x+.04*p.z+.24*small+.08*far;
         let seam=smoothstep(.02,.2,abs(fract(bedding*1.24)-.5));
-        base=v.tint.rgb*(.52+.66*chips+.5*small)*(.78+.22*seam)+base*.14;
+        let gravel=smoothstep(.69,.87,grain*.63+chips*.37)*(1.-smoothstep(13.,48.,dist));
+        base=v.tint.rgb*(.51+.64*chips+.51*small)*(.77+.23*seam+.39*gravel)+base*.09;
       }
       n=normalize(n+vec3f(grain-.5,small-.5,chips-.5)*(.23+cliff*.59)*(1.-smoothstep(12.,165.,dist)));
     }

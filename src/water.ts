@@ -156,7 +156,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
         spills = data.spills ?? [];
         rebuild();
       };
-      w.postMessage({ type: 'start', revision:editRevision, seed: home.seed, home: home.home, edits: home.edits, flood: state });
+      w.postMessage({ type: 'start', revision:editRevision, seed: home.seed, home: home.home, geology:home.geology, edits: home.edits, flood: state });
     } catch {
       fallback();
     }

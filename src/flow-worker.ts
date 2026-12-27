@@ -11,7 +11,7 @@ function send(stepped: boolean, spills: number[] = []) {
 self.onmessage = ({ data: m }) => {
   if(m.revision!==undefined)revision=m.revision
   if (m.type === 'start') {
-    data = new TerrainData(m.seed, m.home);
+    data = new TerrainData(m.seed,m.home,m.geology);
     data.edits = m.edits;
     flow.restore(m.flood);
   } else if (m.type === 'wake') {
