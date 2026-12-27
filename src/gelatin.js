@@ -111,9 +111,16 @@ export async function createCinema(){
     else if(size>0)queue.writeBuffer(prev,0,size===typed.byteLength?typed:new Uint32Array(typed))
     return prev
   }
+  function releaseGeometry({target:g}){
+    const entry=cache.get(g)
+    if(!entry)return
+    g.removeEventListener('dispose',releaseGeometry)
+    cache.delete(g)
+    entry.buffers.forEach(b=>b.destroy())
+  }
   function geometry(g){
     let data=cache.get(g)
-    if(!data){data={buffers:[],stamp:[],attrs:[]};cache.set(g,data)}
+    if(!data){data={buffers:[],stamp:[],attrs:[]};cache.set(g,data);g.addEventListener('dispose',releaseGeometry)}
     if(data.frame===serial)return data
     data.frame=serial
     const at=g.attributes
@@ -201,7 +208,7 @@ export async function createCinema(){
     return entry.groups.get(pipeline)
   }
   function releaseAtlas({target}){
-    target.removeEventListener('dispose',releaseAtlas)
+    target.removeEventListener?.('dispose',releaseAtlas)
     textures.get(target)?.texture.destroy()
     textures.delete(target)
   }
@@ -355,8 +362,10 @@ export async function createCinema(){
     scene.traverseVisible(collect)
     glass.sort((a,b)=>a.order-b.order||b.d-a.d)
     if(used)instances=upload(instances,records,false,used*24)
-    if(serial%60===0)for(const [g,o] of cache)if(serial-o.frame>90){o.buffers.forEach(b=>b.destroy());cache.delete(g)}
-    if(serial%60===0)for(const [map,o] of textures)if(serial-o.frame>180){o.texture.destroy();textures.delete(map)}
+    // Rebuilt cave walls and crater tiles release buffers on disposal.
+    // Age out still-live geometry only when it leaves the active area.
+    if(serial%60===0)for(const [g,o] of cache)if(serial-o.frame>90)releaseGeometry({target:g})
+    if(serial%60===0)for(const [map,o] of textures)if(serial-o.frame>180)releaseAtlas({target:map})
     const day=sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6
     axis.copy(sun?.position??up).normalize()
     center.copy(eye).addScaledVector(dir,52)
@@ -437,6 +446,14 @@ export async function createCinema(){
   function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}
   const api={domElement:canvas,info,render,shadowMap:{enabled:true,type:0},time:0,world:0,detail:1,submerged:false,
     adapterInfo:adapter?.adapterInfo??engine.adapter?.info,engine,compileAsync:async()=>{},
+    release(){
+      loading?.abort()
+      for(const g of cache.keys())releaseGeometry({target:g})
+      for(const target of textures.keys())releaseAtlas({target})
+      // The engine's recovery cannot reuse custom bind groups that belong
+      // to the old device. Stop it before the replacement begins drawing.
+      engine.dispose()
+    },
     getPixelRatio:()=>ratio,setPixelRatio:r=>{ratio=r;size()},setSize:(w,h)=>{width=w;height=h;size()},
     setAnimationLoop:fn=>{cancelAnimationFrame(raf);loop=fn;if(fn)raf=requestAnimationFrame(step)}}
   return api

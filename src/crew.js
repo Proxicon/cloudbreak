@@ -5,6 +5,7 @@ import './tools.css'
 import {toolBar,cycle} from './tool-view.js'
 import {head} from './cutter'
 import {isRoad,profiles} from './driving'
+import {isGarage} from './garage'
 import {flameNames} from './ignition.js'
 import {hourAt} from './sky-clock.js'
 import {stops} from './transit'
@@ -197,18 +198,18 @@ $('entry').onsubmit=async e=>{
     const login=await api('login',{version,id:selected.id,pin:$('pin').value})
     $('pin').value='';text('status','Approaching Home…')
     if(!view){
-      view=await (await import('./crew-view.js')).createView(settings,send,notify)
+      view=await (await import('./crew-view.js')).createView(settings,send,notify,replaceCanvas)
       bindMouse(view.canvas);bindIndustry()
     }
     connect(login.id)
   }catch(err){showError(err);$('join').disabled=false}
 }
-let retry=0,yaw=0,pitch=-.24,callTimer
+let retry=0,yaw=0,pitch=-.24,callTimer,callStart
 const equipment=toolBar($('hud'))
 let digging=false,chosen=0
 let firstPerson=true,diveEyes=false,cabin=false,lastJump=-1000,shooting=false,nextShot=0
-function camera(){
-  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson)
+function camera(stepping=false){
+  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson,stepping)
 }
 function changeView(){
   if(vehicle()){
@@ -302,14 +303,14 @@ function connect(id){
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
     const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · C View · H Kestrel · Tab Ground fleet · G Dig · E '+(f.quad?'Drive ATV':f.ramp?'Rear ramp':flight?'Flight controls':target?'Board '+named(target):'Find craft'):
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
-      'W/S Drive or reverse · A/D Steer · Space Brake · Shift Boost · E Exit':v.kind==='Kestrel'?
+      'W/S Drive or reverse · A/D Steer · Space Brake · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V Land · E Exit':
       (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
     const ark=f.fleet.find(o=>o.kind==='Meridian')
     const atLift=ark&&!v&&Math.hypot(p.x-ark.x-116,p.z-ark.z-233)<12&&p.y>ark.y&&p.y<ark.y+150
     const job=v?.task||frame.fleet.find(o=>o.id===v?.lock)?.task, cargo=f.pickups.map(id=>f.fleet.find(o=>o.id===id)?.kind)
     const atPortal=p.points?.some(q=>q&&q.planet===p.planet&&dist(q)<4&&Math.abs(p.y-q.y)<4)
-    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s':
+    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
       v?.docked?'M Launch · T Jump with Meridian · E Hangar':
       ['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
       cargo.length?'X Pick up '+cargo[0]:!v&&atPortal?'V Use linked portal':
@@ -446,7 +447,14 @@ function captureMouse(){
   view.canvas.focus({preventScroll:true})
   try{view.canvas.requestPointerLock()?.catch(fallback)}catch{fallback()}
 }
-function bindMouse(canvas){
+function replaceCanvas(canvas){
+  // Stop firing and release steering before swapping a lost GPU surface.
+  if(frame){suspend();releaseMouse()}
+  bindMouse(canvas,true)
+  if(frame&&!settings.drag){$('capture').hidden=false;text('capture','Click to resume mouse control')}
+  else if(frame&&settings.drag&&document.hasFocus())resume()
+}
+function bindMouse(canvas,replacing=false){
   canvas.tabIndex=-1
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
@@ -466,6 +474,7 @@ function bindMouse(canvas){
     if(e.button===0){shooting=true;digging?controls(true):charging(v)?send('charge'):shoot()}
     if(e.button===2&&v?.kind==='Kestrel')send('drop')
   })
+  if(replacing)return
   document.addEventListener('pointerlockchange',()=>{
     $('capture').hidden=locked()
     if(!frame||logbook.open||kit?.isOpen||!$('wheel').hidden||leaving){releaseMouse();return}
@@ -477,7 +486,7 @@ function bindMouse(canvas){
   })
   document.addEventListener('mousemove',e=>{
     if(kit?.isOpen||view.editor.drag(e.movementX,e.movementY))return
-    if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==canvas)))return
+    if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==view.canvas)))return
     yaw-=e.movementX*.0025*settings.sensitivity;pitch=clampPitch(pitch-e.movementY*.0025*settings.sensitivity)
     camera()
   })
@@ -498,7 +507,7 @@ function controls(edge=false){
   const cut=digging&&shooting&&!view.editor.enabled
   const aim=cut?view.cutDirection(v?.kind||'Pilot'):undefined
   if(!v||v.driver===me.id&&!v.inLock)send('input',{cut,...aim,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost},edge)
-  camera()
+  camera(!edge)
 }
 setInterval(controls,50)
 const mechWeapons=['Twin pulse','Terrain cannon','Flame arc']
@@ -524,10 +533,15 @@ const travel=()=>worlds.flatMap((name,i)=>i===me.planet?[]:[
     (i+1)+' · '+(me.visits.includes(i)?'Visited':'Unexplored')+(frame.meridian===i?' · Meridian here':''))
 ])
 const fortresses=()=>frame.fleet.filter(o=>['Alpha','Bravo','Delta'].includes(o.kind)&&!o.docked).map(o=>choose(o.kind,'radio','Clear the deck before recall.','returnFort',{target:o.id}))
+const canRetrieve=v=>isRoad(v.kind)||['Sol','Nova','Bubble','Anchor'].includes(v.kind)
 function bays(){
   const v=vehicle()
+  const cargo=frame.fleet.filter(o=>o.carrier===v.id&&!isGarage(o.kind))
+  if(v.owner===me.id)for(const {kind,target,status} of frame.garage){
+    if(status==='Stored'||status==='Aboard')cargo.push({kind,id:target})
+  }
   return [
-    ...frame.fleet.filter(o=>o.carrier===v.id).map(o=>sub(o.kind,'bays',
+    ...cargo.map(o=>sub(o.kind,isGarage(o.kind)?o.kind:'bays',
       ['Anchor','Bubble'].includes(o.kind)?'Lower onto open water.':'Lower onto level ground or ice.',()=>[
         choose('Deploy','deploy','Lower '+o.kind+' and stay in the Kestrel.','deploy',{target:o.id}),
         choose('Deploy & enter','helm','Take the controls after touchdown.','deploy',{target:o.id,enter:true})])),
@@ -554,7 +568,7 @@ function groundFleet(){
     const vehicle=sub(kind,kind,roles[kind]+' · '+profiles[kind].seats+' seats',()=>{
       const current=frame.garage.find(o=>o.kind===kind)
       if(current.status==='Arriving')return [choose('Cancel','undo','Close this rift and leave '+kind+' in place.','groundCancel')]
-      const available=['Stored','Parked'].includes(current.status)
+      const available=['Stored','Parked','Aboard'].includes(current.status)
       return [available?choose('Call','warp','Bring '+kind+' to open, level ground nearby.','groundCall',{kind,planet:frame.planet},'2 s · X to cancel'):
         choose('Back','undo',kind+' is unavailable. Wait for the crew to step out.','submenu',groundFleet,current.status)]
     })
@@ -615,7 +629,7 @@ function menu(){
     sub('Bays','bays','Deploy, enter or pick up a vehicle.',bays),meridian())
   if(['Alpha','Bravo','Delta','Sol','Nova'].includes(v.kind))list.push(choose('Land','land','Descend to the surface.','land',{},canIlluminate(v)?'V · Land':'L · Land'))
   if(['Alpha','Bravo','Delta'].includes(v.kind))list.push(meridian())
-  if(['Sol','Nova','ATV','Bubble','Anchor'].includes(v.kind))list.push(choose('Retrieve','radio','Call your free ship and return with this vehicle.','retrieve',{},'C · Retrieve / X · Cancel'))
+  if(canRetrieve(v))list.push(choose('Retrieve','radio','Call your free ship and return with this vehicle.','retrieve',{},'C · Retrieve / X · Cancel'))
   if(['Alpha','Bravo','Delta'].includes(v.kind))list.push(ramp)
   if(v.kind==='Bubble')list.push(choose(v.lamps===false?'Lights on':'Lights off','beacon','Switch the two bow spotlights.','lights',{},'L · Toggle'),
     choose('Scan','radio','Aim at a fish to record it.',()=>view.scan(),{},'R · Scan'),
@@ -737,7 +751,10 @@ addEventListener('keydown',e=>{
   if(frame.dam&&['KeyU','Backslash','KeyO'].includes(e.code))send(({KeyU:'gate',Backslash:'breach',KeyO:'pump'})[e.code])
   if(e.code==='KeyK')changeView()
   if(!v){
-    if(e.code==='KeyC')callTimer=setTimeout(()=>{callTimer=null;send('recall')},450)
+    if(e.code==='KeyC'){
+      callStart=e.timeStamp
+      callTimer=setTimeout(()=>{callTimer=null;send('recall')},450)
+    }
     if(e.code==='KeyH')send('recall')
     if(e.code==='Space'){
       if(performance.now()-lastJump<330&&!me.jet&&!me.swim)send('jet')
@@ -754,7 +771,7 @@ addEventListener('keydown',e=>{
     if(/^Digit[1-4]$/.test(e.code))selectTool(Number(e.code.slice(-1))-1)
     if(e.code==='KeyF')v.kind==='Kestrel'?send('flight'):shoot()
     if(e.code==='KeyT'&&(v.docked||['Kestrel','Meridian'].includes(v.kind)))openWheel(travel())
-    if(e.code==='KeyC'&&['Anchor','Bubble','Sol','Nova','ATV'].includes(v.kind))send('retrieve')
+    if(e.code==='KeyC'&&canRetrieve(v))send('retrieve')
     if(e.code==='KeyX'&&v.lock)send('cancel')
     if(e.code==='KeyM'&&['Alpha','Bravo','Delta'].includes(v.kind))send(meridian().op)
     if(v.kind==='Kestrel'&&e.code==='KeyY')send('shield')
@@ -779,7 +796,9 @@ addEventListener('keydown',e=>{
 })
 addEventListener('keyup',e=>{
   if(e.code==='KeyC'&&keys.has('KeyC')&&!vehicle()&&callTimer){
-    clearTimeout(callTimer);callTimer=null;changeView()
+    clearTimeout(callTimer);callTimer=null
+    if(e.timeStamp-callStart>=450)send('recall')
+    else changeView()
   }
   if(keys.delete(e.code)&&movement.test(e.code))controls(true)
 })

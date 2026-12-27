@@ -17,14 +17,14 @@ export function transfer(scene){
   const root=group(scene),beam=new T.Mesh(new T.CylinderGeometry(1.6,4.6,1,24,1,true),glow(0x43dafa,.18))
   root.add(beam)
   const rings=Array.from({length:6},()=>{const o=new T.Mesh(ring,glow(0x6df9f6,.66));root.add(o);o.rotation.x=Math.PI/2;return o})
-  return {root,show(ship,target,t,down){
+  return {root,show(ship,target,t,down,strength=1){
     const dir=new T.Vector3().subVectors(ship,target),h=dir.length()
     root.position.copy(target);root.quaternion.setFromUnitVectors(up,dir.normalize())
-    beam.scale.y=h;beam.position.y=h/2
+    beam.scale.y=h;beam.position.y=h/2;beam.material.opacity=.18*strength
     rings.forEach((o,i)=>{
       const phase=(t*.75+i/6)%1,u=down?1-phase:phase
       o.position.y=h*u;o.scale.setScalar(4.6-3*u)
-      o.material.opacity=.8*Math.sin(u*Math.PI)
+      o.material.opacity=.8*strength*Math.sin(u*Math.PI)
     })
   }}
 }

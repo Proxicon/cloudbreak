@@ -1,14 +1,33 @@
 import {displacement,thrust} from './drive.js'
+import {MathUtils,Vector3} from 'three'
+
+const motion=d=>d&&(d.move||d.strafe||d.lift)
+
+// A single checked step gives immediate feedback when leaving rest. During
+// sustained movement the camera, rider and hull follow the same clock. Do
+// not replace a sampled pose with the latest 20 Hz packet on every draw.
+function firstStep(t,kind,sample){
+  const target={...t}
+  const {c,sn,...d}=displacement(target,sample)
+  if(kind==='Kestrel'){
+    target.pitch=target.cruise?sample.pitch:0
+    d.climb=thrust(target,sample,target.cruise)
+    const forward=target.velocity*Math.cos(target.pitch)
+    d.dx=.05*(c*target.side-sn*forward);d.dz=-.05*(sn*target.side+c*forward)
+  }else if(kind==='Pilot')d.climb=t.jet?sample.lift*.05*(sample.boost?43:20):0
+  else if(kind!=='Bubble')d.climb=0
+  return new Vector3(d.dx,d.climb,d.dz).clampLength(0,sample.cut?.32:kind==='Kestrel'?3:1.8)
+}
 
 // Render only. The object passed to displacement and thrust is a copy,
 // never the authoritative frame or the network interpolation history.
 export function localDrive(){
   const history=[]
-  let identity,latest,press,lastHit=-1,last,offset,at=0
+  let identity,latest,press,lastHit=-1,start
   const stats={corrections:0,maxError:0,depth:0,steps:0,beams:0}
   function clear(){
-    history.length=0;latest=press=last=offset=undefined
-    lastHit=-1;at=0
+    history.length=0;latest=press=start=undefined
+    lastHit=-1;stats.depth=0
   }
   function observe(f,p,v){
     const key=[f.planet,p.id,p.seat,v?.epoch,v?.driver].join('/')
@@ -23,6 +42,7 @@ export function localDrive(){
   }
   function input(seq,drive,now){
     if(drive.cut&&!latest?.cut)press={seq,now}
+    if(motion(drive)&&!motion(latest))start={drive,now}
     latest={...drive,seq,now}
     history.push(latest)
     if(history.length>10)history.shift()
@@ -38,47 +58,24 @@ export function localDrive(){
     const active=moving.get(id),rider=moving.get(p.id)
     // Keep suspension and track poses on the server timeline. Cutter
     // previews and hit confirmations still apply to every vehicle.
-    if(active&&rider&&(!v||['Kestrel','Bubble','Sol','Nova','Anchor'].includes(kind))){
-      const target={...t}
-      let blocked=false
-      const start=now-200
-      for(let i=0;i<history.length;i++){
-        const sample=history[i]
-        let ms=Math.min(50,(history[i+1]?.now??now)-Math.max(start,sample.now))
-        if(ms<=0)continue
-        const {yaw,c,sn,...d}=displacement(target,sample)
-        if(kind==='Kestrel'){
-          target.pitch=target.cruise?sample.pitch:0
-          d.climb=thrust(target,sample,target.cruise)
-          const forward=target.velocity*Math.cos(target.pitch)
-          d.dx=.05*(c*target.side-sn*forward);d.dz=-.05*(sn*target.side+c*forward)
-        }else if(!v)d.climb=p.jet?sample.lift*.05*(sample.boost?43:20):0
-        else if(kind!=='Bubble')d.climb=0
-        const distance=Math.hypot(d.dx,d.dz,d.climb)
-        const amount=Math.min(ms/50,(sample.cut?.32:kind==='Kestrel'?3:1.8)/Math.max(.001,distance))
-        const x=target.x+d.dx*amount,z=target.z+d.dz*amount,y=target.y+d.climb*amount
-        if(!space(x,y,z,target)){blocked=true;break}
-        Object.assign(target,{x,y,z,yaw})
-        stats.steps++
-      }
-      // Ease only small corrections and recheck the smoothed location.
-      // A contact or a discontinuity snaps to the last safe position.
+    if(start&&(now-start.now>=210||!active||!rider||start.track&&start.track!==active||
+      !start.track&&active.speed>.1||v&&!['Kestrel','Bubble','Sol','Nova','Anchor'].includes(kind)))start=undefined
+    if(start){
+      start.track=active
+      const delta=start.step??=firstStep(t,kind,start.drive)
+      const age=now-start.now
+      const amount=Math.min(1,age/65)*(1-MathUtils.smoothstep(age,65,210))
       const position=active.pos
-      if(!blocked&&last&&at!==f.tick){
-        const error=last.distanceTo(target)
-        if(error>.15){stats.corrections++;stats.maxError=Math.max(stats.maxError,error)}
-        if(error<1.2)offset=last.clone().sub(target)
-        else offset=undefined
+      if(!active.path)position.copy(t)
+      if(space(position.x+delta.x*amount,position.y+delta.y*amount,position.z+delta.z*amount,t)){
+        position.addScaledVector(delta,amount)
+        if(v)rider.pos.addScaledVector(delta,amount)
+        stats.steps++
+      }else{
+        stats.maxError=Math.max(stats.maxError,delta.length()*amount)
+        stats.corrections++
+        start=undefined
       }
-      if(blocked)offset=undefined
-      position.copy(target)
-      if(offset){
-        offset.multiplyScalar(Math.exp(-dt*22))
-        if(space(target.x+offset.x,target.y+offset.y,target.z+offset.z,target))position.add(offset)
-        else offset=undefined
-      }
-      at=f.tick;last=position.clone()
-      if(v)rider.pos.set(p.x+position.x-v.x,p.y+position.y-v.y,p.z+position.z-v.z)
     }
     if(!press)return list
     const contact=list.find(c=>c.id===id&&c.press===press.seq&&c.epoch===v?.epoch)

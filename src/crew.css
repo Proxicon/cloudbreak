@@ -57,6 +57,9 @@ canvas:focus{outline:none}
 #contextHint{position:absolute;bottom:18%;left:50%;transform:translateX(-50%);padding:7px 14px;color:var(--ice);border:1px solid #56e6c783;background:#051e30df;border-radius:22px;font-weight:650}
 #contextHint:empty{display:none}
 #capture{bottom:26%}
+#hud.cinematic :is(#capture,#help,.equipment,.reticle,#radar,#instruments),#hud.inbound #contextHint{display:none}
+#hud.cinematic #notice{top:22px}
+#hud.cinematic #contextHint{bottom:30px}
 #radar{position:absolute;top:84px;right:24px;left:auto;bottom:auto;width:clamp(120px,14vw,193px);height:auto;aspect-ratio:1;border-radius:17px;border:1px solid #97efeb63;box-shadow:0 7px 28px #001d3059}
 #options:has(button:nth-child(9)) button{width:18%;height:18%;font-size:12px}
 @media(max-height:570px){#radar{width:110px;top:68px}#contextHint{bottom:24%}}

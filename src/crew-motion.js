@@ -5,6 +5,24 @@ import {Vector3,MathUtils} from 'three'
 // arrive in pairs or repeat a tick when an action is acknowledged. Neither
 // event restarts the motion. Times below are milliseconds of server time.
 const step=50,delay=65
+
+// Keyboard turns are sampled once per input tick. Spread each increment
+// across display frames without delaying pointer input or seat changes.
+export function viewAngles(){
+  let yaw=0,pitch=.24,fromYaw=yaw,fromPitch=pitch,at=-Infinity
+  function sample(now){
+    const u=MathUtils.clamp((now-at)/step,0,1)
+    return {yaw:MathUtils.lerp(fromYaw,yaw,u),pitch:MathUtils.lerp(fromPitch,pitch,u)}
+  }
+  function set(y,p,now,stepping){
+    if(stepping&&y===yaw&&p===pitch)return
+    const from=sample(now)
+    fromYaw=from.yaw;fromPitch=from.pitch
+    yaw=y;pitch=p;at=stepping?now:-Infinity
+  }
+  return {set,sample}
+}
+
 export function motionClock(){
   let offset=Infinity,anchor=0,drawn,last
   return {
@@ -57,14 +75,19 @@ export function recordPose(old,q,seat,tick,cutting=false){
   // longer gaps for established straight cruise and cap its distance.
   const speed=old.speed
   old.bridge=ship?0:rail&&vehicle.route?.speed>0?100:50
-  if(ship&&vehicle.air&&!vehicle.task&&!vehicle.docked&&speed>0&&speed<=650){
+  if(!rail&&!vehicle.task&&!vehicle.docked&&!vehicle.lock&&!vehicle.carrier&&speed>0&&speed<=710){
     const prev=path.at(-3)
-    const steady=(vehicle.cruise||cutting)&&prev&&['x','y','z'].every(k=>
+    const steady=prev&&['x','y','z'].every(k=>
       Math.abs((pos[k]-before.pos[k])/(at-before.at)-
         (before.pos[k]-prev.pos[k])/(before.at-prev.at))<.002)
-    // Limit extrapolation at a cutting face to less than one grid cell.
-    if(steady&&cutting)old.bridge=Math.min(180,3000/speed)
-    else old.bridge=steady?Math.min(380,80000/speed):Math.min(100,12000/speed)
+    if(ship&&vehicle.air){
+      if(steady&&cutting)old.bridge=Math.min(180,3000/speed)
+      else old.bridge=steady&&vehicle.cruise?Math.min(380,80000/speed):Math.min(100,12000/speed)
+    }else if(!ship&&steady){
+      // Cover two missing samples while walking or driving. Never carry
+      // a body over an unseen cell, even on a boosted vehicle.
+      old.bridge=Math.min(115,(cutting?600:3000)/speed)
+    }
   }
   return old
 }
@@ -97,7 +120,7 @@ export function samplePose(m,time,dt,caves){
     for(let j=0;j<w.travel.length;j++)s.travel[j]=MathUtils.lerp(v.travel[j],w.travel[j],f)
     const delta=w.spin-v.spin
     const expected=(w.speed+v.speed)*.0005*(b.at-a.at)/m.radius
-    s.spin=v.spin+(delta+Math.round((expected-delta)/(2*Math.PI))*2*Math.PI)*f
+    s.spin=v.spin+(delta+Math.round((expected-delta)/(2*Math.PI))*2*Math.PI)*u
     const flags=f<.5?v:w
     s.contacts=flags.contacts;s.grounded=flags.grounded;s.powder=flags.powder;s.land=flags.land;s.bump=flags.bump
   }else m.drive=b.drive?{...b.drive,travel:b.drive.travel.slice()}:undefined
