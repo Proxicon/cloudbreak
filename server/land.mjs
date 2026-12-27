@@ -126,6 +126,12 @@ export class Land {
     if(prior!==this.prospect.revision)this.saveProspect()
     if(visible&&pieces.length)this.falls.push(...pieces)
   }
+  releaseOre(x,z,r){
+    if(!this.prospect)return
+    const prior=this.prospect.revision
+    this.prospect.releaseOre(x,z,r+6)
+    if(prior!==this.prospect.revision)this.saveProspect()
+  }
   erode(seconds){
     const p=this.p,g=this.game
     if(!g||!this.prospect)return
@@ -167,7 +173,10 @@ export class Land {
       // Calving is delayed. A released seat cannot keep a protected
       // opening vulnerable until the pressure wave arrives.
       if(count)p.ice.waves=p.ice.waves.filter(([x,z,t])=>t>.1||!this.unsafeIce(x,z,86))
-      advanceIce(p.ice,.1)
+      advanceIce(p.ice,.1,undefined,(x,z,r)=>{
+        this.iceNodes?.clear()
+        this.releaseOre(x,z,r)
+      })
       if(p.ice.waves.length!==count){this.iceNodes?.clear();p.revision++}
     }
     if(this.flow){
@@ -278,7 +287,7 @@ export class Land {
         const r=Math.max(2,pose.width)
         if(blocked(x,y,z)||this.unsafeRock(x,y,z,r))return 'Base protected'
         pose.strike=[x,y,z]
-        if(this.local.rock.mine(x,y,z,r)){this.p.revision++;return 'cut'}
+        if(this.local.rock.mine(x,y,z,r)){this.releaseOre(x,z,r);this.p.revision++;return 'cut'}
       }
       if(this.solid(x,y,z))break
     }
@@ -302,7 +311,11 @@ export class Land {
   drill(b){
     const dir={x:-Math.cos(b.pitch)*Math.sin(b.yaw),y:Math.sin(b.pitch),z:-Math.cos(b.pitch)*Math.cos(b.yaw)}
     if(this.prospect?.solid(b.x,b.y,b.z)||this.p.id===4&&this.unsafeRock(b.x,b.y,b.z,b.power))return false
-    if(this.p.id===4&&this.local.rock.mine(b.x,b.y,b.z,b.power)){this.p.revision++;return true}
+    if(this.p.id===4&&this.local.rock.mine(b.x,b.y,b.z,b.power)){
+      this.releaseOre(b.x,b.z,b.power)
+      this.p.revision++
+      return true
+    }
     const add=bore(this.terrain,this.cells,b,dir,b.power)
     if(!add.length||this.unsafe(add)||!this.prospect.safeCut(add))return false
     if(this.lowMemory())return false
@@ -390,6 +403,7 @@ export class Land {
     if(this.unsafeIce(x,z,radius))return true
     if(fracture(this.p.ice,x,z,radius)){
       this.iceNodes?.clear()
+      this.releaseOre(x,z,Math.max(13,radius))
       if(radius>=45)this.p.ice.waves.push([x+radius*.9,z,1.4])
       this.p.revision++
     }

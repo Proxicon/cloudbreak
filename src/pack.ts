@@ -155,12 +155,13 @@ export function fracture(state:IceState,x:number,z:number,radius:number){
  }
  return true
 }
-export function advanceIce(state:IceState,dt:number,splash?:(x:number,z:number,r:number)=>void){
+type IceEvent=(x:number,z:number,r:number)=>void
+export function advanceIce(state:IceState,dt:number,splash?:IceEvent,opened?:IceEvent){
  for(let i=state.waves.length-1;i>=0;i--){
    const a=state.waves[i]
    if((a[2]-=dt)>0)continue
    state.waves.splice(i,1)
-   fracture(state,a[0],a[1],86)
+   if(fracture(state,a[0],a[1],86))opened?.(a[0],a[1],86)
    splash?.(a[0],a[1],86)
  }
  for(const f of state.floes){
@@ -169,7 +170,7 @@ export function advanceIce(state:IceState,dt:number,splash?:(x:number,z:number,r
    if(age<.68&&f[3]>=.68)splash?.(f[0],f[1],f[2])
  }
 }
-export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:number,r:number)=>void,water?:(x:number,z:number)=>number){
+export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?:(x:number,z:number)=>number,opened?:IceEvent){
  let state=freshIce(),cx=Infinity,cz=Infinity
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.36,side:T.DoubleSide})
  const ice=new T.Group(),cache=new Map<string,{mesh:T.Mesh,step:number,edges:number}>()
@@ -297,7 +298,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
  function tick(dt:number){
    if(surge[3]>0&&(surge[2]+=dt)>7)surge[3]=0
    for(const [x,z,delay] of state.waves)if(delay<=dt)calve(x,z,86)
-   advanceIce(state,dt,(x,z,r)=>{if(r===86)invalidate(x,z,r);splash(x,z,r)})
+   advanceIce(state,dt,(x,z,r)=>{if(r===86)invalidate(x,z,r);splash(x,z,r)},opened)
    let count=0,mist=0,pillars=0
    for(let i=slabs.length-1;i>=0;i--){
     const s=slabs[i],t=Math.max(0,s.t+=dt),f=t/s.impact,age=t-s.impact
@@ -367,7 +368,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:(x:number,z:num
    if(!packZone(planet(get().seed),z))return false
    calve(x,z,r)
    if(!fracture(state,x,z,r))return false
-   invalidate(x,z,Math.max(13,r));splash(x,z,r);return true
+   invalidate(x,z,Math.max(13,r));opened?.(x,z,Math.max(13,r));splash(x,z,r);return true
  }
  // Authoritative snapshots already contain the hole. Sample the intact
  // surface first. A periodic floe correction must not reset an active fall.

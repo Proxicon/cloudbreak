@@ -59,6 +59,26 @@ test('the Kestrel exposes iron over a lower gallery, drops it to the first floor
   }
   assert.notEqual(w.prospect.target(pose,2)?.id,id+'#0')
 })
+test('mining a cooled basalt support on Inferno releases the ore above it without a new bore',()=>{
+  const s=firstWorld()
+  s.planets[4]={id:4,seed:-104,changes:[],ice:structuredClone(s.planets[0].ice),buildings:[],revision:0}
+  const w=new Game(s).world(4)
+  const b=w.prospect.deposits(0,0,600).find(p=>p.size==='medium'&&p.depth>10)
+  const {x,y,z,ry}=b.patches[0],foot=y-ry,floor=Math.floor((foot-7)/4)*4
+  const rows=[]
+  for(let u=x-8;u<=x+4;u+=4)for(let v=z-4;v<=z+4;v+=4)
+    for(let j=floor/4;j*4<y+4;j++)rows.push([Math.floor(u/4),j,Math.floor(v/4),-10000])
+  w.append(rows)
+  const layer=w.local.rock.add(x,z,floor,Infinity,false,0,foot-floor)
+  w.recheck(x,z,8)
+  assert.equal(b.patches[0].y,y)
+  const count=w.cells.size
+  assert.equal(w.excavate(cutterPose('Pilot',{x:x-6,y:foot-5,z},-Math.PI/2,0)),'cut')
+  assert.equal(layer.rock,0)
+  assert.equal(w.cells.size,count)
+  w.prospect.gravity(3)
+  assert.ok(Math.abs(b.patches[0].y-ry-floor)<.001)
+})
 let sequence=0
 const prep=(g,p,op,data={})=>({cmd:'industry-'+(++sequence),rev:g.frame(p.id).industry.rev,
   seat:p.seat,epoch:g.s.fleet[p.seat]?.epoch,planet:p.planet,op,...data})
