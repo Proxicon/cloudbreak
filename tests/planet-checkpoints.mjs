@@ -73,3 +73,30 @@ for(let i=0;i<indices.length;i+=3){
 }
 assert.ok(dry>4&&wet>100)
 console.log('The ocean mesh leaves the entire dry centre open',dry,wet)
+
+// The same columns can fill and drain without changing the number of
+// tracked cells. A partially filled pit keeps its measured waterline.
+const fluids=q.fluids(),empty=fluids.save(),filled=structuredClone(empty)
+const volume=filled.water.find(row=>row[0]===6&&row[1]===42)
+assert.ok(volume[2]<-4)
+function centreFaces(){
+ let count=0
+ for(let i=0;i<indices.length;i+=3){
+  const a=indices[i],b=indices[i+1],c=indices[i+2]
+  if(a!==b&&(a===centre||b===centre||c===centre))count++
+ }
+ return count
+}
+assert.equal(centreFaces(),0)
+for(const level of [-4,.6]){
+ volume[3]=level-volume[2]
+ fluids.restore(filled)
+ q.ocean.render(0,true,true,true)
+ assert.equal(centreFaces(),6)
+ assert.ok(Math.abs(p.getY(centre)-level)<1e-5)
+ assert.equal(fluids.lookup(6,42).h,volume[3])
+}
+fluids.restore(empty)
+q.ocean.render(0,true,true,true)
+assert.equal(centreFaces(),0)
+console.log('A tracked sea column follows the finite waterline and uncovers the floor on drainage')

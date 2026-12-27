@@ -37,7 +37,7 @@ import {damX,damZ} from './terrain-data'
 import {waterways} from './water';
 import type {Flood} from './flow';
 import {createValley} from './valley';
-import {TerrainData,terrainMesh,LIMITS,shore,key,hash,biome,riverX,type Edits} from './terrain-data';
+import {TerrainData,terrainMesh,LIMITS,oceanAt,key,hash,biome,riverX,type Edits} from './terrain-data';
 type Chunk={group:THREE.Group;mesh:THREE.Mesh;step:number;cx:number;cz:number};
 type MeshData=ReturnType<typeof terrainMesh>&{cx:number;cz:number;step:number;generation:number};
 export function createWorld(scene:THREE.Scene,seed:number,modern=false,authoritative=false) {
@@ -188,7 +188,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     const far=r2>3000**2
     const at=far?advance(hx,hz,hp.getX(i),hp.getZ(i),R):{x,z}
     const bed=data.vertex(Math.round(at.x/4),Math.round(at.z/4))
-    const sea=(id===2||id===6||(!id&&(!homeRegion(at.x,at.z)||at.z>shore(at.x)-26)))&&bed<.6
+    const sea=oceanAt(id,at.x,at.z)&&bed<.6
     // The wide water grid has longer chords than the terrain mesh. A
     // second surface at sea level clips through those chords in bands.
     const wide=id===2||id===6||Math.abs(hx)>8150||Math.abs(hz)>7300
@@ -579,7 +579,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function sampleWater(x:number,y:number,z:number,t=weatherTime){
     const id=planet(data.seed),bed=caves.floor(x,z,Math.min(y,ice.bottom-1)),level=caves.level(x,y,z)
     const ceiling=caves.roof(x,y,z),lid=ice.top(x,z)
-    const sea=!local.lookup(x,z)&&level===.6&&(id===6||id===2||!id&&(!homeRegion(x,z)||z>shore(x)-26))
+    const sea=!local.lookup(x,z)&&level===.6&&oceanAt(id,x,z)
     const body=level<=bed?'dry':Number.isFinite(bare.roof(x,y,z))?'room':sea?'ocean':'inland'
     const swell=body==='ocean'&&lid<level?amplitude(id,x,z)*crest(x,z,t,id)+motion.waveAt(x,z):0
     const c=local.lookup(x,z),basalt=local.rock.floor(x,z,y)

@@ -7,7 +7,7 @@ import {network,type Exchange,signature,cellId as cell} from './cave-water'
 import type {Module} from './habitat'
 import * as T from 'three'
 import {exposure,thickness} from './strata'
-import {biome,key,planet,type TerrainData} from './terrain-data'
+import {biome,key,oceanAt,planet,type TerrainData} from './terrain-data'
 
 export type VoidCell=[number,number,number,number]
 const sectionsByPlanet=[
@@ -22,6 +22,10 @@ const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:number)=>number,parts:()=>Module[]=()=>[],authoritative=false,skin?:T.Material,inlets?:Inlets){
   const ramps=grades()
   const cells=new Map<number,VoidCell>(), columns=new Map<string,Set<number>>()
+  // Only the 0–4 m band intersects the ocean. Keep the actual rows so
+  // pressure packets and solo flooding both reach the same surface.
+  const seaCuts=new Map<number,VoidCell>()
+  let seaRevision=0,seaGeometry=0
   // Rebuild only affected 64 m water patches on a family delta.
   // A one-cell apron contributes to the shared corners of the next patch,
   // but only the owner emits triangles and writes river inlet heights.
@@ -84,6 +88,13 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     const [x,y,z]=c,k=key(x,z)
     if(cells.has(cell(x,y,z)))return
     cells.set(cell(x,y,z),c)
+    if(y===0&&oceanAt(planet(get().seed),x*4+2,z*4+2)){
+      seaCuts.set(cell(x,0,z),c)
+      seaRevision++
+      seaGeometry++
+    }else if(y<0&&seaCuts.size&&seaCuts.has(cell(x,0,z))){
+      seaGeometry++
+    }
     if(authoritative){
       if(c[3]>y*4)updateWet(c)
       else if(dirty)touch(x,z)
@@ -156,6 +167,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const top=(y+1)*4
       const over=cells.get(cell(x,y+1,z))
       if(head>=top&&(over?.[3]??-Infinity)>top)continue
+      if(y===0&&head<top&&seaCuts.has(cell(x,0,z)))continue
       const ground=bed(x,z),h=Math.min(head,top)
       if(h>=top-.001&&h<ground&&!over)continue
       if(h>=ground&&lake(x*4+2,z*4+2)>=ground)continue
@@ -164,6 +176,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     pool.draw(faces,cells,inlets&&!planet(get().seed)?inlets:undefined)
   }
   function waterMesh(){
+    if(seaCuts.size)seaRevision++
     if(solo)return drawPool(solo,cells.values())
     for(const p of dirtyPools){
       p.pool??=poolSurface(scene,skin,p.id,p.tx,p.tz)
@@ -421,6 +434,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(!cells.has(id))continue
       graph?.regrade(id)
       const [x,y,z]=g,owner=columns.get(key(x,z))?.values().next().value
+      if(y<=0&&seaCuts.has(cell(x,0,z)))seaGeometry++
       // A lower ramp can expose a new lip in either of its two bands
       // without changing any of the terrain's masked indices.
       if(openings&&!cells.has(id-1)){
@@ -491,6 +505,10 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
   return {stone,stream,invalidate,receive,levels,exterior,
+    seaRevision:()=>seaCuts.size?seaRevision:0,
+    seaGeometry:()=>seaGeometry,
+    seaCut:(x:number,z:number)=>seaCuts.get(cell(grid(x),0,grid(z))),
+    seaBed:(x:number,z:number)=>seaCuts.size?floor(x,z,.6):get().height(x,z),
     support:(x:number,z:number,y:number)=>passage(cells,get(),x,y,z,ramps)?.bottom??get().height(x,z),
     fits:(count:number)=>cells.size+count<=soloCellLimit,
     liquid:(i:number,j:number,k:number)=>(cells.get(cell(i,j,k))?.[3]??-10000)>4*j,
@@ -543,7 +561,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       for(const g of profiles)ramps.set(gradeKey(g),g)
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}
       for(const p of pools.values())p.pool?.dispose()
-      pools.clear();dirtyPools.clear()
+      if(seaCuts.size)seaGeometry++
+      pools.clear();dirtyPools.clear();seaCuts.clear()
       waterDirty=false;elapsed=0;sections.clear();cells.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)
       pending.clear();graph=undefined;warming=undefined

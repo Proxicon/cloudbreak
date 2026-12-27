@@ -214,7 +214,11 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
   }
   if(rebuild)stone.finish()
   liquid.finish();joinSurface();animate(dt)
-  const wet=Array.from(state.water.values()).filter(c=>c.h>.0001&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)
+  // The sea grid already carries the height of every submerged column.
+  // A tracked ice lid can fracture or drift away from its cell. Show
+  // thaw through snowTint on the actual ice, never a fixed 4 m quad.
+  const runoff=(c:{lid:boolean,bed:number,h:number})=>c.h>.0001&&(!water||!c.lid&&c.bed>=.6)
+  const wet=Array.from(state.water.values()).filter(c=>runoff(c)&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)
   // A shared corner above this pool can expose both side triangles.
   // Each of the four edges then needs nine vertices including the top.
   pools.start(wet.length*36)
@@ -224,7 +228,7 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
    let sum=0,count=0
    for(const i of [-2,2])for(const j of [-2,2]){
     const c=state.lookup(x+i,z+j)
-    if(c&&c.h>.0001){sum+=c.bed+c.h;count++}
+    if(c&&runoff(c)){sum+=c.bed+c.h;count++}
    }
    return sum/Math.max(count,1)+.003
   }
