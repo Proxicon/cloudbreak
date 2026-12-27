@@ -191,6 +191,7 @@ export class Prospect{
   constructor(env:Env){this.env=env;this.rocks=new Outcrops(env)}
   get revision(){return this.epoch}
   get worldSeed(){return this.env.data().seed}
+  blocksHull(...args:Parameters<Outcrops['blocksHull']>){return this.rocks.blocksHull(...args)}
   formations(x:number,z:number,r:number){return this.rocks.nearby(x,z,r)}
   feet(x:number,z:number,r:number){return this.rocks.feet(x,z,r)}
   safeErosion(x:number,z:number,r:number,depth=0){return this.rocks.safeErosion(x,z,r,depth)}

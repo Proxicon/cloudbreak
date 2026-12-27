@@ -1,5 +1,6 @@
 // Authoritative, seed-stable sites. The same GeoloJS local prisms drive
 // cutter hits, walkable tops and the opening beneath an arch.
+import {hulls,hullHit,type Previous} from './rock-clearance'
 import {lithicForms} from './outcrop-data.js'
 import {radii} from './globe'
 import {biome,damZ,habitatAt,hash,key,lakeWidth,planet,riverX,track,TerrainData} from './terrain-data'
@@ -209,6 +210,23 @@ export class Outcrops{
     const f=this.site(cell(x),cell(z))
     if(f&&(x-f.x)**2+(z-f.z)**2<=f.radius*f.radius)return vertical(f,x,z,y,0,0,test)
     return test==='floor'?-Infinity:test==='roof'?Infinity:0
+  }
+  blocksHull(kind:string,x:number,y:number,z:number,yaw:number,from?:Previous){
+    const hull=hulls.get(kind)
+    if(!hull)return false
+    // Across a pole or the date line the projected coordinates jump.
+    // In that case test the destination, not a chord across the planet.
+    if(from&&Math.hypot(from.x-x,from.z-z)>512)from=undefined
+    const a=from?.x??x,b=from?.z??z,edge=hull.reach
+    const left=Math.min(a,x)-edge,right=Math.max(a,x)+edge
+    const top=Math.min(b,z)-edge,bottom=Math.max(b,z)+edge
+    for(let i=cell(left);i<=cell(right);i++)for(let k=cell(top);k<=cell(bottom);k++){
+      const f=this.site(i,k)
+      if(!f||f.x+f.radius<left||f.x-f.radius>right||f.z+f.radius<top||f.z-f.radius>bottom||
+        Math.min(y,from?.y??y)>f.y+f.height+3)continue
+      if(hullHit(hull,f,x,y,z,yaw,from))return true
+    }
+    return false
   }
   obstructs(x:number,y:number,z:number,r:number,h:number){
     for(let i=cell(x-r);i<=cell(x+r);i++)for(let k=cell(z-r);k<=cell(z+r);k++){
