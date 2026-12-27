@@ -23,7 +23,9 @@ async function main() {
   const channel = process.env.BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : 'chromium')
   const browser = await chromium.launch({channel,args:process.env.CI ? ['--enable-unsafe-swiftshader'] : []})
   try {
-    const page = await browser.newPage({viewport:{width:1120, height:640}})
+    // Match the family test's pixel budget on the CPU-only SwiftShader runner.
+    // Keep the same layout, graphics preset and real click through to gameplay.
+    const page = await browser.newPage({viewport:{width:1120, height:640}, deviceScaleFactor:process.env.CI ? .5 : 1})
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     page.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()) })
