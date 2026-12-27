@@ -119,6 +119,28 @@ try{
   game.carry(ship)
   await page.waitForFunction(()=>crewReport().position[0]>8900)
   await beam('Bubble','deploy')
+  await page.evaluate(()=>{
+    window.diveFrames=[]
+    function sample(){
+      if(!window.diveFrames)return
+      window.diveFrames.push(crewReport().frame)
+      requestAnimationFrame(sample)
+    }
+    sample()
+  })
+  await page.keyboard.down('q')
+  await page.waitForFunction(()=>crewReport().position[1]<-9)
+  await page.keyboard.up('q')
+  await page.keyboard.press('e')
+  await page.waitForFunction(()=>document.querySelector('canvas').dataset.view==='eyes')
+  assert.ok(p.swim&&!p.seat)
+  await page.keyboard.press('e')
+  await page.waitForFunction(()=>document.querySelector('canvas').dataset.view==='cabin')
+  assert.equal(p.seat,id+'-Bubble')
+  const dive=await page.evaluate(()=>{const frames=window.diveFrames;delete window.diveFrames;return frames})
+  const gap=Math.max(...dive.slice(1).map((v,i)=>v-dive[i]))
+  console.log('Dive, underwater exit and reboard',dive.length,'frames, max gap',Math.round(gap),'ms')
+  assert.ok(gap<1500,'stall crossing the waterline or changing seats')
   await beam('Bubble','retrieve')
   if(process.env.FAMILY_ANCHOR){
     await beam('Anchor','deploy',false)

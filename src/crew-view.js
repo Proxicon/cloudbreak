@@ -802,6 +802,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const samples=new T.Group()
     samples.add(new T.Mesh(softCube,world.caves.stone))
     for(const c of [Ti,windowBlue,0x0102fe])piece(samples,c,0,0,0,1,1,1)
+    // Road shells and instanced wheels use vertex-colour variants of
+    // the fleet shaders. Compile both before the first timed transfer.
+    createGroundModel(samples,'Kudu')
     await renderer.compileAsync(samples,camera,scene)
     await renderer.compileAsync(tools,camera,scene)
   }

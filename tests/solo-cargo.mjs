@@ -88,3 +88,58 @@ assert.equal(ocean.phase,'')
 assert.ok(roads.fleet().every(v=>!v.body))
 checkpoint()
 console.log('Solo Kestrel · 3 personal bays, full heavy hold, H deployment, C pickup, X cancel and restore PASS')
+
+// Render the real camera and models from the cabin. No camera preference
+// should be changed by the shot, including when the destination seat differs.
+const cockpit=document.getElementById('cockpit'),cam=q.camera
+const frame=()=>{ocean.step(.04,keys);ocean.render(.04,true,true,true,true)}
+function shot(command,id){
+  const start=cam.position.clone()
+  if(command==='KeyC')tap(command)
+  else choose(command)
+  assert.ok(ocean.phase)
+  frame()
+  assert.ok(cam.position.distanceTo(start)<6,'opening eases out from the current seat')
+  let outside=0
+  for(let i=0;i<500&&ocean.phase;i++){
+    frame()
+    if(i<13||!ocean.transfer)continue
+    assert.ok(cockpit.hidden&&trip.model.visible)
+    assert.ok(cam.position.distanceTo(trip.ship)>32)
+    const points=[trip.ship]
+    if(id<4){
+      const cargo=ocean.machines[id].root
+      assert.ok(cargo.visible)
+      points.push(cargo.position)
+    }
+    for(const point of points){
+      const screen=point.clone().project(cam)
+      assert.ok(Math.max(Math.abs(screen.x),Math.abs(screen.y),Math.abs(screen.z))<=1,'subject outside shot')
+    }
+    outside++
+  }
+  assert.ok(outside>10)
+  assert.ok(cockpit.hidden,'return starts from outside')
+  for(let i=0;i<19;i++)frame()
+  assert.ok(!cockpit.hidden,'returns to the selected cabin')
+  assert.ok(trip.state.sea.cockpit)
+}
+trip.ship.y=y+30
+trip.state.sea.cockpit=true
+for(let i=0;i<20;i++)frame()
+shot('drop5',5)
+shot('load5',5)
+trip.ship.y=1650
+trip.key('KeyT');trip.key('Digit7')
+assert.equal(trip.planet,6)
+trip.ship.set(42,45,315)
+trip.state.sea.views|=1
+trip.board()
+for(let i=0;i<20;i++)frame()
+for(const id of [1,0]){
+  shot('board'+id,id)
+  assert.equal(trip.state.sea.pilot,id)
+  shot('KeyC',id)
+  assert.equal(trip.state.ride,'ship')
+}
+console.log('Exterior shots and cockpit return for Kudu, Bubble and Anchor PASS')
