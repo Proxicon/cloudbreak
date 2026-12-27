@@ -49,7 +49,9 @@ function visit(map,x,z,distance,send){
 // reservoir geometry and the server's simulation/checkpoint exact.
 const surface=v=>Math.round(v*10000)/10000
 function lavaRow(c){
- return [c.x,c.z,c.low,c.high===Infinity?null:c.high,+c.source,surface(c.depth),c.rock,surface(c.heat),display(c.u),display(c.v)]
+ const row=[c.x,c.z,c.low,c.high===Infinity?null:c.high,+c.source,surface(c.depth),c.rock,surface(c.heat),display(c.u),display(c.v)]
+ if(c.vent)row.push(1)
+ return row
 }
 export function nearby(store,ws,point,reset,revision){
  if(!store.water.size&&!store.rock.layers.length&&!ws.liquid)return
@@ -83,7 +85,7 @@ export function nearby(store,ws,point,reset,revision){
   present.add(id)
   if(!last||last[3]!== (c.high===Infinity?null:c.high)||last[4]!==+c.source||
      last[5]!==surface(c.depth)||last[6]!==c.rock||last[7]!==surface(c.heat)||
-     last[8]!==display(c.u)||last[9]!==display(c.v))offer(id,c)
+     last[8]!==display(c.u)||last[9]!==display(c.v)||!!last[10]!==c.vent)offer(id,c)
  })
  for(const id of cache.lava.keys())if(!present.has(id)){
   removed.push(id);cache.lava.delete(id)
@@ -127,7 +129,7 @@ export function receiveNearby(store,msg){
   // Retain links and animation phase on an ordinary depth/velocity delta.
   if(msg.reset||!layers||removed.length||rock.some(row=>{
    const s=layers.get(layer(row))
-   return !s||s.high!==(row[3]??Infinity)||s.source!==!!row[4]
+   return !s||s.high!==(row[3]??Infinity)||s.source!==!!row[4]||s.vent!==!!row[10]
   })){
    const merged=new Map()
    if(!msg.reset)for(const c of store.rock.layers){

@@ -335,7 +335,7 @@ export class PlanetFluids {
   if(!validFluids(v))throw Error('Invalid planetary fluid record')
   this.tick=v.tick;this.remainder=v.remainder;this.input=v.input;this.output=v.output
   this.precipitation=v.precipitation;this.rock.injected=v.injected;this.rock.mined=v.mined
-  this.rock.restore(v.lava)
+  this.rock.restore(v.lava,this.id===4)
   if(this.id===2&&v.water.some(r=>!!r[9]!==!!this.lookup(r[0],r[1])?.lid))this.lidsChanged++
   this.water.clear();this.restored++
   for(const [x,z,bed,h,pack,wet,foam,e,s,lid,sea,north,west,u,vz] of v.water)

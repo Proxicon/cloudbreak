@@ -17,7 +17,7 @@ export class Basalt {
  }
  add(x,z,low,high,source=false,depth=0,rock=0,heat=1){
   const id=tile(x,z),col=this.columns.get(id)??[]
-  const s={x,z,low,high,source,depth,rock,heat,links:[],u:0,v:0}
+  const s={x,z,low,high,base:low,source,depth,rock,heat,vent:false,links:[],u:0,v:0}
   col.push(s);this.columns.set(id,col);this.layers.push(s)
   for(const [dx,dz] of dirs)for(const n of this.columns.get(tile(x+dx,z+dz))??[]){
    if(Math.min(high,n.high)<=Math.max(low,n.low))continue
@@ -26,27 +26,64 @@ export class Basalt {
   this.revision++;this.stoneRevision++;this.topology++
   return s
  }
+ // At a 4 m cell centre the original terrain is the shared triangle
+ // diagonal. Raw centre samples can differ from that bed on a slope.
+ original(x,z){
+  if(!this.land.vertex)return this.land.raw(x,z)
+  return (this.land.raw(x-2,z+2)+this.land.raw(x+2,z-2))*.5
+ }
+ // Only the intact part of a reservoir has a fixed head. Transfer the
+ // melt above the original bed once when that bed opens. A later cut
+ // keeps the same mass on its new floor, even after the pool has drained.
+ uncap(s){
+  if(s.high!==Infinity||this.land.raw(s.x,s.z)>=16)return false
+  const bed=this.original(s.x,s.z)
+  if(s.low>=bed-.001)return false
+  s.vent=true
+  if(!s.source)return false
+  const depth=Math.max(0,16-Math.max(bed,s.low+s.rock+s.depth))
+  s.source=false
+  s.heat=(s.depth*s.heat+depth)/(s.depth+depth||1)
+  s.depth+=depth
+  this.injected+=16*depth
+  return true
+ }
+ edges(x,z){
+  for(const [dx,dz] of dirs){
+   const a=x+dx,b=z+dz,col=this.columns.get(tile(a,b))
+   if(col?.some(s=>s.high===Infinity)||this.land.raw(a,b)>=16)continue
+   const bed=this.land.height(a,b)
+   // A closed chamber can share a column with an intact lake. Do not
+   // let the lake hide that chamber or connect through its roof.
+   if(bed>=16||bed<this.original(a,b)-.001||col?.some(s=>s.high>=bed))continue
+   this.add(a,b,bed,Infinity,true)
+  }
+ }
  // Refresh an opening only after an actual terrain change. The camera
  // cannot create sources and closing a channel cannot reset its contents.
- open(x,z,low,high){
+ open(x,z,low,high,base=low){
   if(low>=16||high<=low)return
   const id=tile(x,z),col=this.columns.get(id)??[]
-  const overlap=col.filter(s=>s.low<=high&&s.high>=low)
-  if(overlap.length===1&&overlap[0].low<=low&&overlap[0].high>=high)return
+  // A grade shapes the bottom of the lowest empty voxel. Once a bore
+  // removes the voxel beneath it, that raised floor no longer exists.
+  // The same test joins split layers when replaying a saved profile.
+  const overlap=col.filter(s=>s.base<=high&&s.high>=base)
+  if(overlap.length===1&&overlap[0].low<=low&&overlap[0].high>=high){
+   overlap[0].base=Math.min(overlap[0].base,base)
+   return
+  }
   let depth=0,rock=0,energy=0
   for(const s of overlap){
-   low=Math.min(s.low,low);high=Math.max(s.high,high)
+   low=Math.min(s.low,low);high=Math.max(s.high,high);base=Math.min(s.base,base)
    depth+=s.depth;rock+=s.rock;energy+=s.depth*s.heat
    for(const n of s.links)n.links.splice(n.links.indexOf(s),1)
    col.splice(col.indexOf(s),1);this.layers.splice(this.layers.indexOf(s),1)
   }
-  const source=high===Infinity&&this.land.raw(x,z)<16&&depth+rock===0
-  this.add(x,z,low,high,source,depth,rock,depth?energy/depth:1)
-  for(const [dx,dz] of dirs){
-   const a=x+dx,b=z+dz
-   if(!this.columns.has(tile(a,b))&&this.land.raw(a,b)<16&&this.land.height(a,b)<16)
-    this.add(a,b,this.land.height(a,b),Infinity,true)
-  }
+  const source=high===Infinity&&this.land.raw(x,z)<16&&!overlap.some(s=>s.high===Infinity&&!s.source)
+  const layer=this.add(x,z,low,high,source,depth,rock,depth?energy/depth:1)
+  layer.base=base
+  this.uncap(layer)
+  this.edges(x,z)
  }
  cut(rows,profiles=[]){
   const slopes=new Map(profiles.map(p=>[p.slice(0,3).join(),p]))
@@ -54,13 +91,13 @@ export class Basalt {
    const x=i*4+2,z=k*4+2,bed=this.land.height(x,z)
    const key=[i,j,k].join(),grade=slopes.get(key)
    slopes.delete(key)
-   this.open(x,z,grade?.[3]??j*4,(j+1)*4>=bed?Infinity:(j+1)*4)
+   this.open(x,z,grade?.[3]??j*4,(j+1)*4>=bed?Infinity:(j+1)*4,j*4)
   }
   // Grading an existing floor may lower the inlet across the reservoir
   // level without adding a single new cell to the excavation journal.
   for(const [i,j,k,low] of slopes.values()){
    const x=i*4+2,z=k*4+2
-   this.open(x,z,low,(j+1)*4>=this.land.height(x,z)?Infinity:(j+1)*4)
+   this.open(x,z,low,(j+1)*4>=this.land.height(x,z)?Infinity:(j+1)*4,j*4)
   }
  }
  solid(x,y,z){
@@ -137,6 +174,14 @@ export class Basalt {
   }
   for(const s of this.layers){
    if(s.source)continue
+   // A dug vent retains its original supply budget, but the new void
+   // must fill from the bottom. Reserve room for all face arrivals first.
+   if(s.vent){
+    const q=Math.min(.36*dt,s.space-s.in)
+    if(q>0&&!blocked?.(s.x,s.z,s.head,s.head+q)){
+     s.in+=q;s.energy+=q;this.injected+=16*q
+    }
+   }
    if(!s.depth&&!s.in){s.u=s.v=0;continue}
    const left=Math.max(0,s.depth-s.out)
    s.depth=left+s.in
@@ -150,7 +195,7 @@ export class Basalt {
     const bank=s.links.length<4
     const exposure=1-flowing*(bank?.82:.95)
     const body=createThermalBody({material:'basalt',heat:Math.min(1,mix)})
-    s.heat=body.step(dt*exposure,{cooling:.04/(1+s.depth)}).heat
+    s.heat=body.step(dt*exposure,{power:s.vent?.4:0,cooling:.04/(1+s.depth)}).heat
     // Gradual deposition against the cold sidewalls consumes liquid.
     // Do not grow a full-height plug through a vehicle or pilot.
     const crust=s.heat<.56?s.depth:bank?Math.min(s.depth,flowing*dt*.002*(1-s.heat)):0
@@ -166,12 +211,15 @@ export class Basalt {
  rows(near){
   return (near?this.layers.filter(near):this.layers).map(s=>[s.x,s.z,s.low,s.high===Infinity?null:s.high,+s.source,s.depth,s.rock,s.heat])
  }
- restore(rows){
+ restore(rows,repair=false){
   this.columns.clear();this.layers=[];this.transfers.length=0;this.stoneRevision++
   this.topology++;this.revision++
-  for(const [x,z,l,h,source,d,r,t,u=0,v=0] of rows){
+  for(const [x,z,l,h,source,d,r,t,u=0,v=0,vent=0] of rows){
    const s=this.add(x,z,l,h??Infinity,!!source,d,r,t)
-   s.u=u/1000;s.v=v/1000
+   s.u=u/1000;s.v=v/1000;s.vent=!!vent
   }
+  // Old saves marked the entire excavated reservoir as a source.
+  // Only repair the authoritative journal, never a viewer's partial map.
+  if(repair)for(const s of this.layers)if(this.uncap(s))this.edges(s.x,s.z)
  }
 }

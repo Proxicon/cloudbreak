@@ -2,6 +2,7 @@ import {crust} from './relief.js'
 import * as T from 'three'
 import {sampleThermalColor} from '../vendor/fireyjs/thermal.js'
 import type {TerrainData} from './terrain-data'
+import type {Basalt} from './basalt.js'
 
 // Inferno's existing ember plains are the reservoir. The local survey
 // uses the same 4 m intervals as the cave cut, never the swimming layer.
@@ -35,8 +36,13 @@ export function linkLava(a:Span[],b:Span[]){
  }
 }
 
-function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,prior:Map<number,Span[]>){
+function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,rock:Basalt){
  const cells=new Map<number,Span[]>(), spans:Span[]=[]
+ // The close survey and its previous frame cannot cover the moving
+ // phase mesh. Keep the natural lake above a sealed underground room.
+ const open=new Set<number>()
+ for(const s of rock.layers)if(!s.source&&s.high===Infinity&&Math.abs(s.x-4*cx)<240&&Math.abs(s.z-4*cz)<240)
+  open.add(Math.floor(s.x/4)*160001+Math.floor(s.z/4))
  // Reuse one row of terrain samples. Each cell centre lies on the
  // shared diagonal of two terrain triangles.
  let row=Array.from({length:width+1},(_,i)=>data.vertex(cx+i-reach,cz-reach))
@@ -50,8 +56,7 @@ function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,prior:Map<numbe
    const here=openings(x,z,bed,data.raw(x,z),col)
    if(!here.length)continue
    for(const s of here){
-    const old=prior.get(k)?.find(q=>q.head>q.floor&&q.floor<s.roof&&s.floor<q.roof)
-    if(old)s.head=Math.max(s.head,old.head)
+    if(s.source&&open.has(k))s.head=s.floor
     spans.push(s)
    }
    linkLava(here,cells.get(k-1)??[])
@@ -61,7 +66,7 @@ function* scan(data:TerrainData,cuts:Columns,cx:number,cz:number,prior:Map<numbe
   row=next
   yield
  }
- return {cells,spans}
+ return spans
 }
 
 // A separate sheet follows natural reservoirs right through the visible
@@ -76,7 +81,7 @@ function* reservoirs(data:TerrainData,cx:number,cz:number){
    const x=cx+i*step
    // The 4 m near survey has guaranteed coverage here, even at the
    // farthest movement threshold. Don't cap a newly drained passage.
-   if(Math.abs(x+6-cx)<196&&Math.abs(z+6-cz)<196)continue
+   if(Math.abs(x+6-cx)<316&&Math.abs(z+6-cz)<316)continue
    if(data.raw(x+6,z+6)>=datum)continue
    const h=datum-.18
    for(const [dx,dz] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]]){
@@ -109,15 +114,13 @@ export function magma(scene:T.Scene){
   new T.MeshBasicMaterial({color:0x544447,transparent:true,opacity:.21,depthWrite:false}),32)
  smoke.name='Volcanic ash';smoke.frustumCulled=false
  scene.add(sheet,smoke);smoke.visible=sheet.visible=false
- let cx=Infinity,cz=Infinity,rev=-1,seed=0,clock=0
+ let cx=Infinity,cz=Infinity,rev=-1,seed=0,clock=0,topology=-1
  let survey:ReturnType<typeof rebuild>|undefined
- let prior=new Map<number,Span[]>()
  // Scanning the columns and emitting their triangles share one frame
  // budget. Keep displaying the previous complete mesh until both finish.
- function* rebuild(data:TerrainData,cuts:Columns,cx:number,cz:number){
-  const next=yield* scan(data,cuts,cx,cz,prior)
-  yield* draw(next.spans)
-  return next.cells
+ function* rebuild(data:TerrainData,cuts:Columns,cx:number,cz:number,rock:Basalt){
+  const spans=yield* scan(data,cuts,cx,cz,rock)
+  yield* draw(spans)
  }
  const puff=new T.Object3D()
  const top=(s:Span)=>Math.min(s.head,s.roof-.05)
@@ -187,15 +190,15 @@ export function magma(scene:T.Scene){
  }
  function reset(){
   lakes.visible=false;distant=undefined;lx=lz=Infinity
-  prior.clear();survey=undefined;rev=-1;cx=Infinity
+  survey=undefined;rev=topology=-1;cx=Infinity
   p=new Float32Array(0);c=new Float32Array(0);uv=new Float32Array(0)
   sheet.visible=smoke.visible=false
  }
- function step(data:TerrainData,cuts:Columns,x:number,z:number,revision:number,dt:number,rock:import("./basalt.js").Basalt){
+ function step(data:TerrainData,cuts:Columns,x:number,z:number,revision:number,dt:number,rock:Basalt){
   if(seed!==data.seed){reset();seed=data.seed}
   clock+=dt
   if(stone.map)stone.map.offset.set((.031*clock)%1,(.014*clock)%1)
-  if(!distant&&(Math.abs(x-lx)>112||Math.abs(z-lz)>112)){
+  if(!distant&&(Math.abs(x-lx)>48||Math.abs(z-lz)>48)){
    lx=Math.round(x/12)*12;lz=Math.round(z/12)*12
    distant=reservoirs(data,lx,lz)
   }
@@ -209,16 +212,16 @@ export function magma(scene:T.Scene){
     }
    }while(performance.now()-start<1.4)
   }
-  if(!survey&&(rev!==revision||Math.abs(x-4*cx)>112||Math.abs(z-4*cz)>112)){
-   cx=Math.floor(x/4);cz=Math.floor(z/4);rev=revision
-   survey=rebuild(data,cuts,cx,cz)
+  if(!survey&&(rev!==revision||topology!==rock.topology||Math.abs(x-4*cx)>48||Math.abs(z-4*cz)>48)){
+   cx=Math.floor(x/4);cz=Math.floor(z/4);rev=revision;topology=rock.topology
+   survey=rebuild(data,cuts,cx,cz,rock)
   }
   if(survey){
    const start=performance.now()
    do{
     const result=survey.next()
     if(result.done){
-     prior=result.value;survey=undefined
+     survey=undefined
      break
     }
    }while(performance.now()-start<3.3)

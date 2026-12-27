@@ -162,6 +162,19 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
   prior=state;version=revision
   if(moved){cx=x;cz=z}
   const rock=state.rock.layers.filter(s=>Math.abs(cx-s.x)<360&&Math.abs(cz-s.z)<360&&!s.source)
+  // One continuous depression in a cut lake. Keep the original rim
+  // at the reservoir level and all copies of an inside corner together,
+  // even where the centre samples differ by several metres.
+  const basin=new Map<number,{sum:number,count:number,rim:boolean}>()
+  for(const s of rock)if(s.vent&&s.depth>0){
+   for(const a of [s.x-2,s.x+2])for(const b of [s.z-2,s.z+2]){
+    const k=a*200001+b
+    let edge=basin.get(k)
+    if(!edge){edge={sum:0,count:0,rim:false};basin.set(k,edge)}
+    edge.sum+=s.low+s.rock+s.depth;edge.count++
+    for(const other of s.links)if(other.source&&Math.abs(other.x-a)<=2&&Math.abs(other.z-b)<=2)edge.rim=true
+   }
+  }
   if(rebuild){stone.start(rock.length*36);stoneVersion=state.rock.stoneRevision}
   streams=new Map();liquid.start(rock.length*36)
   for(const s of rock){
@@ -184,6 +197,10 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
     const glow=s.rock?.05+.95*T.MathUtils.smoothstep(s.depth,.004,.11):1
     const start=liquid.count
     liquid.face(s.x,s.z,top,top,glow*ink[0],glow*ink[1]*.22,glow*ink[2]*.064,(a,b)=>{
+     if(s.vent){
+      const edge=basin.get(a*200001+b)!
+      return edge.rim?16:edge.sum/edge.count
+     }
      let sum=top,n=1,diagonal:Channel|undefined
      for(const other of s.links){
       if(Math.abs(other.x-a)>2||Math.abs(other.z-b)>2||!other.source&&!other.depth)continue
@@ -196,7 +213,7 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
      return Math.min(s.high-.01,Math.max(lip+.002,T.MathUtils.clamp(sum/n,top-.18,top+.18)))
     },(u,v)=>{
      const n=s.links.find((q:Channel)=>q.x===s.x+4*u&&q.z===s.z+4*v&&(q.depth>.0001||q.source))
-     if(!n)return Infinity
+     if(!n||s.vent&&n.vent)return Infinity
      const downstream=Math.min(n.high-.012,n.source?16:n.low+n.rock+n.depth)
      if(top-downstream<.34)return Infinity
      return Math.max(n.low+n.rock,downstream-.18)
