@@ -38,6 +38,16 @@ Planet records accept legacy cave rows and a compact `caves.runs` array in group
 
 Keep the pre-switch backup paired with its old application. Earlier servers cannot read compact cave records. After new progress use the matching reader and roll forward. To verify a copy use `node dist-server/index.mjs --check` with that build and compare decoded coordinates, cargo, roster and inventory with the pre-switch snapshot.
 
+### Saving during play
+
+The family server commits seats, inventory, mining rewards, departures and the corresponding terrain edits to the same SQLite database before sending them. Each action replaces one checksummed row. It includes new cave cells, floor changes, surface edits, prospect wear and Inferno layers since the last full checkpoint. Several actions can happen on the same tick. The background writer captures their sequence number so a later reward survives an older checkpoint.
+
+The full writer stages compressed blocks in the inactive slot, yielding to actions between writes. One transaction switches slots and clears the actions it covered. A crash during staging leaves the previous checkpoint readable. Recovery uses the last completed water grids, pressure, room fills and dam volumes together, reopens newer craters in order and starts newly cut passages dry. Water can rewind to the latest full checkpoint after a crash. The normal final drain still waits for all water workers and saves their complete state.
+
+A running or interrupted server uses additional tables in family.sqlite. Use this build's `--backup` and `--check` for live copies. An older server will refuse the active layout. A successful service stop folds the data back into a single schema 5 world in the original layout before the controller copies it. Retain the paired application and save for rollback. After new progress, stop cleanly and verify a copy before using a compatible reader. Never replace newer progress with the pre-upgrade copy.
+
+After a build, run `node --test tests/family-action-save.test.mjs` for recovery and `node tests/family-dig-latency.mjs` for two independent sockets in generated Home and Frostfall data. The latter reports boarding, exit, first cut, stone, pose gaps, movement and reload. Set `DIG_SMALL=1` for the short fixture. Run `node tests/family-tools-browser.mjs` for actual E presses, cutting while walking into rock, tool changes and plasma impacts. Set `LARGE_HOME=1` for the 1.66 million cell browser test.
+
 ### Multiplayer update traffic
 
 Use the client and server from the same release. Each connection receives the planet terrain, excavations and fleet on join, change of planet or explicit sync. Large cave maps group coordinate differences, counts and indices into a table of exact water levels in `caveColumns`. High-cardinality maps can fall back to `caveRuns`. Routine revisions append surface edits from `editOffset` and excavations from `offset`. Clients request a full sync on a gap. A stable fleet sends `fleetChanges` as pairs of slot and replacement vehicle. Adding, removing or reordering vehicles sends the whole fleet. WebSockets deliver these updates in order.

@@ -1,3 +1,5 @@
+import {deflateRawSync,inflateRawSync} from 'node:zlib'
+import {lastGrades,recoverActions} from './action-save.mjs'
 import {industrySchema} from './industry-save.mjs'
 import {groundSchema} from './ground-save.mjs'
 import {packCaves,unpackCaves} from './cave-runs.mjs'
@@ -27,13 +29,25 @@ function encode(world){
     if(p.caves?.length>1024)planets[id]={...p,caves:{runs:packCaves(p.caves)}}
     // Sockets consume an ordered stream of floor revisions. Checkpoints
     // need only the final surface of each cell, just like solo snapshots.
-    if(p.ramps?.length){
-      const latest=new Map()
-      for(const g of p.ramps)latest.set((g[0]*160001+g[2])*160001+g[1],g)
-      if(latest.size<p.ramps.length)planets[id]={...planets[id],ramps:[...latest.values()]}
-    }
+    if(p.ramps?.length)planets[id]={...planets[id],ramps:lastGrades(p.ramps)}
   }
   return JSON.stringify({...world,planets,schema:Math.max(world.schema,groundSchema(world),industrySchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))})
+}
+
+function decode(saved){
+  if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
+  const state=JSON.parse(saved.data)
+  if(![1,2,3,4,5].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+  for(const p of Object.values(state.planets)){
+    if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
+    if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
+    // Old saves store row arrays. A tagged, non-iterable value also
+    // prevents a pre-upgrade server from silently loading empty caves.
+    if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)
+  }
+  if(groundSchema(state)>state.schema)throw Error('Unversioned ground fleet')
+  if(industrySchema(state)>state.schema)throw Error('Unversioned industry')
+  return state
 }
 
 export function store(dir,initial){
@@ -54,38 +68,103 @@ export function store(dir,initial){
     db.exec('COMMIT')
   }
   if(db.prepare('PRAGMA quick_check').get().quick_check!=='ok') throw Error('Invalid database')
-  const read=()=>{
-    const saved=db.prepare('SELECT * FROM world WHERE id=1').get()
-    if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
-    const state=JSON.parse(saved.data)
-    if(![1,2,3,4,5].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
-    for(const p of Object.values(state.planets)){
-      if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
-      if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
-      // Old saves store row arrays. A tagged, non-iterable value also
-      // prevents a pre-upgrade server from silently loading empty caves.
-      if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)
-    }
-    if(groundSchema(state)>state.schema)throw Error('Unversioned ground fleet')
-    if(industrySchema(state)>state.schema)throw Error('Unversioned industry')
-    return state
+  const active=()=>!!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='world_base'").get()
+  function transaction(sql,fn){
+    db.exec(sql)
+    try{
+      const result=fn()
+      db.exec('COMMIT')
+      return result
+    }catch(error){db.exec('ROLLBACK');throw error}
   }
-  const write=db.prepare('UPDATE world SET data=?, checksum=? WHERE id=1')
+  // Write the inactive slot one block at a time. A single UPDATE of the
+  // multi-megabyte world would hold SQLite's writer lock across the whole
+  // transfer. Only the final pointer switch retires covered actions.
+  function stage(data,checksum,through,beforeWrite){
+    const slot=1-(db.prepare('SELECT slot FROM latest').get()?.slot??0)
+    const raw=deflateRawSync(data,{level:1})
+    const put=db.prepare('INSERT OR REPLACE INTO blocks VALUES (?,?,?)')
+    let count=0
+    const size=256*1024
+    for(let i=0;i<raw.length;i+=size){
+      beforeWrite?.()
+      put.run(slot,count++,raw.subarray(i,i+size))
+    }
+    beforeWrite?.()
+    transaction('BEGIN IMMEDIATE',()=>{
+      db.prepare('INSERT OR REPLACE INTO latest VALUES (1,?,?,?)').run(slot,count,checksum)
+      db.prepare('DELETE FROM actions WHERE serial<=?').run(through)
+    })
+  }
+  function liveRows(){
+    const head=db.prepare('SELECT * FROM latest').get()
+    const full=head??db.prepare('SELECT * FROM world_base WHERE id=1').get()
+    if(head){
+      const rows=db.prepare('SELECT data FROM blocks WHERE slot=? AND part<? ORDER BY part').all(head.slot,head.count)
+      if(rows.length!==head.count)throw Error('Incomplete checkpoint')
+      head.blocks=rows.map(r=>r.data)
+    }
+    return [full,db.prepare('SELECT * FROM actions WHERE id=1').get()]
+  }
+  function read(){
+    // Pin both rows to one WAL snapshot, including across a backup or
+    // restart. Release the reader before decoding the large water grids.
+    const [full,action]=transaction('BEGIN',()=>active()
+      ?liveRows()
+      :[db.prepare('SELECT * FROM world WHERE id=1').get()])
+    if(full?.blocks)full.data=inflateRawSync(Buffer.concat(full.blocks)).toString()
+    const base=decode(full)
+    return action?recoverActions(base,decode(action)):base
+  }
+  function profileChange(profile){
+    if(profile)db.prepare('INSERT INTO pilots VALUES (?,?) ON CONFLICT(id) DO UPDATE SET pin=excluded.pin').run(profile.id,profile.pin)
+  }
   return {
     read,admin:db.prepare('SELECT admin FROM meta').get().admin,
-    save(world,profile,periodic=false){
+    // An older binary must fail closed instead of loading only the base
+    // after a crash. A clean shutdown restores the original table layout.
+    startPlay(){
+      if(!active())db.exec(`BEGIN IMMEDIATE;
+        ALTER TABLE world RENAME TO world_base;
+        CREATE TABLE blocks (slot INTEGER, part INTEGER, data BLOB NOT NULL, PRIMARY KEY(slot,part)) WITHOUT ROWID;
+        CREATE TABLE latest (id INTEGER PRIMARY KEY CHECK(id=1), slot INTEGER NOT NULL, count INTEGER NOT NULL, checksum TEXT NOT NULL);
+        CREATE TABLE actions (id INTEGER PRIMARY KEY CHECK(id=1), serial INTEGER NOT NULL, data TEXT NOT NULL, checksum TEXT NOT NULL);
+        COMMIT`)
+      // Leave the potentially large WAL checkpoint to the bulk writer.
+      db.exec('PRAGMA wal_autocheckpoint=0')
+      return !!db.prepare('SELECT 1 FROM actions').get()
+    },
+    endPlay(){
+      transaction('BEGIN IMMEDIATE',()=>{
+        if(db.prepare('SELECT 1 FROM actions').get())throw Error('Uncheckpointed actions')
+        if(db.prepare('SELECT 1 FROM latest').get())throw Error('Unmerged checkpoint')
+        db.exec('DROP TABLE blocks; DROP TABLE latest; DROP TABLE actions; ALTER TABLE world_base RENAME TO world')
+      })
+    },
+    action(world,serial,profile){
+      const data=encode(world),checksum=digest(data)
+      transaction('BEGIN IMMEDIATE',()=>{
+        profileChange(profile)
+        db.prepare('INSERT OR REPLACE INTO actions VALUES (1,?,?,?)').run(serial,data,checksum)
+      })
+    },
+    periodic(world,through,beforeWrite){
       const data=encode(world)
-      db.exec('BEGIN IMMEDIATE')
-      try {
-        // An edit or final flush can reach SQLite before a queued checkpoint.
-        if(periodic && db.prepare("SELECT json_extract(data,'$.tick') AS tick FROM world WHERE id=1").get().tick>=world.tick){
-          db.exec('ROLLBACK')
-          return
+      stage(data,digest(data),through,beforeWrite)
+    },
+    save(world,profile,periodic=false){
+      const data=encode(world),checksum=digest(data)
+      transaction('BEGIN IMMEDIATE',()=>{
+        if(active()){
+          // No worker is in flight at startup or the final drain.
+          db.prepare('UPDATE world_base SET data=?, checksum=? WHERE id=1').run(data,checksum)
+          db.exec('DELETE FROM latest; DELETE FROM actions')
+        }else{
+          if(periodic&&db.prepare("SELECT json_extract(data,'$.tick') AS tick FROM world WHERE id=1").get().tick>=world.tick)return
+          db.prepare('UPDATE world SET data=?, checksum=? WHERE id=1').run(data,checksum)
         }
-        if(profile) db.prepare('INSERT INTO pilots VALUES (?,?) ON CONFLICT(id) DO UPDATE SET pin=excluded.pin').run(profile.id,profile.pin)
-        write.run(data,digest(data))
-        db.exec('COMMIT')
-      } catch(error){db.exec('ROLLBACK');throw error}
+        profileChange(profile)
+      })
     },
     validDevice:key=>Boolean(key && db.prepare('SELECT 1 FROM devices WHERE id=?').get(digest(key))),
     devices:()=>db.prepare('SELECT * FROM devices').all(),

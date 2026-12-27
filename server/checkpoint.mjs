@@ -2,14 +2,20 @@ import {parentPort,workerData} from 'node:worker_threads'
 import {store} from './storage.mjs'
 import {CheckpointCaves} from './cave-runs.mjs'
 
-const db=store(workerData)
+const db=store(workerData.dir)
+function yieldToActions(){
+  // SQLite retries busy writers with growing sleeps. Yield between
+  // blocks so the worker cannot keep winning the lock during a cut.
+  Atomics.wait(workerData.foreground,0,1)
+}
 const caves=new Map()
-parentPort.on('message',snapshot=>{
-  if(!snapshot){
+parentPort.on('message',message=>{
+  if(!message){
     db.close()
     parentPort.close()
     return
   }
+  const {snapshot,through}=message
   const start=performance.now()
   for(const p of Object.values(snapshot.planets)){
     if(p.fluids?.water instanceof Float64Array){
@@ -25,6 +31,6 @@ parentPort.on('message',snapshot=>{
       p.caves=journal.apply(p.caves)
     }
   }
-  db.save(snapshot,null,true)
+  db.periodic(snapshot,through,yieldToActions)
   parentPort.postMessage({tick:snapshot.tick,ms:performance.now()-start})
 })
