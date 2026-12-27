@@ -83,7 +83,7 @@ try{
         if(prev)times.push(now-prev)
         prev=now
         if(now-start<duration){requestAnimationFrame(step);return}
-        const {backend,position}=crewReport(),{scene,quality,render,memory}=crewField()
+        const {backend,position,fires}=crewReport(),{scene,quality,render,memory}=crewField()
         const {subBeam,crewBeams}=scene.userData
         const canvas=document.querySelector('canvas')
         const geometry=new Set(),buffers=new Set()
@@ -99,7 +99,7 @@ try{
         }
         times.sort((a,b)=>a-b)
         const p=q=>+times[Math.ceil(q*times.length)-1].toFixed(2)
-        done({backend,quality,size:[canvas.width,canvas.height],position,frames:times.length,
+        done({backend,quality,size:[canvas.width,canvas.height],position,frames:times.length,fires,
           fps:+(times.length*1000/(now-start)).toFixed(2),median:p(.5),p95:p(.95),max:p(1),
           calls:render?.calls,triangles:render?.triangles,geometries:memory?.geometries,
           sceneMeshes:meshes,sceneGeometry:geometry.size,meshBytes:[...buffers].reduce((n,b)=>n+b.byteLength,0),
@@ -280,6 +280,48 @@ try{
       crewField().scene.userData.subBeam.offset.length()>1.6)
     await wait(0,true)
     await snap('bubble')
+    if(process.env.ROAD_LIGHTS){
+      const land=game.world(0)
+      Object.assign(land.p.sky,{paused:true,hour:0})
+      const quads=[observer,a,b].map((p,i)=>{
+        if(p.seat)game.exit(p,game.s.fleet[p.seat],true)
+        const car=game.s.fleet[p.id+'-ATV'],x=[250,246,255][i],z=[105,94,91][i]
+        Object.assign(car,{x,y:land.floor(x,z),z,yaw:0,carrier:null})
+        Object.assign(p,{x,y:car.y,z,swim:false,jet:false,vy:0})
+        game.board(p,car)
+        return car
+      })
+      await page.waitForFunction(()=>document.querySelector('#seat').textContent.includes('ATV'))
+      if(await page.evaluate(()=>document.querySelector('canvas').dataset.view!=='chase'))await camera('chase')
+      await page.waitForFunction(()=>{
+        const {roadLights:f,subBeam}=crewField().scene.userData
+        return !subBeam.on&&f[3]&&f[23]&&(crewReport().backend!=='Gelatin WebGPU'||f[43])
+      })
+      await test('night-convoy')
+      const brake=()=>act(a,'input',{seat:quads[1].id,epoch:quads[1].epoch,planet:0,brake:true,move:0,lift:0,strafe:0,yaw:0})
+      const pedal=setInterval(brake,100)
+      try{
+        await page.waitForFunction(()=>crewField().scene.userData.roadLights[31]===1)
+        await snap('night-remote-brake')
+      }finally{clearInterval(pedal)}
+      // Match the same convoy with six Flame Arc contacts on dry soil.
+      // Keep the real server support queries, clock and replication path.
+      const hits=[[246,100],[253,99],[249,96],[244,90],[252,90],[257,97]]
+      const ignite=()=>{for(const [x,z] of hits)land.fires.arc(x,land.floor(x,z),z)}
+      ignite()
+      const sustain=setInterval(ignite,3000)
+      try{
+        await page.waitForFunction(()=>crewReport().fires.active>=4)
+        const lit=await test('night-convoy-fire')
+        assert.ok(lit.fires.active>=4)
+      }finally{clearInterval(sustain)}
+      game.disconnect(a.id)
+      game.disconnect(b.id)
+      await page.keyboard.press('l')
+      await page.waitForFunction(()=>crewField().scene.userData.roadLights.every(n=>!n))
+      await page.waitForFunction(()=>!crewReport().fires.active)
+      await test('night-parked')
+    }
   }
   assert.deepEqual(errors,[])
   if(out)writeFileSync(join(out,'timings.json'),JSON.stringify(results,null,2))

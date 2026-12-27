@@ -348,6 +348,12 @@ try{
     const seat=(page,label)=>page.waitForFunction(label=>document.querySelector('#seat').textContent.includes(label),label)
     const option=(page,label)=>page.locator('#options button').filter({hasText:label}).click()
     const stage=(p,x)=>Object.assign(p,{x,y:g.world(0).floor(x,100),z:100,yaw:0,planet:0,vy:0,swim:false,jet:false})
+    const sky=g.world(0).p.sky
+    Object.assign(sky,{hour:0,paused:true})
+    const beam=(page,on)=>page.waitForFunction(on=>{
+      const {roadLights,subBeam}=crewField().scene.userData
+      return !!roadLights[3]===on&&!subBeam.on
+    },on)
     const rollout=async (kind,x)=>{
       stage(pilot,x);stage(rider,x+5)
       await a.bringToFront()
@@ -371,7 +377,21 @@ try{
       await seat(b,kind+' · Passenger')
       assert.equal(rider.seat,id)
       assert.equal(rider.chair,1)
+      await beam(b,true)
+      assert.ok(await b.locator('#torch').isHidden())
       await a.bringToFront()
+      await beam(a,true)
+      assert.ok((await a.locator('#torch').innerText()).includes('Auto'))
+      await a.keyboard.press('l')
+      await beam(a,false)
+      await b.bringToFront()
+      await beam(b,false)
+      await b.keyboard.press('l')
+      await a.bringToFront()
+      assert.equal(g.roadLamps.read(car)&1,0)
+      await a.keyboard.press('l')
+      await beam(a,true)
+      await a.waitForFunction(()=>crewReport().audio.events.some(e=>e.key==='roadlight'))
       await a.keyboard.down('w')
       await until(()=>car.road?.speed>4)
       const yaw=car.yaw
@@ -381,7 +401,10 @@ try{
       await a.keyboard.up('w')
       await a.keyboard.down('Space')
       await until(()=>Math.abs(car.road.speed)<.1)
+      await a.waitForFunction(()=>crewField().scene.userData.roadLights[11]===1)
+      await snapshot(a,kind+'-night-braking')
       await a.keyboard.up('Space')
+      await a.waitForFunction(()=>{const red=crewField().scene.userData.roadLights[11];return red>0&&red<.2})
       assert.equal(rider.x,car.x)
       assert.equal(rider.z,car.z)
       // The camera mode persists between vehicles, including the prior Sol ride.
@@ -391,6 +414,7 @@ try{
       await snapshot(a,kind+'-chase')
       await a.keyboard.press('k')
       await a.waitForFunction(()=>document.querySelector('canvas').dataset.view==='cabin')
+      await beam(a,true)
       await snapshot(a,kind+'-cabin')
       await a.keyboard.press('k')
       await a.keyboard.press('e')
@@ -398,6 +422,7 @@ try{
       await b.bringToFront()
       await b.keyboard.press('e')
       await seat(b,'On foot')
+      await b.waitForFunction(()=>crewField().scene.userData.roadLights.every(n=>!n))
       assert.equal(car.driver,null)
       assert.equal(g.occupants(car).length,0)
       console.log(kind,'rift, two seats, steering, braking, views and exits OK')

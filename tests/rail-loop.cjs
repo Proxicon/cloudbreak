@@ -60,6 +60,27 @@ const quality=process.argv[3]||'balanced'
    }
  }
  assert.equal(directions.size,24)
+ if(process.env.ROAD_LIGHTS){
+   await qa(()=>{
+     const q=cloudbreakQA
+     q.setTime(12)
+     Object.assign(q.trip.state.rail,{x:-160,z:-618,dx:0,dz:1,speed:0,goal:null,calling:false})
+   })
+   const beam=on=>page.waitForFunction(on=>!!cloudbreakQA.scene.userData.roadLights[3]===on,on)
+   await beam(true)
+   await page.waitForTimeout(600)
+   await page.screenshot({path:out+'/tunnel-lights.png'})
+   await page.keyboard.press('l')
+   await beam(false)
+   await page.screenshot({path:out+'/tunnel-dark.png'})
+   await page.keyboard.down('s')
+   await page.waitForFunction(()=>cloudbreakQA.scene.userData.roadLights[15]===1)
+   await page.keyboard.up('s')
+   await page.keyboard.down('Space')
+   await page.waitForFunction(()=>cloudbreakQA.scene.userData.roadLights[11]===1)
+   await page.keyboard.up('Space')
+   console.log('Train tunnel auto, manual, reversing and brake lamps OK')
+ }
  assert.deepEqual(errors,[])
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
