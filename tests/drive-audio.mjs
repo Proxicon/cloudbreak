@@ -13,6 +13,7 @@ const out=process.env.WWQA,game=process.env.GAME
 assert(out&&game,'Point WWQA at an evidence folder and GAME at the staged index URL')
 mkdirSync(out,{recursive:true})
 const family=process.argv.includes('family')
+const fires=process.argv.includes('--fires')
 const rocks=process.argv.includes('--rocks')
 const obstacles=process.argv.includes('--obstacles')
 assert(!(obstacles&&rocks),'Use separate captures for Ember and Home')
@@ -136,7 +137,59 @@ try{
     await page.click('#play')
     await page.waitForFunction(()=>cloudbreakQA.audioReport().state==='running'&&cloudbreakQA.audioReport().loops.length>0)
   }
-  if(!family&&obstacles){
+  if(fires&&!family){
+    const state=()=>ev(()=>cloudbreakQA.state())
+    await ev(()=>{
+      const q=cloudbreakQA
+      q.jumpTo(1050,q.sample(1050,625)+.2,625,0,-.32)
+      q.setTime(19.6)
+    })
+    await wait(840);await key.press('1')
+    assert.ok(await ev(()=>cloudbreakQA.trip.state.laser))
+    const shot=capture('weapon',5100,'firecatch')
+    await wait(200)
+    await page.mouse.click(500,300)
+    await page.waitForFunction(()=>cloudbreakQA.state().fires.active>0,null,{timeout:4800})
+      .catch(async e=>{await shot;throw e})
+    const burning=await state()
+    const b=burning.impacts[0]
+    assert.ok(Math.abs(b.end-b.start-3)<1e-6)
+    console.log('burn',b.kind,b.grass,b.x,b.z)
+    await wait(710)
+    await page.screenshot({path:join(out,'shot.jpg')})
+    await shot
+    await page.waitForFunction(()=>cloudbreakQA.state().fires.active===0)
+    assert.ok(stats.at(-1).events.includes('fireout'))
+    assert.ok(!stats.at(-1).loops.includes('ground brush'))
+    const cooled=await state()
+    assert.equal(cooled.fires.active,0)
+    assert.ok(cooled.fires.marks>0)
+    await page.screenshot({path:join(out,'cooled.jpg')})
+    const arc=capture('brush',2700,'firebrush')
+    await wait(180)
+    await ev(()=>{const q=cloudbreakQA;q.fires.arc(1053,q.bedAt(1053,623),623)})
+    await arc
+    assert.ok(stats.at(-1).loops.includes('ground brush'))
+    await key.press('m');await wait(410);await capture('muted',560,'silent')
+    await key.press('m');await wait(390);await capture('resumed',680,'firebrush')
+    await key.press('Escape');await wait(310)
+    assert.equal(await ev(()=>cloudbreakQA.audioReport().active),false)
+    await page.click('#resume')
+    await page.waitForFunction(()=>cloudbreakQA.audioReport().active)
+    await wait(410)
+    const quench=capture('steam',2100,'firequench')
+    await wait(160)
+    await ev(()=>{const q=cloudbreakQA;q.fires.ice(1050,q.bedAt(1050,624),624)})
+    await quench
+    await ev(()=>{const q=cloudbreakQA;q.jumpTo(210,q.sample(210,95),95)})
+    await wait(640)
+    await capture('distant',600,'empty')
+    assert.ok(!stats.at(-1).loops.includes('ground brush'))
+    await ev(()=>cloudbreakQA.save())
+    await page.reload()
+    await page.waitForFunction(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled,null,{timeout:60000})
+    assert.equal((await state()).impacts.length,0)
+  }else if(!family&&obstacles){
     await ev(()=>{const q=cloudbreakQA;q.jumpTo(210,q.sample(210,95),95)})
     await wait(620)
     assert(await ev(()=>cloudbreakQA.roads.call('Pangolin')))
@@ -180,7 +233,9 @@ try{
       assert.ok((await ev(()=>cloudbreakQA.roads.active().rock))>0)
     }
   }
-  if(!family&&(rocks||obstacles)){
+  if(fires&&!family){
+    assert.equal((await ev(()=>cloudbreakQA.state())).fires.ports,0)
+  }else if(!family&&(rocks||obstacles)){
     await ev(()=>cloudbreakQA.sound.set('music',0))
     await key.press('m');await wait(400)
     await capture('muted',530,'silent')
@@ -219,6 +274,9 @@ try{
       await key.up('w')
       if(!i){
         await ev(()=>cloudbreakQA.roads.view('seat'))
+        const toggle=capture('light-switch',860,'roadlight')
+        await wait(180);await key.press('l');await toggle
+        assert.equal(stats.at(-1).events.filter(k=>k==='roadlight').length,1)
         await ev(()=>{const q=cloudbreakQA,b=q.roads.active();q.roads.move(b.x,b.y+4,b.z,b.yaw,8)})
         await capture('Kudu-landing',2260,'axlehit')
         await ev(()=>cloudbreakQA.roads.view(null))

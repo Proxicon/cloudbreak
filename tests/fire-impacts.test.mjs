@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks,stripTypeScriptTypes} from 'node:module'
 import {readFileSync} from 'node:fs'
+import {BufferAttribute,BufferGeometry,DoubleSide,Mesh,MeshBasicMaterial,Raycaster,Vector3} from 'three'
 registerHooks({
  resolve(name,ctx,next){
   if(ctx.parentURL?.endsWith('.ts')&&name.startsWith('.')&&!/\.[jt]s$/.test(name))name+='.ts'
@@ -13,7 +14,7 @@ registerHooks({
  }
 })
 const {createImpactStore}=await import('../src/fire-impacts.ts')
-const {TerrainData,key}=await import('../src/terrain-data.ts')
+const {TerrainData,terrainMesh,key}=await import('../src/terrain-data.ts')
 const {fieldTiles}=await import('../src/field-tile.ts')
 
 function setup(){
@@ -101,6 +102,30 @@ test('no ignition in water, on protected ground or in voids. Ice and rock never 
  assert.equal(rock.kind,'rock')
  assert.equal(rock.end,rock.start)
  assert.equal(rock.fade-rock.start,90)
+})
+
+test('oblique hits follow both triangles and the normal of a steep edited crater wall',()=>{
+ const {data,fires}=setup()
+ data.deform(1050,620,43,84)
+ const raw=terrainMesh(data,8,4,4),geometry=new BufferGeometry()
+ geometry.setAttribute('position',new BufferAttribute(raw.positions,3))
+ geometry.setIndex(new BufferAttribute(raw.indices,1))
+ const mesh=new Mesh(geometry,new MeshBasicMaterial({side:DoubleSide}))
+ let steepest=0,count=0
+ for(let x=1050;x<1094;x+=1.35)for(let z=590;z<633;z+=1.73){
+  const ray=new Raycaster(new Vector3(x,180,z),new Vector3(.04,-1,.03).normalize())
+  const [{point,face}]=ray.intersectObject(mesh)
+  fires.prepare(point,0).finish()
+  const [p]=fires.records
+  assert.equal(p.y,data.height(point.x,point.z))
+  assert(Math.abs(p.y-point.y)<1e-5)
+  assert(new Vector3(-p.dx,1,-p.dz).normalize().distanceTo(face.normal)<1e-5)
+  steepest=Math.max(steepest,Math.hypot(p.dx,p.dz))
+  count++
+  fires.reset()
+ }
+ assert(count>800&&steepest>4)
+ geometry.dispose();mesh.material.dispose()
 })
 
 test('rising water quenches once and clearing removes fuel without editing vegetation',()=>{
