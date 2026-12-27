@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createComplex} from './complex';
+import {fitRoadLights} from './road-lights'
 import {deckFloor,rampFit} from './deck'
 import {trackStep} from './driving'
 import {LIMITS,riverX} from './terrain-data';
@@ -57,6 +58,13 @@ export function createFortress(scene:THREE.Scene,world:World){
   }
   box(-4,16.8,-36,110,1.6,.5,paint);
   box(-4,11.9,-32,108,6,7,steel);
+  // Armour around the driving lamps, clear of the aft ramp and side markers.
+  for(const side of [-1,1]){
+    box(side*25,11.7,-35.7,9.3,2,.68,rubber)
+    box(side*25,12.78,-35.82,9.6,.2,.86,gold)
+    box(side*40,11.02,56.1,9,2.5,.58,rubber)
+  }
+  fitRoadLights(root,'Fortress')
   for(let z=-30;z<53;z+=7){
     if(z<20)box(-4,14.2,z,92,1.4,1.2,steel);
     else{box(-45,14.2,z,25,1.4,1.2,steel);box(16,14.2,z,66,1.4,1.2,steel);}

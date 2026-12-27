@@ -1,5 +1,6 @@
 // Cloudbreak's metre-scale, Y-up world. The engine supplies the reversed Z camera.
 struct Headlight { centre:vec4f, axis:vec4f, offset:vec4f }
+struct RoadLamp { front:vec4f, axis:vec4f, lateral:vec4f, rear:vec4f, spacing:vec4f }
 struct Frame {
   vp: mat4x4f, light: mat4x4f, eye: vec4f, sun: vec4f, haze: vec4f, flags: vec4f,
   lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
@@ -9,6 +10,7 @@ struct Frame {
   strikeFoot:vec4f, strikeChannel:vec4f, cloudPulse:vec4f, precipitationVeil:vec4f,
   beamOffset:vec4f, crewBeams:array<Headlight,2>,
   limbs:array<vec4f,6>, plumes:array<vec4f,4>, exhaust:vec4f,
+  road:array<RoadLamp,3>,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -235,6 +237,40 @@ fn diveWater()->vec4f{
 }
 // Both emitters follow the helmet's actual span even when looking down.
 // Reject distant fragments before paying for two cones and their falloff.
+// Match the spot angle, penumbra, range and falloff of the
+// paired road lights. Range is relative to each fixture, including in the
+// fortress chase camera where the eye trails the lamps by over 150 metres.
+fn roadPair(delta:vec3f,offset:vec3f,dir:vec3f,n:vec3f,radius:f32,cone:vec2f,forward:bool)->f32{
+  var sum=0.;
+  for(var i=0;i<2;i++){
+    let ray=delta+select(-offset,offset,i==0);
+    let d2=max(.01,dot(ray,ray));
+    let inv=inverseSqrt(d2);
+    let l=ray*inv;
+    let fade=max(0.,1.-d2*d2/(radius*radius*radius*radius));
+    sum+=max(0.,dot(n,-l))*smoothstep(cone.x,cone.y,dot(l,dir))*fade*fade*select(inv*inv,inv,forward);
+  }
+  return sum;
+}
+fn roadLight(b:RoadLamp,p:vec3f,n:vec3f)->vec3f{
+  let scale=b.axis.w;
+  let axis=b.axis.xyz;
+  let delta=p-b.front.xyz;
+  let ahead=dot(axis,delta);
+  let up=cross(axis,b.lateral.xyz);
+  if(ahead>0.&&ahead<54.*scale&&b.front.w>0.){
+    let energy=roadPair(delta,b.lateral.xyz*b.spacing.x,normalize(axis-.06*up),n,54.*scale,vec2f(.936,.992),true);
+    return vec3f(1.,.899,.66)*min(3.,energy*134.*scale);
+  }
+  let behind=p-b.rear.xyz;
+  let aft=-dot(axis,behind);
+  if(aft>0.&&aft<10.*scale){
+    let energy=roadPair(behind,b.lateral.xyz*b.spacing.y,normalize(-axis-.45*up),n,10.*scale,vec2f(.606,.946),false);
+    let colour=select(vec3f(1.,.022,.005)*b.lateral.w*29.,vec3f(1.,.899,.66)*43.,b.rear.w>0.);
+    return min(vec3f(4.),energy*colour*scale*scale);
+  }
+  return vec3f(0.);
+}
 fn lampPair(p:vec3f,n:vec3f,origin:vec3f,axis:vec3f,offset:vec3f,helmet:bool)->f32{
   let centre=origin-p;
   let d2=dot(centre,centre);
@@ -1012,6 +1048,14 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       rgb+=base*light.rgb*max(.0,dot(n,normalize(delta)))*energy;
     }
   }else{rgb*=1.38;}
+  if(f.road[0].axis.w>0.&&kind!=3.){
+    var driving=vec3f(0.);
+    for(var i=0;i<3;i++){
+      if(f.road[i].axis.w<=0.){break;}
+      driving+=roadLight(f.road[i],p,n);
+    }
+    rgb+=select(base,.15*rgb+vec3f(.01,.036,.045),liquid)*driving;
+  }
   if(f.flags.z>0.){
     let a=p.xz*1.24+fbm(p.zx*.56+t*.44)*2.5;
     let ray=pow(.5+.5*cos(a.x+sin(a.y*1.47+t)+t)*cos(a.y+sin(a.x+t*.39)),5.)*2.4;

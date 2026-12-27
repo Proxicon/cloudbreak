@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { layer, sides } from './forge'
+import { fitRoadLights } from './road-lights'
 import { body, cockpit, distant, linkage, pilot, tyre } from './ground-shells'
 import { profiles, type DrivePose, type RoadKind } from './driving'
 export { seatEye } from './ground-shells'
@@ -37,6 +38,7 @@ function assemble(rig:Rig,kind:RoadKind,near:boolean):Assembly{
 
 export function createGroundModel(parent:T.Object3D,kind:GarageKind,distance=0):Rig{
  const root=layer(parent,kind),p=profiles[kind]
+ fitRoadLights(root,kind)
  const wheels:T.Group[]=[]
  for(const side of sides)for(const z of p.axles){
   const pivot=layer(root,'Wheel '+wheels.length)

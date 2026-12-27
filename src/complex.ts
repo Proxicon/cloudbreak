@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {fitRoadLights} from './road-lights'
 
 type Solid = { minX: number; maxX: number; minZ: number; maxZ: number; minY: number; maxY: number };
 import {type Floor,upperDeck,stairs,bridge,tower} from './deck'
@@ -200,8 +201,7 @@ export function createVehicle(parent: THREE.Object3D, x: number, z: number, pain
   const rubber = finish(0x20252a, 0.95);
   const tread = finish(0x424848, 0.86);
   const alloy = finish(0xb0b9b4, 0.42, 0.7);
-  const lights = glow(0xffeac5, 1.65);
-  const brakes = glow(0xff573e, 0.9);
+  fitRoadLights(root,'ATV')
   boxes.box(chassis, 0, 0.91, 0, 1.92, 0.55, 3.1);
   boxes.box(shell, 0, 1.29, 0.53, 1.5, 0.73, 2.18, -0.09);
   boxes.box(shell, 0, 1.18, -1.11, 2.48, 0.26, 0.93);
@@ -214,8 +214,6 @@ export function createVehicle(parent: THREE.Object3D, x: number, z: number, pain
     boxes.box(shell, side * 0.94, 1.16, -1.09, 0.66, 0.28, 0.88, 0.22);
     boxes.box(chassis, side * 0.91, 0.64, -0.26, 0.42, 0.16, 1.26);
     boxes.box(trim, side * 0.79, 1.41, 0.83, 0.10, 0.16, 1.12, -0.12);
-    boxes.box(lights, side * 0.56, 1.41, 1.695, 0.38, 0.16, 0.045, 0.1, 0, 0, false);
-    boxes.box(brakes, side * 0.63, 1.22, -1.59, 0.26, 0.12, 0.055, 0, 0, 0, false);
     boxes.beam(chassis, p(side * 0.42, 0.66, 1.08), p(side * 1.14, 0.68, 1.14), 0.13);
     boxes.beam(alloy, p(side * 0.43, 1.21, 1.0), p(side * 1.06, 0.69, 1.15), 0.10);
     boxes.beam(chassis, p(side * 0.42, 0.68, -1.08), p(side * 1.16, 0.66, -1.17), 0.14);
@@ -234,6 +232,8 @@ export function createVehicle(parent: THREE.Object3D, x: number, z: number, pain
   const fairing=layer(root,'Rover fairing')
   loft(fairing,carbon,[[-1.64,1.19,.59,.138],[-1.4,1.28,.82,.16],[-.99,1.32,.8,.18],[-.6,1.39,.48,.184]],.55,18)
   for(const s of [-1,1]){
+    panel(fairing,joint,s*.56,1.41,1.703,.47,.223,.15,.035)
+    panel(fairing,joint,s*.544,1.22,-1.602,.505,.194,.154,.03)
     line(fairing,nickel,[[s*.69,.84,-1.66],[s*.91,1.32,-1.64],[s*.85,1.55,-1.56],[s*.69,1.59,-.96]],.06)
     line(fairing,Au,[[s*.62,1.22,1.76],[s*.85,1.05,1.61],[s*.91,.91,1.52],[s*.51,.65,1.34]],.052)
     panel(fairing,Ti,s*.81,.796,-.08,.61,.143,.94,.06)

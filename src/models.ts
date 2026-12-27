@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {starship} from './starship'
+import {fitRoadLights} from './road-lights'
 import {railGaugeHalf,railTop} from './rail'
 import {alloy,metal,Ti,Au,carbon,nickel,windowBlue,loft,ring,line,panel,batch,oval,layer,range} from './forge'
 const cube = new T.BoxGeometry(),
@@ -77,11 +78,12 @@ export function models(root: T.Group) {
     line(coach,Au,[[s*2.2,3.2,-10.4],[s*3.46,3.25,-8],[s*3.49,3.22,5],[s*3.22,3.28,10.42]],.125)
     panel(coach,nickel,s*3.31,2.4,0,.4,.38,19.9)
     for(let i=0;i<20;i++)panel(detail,carbon,s*3.418,3.95,.1+i*.43,.17,.92,.23,0).rotation.x=-.22;
-    oval(coach,cyan,s*1.74,3,-10.53,.56,.21,.12,true)
+    panel(coach,carbon,s*2.18,3.04,10.49,1.3,.86,.17)
     line(detail,Au,[[s*2.79,4.85,-9.58],[s*2.99,6.19,-8.45],[s*2.77,6.6,-5.37]],.061)
   }
   panel(coach,carbon,0,1.76,0,6.2,1.31,21)
   batch(coach);batch(detail,false)
+  fitRoadLights(coachBody,'Rail')
   turret.position.set(0, 6, 2);
   piece(turret, steel, 0, 0, 0, 3, 2.2, 3, round);
   piece(turret, white, 0, 0.9, -4, 1.42, 1.42, 10);

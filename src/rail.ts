@@ -2,7 +2,7 @@ import {sound} from './audio'
 import * as T from 'three';
 import { riverX, X, Z, track, clamp } from './terrain-data';
 const V = T.Vector3;
-import {motion as runTrain,type Rail,nodes} from './tracks'
+import {motion as runTrain,type Rail,nodes,tunnelSpan} from './tracks'
 export {snap,freshRail,nodes,names,type Pair} from './tracks'
 export function motion(r:Rail, dt:number, throttle:number, brake:boolean, notify:(s:string)=>void, water?:(x:number,z:number)=>number){
   runTrain(r,dt,throttle,brake,msg=>{
@@ -81,21 +81,15 @@ export function railway(root: T.Group, height: (x: number, z: number) => number)
             for(const k of [-1,1])box(1,k*railGaugeHalf,railTop-.045,.72,.09)
             box(2,0,.052,7,.091,.39)
           }
+          const tunnel=tunnelSpan(vertical,axis,u,y,height)
           for (const side of [-1, 1]) {
             box(1, side * railGaugeHalf, 0.14, 0.44, 0.28);
             box(2, side * 5.85, 0.03, 0.22, 0.08);
-            const q = pt(u + 8, side * 29),
-              opp = pt(u + 8, -side * 29);
             const pier=pt(u+8,side*4)
             if (u % 32 === 0 && (vertical||Math.abs(pier.x-riverX(pier.z))>48)) {
               const span=Math.max(19,y-height(pier.x,pier.z)+1)
               box(0,side*4,-span/2-.6,1.2,span,2)
             }
-            const tunnel =
-              !grid.some((n) => Math.abs(n - u) < 55) &&
-              (y < 2 ||
-                Math.max(height(q.x, q.z), height(opp.x, opp.z)) > 27 ||
-                (vertical && axis === X[1] && u < -480 && u > -800));
             if (tunnel) {
               box(4, side * 19, 5, 21, 28);
               box(0, side * 8, 6, 0.8, 12);

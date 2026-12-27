@@ -58,6 +58,10 @@ export type Driver = {
   clear:(x:number,y:number,z:number,yaw:number)=>boolean,
   moved?:(x:number,y:number,z:number)=>void
 }
+// Keep support-relative velocity out of checkpoints. A moving deck alone
+// must never switch a stationary car into reverse.
+const rolling=new WeakMap<Drive,number>()
+export const rollingSpeed=(body:Drive)=>rolling.get(body)??0
 export const wheelStep = 1/60
 const homeGravity = 9.81
 const maxGrade = 2.35 // rise/run, about 67 degrees
@@ -455,6 +459,7 @@ function driveOne(driver:Driver,planet:number){
     }
   }
   b.speed=b.vx*Math.sin(b.yaw)+b.vz*Math.cos(b.yaw)
+  rolling.set(b,b.speed-groundVX*Math.sin(b.yaw)-groundVZ*Math.cos(b.yaw))
   // Limit attitude and damp rotation in flight. Keep compression correction
   // separate from velocity to avoid injecting energy on a hard landing.
   b.pitchRate=clamp(b.pitchRate,-3,3);b.rollRate=clamp(b.rollRate,-3,3)

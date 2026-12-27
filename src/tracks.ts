@@ -20,6 +20,20 @@ export const freshRail = () => ({
   calling: false,
 });
 export type Rail = ReturnType<typeof freshRail>;
+// Query exactly the 16 m span drawn by railway(), including portals in
+// daylight above sea level and the gaps left for track switches.
+export function tunnelSpan(vertical:boolean,axis:number,u:number,y:number,height:(x:number,z:number)=>number){
+  if((vertical?Z:X).some(n=>Math.abs(n-u)<55))return false
+  if(y<2||vertical&&axis===X[1]&&u< -480&&u> -800)return true
+  return vertical?Math.max(height(axis-29,u+8),height(axis+29,u+8))>27:
+    Math.max(height(u+8,axis-29),height(u+8,axis+29))>27
+}
+export function railCovered(r:Rail,height:(x:number,z:number)=>number){
+  const vertical=!!r.dz,u=16*Math.floor((vertical?r.z:r.x)/16),axis=vertical?r.x:r.z
+  const sample=(v:number)=>vertical?track(axis,v).y:track(v,axis).y
+  const y=.5*(sample(u)+sample(u+16))
+  return tunnelSpan(vertical,axis,u,y,height)
+}
 function choices(r: Rail) {
   const list: Pair[] = [];
   if (Z.includes(r.z)) for (const x of X) if (x !== r.x) list.push([x, r.z]);
