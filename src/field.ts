@@ -1,3 +1,5 @@
+import {rockMesh,rockTint} from './rock-mesh'
+import {rockDetails} from './rock-details.js'
 import * as T from 'three'
 import {grassProfiles} from '../vendor/weedsjs/blades.js'
 import {createPlantContacts} from '../vendor/weedsjs/contacts.js'
@@ -8,7 +10,8 @@ import {rockLift} from './rock-contact'
 import {grassMaterial} from './grass-material'
 import {grassDetail,grassSlots} from './grass'
 
-type Species=keyof typeof specimens
+const species={...specimens,...rockDetails.clasts}
+type Species=keyof typeof species
 type Blade='meadow'|'painterly'|'lawn'
 type Kind=Species|Blade|'stubble'|'fringe'
 type Actor={id:string,x:number,y:number,z:number,jet?:boolean}
@@ -20,25 +23,11 @@ const outcrops=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] 
 const swatch=[0xddd7af,0xffb387,0xbad9ee,0xcab6ff,0xc28e75,0xc1cd96,0x98cfc1]
 const flowers=['poppy','cornflower','oxeyeDaisy'] as const
 const blades=(n:Kind):n is Blade=>n==='meadow'||n==='painterly'||n==='lawn'
-const stone=(n:Kind)=>['stone','concretion','moss','basalt','hoodoo','tsingy'].includes(n)
+const rocks=new Set(['stone','concretion','moss','basalt','hoodoo','tsingy',...Object.keys(rockDetails.clasts)])
+const stone=(n:Kind)=>rocks.has(n)
 const rigid=(n:Kind)=>stone(n)||['brainCoral','tableCoral','whiteWaterLily','duckweed','ivy','clematis'].includes(n)
 
-// CPU-baked WeedsJS / GeoloJS prototypes. Decode each species only on first use.
-export function specimen(name:Species){
- const bytes=Uint8Array.from(atob(specimens[name]),c=>c.charCodeAt(0))
- const data=new DataView(bytes.buffer),n=data.getUint16(0,true)
- const p=new Float32Array(n*3),c=new Float32Array(n*3)
- for(let i=0;i<p.length;i++){
-  p[i]=data.getInt16(2+i*2,true)/2048
-  c[i]=(bytes[2+6*n+i]/255)**2
- }
- const start=2+n*9,ix=new Uint16Array((bytes.length-start)/2)
- for(let i=0;i<ix.length;i++)ix[i]=data.getUint16(start+2*i,true)
- const g=new T.BufferGeometry()
- g.setAttribute('position',new T.BufferAttribute(p,3));g.setAttribute('color',new T.BufferAttribute(c,3))
- g.setIndex(new T.BufferAttribute(ix,1));g.computeVertexNormals()
- return g
-}
+export function specimen(name:Species){return rockMesh(species[name])}
 
 // Many tapered ribbons per draw instance. The reduced patch retains the same
 // roots as the near patch. Its wider blades carry the field colour into the soil.
@@ -213,7 +202,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    const blend=blades(kind)||kind==='stubble'
    const geo=blend?swath(kind,pool(kind==='stubble'?'fringe':'stubble').geometry):
     kind==='fringe'?swath(kind):specimen(kind)
-   const capacity=kind==='fringe'?24576:kind==='stubble'?8750:blend?3950:stone(kind)?5800:1280
+   const capacity=kind==='fringe'?24576:kind==='stubble'?8750:blend?3950:kind in rockDetails.clasts?720:stone(kind)?5800:1280
    mesh=new T.InstancedMesh(geo,blend?grass.material:stone(kind)?mineral:leaf,capacity)
    if(blend){
     geo.setAttribute('grassBlend',new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage))
@@ -266,6 +255,19 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
      stems.at(-1)!.yaw+=k*2.4
     }
    }
+   // The loose fraction is sorted by current, slope and parent rock. Place
+   // it on the same triangle as its neighbours, never on a flooded surface.
+   const bedLoad=(kind:Species,scale:number,count:number)=>{
+    const [r,g,b]=rockTint[id],light=.76+.41*rand(652)
+    cluster(kind,count,scale,new T.Color(r*light,g*light,b*light))
+   }
+   const strand=id===6||home&&area==='Sunrise Coast'
+   const bank=home&&(area==='Riverlands'||area==='Beacon Reservoir')
+   const shoal=depth> -1.8&&depth<2.2
+   if((strand||bank)&&shoal&&amount<.15&&patch>.32&&Math.abs(x-42)>85){
+    const kind=strand?(rand(60)<.14?'split':'chalkPebble'):'riverCobble'
+    bedLoad(kind,kind==='split'?.36:.12+rand(11)*.15,kind==='split'?1:3)
+   }
    if(depth>.05){
     if(!id&&home&&area==='Beacon Reservoir'&&depth<4.2&&amount<.56&&patch>.35&&Math.abs(z+2048)>170){
      cluster(rand(41)<.58?'whiteWaterLily':'duckweed',3,1.85,white,true)
@@ -285,8 +287,20 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     const size=.18+rand(7)**3*(barren?1.54:.76)
     // Keep high-detail formations in clusters. Most of the scatter is gravel.
     const kind=size>.69&&patch>.39?outcrops[id]:!barren&&wet>.49&&shade>.22&&size>.37?'moss':'stone'
-    add(kind,size,new T.Color(swatch[id]).multiplyScalar(1.3))
+    const tint=kind==='stone'&&id===2?new T.Color(.54,1.22,1.91):
+      kind==='stone'&&id===4?new T.Color(.39,.52,.72):new T.Color(swatch[id]).multiplyScalar(1.3)
+    add(kind,size,tint)
     continue
+   }
+   // Scatter angular spalls at the foot of steep ground, then occasional
+   // weathered nodules and porous spring deposits in the damp vegetation.
+   const slope=dx*dx+dz*dz
+   if(!shoal&&amount>.18&&amount<.18+(slope>.13?.105:.024)&&patch>.41){
+    const kind=id===1||desert?'oxideChip':id===2?'slateChip':id===3?'violetGneiss':
+      id===4?'lavaChip':id===5&&wet>.5?'lump':strand?'chalkPebble':bank?'riverCobble':'trovant'
+    const big=kind==='lump'||kind==='trovant'
+    bedLoad(kind,big?.32+rand(13)*.23:.14+rand(13)*.18,big?1:3)
+    if(big)continue
    }
    if(barren||!id&&area==='Sunrise Coast'&&home&&y<2.8)continue
    if(home&&depth> -2.4&&amount<.72&&(area==='Beacon Reservoir'||area==='Riverlands'&&Math.abs(Math.sin(z/260))>.3)){
@@ -421,7 +435,8 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   for(const [kind,mesh] of pools){
    const wasCasting=mesh.visible&&mesh.castShadow
    mesh.visible=mesh.count>0
-   mesh.castShadow=mesh.visible&&!low&&!light&&mesh.count<64
+   // Bound the shadow cost of loose gravel by triangles, independently of grass density.
+   mesh.castShadow=mesh.visible&&!low&&(stone(kind)?mesh.count*mesh.geometry.index!.count<150000:!light&&mesh.count<64)
    if((kind==='fringe'||mesh.geometry.attributes.grassBlend)&&(wasCasting||mesh.castShadow))refreshShadows=true
    if(!mesh.visible)continue
    mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor!.needsUpdate=true

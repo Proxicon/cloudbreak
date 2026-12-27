@@ -1,6 +1,9 @@
 import * as T from 'three'
 import {items} from './industry'
-import {hash,smooth} from './terrain-data'
+import {rockTint,weatheredRock} from './rock-mesh'
+import {outcropArt} from './outcrop-art.js'
+import {lithicForms} from './outcrop-data.js'
+import {hash,smooth,planet} from './terrain-data'
 import {fallDuration,minerals,sprout,stem,stumpHeight,wood,type Patch,type Prospect} from './prospect'
 import type {ForestTree} from './forest'
 
@@ -99,6 +102,8 @@ function notch(wear:number){
 type Batch={mesh:T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>,last:number}
 export function prospectView(scene:T.Scene,prospect:Prospect){
   const rock=new T.MeshStandardMaterial({vertexColors:true,roughness:.41,metalness:.24})
+  const mineral=new T.MeshStandardMaterial({vertexColors:true,roughness:.87})
+  mineral.userData.surface=25
   const bark=new T.MeshStandardMaterial({vertexColors:true,roughness:.89,side:T.DoubleSide})
   const batches=new Map<string,Batch>(),matrix=new T.Matrix4(),colour=new T.Color()
   const dummy=new T.Object3D()
@@ -107,20 +112,20 @@ export function prospectView(scene:T.Scene,prospect:Prospect){
   function release(b:Batch){
     scene.remove(b.mesh);b.mesh.geometry.dispose();b.mesh.dispose()
   }
-  function add(id:string,construct:()=>T.BufferGeometry,mat:T.MeshStandardMaterial,tint:number){
+  function add(id:string,construct:()=>T.BufferGeometry,mat:T.MeshStandardMaterial,tint:number|T.Color){
     let b=batches.get(id)
     if(!b){
       const mesh=new T.InstancedMesh(construct(),mat,32)
       mesh.count=0
       mesh.name='Prospecting · '+id
-      mesh.frustumCulled=false;mesh.receiveShadow=true
+      mesh.frustumCulled=mat===mineral;mesh.receiveShadow=true
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
       scene.add(mesh)
       b={mesh,last:frame};batches.set(id,b)
     }
     if(b.mesh.count===b.mesh.instanceMatrix.count){
       const old=b.mesh,next=new T.InstancedMesh(old.geometry,mat,old.count*2)
-      next.name=old.name;next.receiveShadow=true;next.frustumCulled=false
+      next.name=old.name;next.receiveShadow=true;next.frustumCulled=old.frustumCulled
       next.count=old.count
       next.instanceMatrix.setUsage(T.DynamicDrawUsage)
       next.instanceMatrix.array.set(old.instanceMatrix.array)
@@ -131,7 +136,7 @@ export function prospectView(scene:T.Scene,prospect:Prospect){
     b.last=frame
     const mesh=b.mesh,i=mesh.count++
     mesh.setMatrixAt(i,matrix)
-    mesh.setColorAt(i,colour.setHex(tint))
+    mesh.setColorAt(i,typeof tint==='number'?colour.setHex(tint):tint)
   }
   function shard(p:Patch,tint:number,wear:number,far:boolean){
     const c=Math.cos(p.yaw),s=Math.sin(p.yaw)
@@ -140,10 +145,51 @@ export function prospectView(scene:T.Scene,prospect:Prospect){
     const stage=far?0:wear
     add('ore '+p.form+' '+stage+(far?' far':''),()=>stoneFaces(p.form,stage,far),rock,tint)
   }
+  // Cache the padded site query separately from distance and wear. An
+  // excavation or travel invalidates it even if the camera did not move.
+  let sx=NaN,sz=NaN,seed=NaN,epoch=-1,range=0
+  let sites:ReturnType<Prospect['formations']>=[]
+  const detail=new Map<string,number>()
+  function formations(){
+    const x=Math.floor(eye.x/32),z=Math.floor(eye.z/32),limit=low?208:338
+    if(x!==sx||z!==sz||seed!==prospect.worldSeed||epoch!==prospect.revision||range!==limit){
+      if(seed!==prospect.worldSeed)detail.clear()
+      sx=x;sz=z;range=limit;seed=prospect.worldSeed;epoch=prospect.revision
+      sites=prospect.formations(32*x+16,32*z+16,range+24)
+      const active=new Set(sites.map(site=>site.id))
+      for(const key of detail.keys())if(!active.has(key))detail.delete(key)
+    }
+    const [r,g,b]=rockTint[planet(seed)]
+    for(const site of sites){
+      const {id,x,y,z,form,scale,yaw}=site
+      if(site.fallen&&scene.userData.activeSlides?.has(Math.round(10*x)+','+Math.round(10*z))){
+        moving=true
+        continue
+      }
+      const d=Math.hypot(eye.x-x,eye.y-y,eye.z-z)
+      if(d>=limit)continue
+      const previousTier=detail.get(id)??0
+      const size=scale*(site.fallen?.45:1)
+      const tier=!low&&d<size*(previousTier===2?53:44)?2:
+        d<size*(low?63:126)*(previousTier===0?1:1.15)?1:0
+      if(tier!==previousTier)moving=true
+      detail.set(id,tier)
+      const wear=tier?Math.ceil(site.wear*3):0
+      const name=lithicForms[form].name
+      const shade=(.92+.16*hash(x,z,seed))*(site.fallen?1.16:1)
+      colour.setRGB(r*shade,g*shade,b*shade)
+      if(site.fallen)colour.lerp(dummyTint.setHex(items[site.item].color),.23)
+      const fade=1-smooth(.86*limit,limit,d)
+      matrix.makeRotationY(yaw).scale(dummy.scale.setScalar(scale*fade)).setPosition(x,y,z)
+      add('rock '+name+' '+tier+' '+wear,()=>weatheredRock(outcropArt[form][tier],wear/3),mineral,colour)
+    }
+  }
+  const dummyTint=new T.Color()
   function begin(camera:T.Vector3,quality:boolean){
     frame++;eye.copy(camera);low=quality;moving=false
     for(const b of batches.values())b.mesh.count=0
     if(camera.y>1800)return
+    formations()
     const limit=low?145:218
     for(const b of prospect.deposits(eye.x,eye.z,limit)){
       const distance=Math.hypot(b.x-eye.x,b.y-eye.y,b.z-eye.z)
@@ -203,7 +249,7 @@ export function prospectView(scene:T.Scene,prospect:Prospect){
       mesh.visible=mesh.count>0
       if(!mesh.visible)continue
       mesh.castShadow=!low
-      if(!low)mesh.computeBoundingSphere()
+      if(!low||mesh.frustumCulled)mesh.computeBoundingSphere()
       mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor!.needsUpdate=true
     }
     const changed=previous||moving||lastRevision!==prospect.revision
@@ -212,5 +258,5 @@ export function prospectView(scene:T.Scene,prospect:Prospect){
   }
   return {begin,draw,end,growth:(t:ForestTree)=>prospect.growth(t,seconds),
     time:(t:number)=>{if(Number.isFinite(t))seconds=t},
-    dispose(){for(const b of batches.values())release(b);batches.clear();rock.dispose();bark.dispose()}}
+    dispose(){for(const b of batches.values())release(b);batches.clear();detail.clear();rock.dispose();mineral.dispose();bark.dispose()}}
 }

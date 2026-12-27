@@ -1,6 +1,8 @@
 import * as T from 'three'
-import {specimen} from './field'
+import {rockMesh,rockTint} from './rock-mesh'
+import {rockDetails} from './rock-details.js'
 import {rosette} from './grove'
+import {outcropAnchor} from './outcrops'
 import {hash,key,planet,type TerrainData} from './terrain-data'
 
 const strata=[0xa49579,0xd0784c,0xafddef,0xaf8cef,0x775457,0xa5a490,0x68b2b1]
@@ -32,14 +34,22 @@ function outcrop(near:boolean){
 }
 export function frontier(){
  const forms=[outcrop(false),outcrop(true),rosette()]
- const stoneTypes=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] as const
+ // Within each range, keep the same seed, roots and scale at every tier.
+ // The exposed face fills the existing mineral ridge footprint.
+ const stoneTypes=[
+  ['forestWall','granite','limestone'],['shelf','redWall','buttress'],
+  ['granite','limestone','blade'],['maze','blade','granite'],
+  ['buttress','redWall','shelf'],['hollow','pillar','ledge'],
+  ['limestone','ledge','forestWall']
+ ] as const
  const formations=new Map<string,T.BufferGeometry>()
- function formation(id:number){
-  const name=stoneTypes[id]
-  if(!formations.has(name))formations.set(name,specimen(name).scale(1,.86,1).translate(0,.29,0))
+ function formation(id:number,roll:number){
+  const name=stoneTypes[id][Math.floor(roll*3)]
+  if(!formations.has(name))formations.set(name,rockMesh(rockDetails.crags[name]))
   return formations.get(name)!
  }
  const mineral=new T.MeshStandardMaterial({roughness:.83,vertexColors:true})
+ mineral.userData.surface=25
  const leaf=new T.MeshStandardMaterial({roughness:.88,vertexColors:true,side:T.DoubleSide})
  const dummy=new T.Object3D(),color=new T.Color()
  type Rock={x:number,y:number,z:number,r:number,h:number,visible:boolean}
@@ -56,11 +66,14 @@ export function frontier(){
  function populate(group:T.Group,cx:number,cz:number,near:boolean,data:TerrainData,cleared:Set<string>){
   const id=planet(data.seed),seed=data.seed^Math.imul(cx,71387)^Math.imul(cz,27749)
   const random=(i:number,j:number)=>hash(i,j,seed)
+  // Reserve the solid site's approaches even after the player mines it.
+  const anchor=outcropAnchor(data,cx,cz)
   // Retain the original seed stream for stones (0) and rosettes (2).
   for(let kind=0;kind<(near?3:1);kind+=2){
    if(kind===2&&(id===1||id===2||id===4))continue
    const n=kind===0?10:22
-   const geometry=!kind&&near&&random(51,88)<.16?formation(id):forms[kind===2?2:Number(near)]
+   const detailed=!kind&&near&&random(51,88)<.16
+   const geometry=detailed?formation(id,random(39,32)):forms[kind===2?2:Number(near)]
    const mesh=new T.InstancedMesh(geometry,kind?leaf:mineral,n)
    const positions:Rock[]=[]
    const feature=random(51,88)<.16
@@ -68,6 +81,7 @@ export function frontier(){
     const spire=kind===0&&feature&&i<6
     const x=cx*128+(spire?64+Math.cos(i*2.4)*i*4:random(i,kind+41)*124+2)
     const z=cz*128+(spire?64+Math.sin(i*2.4)*i*4:random(i,kind+13)*124+2)
+    if(!kind&&anchor&&Math.hypot(x-anchor.x,z-anchor.z)<(spire?20:14))continue
     const y=data.height(x,z)
     if(id===2&&y<1||id===4&&y<16||(id===0||id===6)&&y<(id===6?-85:1)||cleared.has(key(Math.floor(x/4),Math.floor(z/4)))||
        Math.abs(data.raw(x,z)-y)>2||Math.abs(data.height(x+3,z-2)-y)>3)continue
@@ -76,7 +90,8 @@ export function frontier(){
     dummy.scale.set(size,spire?size*(7-i*.86):kind===0?size*(.5+random(i,16)*1.8):size,size*.91)
     dummy.updateMatrix();mesh.setMatrixAt(positions.length,dummy.matrix)
     color.setHex(kind===0?strata[id]:id===3?0xee84ff:id===1?0xffad51:id===6?0x6bffe7:0xc9ff9a)
-    color.multiplyScalar((kind===0&&geometry!==forms[1]&&near?2.65:.77)+random(i,43)*.59)
+    if(detailed)color.fromArray(rockTint[id])
+    color.multiplyScalar((detailed?.92:.77)+random(i,43)*.59)
     mesh.setColorAt(positions.length,color)
     positions.push({x,y,z,r:size,h:dummy.scale.y,visible:true})
    }
