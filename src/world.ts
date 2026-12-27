@@ -1,3 +1,4 @@
+import {wheelRocks} from './wheel-rocks'
 import {PlanetFluids} from './planet-fluids.js'
 import {phaseView,snowTint,coastTint} from './phase-view'
 import {magma} from './magma'
@@ -145,6 +146,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   bendSurface(terrainMat)
   const rockGeo=specimen('stone')
   const rockMat=new THREE.MeshStandardMaterial({color:'#ded4c7',roughness:1,vertexColors:true})
+  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior)
   const field=livingField(scene,water,bare.opened,modern,bare.exterior)
   rockMat.userData.surface=25
   const dummy=new THREE.Object3D();
@@ -458,7 +460,10 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   }
   function rebuild(touched:Set<string>,impact?:THREE.Vector3,radius=0,openings?:Set<string>){
     // Ramp-only edits can change rock support without changing the terrain mask.
-    if(touched.size||openings?.size)field.invalidate(touched,impact,radius,openings)
+    if(touched.size||openings?.size){
+      field.invalidate(touched,impact,radius,openings)
+      rockRise.invalidate()
+    }
     // A ramp can expose roots without changing any terrain indices.
     // Refresh nearby trees and cached landing probes across tile edges.
     if(openings)for(const column of openings){
@@ -594,7 +599,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         streams.edit(x,z,12)
       }
     },
-    industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
+    rockRise,industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
     strikeResource(hit:Hit,now:number){
       if(authoritative)return
       const result=prospect.strike(hit,now)

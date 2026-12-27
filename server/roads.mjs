@@ -1,3 +1,5 @@
+import {wheelRocks} from '../src/wheel-rocks.ts'
+import {caveSkin} from '../src/cave-skin.ts'
 import {isRoad,createDrive,profiles,stepDrives,trackStep} from '../src/driving.ts'
 import {isGarage} from '../src/garage.ts'
 import {moduleBlocked} from '../src/modules.ts'
@@ -16,6 +18,13 @@ const wrap=yaw=>Math.atan2(Math.sin(yaw),Math.cos(yaw))
 // rules. Cache platform candidates and ramp fits for this tick only.
 export function roadField(g,planet){
   const w=g.world(planet),fleet=values(g.s.fleet).filter(v=>v.planet===planet&&!v.carrier)
+  // Retain one sampler per active world. Water workers also construct Land,
+  // but never need to load the baked field meshes or sample tyre footprints.
+  if(!w.rockRise){
+    const data=()=>w.terrain
+    const {exterior}=caveSkin(data,w.cells,w.ramps,(i,j)=>w.support.cuts(i,j))
+    w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior)
+  }
   const platforms=fleet.filter(v=>fort(v.kind)),ships=fleet.filter(v=>v.kind==='Kestrel')
   const context={platforms,ships,ramps:new Map()}
   const people=values(g.s.players).filter(p=>p.planet===planet&&!p.seat&&g.active.has(p.id))
@@ -83,7 +92,8 @@ function driverFor(g,v,field,body){
     platforms.some(f=>sameHeight(v,f,23)&&distance(v,f)<100)
   const prior={x:v.x,y:v.y,z:v.z,planet,driver:v.driver}
   const entry={
-    body,sample,throttle:control?.move??0,steer:control?.strafe??0,brake:!control||control.brake,
+    body,sample,rockRise:w.rockRise,
+    throttle:control?.move??0,steer:control?.strafe??0,brake:!control||control.brake,
     parked:!control&&body.grounded,boost:control?.boost,limit:feed,protected:onRamp||aboard||!control,
     clear(x,y,z,yaw){
       const q={x,y,z,yaw,planet}
@@ -113,10 +123,16 @@ function driverFor(g,v,field,body){
             values(g.s.fleet).some(o=>o.kind==='ATV'&&o.carrier===s.id))return false
         }
       }
+      // Only a cut can have a ceiling inside the terrain. A distant drill
+      // must not turn the uphill ground under a pitched bonnet into a roof.
+      // Keep the entire footprint inside the opening on tunnel transitions.
       if(w.cells.size){
         for(const side of [-1,1])for(const end of [-1,1]){
           const p=relative(q,side*cfg.halfWidth,0,end*cfg.halfLength)
-          if(w.solid(p.x,y+cfg.height,p.z))return false
+          const top=y+cfg.height
+          if(!w.solid(p.x,top,p.z))continue
+          if(w.terrain.height(x,z)>y+.02||w.terrain.height(p.x,p.z)<top||
+             w.passage(p.x,y+.7,p.z)||w.local.rock.solid(p.x,top,p.z)||w.prospect.solid(p.x,top,p.z))return false
         }
       }
       return true

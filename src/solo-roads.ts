@@ -423,7 +423,7 @@ export function soloRoads(options:Options){
       const add=(body:Drive,attached=false)=>{
         const pilot=body===rider,close=!!rider&&Math.hypot(rider.x-body.x,rider.z-body.z)<12
         if(!pilot&&!close&&(attached||(dormant.get(body)??0)>elapsed))return
-        entries.push({body,throttle:pilot?throttle:0,steer:pilot?steer:0,brake:!pilot||brake,parked:!pilot,
+        entries.push({body,rockRise:world.rockRise,throttle:pilot?throttle:0,steer:pilot?steer:0,brake:!pilot||brake,parked:!pilot,
           limit:world.cutSpeed,protected:!pilot||assist,clear:pilot?(...args)=>allowed(body,...args):frozen,
           moved:pilot&&gate?(x,_y,z)=>{x1=x;z1=z}:undefined,sample:body.kind==='ATV'?quadSurface:sample})
       }

@@ -140,6 +140,60 @@ test('four headings, steering on the move, reversing through zero and following 
   }
 })
 
+test('a stranded chassis regains traction on grades and sharp crests in both directions',()=>{
+  for(const kind of garageKinds)for(const planet of circuits.keys())for(const sign of [-1,1]){
+    for(const crest of [false,true]){
+      const d=rig(kind,(x,y,z)=>({floor:crest?-.93*Math.abs(z):1.3*z*sign+.16*x}))
+      d.parked=true
+      const b=run(d,90,planet)
+      near(b.z,0)
+      d.parked=false
+      d.throttle=sign
+      run(d,360,planet)
+      assert.ok(b.z*sign>12&&Math.abs(b.x)<2,kind+' stranded on planet '+planet)
+      assert.ok(validDrive(b,kind))
+      assert.equal(b.bump,0)
+    }
+  }
+})
+
+test('low range cannot scale a vertical face or pass under a low ceiling',()=>{
+  for(const kind of garageKinds)for(const wall of [false,true]){
+    const d=rig(kind,(x,y,z)=>({floor:wall&&z>5?6:0,roof:!wall&&z>5?2:Infinity}))
+    d.throttle=1;d.boost=true
+    const b=run(d,180)
+    assert.ok(b.z>2&&b.z<=5)
+    assert.ok(b.bump)
+    d.throttle=-1
+    run(d,180)
+    assert.ok(b.z<0)
+  }
+})
+
+test('loose stone strikes follow loaded wheels and never repeat on a parked tyre',()=>{
+  const d=rig('Kudu'),b=d.body
+  d.rockRise=(x,z)=>x>0&&z>3?.26:0
+  d.throttle=1
+  for(let i=0;i<120&&!b.rock;i++)run(d,1)
+  assert.equal(b.rock,1)
+  assert.ok(b.travel[3]>b.travel[1]+.15)
+  const replay={...d,body:JSON.parse(JSON.stringify(b))}
+  run(d,90);run(replay,90)
+  assert.deepEqual(b,replay.body)
+  assert.equal(drivePose(b).rock,2)
+  d.parked=true
+  run(d,120)
+  assert.equal(b.rock,2)
+  assert.equal(validDrive({...b,rockMask:16},b.kind),false)
+  assert.equal(validDrive({...b,rock:-1},b.kind),false)
+  assert.equal(validDrive({...b,rockQuiet:Infinity},b.kind),false)
+  for(const s of [{deck:true},{ice:true},{roof:3},{lava:true}]){
+    const a=rig('Kudu',()=>({floor:0,...s}))
+    a.rockRise=()=>assert.fail('rock under other surface')
+    run(a,10)
+  }
+})
+
 test('snow, ice, rain, dust and wading affect tyres once, never a deck or the air',()=>{
   function stopping(extra,planet=0){
     const d=rig('Kudu',()=>({floor:0,...extra}))

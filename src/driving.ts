@@ -34,22 +34,24 @@ export type RoadSurface = {
 export type DrivePose = {
   pitch:number, roll:number, speed:number, spin:number, travel:number[], steer:number,
   load:number, slip:number, grounded:boolean, contacts:number, land:number, bump:number,
-  wet:number, powder:boolean
+  wet:number, powder:boolean, rock?:number
 }
 export type Drive = DrivePose & {
   kind:RoadKind, x:number, y:number, z:number, yaw:number,
   vx:number, vy:number, vz:number, turn:number, pitchRate:number, rollRate:number,
-  ax:number, az:number, flight:number, quiet:number
+  ax:number, az:number, flight:number, quiet:number, rockMask?:number, rockQuiet?:number
 }
 export type Driver = {
   body:Drive, throttle:number, steer:number, brake:boolean, boost?:boolean,
   parked?:boolean, protected?:boolean, limit?:number,
   sample:(x:number,y:number,z:number)=>RoadSurface,
+  rockRise?:(x:number,z:number,floor:number,radius:number)=>number,
   clear:(x:number,y:number,z:number,yaw:number)=>boolean,
   moved?:(x:number,y:number,z:number)=>void
 }
 export const wheelStep = 1/60
 const homeGravity = 9.81
+const maxGrade = 2.35 // rise/run, about 67 degrees
 const clamp=(x:number,lo:number,hi:number)=>Math.max(lo,Math.min(x,hi))
 const approach=(x:number,to:number,rate:number)=>x+clamp(to-x,-rate,rate)
 const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -72,7 +74,9 @@ export function validDrive(value:unknown,kind:RoadKind):value is Drive {
     [d.speed,d.vx,d.vy,d.vz,d.ax,d.az].every(v=>finite(v,200))&&
     [d.pitchRate,d.rollRate,d.turn,d.spin].every(v=>finite(v,20))&&
     [d.pitch,d.roll,d.steer].every(v=>finite(v,1.6))&&
-    [d.land,d.bump].every(v=>Number.isSafeInteger(v)&&v>=0)&&
+    [d.land,d.bump,d.rock===undefined?0:d.rock].every(v=>Number.isSafeInteger(v)&&v>=0)&&
+    (d.rockMask===undefined||Number.isInteger(d.rockMask)&&d.rockMask>=0&&d.rockMask<(1<<count))&&
+    (d.rockQuiet===undefined||finite(d.rockQuiet,1)&&d.rockQuiet>=0)&&
     [d.load,d.slip,d.quiet,d.wet].every(v=>finite(v,1.001)&&v>=0)&&finite(d.flight,60)&&d.flight>=0&&
     typeof d.powder==='boolean'&&typeof d.grounded==='boolean'&&Number.isInteger(d.contacts)&&d.contacts>=0&&d.contacts<(1<<count)&&
     Array.isArray(d.travel)&&d.travel.length===count&&d.travel.every(v=>finite(v,spec.travel+.001))
@@ -81,7 +85,7 @@ const round=(n:number)=>Math.round(n*1000)/1000
 export function drivePose(d:Drive):DrivePose {
   return {pitch:round(d.pitch),roll:round(d.roll),speed:round(d.speed),spin:round(d.spin),
     travel:d.travel.map(round),steer:round(d.steer),load:round(d.load),slip:round(d.slip),
-    contacts:d.contacts,grounded:d.grounded,land:d.land,bump:d.bump,wet:round(d.wet),powder:d.powder}
+    contacts:d.contacts,grounded:d.grounded,land:d.land,bump:d.bump,rock:d.rock??0,wet:round(d.wet),powder:d.powder}
 }
 
 // A soft support impulse at a tyre may only lift the chassis. The accumulated
@@ -124,14 +128,21 @@ function driveOne(driver:Driver,planet:number){
   const depth=mid.deck||mid.ice?0:Math.max(0,(mid.water??-Infinity)-mid.floor)
   b.wet=clamp(depth,0,1)
   b.powder=!mid.deck&&(mid.grip??1)<.99
-  let contacts=0,touches=0,fore=0,side=0,sidePairs=0,forePairs=0,ceiling=mid.roof??Infinity
+  let contacts=0,touches=0,stones=0,ceiling=mid.roof??Infinity
+  let terrain=!mid.deck&&!mid.ice&&!Number.isFinite(mid.roof)
   let highest=mid.floor-.28,groundVX=0,groundVZ=0
   for(let i=0;i<count;i++){
     const f=feet[i],x=i<n?-p.track:p.track,z=p.axles[i%n]
     const tx=x*cr,tz=z*cp+x*sr*sp
     const h=z*sp-x*sr*cp
-    const s=driver.sample(b.x+cy*tx+sy*tz,b.y+h,b.z-sy*tx+cy*tz)
-    f.x=x;f.z=z;f.y=s.floor;f.gap=s.floor-(b.y+h)
+    const wx=b.x+cy*tx+sy*tz,wz=b.z-sy*tx+cy*tz
+    const s=driver.sample(wx,b.y+h,wz)
+    const bare=!s.deck&&!s.ice&&!s.lava&&!Number.isFinite(s.roof)&&Number.isFinite(s.floor)
+    terrain&&=bare
+    // Loose field stones are tyre contacts only. They don't raise the bed
+    // used for headroom, water depth, dismounts or the chassis step test.
+    const stone=bare&&driver.rockRise?driver.rockRise(wx,wz,s.floor,p.radius):0
+    f.x=x;f.z=z;f.y=s.floor;f.gap=s.floor+stone-(b.y+h)
     f.touch=Number.isFinite(f.gap)&&f.gap>=-p.travel&&f.gap<p.travel+1.25
     f.vertical=s.vy??0
     f.grip=friction(s,planet)
@@ -139,22 +150,42 @@ function driveOne(driver:Driver,planet:number){
     f.weight=im+ip*z*z+ir*x*x
     b.travel[i]=f.touch?clamp(f.gap,-p.travel,p.travel):-p.travel
     if(!f.touch)continue
+    if(stone>.075)stones|=1<<i
     ceiling=Math.min(ceiling,s.roof??Infinity)
     groundVX+=s.vx??0;groundVZ+=s.vz??0
     contacts|=1<<i
     touches++
-    highest=Math.max(highest,s.floor-h-p.travel)
-    if(i>=n&&feet[i-n].touch){side+=f.y-feet[i-n].y;sidePairs++}
-    if(i%n===n-1&&feet[i+1-n].touch){fore+=f.y-feet[i+1-n].y;forePairs++}
+    highest=Math.max(highest,s.floor+stone-h-p.travel)
   }
-  const grade=forePairs?clamp(fore/(forePairs*2*end*cp),-1.3,1.3):0
-  const cross=sidePairs?clamp(side/(sidePairs*2*p.track*cr),-1.3,1.3):0
+  // Estimate the ground plane even if an axle is at full droop. A missing
+  // corner produces large diagonal twist, so only trust intact pairs there.
+  // Roll also moves a tyre along the heading when the nose is pitched.
+  const continuous=terrain&&Math.abs(feet[0].y+feet[count-1].y-feet[n].y-feet[n-1].y)<2
+  let fore=0,side=0,forePairs=0,sidePairs=0
+  for(let i=0;i<count;i+=n){
+    const rear=feet[i],front=feet[i+n-1]
+    const slope=(front.y-rear.y)/(2*end*cp)
+    if(continuous&&Math.abs(slope)<=maxGrade||rear.touch&&front.touch){fore+=slope;forePairs++}
+  }
+  const grade=forePairs?clamp(fore/forePairs,-maxGrade,maxGrade):0
+  for(let i=0;i<n;i++){
+    const l=feet[i],r=feet[i+n]
+    const slope=((r.y-l.y)/(2*p.track)-grade*sr*sp)/cr
+    if(continuous&&Math.abs(slope)<=maxGrade||l.touch&&r.touch){side+=slope;sidePairs++}
+  }
+  const cross=sidePairs?clamp(side/sidePairs,-maxGrade,maxGrade):0
   if(touches){groundVX/=touches;groundVZ/=touches}
   const forward=(b.vx-groundVX)*sy+(b.vz-groundVZ)*cy
   const lateral=(b.vx-groundVX)*cy-(b.vz-groundVZ)*sy
+  b.rockQuiet=Math.max(0,(b.rockQuiet??0)-dt)
+  if((stones&~(b.rockMask??0))&&!b.rockQuiet&&Math.hypot(forward,lateral)>.55&&!driver.parked){
+    b.rock=(b.rock??0)+1
+    b.rockQuiet=.18
+  }
+  b.rockMask=stones
   // The road moves up relative to each damper as the tyres climb. Using only
   // vertical velocity would compress the suspension continuously uphill.
-  const rise=forward*grade+lateral*cross
+  const rise=clamp(forward*grade+lateral*cross,-65,Math.max(10,Math.abs(forward)*.9))
   for(let i=0;i<n;i++){
     const l=feet[i],r=feet[i+n]
     const shift=axleForce(-l.gap,-r.gap,p.bar,l.touch&&r.touch)/k
@@ -193,33 +224,40 @@ function driveOne(driver:Driver,planet:number){
     b.flight=0
   }else b.flight=Math.min(60,b.flight+dt)
   const soft=1/Math.sqrt(1+grade*grade+cross*cross)
+  // Low range trades road speed for torque on steep, dry grades. Keep
+  // coasting, ice, free flight and braking governed by the contact solver.
+  const incline=terrain?clamp((Math.hypot(grade,cross)-.32)*1.55,0,1):0
   const traction=Math.min(grip,g*1.45)*p.grip*soft
   b.steer=approach(b.steer,-clamp(driver.steer,-1,1)*p.steer/(1+Math.abs(b.speed)*.033),dt*2.35)
   const braking=driver.brake||!!driver.parked
   const gas=braking?0:clamp(driver.throttle,-1,1)
-  const target=gas*(gas<0?Math.min(10,p.speed*.52):p.speed*(driver.boost?1.25:1))/(1+depth*1.7)
+  const top=gas<0?Math.min(10,p.speed*.52):p.speed*(driver.boost?1.25:1)
+  const crawl=top-incline*Math.max(0,top-6)*.95
+  const target=clamp(gas*top,-crawl,crawl)/(1+depth*1.7)
   const slowing=braking||gas*forward<0
   const accel=slowing?p.brake:gas?p.acceleration:1.6
   const wanted=clamp((target-forward)/dt,-accel,accel)
   const corner=clamp(Math.abs(b.steer*forward)/(p.steer*7),0,1)
-  const available=traction*(1-(slowing ? .12 : .38)*corner)
+  const available=traction*(1-(slowing ? .12 : .38)*corner)*(gas?1+.85*incline:1)
   const pull=clamp(wanted,-available,available)
   const yawTarget=forward*Math.tan(b.steer)/(2*end)*(b.kind==='Pangolin'?1.55:1)
   const maxSide=traction*Math.sqrt(Math.max(.18,1-.76*(pull/Math.max(.1,traction))**2))
   const yawLimit=Math.min(1.65,maxSide*(b.kind==='Springbok'?1.24:1.09)/Math.max(1,Math.abs(forward)))
   const turnRate=clamp(yawTarget,-yawLimit,yawLimit)
   b.turn=approach(b.turn,b.grounded?turnRate:0,(b.grounded?5:.7)*dt)
-  const sweep=clamp(forward*b.turn-lateral*8,-maxSide,maxSide)
+  const down=b.grounded?g*soft*soft:0
+  // On a traverse the tyres counter gravity before the car starts sliding.
+  // A turn, ice or an unloaded axle can still exhaust their lateral grip.
+  const sweep=clamp(forward*b.turn-lateral*8+down*cross,-maxSide,maxSide)
   const hold=braking&&b.grounded&&Math.abs(forward)<.36&&Math.abs(lateral)<.6
   const drag=b.grounded?clamp(depth*2,0,5):0
-  const down=b.grounded?g*soft*soft:0
   let v=forward+dt*(pull-down*grade-drag*forward)
   let u=lateral+dt*(sweep-down*cross-drag*lateral)
   if(hold||driver.parked){u=v=b.turn=0}
   const limit=Math.max(0,Math.min(driver.limit??Infinity,p.speed*1.36))
   const scale=Math.min(1,limit/Math.max(.0001,Math.hypot(v,u)))
   v*=scale;u*=scale
-  b.ax=b.grounded?sweep:0;b.az=b.grounded?pull:0
+  b.ax=b.grounded?sweep-down*cross:0;b.az=b.grounded?pull:0
   b.load+=dt*5*(clamp(Math.abs(gas)*(.29+.55*Math.abs(pull)/p.acceleration+.43*Math.max(0,grade*gas)+.3*depth),0,1)-b.load)
   b.slip=b.grounded?clamp(Math.max(Math.abs(lateral)*.23,(Math.abs(wanted)-traction)*.055),0,1):0
   b.vx=u*cy+v*sy+groundVX;b.vz=v*cy-u*sy+groundVZ
@@ -230,19 +268,25 @@ function driveOne(driver:Driver,planet:number){
   if(!driver.parked&&(b.vx||b.vz||b.turn)){
     // Keep the obstacle sweep below half a metre, even under boost. A
     // dislodged vehicle can back out through progressively shallower water.
-    const slices=Math.max(1,Math.ceil(Math.hypot(x-b.x,z-b.z)/.48))
-    let clear=true
+    const distance=Math.hypot(x-b.x,z-b.z)
+    const slices=Math.max(1,Math.ceil(distance/.48))
+    let clear=true,bed=mid.floor
+    const run=distance/slices,step=Math.max(.52,p.radius*.98)
     for(let i=1;i<=slices;i++){
       const nx=b.x+(x-b.x)*i/slices,nz=b.z+(z-b.z)*i/slices
       const next=driver.sample(nx,b.y,nz)
       const water=next.deck||next.ice?0:(next.water??-Infinity)-next.floor
       const ny=Math.max(b.y,next.floor)
-      if(!Number.isFinite(next.floor)||next.floor-b.y>=Math.max(.52,p.radius*.98)||
+      // Measure the actual step from the preceding patch of road. The
+      // chassis can lag behind that road on a climb or during compression.
+      const ledge=next.floor-b.y>=step&&next.floor-bed>=Math.max(step,run*maxGrade)
+      if(!Number.isFinite(next.floor)||ledge||
           (water>1.5&&b.grounded&&water>=depth)||(next.roof??Infinity)-ny<p.height-.02||
           !driver.clear(nx,ny,nz,newYaw)){
         clear=false
         break
       }
+      bed=next.floor
     }
     if(clear){
       b.x=x;b.z=z;b.yaw=newYaw
@@ -256,12 +300,28 @@ function driveOne(driver:Driver,planet:number){
   // Limit attitude and damp rotation in flight. Keep compression correction
   // separate from velocity to avoid injecting energy on a hard landing.
   b.pitchRate=clamp(b.pitchRate,-3,3);b.rollRate=clamp(b.rollRate,-3,3)
-  if(!b.grounded){
+  // With the skid plate on the ground, both uphill wheels can be above
+  // their compression stops and both downhill wheels out of reach. Rock
+  // the chassis back onto its tyres. No motor force while unsupported.
+  if(terrain&&forePairs&&sidePairs&&b.y<=mid.floor+.24&&b.vy<=rise+2){
+    // On a sharp crest the average grade can be level with every tyre
+    // hanging free. Tip towards the requested axle instead of balancing
+    // indefinitely on the centre. A missing floor cannot act as a pivot.
+    let pitch=Math.atan(grade)
+    if(!touches&&gas&&b.y<=mid.floor-.24&&continuous){
+      const i=gas>0?n-1:0,drop=mid.floor-(feet[i].y+feet[i+n].y)/2
+      if(drop>p.travel&&drop<end*cp*maxGrade)pitch=-Math.sign(gas)*Math.atan2(drop,end*cp)
+    }
+    const roll=-Math.atan(cross*Math.cos(pitch))
+    const align=b.grounded?incline*.16:.34
+    b.pitchRate+=align*(clamp(8*(pitch-b.pitch),-2.7,2.7)-b.pitchRate)
+    b.rollRate+=align*(clamp(8*(roll-b.roll),-2.7,2.7)-b.rollRate)
+  }else if(!b.grounded){
     b.pitchRate+=(clamp(-b.pitch*4,-1,1)-b.pitchRate)*dt*1.4
     b.rollRate+=(-b.roll*3-b.rollRate)*dt*1.6
   }
-  b.pitch=clamp(b.pitch+b.pitchRate*dt,-.97,.97)
-  b.roll=clamp(b.roll+b.rollRate*dt,-.79,.79)
+  b.pitch=clamp(b.pitch+b.pitchRate*dt,-1.15,1.15)
+  b.roll=clamp(b.roll+b.rollRate*dt,-1.06,1.06)
   b.vy=clamp(b.vy,-65,Math.max(10,Math.abs(v)*.9))
   b.y+=b.vy*dt
   if(b.y<highest){

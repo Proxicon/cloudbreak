@@ -6,6 +6,7 @@ const sides=[[1,0],[-1,0],[0,1],[0,-1]]
 export class Support {
   columns=new Map()
   constructor(land){this.land=land}
+  cuts(x,z){return this.columns.get(key(x,z))?.cuts}
   record([x,y,z]){
     const id=key(x,z)
     let col=this.columns.get(id)

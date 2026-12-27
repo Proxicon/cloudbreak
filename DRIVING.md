@@ -33,6 +33,10 @@ Kudu, Springbok and Pangolin each have a dedicated bay alongside the ATV and the
 
 Home sets the reference gravity. Lumina has 80% of that pull for wheeled vehicles and Ocean World has 120%. The other worlds fall between them according to the game's globe radii. Walking, flying and water timing keep their existing rules.
 
+Hold **W** to climb or **S** to back out of a crater. The drive automatically gears down on steep ground. If the chassis balances on a crest, keep the key down while it rocks back onto the tyres. Approach a rim slowly to follow the slope into the hole. A fast approach can still launch the Springbok.
+
+Loose field rocks lift the individual wheels and roll the body without damage. Listen for the axles crossing in turn. Give solid mineral deposits, large formations and vertical faces room, especially after blasting a hole that exposes rock.
+
 Brake before reaching dust or ice. Expect a longer slide on a wet bank and slow down for the ford. The ATV can cross the 1.2 m crossing. Water deeper than 1.5 m blocks a driven entry. If the level rises around you, back out toward shallower ground. In the air the motor can spin the tyres, but it takes ground contact to accelerate.
 
 The fortresses build speed on their tracks and need more stopping room going downhill. The deck stays level. Keep clear of the ramp when it moves. Sailing, lift, docking and orbital travel retain their usual controls. See [Meridian](MERIDIAN.md) for deck travel.
@@ -55,6 +59,7 @@ Use `pnpm start` and run `pnpm run test:smoke` in a second terminal. The normal 
 For Edge captures set `GAME` to the staged index URL and `WWQA` to a new evidence folder. Run these passes separately to avoid competing for the GPU.
 
 - `node tests/solo-driving.cjs` exercises the menus, keys and checkpoints. Set `BASELINE` to the old index URL for a paired slope run.
+- `node --test tests/family-offroad.test.mjs tests/ember-stone.test.mjs` checks a natural Ember climb, an unrelated tunnel, a plasma crater, recovery after reload, tyre contact and rock placement across the seven worlds.
 - `node tests/ground-views.cjs native balanced` checks wheel, chase, underside and seat views. Repeat for `compat` and `webgl`, and for Low, High and Ultra.
 - `node tests/drive-perf.mjs camera` flies a 60-second closed path. Repeat against both builds with different output labels. `node tests/drive-perf.mjs drive --drive` uses timed throttle, steering, braking and reverse inputs. Both reports use measured wall intervals, retain the actual backend and leave unsupported GPU timing empty.
 - `node tests/drive-audio.mjs` and `node tests/drive-audio.mjs family` capture the master output for [listening checks](AUDIO.md). The family pass creates a temporary server. The recordings exclude music.
