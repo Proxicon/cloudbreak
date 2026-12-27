@@ -231,6 +231,81 @@ for(const parallelShore of [false,true])test('parallel Home pressure debits the 
   assert.deepEqual(recovered.world(0).local.save(),a.local.save())
 })
 
+test('rain moves both beds through queued shore solves, reconnect and a migrated Home restart',async t=>{
+  const state=firstWorld(),p=state.planets[0]
+  delete p.geology
+  p.changes.push({x:11000,z:-560,radius:14,depth:3})
+  p.caves=[[160,-1,953,-10000]]
+  // Home seed 2841 gets rain here at 530 s. Queue four earlier surface
+  // solves so their replies contain the old beds when the pair arrives.
+  state.tick=10591
+  const direct=new Game(state),a=direct.world(0)
+  const {id}=direct.create('Survey','#7799bb',0)
+  const preserved=[...p.geology.preserved]
+  assert.ok(a.terrain.retained(10900,-600))
+  p.geology.sites=[[11000,-928]]
+  a.local.patch(10952,-972,16)
+  a.local.exchange(10950,-970,-8)
+  const bank=a.local.lookup(10950,-970).bed,bar=a.local.lookup(10950,-974).bed
+  function start(saved){
+    const game=new Game(structuredClone(saved)),w=game.world(0)
+    w.solver=waterJobs(w,3,true)
+    t.after(()=>w.solver?.close())
+    return game
+  }
+  function advance(game,steps){
+    for(let i=0;i<2*steps;i++){direct.step();game.step()}
+  }
+  function parity(w){
+    assert.equal(w.p.seed,p.seed)
+    assert.deepEqual(w.p.geology.preserved,preserved)
+    assert.deepEqual(w.p.geology,p.geology)
+    assert.deepEqual(w.p.changes,p.changes)
+    assert.deepEqual(w.terrain.edits,a.terrain.edits)
+    assert.deepEqual(w.local.save(),a.local.save())
+    assert.deepEqual(w.flow.snapshot(),a.flow.snapshot())
+    assert.deepEqual(w.p.caves,p.caves)
+  }
+  async function completed(w,steps){
+    await w.solver.idle()
+    const stats=w.solver.stats()
+    assert.equal(stats.pending,0)
+    assert.equal(stats.completed,steps)
+    assert.equal(stats.pressureSteps,steps/2)
+    assert.equal(stats.coalesced,0)
+    assert.deepEqual(stats.processed,{seconds:w.seconds,edits:p.changes.length,rows:1,grades:0})
+    parity(w)
+  }
+  const background=start(direct.snapshot()),b=background.world(0)
+  for(const game of [direct,background]){game.connect(id);game.disconnect(id)}
+  advance(background,4)
+  assert.equal(b.solver.stats().pending,4)
+  assert.equal(b.p.changes.length,1)
+  advance(background,1)
+  const wash=b.p.changes[1]
+  assert.ok(wash.volume>0&&b.solver.busy)
+  assert.deepEqual([wash.x,wash.z,...wash.drift.slice(0,2)],[10952,-972,10952,-976])
+  for(const game of [direct,background])game.connect(id)
+  advance(background,15)
+  await completed(b,20)
+  assert.ok(b.local.lookup(10950,-970).bed<bank&&b.local.lookup(10950,-974).bed>bar)
+  assert.ok(b.p.caves[0][3]>-10000)
+
+  await b.solver.close()
+  b.solver=undefined
+  const resumed=start(background.snapshot()),c=resumed.world(0)
+  resumed.connect(id)
+  parity(c)
+  advance(resumed,2)
+  // Refresh neighbouring preserved ground to exercise the restarted
+  // worker's geology map, even where no stored water bed existed.
+  for(const w of [a,c])assert.ok(w.dig(10900,-600,10,3))
+  advance(resumed,8)
+  await completed(c,10)
+  assert.equal(c.flow.snapshot().ticks,30)
+  assert.equal(c.local.tick,30)
+})
+
 test('background Frostfall water follows observations and a delayed ice breach',async t=>{
   const world=firstWorld()
   world.planets[2]={id:2,seed:-84477232,changes:[],ice:structuredClone(world.planets[0].ice),
