@@ -48,6 +48,12 @@ export function frontier(){
   if(!formations.has(name))formations.set(name,rockMesh(rockDetails.crags[name]))
   return formations.get(name)!
  }
+ function sandstone(near:boolean,roll:number){
+  const index=Math.floor(roll*rockDetails.badlands.length)
+  const key='sandstone '+index+' '+Number(near)
+  if(!formations.has(key))formations.set(key,rockMesh(rockDetails.badlands[index][Number(near)]))
+  return formations.get(key)!
+ }
  const mineral=new T.MeshStandardMaterial({roughness:.83,vertexColors:true})
  mineral.userData.surface=25
  const leaf=new T.MeshStandardMaterial({roughness:.88,vertexColors:true,side:T.DoubleSide})
@@ -73,7 +79,8 @@ export function frontier(){
    if(kind===2&&(id===1||id===2||id===4))continue
    const n=kind===0?10:22
    const detailed=!kind&&near&&random(51,88)<.16
-   const geometry=detailed?formation(id,random(39,32)):forms[kind===2?2:Number(near)]
+   const geometry=detailed?formation(id,random(39,32)):
+     id===1?sandstone(near,random(39,32)):forms[kind===2?2:Number(near)]
    const mesh=new T.InstancedMesh(geometry,kind?leaf:mineral,n)
    const positions:Rock[]=[]
    const feature=random(51,88)<.16
@@ -90,7 +97,7 @@ export function frontier(){
     dummy.scale.set(size,spire?size*(7-i*.86):kind===0?size*(.5+random(i,16)*1.8):size,size*.91)
     dummy.updateMatrix();mesh.setMatrixAt(positions.length,dummy.matrix)
     color.setHex(kind===0?strata[id]:id===3?0xee84ff:id===1?0xffad51:id===6?0x6bffe7:0xc9ff9a)
-    if(detailed)color.fromArray(rockTint[id])
+    if(detailed||id===1)color.fromArray(rockTint[id])
     color.multiplyScalar((detailed?.92:.77)+random(i,43)*.59)
     mesh.setColorAt(positions.length,color)
     positions.push({x,y,z,r:size,h:dummy.scale.y,visible:true})

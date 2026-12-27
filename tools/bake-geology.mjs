@@ -171,12 +171,13 @@ save('outcrop-art','outcropArt',tiers)
 // Small loose clasts and the old frontier ridges retain the unit footprints
 // used by the field's contact solver and the fleet's clearance checks.
 const clasts={},crags={}
-function unit(name,cell,finish,ymin,ymax){
+function unit(name,cell,finish,ymin,ymax,width=1,depth=1){
   const {positions:p,colors,indices}=weather(cell,finish)
   for(let axis=0;axis<3;axis++){
     let lo=Infinity,hi=-Infinity
     for(let i=axis;i<p.length;i+=3){lo=Math.min(lo,p[i]);hi=Math.max(hi,p[i])}
-    const a=axis===1?ymin:-1,b=axis===1?ymax:1
+    const extent=axis===0?width:depth
+    const a=axis===1?ymin:-extent,b=axis===1?ymax:extent
     for(let i=axis;i<p.length;i+=3)p[i]=a+(b-a)*(p[i]-lo)/(hi-lo)
   }
   return pack(name,p,colors,indices)
@@ -206,4 +207,41 @@ for(const [name,rock,form,type] of [
   const body=outcrop({form,rock,seed,lod:'far',profile:'game',targetTriangles:880})
   crags[name]=unit(name,finish(body,rock),type,-.42,1)
 }
-save('rock-details','rockDetails',{clasts,crags})
+// Ember remnants at the old field positions. Erosion exposes a crown, a
+// pair of chimneys or the broken foot of the tower. Their heights include
+// the embedded 28 cm. Keep every radius inside the field contact envelope.
+const ember={}
+for(const [name,form,count,erosion,size,finish,extent] of [
+ ['hoodoo:spire','spires',1,.79,[2.8,4.2,2.1],'dune',[.59,1.53,.48]],
+ ['hoodoo:fork','chimneys',2,.65,[4.6,4.2,2.4],'varnish',[.88,1.3,.52]],
+ ['hoodoo:neck','goblins',1,.74,[2.2,3.1,2.2],'laterite',[.45,.96,.39]],
+ ['hoodoo:table','mushroom',1,.46,[3.6,2.6,3],'dune',[.69,.78,.53]]
+]){
+  const cell=compile({seed,lod:'far',formations:[{kind:'hoodoo',form,id:name,count,erosion,size}]}).cells[0]
+  ember[name]=unit(name,cell,finish,-.28,extent[1],extent[0],extent[2])
+}
+for(const [name,kind,age,finish,w,h,d] of [
+ ['hoodoo:cap','capstone',.72,'varnish',.98,.37,.59],
+ ['hoodoo:rib','menhir',.51,'dune',.48,.83,.34],
+ ['hoodoo:base','boulder',.93,'laterite',.75,.47,.65],
+ ['hoodoo:fin','slab',.27,'conglomerate',.85,.28,.36],
+ ['stone:shale','slab',.37,'varnish',.91,.54,.54],
+ ['stone:spall','talus',.46,'laterite',.49,.68,.6],
+ ['stone:grit','pebble',.94,'dune',.69,.39,.47]
+]){
+  const piece={id:name,kind,rock:'sandstone',age,weathering:age,size:[2*w,h+.28,2*d]}
+  const cell=compile({seed,lod:'far',pieces:[piece]}).cells[0]
+  ember[name]=unit(name,cell,finish,-.28,h,w,d)
+}
+// A shared coarse fracture chart fixes the six extrema at both detail
+// levels. One species per streamed ridge tile keeps the draw count bounded.
+const badlands=[]
+for(const [kind,age,finish,segments] of [
+ ['menhir',.33,'dune',16],['boulder',.94,'laterite',8],['capstone',.62,'varnish',16],
+ ['talus',.19,'laterite',8],['field',.77,'dune',8]
+]){
+  const piece={id:'ember-'+kind,kind,rock:'sandstone',age,weathering:age,size:[3,3.5,2.7],segments}
+  badlands.push(['far','mid'].map(lod=>
+    unit(piece.id,compile({seed,lod,pieces:[piece]}).cells[0],finish,-.42,1)))
+}
+save('rock-details','rockDetails',{clasts,crags,ember,badlands})

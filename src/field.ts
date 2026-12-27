@@ -7,10 +7,11 @@ import {colonies,specimens} from './specimens.js'
 import {biome,clamp,habitatAt,hash,key,planet,riverX,shore,smooth,track,type TerrainData} from './terrain-data'
 import {homeRegion} from './globe'
 import {rockLift} from './rock-contact'
+import {outcropAnchor} from './outcrops'
 import {grassMaterial} from './grass-material'
 import {grassDetail,grassSlots} from './grass'
 
-const species={...specimens,...rockDetails.clasts}
+const species={...specimens,...rockDetails.clasts,...rockDetails.ember}
 type Species=keyof typeof species
 type Blade='meadow'|'painterly'|'lawn'
 type Kind=Species|Blade|'stubble'|'fringe'
@@ -23,9 +24,27 @@ const outcrops=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] 
 const swatch=[0xddd7af,0xffb387,0xbad9ee,0xcab6ff,0xc28e75,0xc1cd96,0x98cfc1]
 const flowers=['poppy','cornflower','oxeyeDaisy'] as const
 const blades=(n:Kind):n is Blade=>n==='meadow'||n==='painterly'||n==='lawn'
-const rocks=new Set(['stone','concretion','moss','basalt','hoodoo','tsingy',...Object.keys(rockDetails.clasts)])
+const rocks=new Set(['stone','concretion','moss','basalt','hoodoo','tsingy',...Object.keys(rockDetails.clasts),...Object.keys(rockDetails.ember)])
 const stone=(n:Kind)=>rocks.has(n)
 const rigid=(n:Kind)=>stone(n)||['brainCoral','tableCoral','whiteWaterLily','duckweed','ivy','clematis'].includes(n)
+
+// Keep the seeded roots, yaw and fade independent of the erosion palette.
+// Tall remnants are sparse on slopes. Around a large outcrop only the low
+// apron survives, leaving the space below a bridge legible at eye level.
+const crowns=['hoodoo:spire','hoodoo:fork','hoodoo:neck','hoodoo:table'] as const
+const apron=['hoodoo:cap','hoodoo:rib','hoodoo:base','hoodoo:fin'] as const
+const chips=['stone:shale','stone:spall','stone:grit','stone'] as const
+function emberStone(tower:boolean,x:number,z:number,slope:number,patch:number,data:TerrainData){
+ const X=Math.floor(x/2),Z=Math.floor(z/2),seed=data.seed
+ const choice=Math.floor(4*hash(Z,X,seed^0x34729))
+ if(!tower)return chips[choice]
+ const roll=hash(X,Z,seed^0x7792e1)
+ if(slope<.28&&roll<.14+.28*patch){
+  const site=outcropAnchor(data,X>>6,Z>>6)
+  if(!site||Math.hypot(x-site.x,z-site.z)>19)return crowns[choice]
+ }
+ return apron[choice]
+}
 
 export function specimen(name:Species){return rockMesh(species[name])}
 
@@ -178,7 +197,7 @@ export function fieldRockY(p:Stem,geometry:T.BufferGeometry,scale:number,data:Te
  const sample=scale<=seat.plane?seat.plane:scale
  if(sample!==seat.scale){
   seat.scale=sample
-  // Embed 17% of the 1.65 high prototype, including at distance.
+  // Embed 28 cm at unit scale, including through the distance fade.
   seat.y=rockLift(geometry,p.x,p.z,p.yaw,sample,seat.faces,.28*sample)
   if(seat.plane>=p.size)seat.faces.length=0
  }
@@ -202,7 +221,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    const blend=blades(kind)||kind==='stubble'
    const geo=blend?swath(kind,pool(kind==='stubble'?'fringe':'stubble').geometry):
     kind==='fringe'?swath(kind):specimen(kind)
-   const capacity=kind==='fringe'?24576:kind==='stubble'?8750:blend?3950:kind in rockDetails.clasts?720:stone(kind)?5800:1280
+   const capacity=kind==='fringe'?24576:kind==='stubble'?8750:blend?3950:kind in rockDetails.clasts?720:kind in rockDetails.ember?1536:stone(kind)?5800:1280
    mesh=new T.InstancedMesh(geo,blend?grass.material:stone(kind)?mineral:leaf,capacity)
    if(blend){
     geo.setAttribute('grassBlend',new T.InstancedBufferAttribute(new Float32Array(capacity),1).setUsage(T.DynamicDrawUsage))
@@ -285,6 +304,12 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    const desert=home&&area==='Desert valley',barren=id===1||id===2||id===4||desert
    if(amount<(barren?.088:.013)){
     const size=.18+rand(7)**3*(barren?1.54:.76)
+    if(id===1){
+     const kind=emberStone(size>.69&&patch>.39,x,z,dx*dx+dz*dz,patch,data)
+     const rust=hash(Z,X,seed^0xbaadc),light=.85+.51*hash(X,Z,seed^0x3936)
+     add(kind,size,new T.Color(1.19,.91-.32*rust,.73-.38*rust).multiplyScalar(light))
+     continue
+    }
     // Keep high-detail formations in clusters. Most of the scatter is gravel.
     const kind=size>.69&&patch>.39?outcrops[id]:!barren&&wet>.49&&shade>.22&&size>.37?'moss':'stone'
     const tint=kind==='stone'&&id===2?new T.Color(.54,1.22,1.91):

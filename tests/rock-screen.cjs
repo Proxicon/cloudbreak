@@ -30,9 +30,12 @@ const shots=[
 // A whole transformed mesh inside one terrain triangle admits an exact
 // minimum gap at a vertex. Else this reports only the vertex sample.
 function inspect({kind,point}){
- const q=cloudbreakQA,s=q.state(),obj=q.scene.getObjectByName('Habitat · '+kind)
+ const q=cloudbreakQA,s=q.state(),prefix='Habitat · '+kind
  const list=[],a=q.frames(true).sort((x,y)=>x-y)
- if(obj?.visible){
+ // Compare each seeded family across every visible mesh, including the
+ // different erosion stages rendered as separate instanced batches.
+ for(const obj of q.scene.children){
+  if(!obj.visible||obj.name!==prefix&&!obj.name.startsWith(prefix+':'))continue
   const p=obj.geometry.attributes.position.array,m=obj.instanceMatrix.array
   for(let i=0;i<obj.count;i++){
    const j=16*i,x=m[j+12],y=m[j+13],z=m[j+14]
@@ -53,7 +56,7 @@ function inspect({kind,point}){
     const bed=inside?h+dx*(px-ax)+dz*(pz-az):q.bedAt(px,pz)
     min=Math.min(min,py-bed)
    }
-   list.push({x,y,z,bed:q.bedAt(x,z),size,yaw:Math.atan2(m[j+8],m[j]),d,min,plane,slope,dx,dz,matrix:point?Array.from(m.slice(j,j+16)):undefined})
+   list.push({x,y,z,batch:obj.name,bed:q.bedAt(x,z),size,yaw:Math.atan2(m[j+8],m[j]),d,min,plane,slope,dx,dz,matrix:point?Array.from(m.slice(j,j+16)):undefined})
   }
  }
  return {kind,planet:q.trip.planet,seed:q.trip.state.visit?.seed??s.seed,mode:s.pacing.graphics,
@@ -189,8 +192,8 @@ function inspect({kind,point}){
    // Diagnostic only. With all real measurements finished for this site,
    // present the recorded distant matrix at a close viewpoint on its own
    // terrain. Restore the mesh immediately. This is not a gameplay capture.
-   await qa(({kind,far,pose})=>{
-    const q=cloudbreakQA,mesh=q.scene.getObjectByName('Habitat · '+kind)
+   await qa(({far,pose})=>{
+    const q=cloudbreakQA,mesh=q.scene.getObjectByName(far.batch)
     const original=mesh.setMatrixAt
     const recorded=mesh.matrix.clone().fromArray(far.matrix)
     mesh.setMatrixAt=function(i,m){
@@ -200,10 +203,12 @@ function inspect({kind,point}){
     }
     q.finishReplay=()=>{mesh.setMatrixAt=original;delete q.finishReplay}
     q.weatherTime(0);q.frameView(pose)
-   },{kind,far,pose:view.diagnostic})
+   },{far,pose:view.diagnostic})
    try{
     await waitFrames(8)
-    assert.deepEqual((await find()).matrix,far.matrix)
+    const replay=await find()
+    assert.equal(replay.batch,far.batch)
+    assert.deepEqual(replay.matrix,far.matrix)
     await photo(kind+'-diagnostic-replay')
    }finally{await qa(()=>cloudbreakQA.finishReplay())}
   }
