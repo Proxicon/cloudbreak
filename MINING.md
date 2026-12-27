@@ -5,10 +5,10 @@ Open **I** or choose **Inventory**. The pack travels with your pilot. Survey, sm
 ## Start on Home
 
 1. Choose **Survey → Scan terrain**. Select a reading and follow its compass bearing, distance and vertical offset. The starter tips point to timber beyond the bare valley, stone and a shallow iron outcrop when available. Ordinary signals give approximate depth. Look for coloured faces in a cutting or cavern, too.
-2. Choose **4**. Aim the excavator at the trunk or the exposed face and hold fire. In the family drag-look mode use the right mouse button to cut. Each face takes repeated strokes. Exposed iron gives ore. Digging ordinary ground yields stone more slowly.
-3. Leave the stump for a new tree. It sprouts after 90 seconds and matures after ten minutes of simulation if it still has room. Cutting the stump clears that spot. Different species produce timber, hardwood or exotic wood.
-4. With **2 timber and 2 stone**, select **Build → Workbench → Preview on site**. Choose clear, level ground outside landing areas. Release the left button to place the table. Walk up to it and select **I → Smelt & craft**. A fortress or Meridian also has a forge.
-5. Smelt two iron ore per ingot. Keep an ingot for a blast door and one for a lamp. Give each bay a foundation, four sides and a ceiling. Put a crate in a second bay. Use **E** in solo or **B** in family play to operate the door.
+2. Choose **4** and aim at a trunk or an exposed mineral. The outline and readout identify the target, hardness and time remaining. Hold fire to harvest. In family drag-look mode, hold the right mouse button. The beam draws in exposed ore and the pack receives it when the face is spent. Release and press again to start digging ordinary ground, which yields stone more slowly.
+3. Watch the beam close around the trunk. The cut leaves the original roots and bark in place. Different species yield timber, hardwood or exotic wood once per tree. The stump sprouts after 90 seconds and matures after ten minutes of simulation if it still has room. To clear that spot permanently, release and aim at the stump after the tree falls, then hold fire again.
+4. With **2 timber and 2 stone**, select **Build → Workbench → Preview on site**. Choose clear, level ground outside landing areas. Aim, hold the left button and drag to adjust the table in 5 cm steps. Press **R** before dragging to rotate it. Release to place. Walk up and press **E** to smelt or craft. Fortress and Meridian decks also have a forge.
+5. Smelt two iron ore per ingot. Keep an ingot for a blast door and one for a lamp. Walls and doors snap to bay edges. Give each bay a foundation, four sides and a ceiling. Place a storage crate where there is space, then press **E** beside it to open that crate. In both modes, **E** opens or closes the door. Step clear of the seal before closing it. For an airlock, walk inside and press **E** to seal the entry and equalise before the opposite door opens.
 
 ## Build and reinforce
 
@@ -38,6 +38,8 @@ Two iron ingots, one nickel and one manganese produce three hardened steel. Tita
 
 ## Family bases
 
+Finishing a span can join separate builds belonging to the same owner. The combined base keeps only permissions shared by all the joined builds. Its owner can change them in Inventory. Closed doors block hostile fire. Only the owner and players with building rights can open a door or cycle an airlock while the owner is online.
+
 Supplies start private. Choose a nearby crate or locker under **Spend from**, then store or take one item or the whole stack. Selecting a store uses your pack first and the selected container for the balance. An owner can share vehicle storage, base storage and building rights separately. Move close to a base to see its controls under Inventory.
 
 The first builder owns a new connected base. When the primary owner is offline, the building and 12 m of surrounding terrain are protected, even if another builder is playing. The server checks again at impact. A seat reservation cannot keep a raid active. Existing unassigned bases remain protected until a parent uses **Family settings → Review pilots and devices → Assign unowned fortress** to choose the location and pilot.
@@ -47,5 +49,7 @@ The first builder owns a new connected base. When the primary owner is offline, 
 Solo mining progress uses playground version 10. The existing browser origin, previous checkpoint, old import formats and garage data remain supported. Empty any affected crates before regenerating a planet. Family schema 5 stores stock, permissions, durable command receipts and resource changes with the world. The server keeps a pre-upgrade copy before starting a writable session.
 
 Run `pnpm run build`, then `node --test tests/industry.mjs tests/prospect.mjs`, `node tests/home-shelter.mjs --solo`, `node tests/home-shelter.mjs --family` and `pnpm run test:family`. The Home scenarios start empty, position test pilots at checkpoints along the route and report travel separately. They measure reproducible costs and game actions. A first-time player's learn-and-build time needs a separate playtest.
+
+For cutter visuals and sound, set `WWQA` to an isolated evidence folder and `GAME` to the staged loopback index URL. Run `node tests/harvest-listening.mjs` for solo and `node tests/harvest-listening.mjs family` for a disposable dedicated session. The family test uses `FAMILY_PORT` or 4896 and includes a second pilot. Inspect the sight, active beam, stump, frame timings and limiter output. Repeat with `RENDERER=webgl` and `RENDERER=compat` for fallback graphics.
 
 For releases, follow [operations](operations/README.md). Keep the matching app and world pair for rollback before reopening. Preserve newer progress and repair forward after play resumes. Never point an older binary at a schema 5 world.

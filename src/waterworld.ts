@@ -4,6 +4,7 @@ import {garageKinds,heavyBays,type GarageKind} from './garage'
 import type {soloRoads} from './solo-roads'
 import {blendShot} from './crew-camera.js'
 import {outline,sweep,afloat,trail} from './swell'
+import {dryLedge,liftOpening} from './bubble'
 import {Ti,Au,carbon} from './forge'
 import {sound} from './audio'
 import * as T from 'three'
@@ -28,7 +29,7 @@ const dropSite=(q:T.Vector3,yaw:number)=>({x:q.x,y:q.y,z:q.z,yaw:yaw+Math.PI})
 const pt=(v:{x:number,y:number,z:number})=>new V(v.x,v.y,v.z)
 const pose=(v:{x:number,y:number,z:number},q:T.Vector3)=>{v.x=q.x;v.y=q.y;v.z=q.z}
 export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<typeof createWorld>,trip:ReturnType<typeof expedition>,p:T.Vector3,fort:ReturnType<typeof createFortress>,move:(v:T.Vector3)=>void,notice:(s:string)=>void,save:()=>void,burst:(v:T.Vector3,power?:number)=>void,blocked:(x:number,y:number,z:number,r:number,h:number)=>boolean,plasma:import('./plasma').Plasma){
- const cabinParts=instruments(scene,cam)
+ const cabinParts=instruments(el('canvas-host'))
  const dock=harbour(scene,w,notice),life=reef(scene,cam,w,trip,p,notice,save)
  const machines=fleet(scene),pontoons=floats(trip.hull)
  const beam=new T.Mesh(new T.CylinderGeometry(.86,4,1,24,1,true),new T.MeshBasicMaterial({color:0x64fff4,transparent:true,opacity:.25,depthWrite:false,side:T.DoubleSide}))
@@ -113,7 +114,14 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  }
  function leave(){
   const a=s(),id=a.pilot
-  const submerged=id===1&&p.y<water(p.x,p.z)-1
+  if(id===1&&p.y<h(p.x,p.z)){
+   const ledge=dryLedge(p,yaw,floor,waterAt,(x,y,z,r,height)=>
+     w.caves.solid(x,y,z)||w.caves.solid(x,y+height,z)||blocked(x,y,z,r,height))
+   if(ledge)move(pt(ledge))
+   else move(p.clone())
+   a.pilot=-1;drive=auto=0;save();return
+  }
+  const submerged=id===1&&p.y<waterAt(p.x,p.y,p.z)-1
   const side=new V()
   for(const k of [1,-1,2,-2]){
    side.copy(p);side.x+=k*6*Math.cos(yaw);side.z-=k*6*Math.sin(yaw)
@@ -178,8 +186,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   }
   const error=issue(id,r.playerOnly)
   if(error){abort(error);return}
-  const at=xy(id),surface=water(at.x,at.z)
-  if(id===1)at.y=Math.max(at.y,surface)
+  const at=xy(id),surface=id===1?waterAt(at.x,at.y,at.z):water(at.x,at.z)
+  if(id===1){
+   at.y=Math.max(at.y,surface)
+   // Stay above the lip even if the ship is narrower than the shaft.
+   outline(1,at.x,at.z,v.yaw,(x,z)=>{at.y=Math.max(at.y,h(x,z));return true})
+  }
   const terrain=Math.max(floor(ship.x,ship.z,ship.y),water(ship.x,ship.z),
    ark.here()&&fort.overHull(ship.x,ship.z)?fort.root.position.y+fort.deck:-Infinity)
   const before={x:ship.x,y:ship.y,z:ship.z,yaw:state.yaw}
@@ -218,7 +230,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   job=null;shipSpeed=0;drive=0
   start(id,true,r.passenger,r.playerOnly)
  }
- function iRoof(id:number,at:T.Vector3){return id===1&&(Number.isFinite(w.caves.roof(at.x,at.y,at.z))||trip.planet===6&&life.overhead(at.x,at.y,at.z))}
+ function iRoof(id:number,at:T.Vector3){
+  return id===1&&!liftOpening(at,s().craft[id].yaw,(x,z)=>
+   w.caves.floor(x,z,at.y)<=at.y&&!Number.isFinite(w.caves.roof(x,at.y,z))&&
+   !w.baseworks.blocked(x,at.y,z,.25,Math.max(0,h(x,z)-at.y)+29)&&
+   (trip.planet!==6||!life.overhead(x,at.y,z)))
+ }
  function waterAt(x:number,y:number,z:number){return w.baseworks.waterLevel(x,y,z,w.caves.level(x,y,z))}
  function clearView(v:T.Vector3){
   return !(ark.here()&&fort.overHull(v.x,v.z,4))&&(trip.away||track(v.x,v.z).d>12&&(Math.abs(v.z-damZ)>50||Math.abs(v.x-damX)>120))
@@ -843,7 +860,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   // Ease from an underwater follow to the angular midpoint as Bubble surfaces.
   tractorRay.copy(at).sub(tractorEye).normalize().addScaledVector(hook.clone().sub(tractorEye).normalize(),1-deep).normalize()
  }
- function render(dt:number,active:boolean,low:boolean,quiet:boolean,steady=quiet,exploring=true){
+ function render(dt:number,active:boolean,low:boolean,quiet:boolean,steady=quiet,exploring=true,driver?:import('./driving').Drive){
   const a=s(),id=a.pilot,shipRide=trip.state.ride==='ship'
   const pilotView=id>=0&&id<4&&id!==1&&!!(a.views&(1<<id))
   if(!active||trip.menu||book)dt=0
@@ -916,7 +933,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    scene.fog.color.copy(col);scene.fog.density=visibility(depth);scene.background=col
   }
   const height=p.y-floor(p.x,p.z,p.y)
-  cabinParts(active&&inside&&!trip.menu,id===1,time,pilotView?drive:trip.state.velocity,id===1?depth:pilotView?height:p.y,pilotView?id:-1)
+  if(active&&!trip.menu&&driver&&blend<.035){
+   cabinParts(driver.kind,driver.speed,driver.y,driver.yaw+Math.PI,0,0,driver)
+  }else if(active&&inside&&!trip.menu){
+   cabinParts(shipRide?'Kestrel':['Anchor','Bubble','Sol','Nova'][id],shipRide?trip.state.velocity:drive,
+    p.y,shipRide?trip.state.yaw:yaw,p.y-height,id===1?waterAt(p.x,p.y,p.z):0)
+  }else cabinParts()
   life.update(dt,low);smoke(dt,low,quiet)
   w.scorch(a.burns.filter(v=>v.place===trip.planet))
   if(!active){for(const key of ['ocean-book','cockpit','voyage'])el(key).hidden=true;return}
@@ -926,7 +948,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(!cabin.hidden){
    cabin.className=pilotView?'panorama '+(id===0?'cutter':'titan'):id===1?'dome':'bridge'
    const heading=Math.round((360-(shipRide?trip.state.view:yaw)*180/Math.PI%360)%360)%360
-   const a1=id===1?'↓ '+Math.round(Math.max(0,depth))+' m  •  Floor '+Math.round(p.y-h(p.x,p.z))+' m':'ALT '+Math.round(p.y)+' m  •  '+(a.afloat?'FLOAT':trip.state.dock>=0?'DECK':trip.state.flight)
+   const a1=id===1?'Depth '+Math.max(0,waterAt(p.x,p.y,p.z)-p.y).toFixed(1)+' m  •  Floor '+Math.max(0,height).toFixed(1)+' m':'ALT '+Math.round(p.y)+' m  •  '+(a.afloat?'FLOAT':trip.state.dock>=0?'DECK':trip.state.flight)
    el('sonar').textContent=pilotView?names[id]+'   /   '+String(heading).padStart(3,'0')+'°':heading+'°    /    '+a1
    el('cargo-display').textContent=pilotView?id===0?Math.round(3.6*Math.abs(drive))+' km/h   ·   Coral':Math.round(height)+' m   ·   '+modes[a.mode]:
     id===1?life.sonar+'   /   ◆ '+trip.state.cargo.length+' of 3':counts(trip.state)
@@ -969,7 +991,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    return y===.6?w.sampleWater(x,atY,z,time).height:y
  }
  return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&(job.stage!=='approach'||!!rover(job.id))},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
-   setGroundFleet,look(dx:number,dy:number){yaw-=dx;pitch=clamp(pitch-dy,-1.34,1.1)},
+   setGroundFleet,look(dx:number,dy:number){yaw-=dx;pitch=clamp(pitch-dy,-1.34,s().pilot===1?1.5:1.1)},
   pad(v:T.Vector3){return s().craft.some((o,i)=>o.place===trip.planet&&xy(i).distanceTo(v)<11)}
  }
 }

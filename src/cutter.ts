@@ -1,4 +1,4 @@
-import {cellId} from './cave-water'
+import {cellId,trappedAir} from './cave-water'
 import type {VoidCell} from './caverns'
 import type {TerrainData} from './terrain-data'
 
@@ -53,7 +53,7 @@ export function cutterPose(kind:string,p:Point,yaw:number,pitch:number){
   return {kind,x:p.x,y:p.y,z:p.z,dx:-Math.sin(yaw),dz:-Math.cos(yaw),
     flat:Math.cos(pitch),dy:Math.sin(pitch),eye:eyes[kind],width,below,above,speed,reach:cutRange(kind)}
 }
-export type Pose=ReturnType<typeof cutterPose>&{strike?:[number,number,number]}
+export type Pose=ReturnType<typeof cutterPose>&{strike?:[number,number,number],harvest?:import('./harvest').Harvest}
 
 // Resolve the first solid surface, including previously sculpted floors.
 // Use the same solid test as movement. Nothing within the beam's width is
@@ -83,7 +83,15 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
   if(hit===undefined)return {rows,profiles,reason}
   const {dx,dz,width,below,above,flat,dy,eye}=p
   const origin=p.y+eye
+  // Keep the wet approach and forward cuts floodable. Above a submerged
+  // upward cut, newly exposed air has to find a vent before water can rise.
+  const air=p.kind==='Bubble'&&dy>0&&p.y<land.height(p.x,p.z)?Math.ceil((p.y-.01)/4):Infinity
   p.strike=[p.x+dx*flat*hit,origin+dy*hit,p.z+dz*flat*hit]
+  // If the ray has broken through the flat crown, keep the adjacent
+  // shelf at that elevation. A slightly off-vertical view would otherwise
+  // shave the entire landing below the waterline.
+  const crown=Math.round(p.strike[1]/4)*4
+  const shelf=air<Infinity&&dy>flat&&Math.abs(crown-p.strike[1])<.001?crown:-Infinity
   // Intersect each column with a short box in the beam's own frame.
   // Its near and far planes turn with the sight, even for a vertical shaft.
   // Leave space for the trailing wing when the first hit is closer
@@ -97,7 +105,10 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
   // shot should remove a shallow slice, not leave an eye-high step.
   const depth=p.kind==='Pilot'&&dy<0?
     Math.min(eye,Math.max(eye+dy*hit,.35+2.5*Math.abs(dy))):eye+below
-  const lower=depth*Math.max(flat,Math.abs(dy))
+  // While boring straight up, the bow and stern have to fit through
+  // the same cut as the outside pods, even in a single vertical pass.
+  const hull=p.kind==='Bubble'?Math.max(0,dy)*width:0
+  const lower=Math.max(hull,depth*Math.max(flat,Math.abs(dy)))
   let channel=-Infinity
   // An Anchor floating down into a filling canal should not deepen it
   // repeatedly on horizontal passes. Downward shots always cut the bed.
@@ -108,7 +119,7 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
       if(g&&!cells.has(id-1)){channel=g[3];break}
     }
   }
-  const upper=Math.max(above-eye,1)
+  const upper=Math.max(above-eye,1,hull)
   const startD=flat*near-Math.max(dy*upper,-dy*lower)
   const endD=flat*far-Math.min(dy*upper,-dy*lower)
   const mid=(startD+endD)*.5
@@ -138,9 +149,9 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
     const topCap=dy<0?(near-along-half*flat)/dy:dy>0?(far-along+half*flat)/dy:Infinity
     const sideFloor=(dy*d-lower)/Math.max(flat,1e-8)
     const skirt=half*Math.max(0,Math.abs(tangent)-Math.abs(grade))
-    let floor=Math.max(channel,origin+Math.max(bottomCap,sideFloor-skirt))
+    let floor=Math.max(channel,shelf,origin+Math.max(bottomCap,sideFloor-skirt))
     const top=origin+Math.min(topCap,(dy*d+upper)/Math.max(flat,1e-8)+half*Math.abs(tangent))
-    const slope=bottomCap>=sideFloor-skirt?0:grade
+    const slope=floor===shelf||bottomCap>=sideFloor-skirt?0:grade
     if(floor-half*Math.abs(slope)>=top)continue
     let gx=slope*dx,gz=slope*dz
     let low=Math.floor((floor-half*Math.abs(slope))/4)
@@ -177,7 +188,7 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
     if(replace||start===low&&!cells.has(first-1))profiles.push([i,low,k,floor,gx,gz])
     for(let j=start;j<=last;j++){
       if(j>start&&cells.has(first+j-low))continue
-      rows.push([i,j,k,-10000])
+      rows.push([i,j,k,j>=air?trappedAir:-10000])
       if(rows.length>sweepBudget){reason='Section too large';break footprint}
     }
   }

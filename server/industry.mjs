@@ -1,9 +1,11 @@
 import {MAX_STACK,addStock,craft,hitModule,transfer,recipes,missing,stockText} from '../src/industry.ts'
-import {buildAction,useModule} from './building.mjs'
-import {bounds,distance,online,shield,trace} from './bases.mjs'
+import {gate,parts} from '../src/modules.ts'
+import {buildAction,useModule,visibleControl} from './building.mjs'
+import {bounds,distance,online,canBuild,shield,trace} from './bases.mjs'
 import {deckAt} from './stations.mjs'
 import {hangar,local} from './fleet-pose.mjs'
 import {validCommand} from './industry-save.mjs'
+import {harvestPulse} from '../src/harvest.ts'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const large=kind=>['Alpha','Bravo','Delta','Meridian'].includes(kind)
@@ -30,7 +32,7 @@ function reachable(w,p,q){
 function access(g,w,p){
   const {stores,bases}=g.s.industry
   const out=[]
-  let stationId,base,best=22
+  let stationId,base,best=22,use
   if(p.transit)return {stores:out}
   for(const v of Object.values(g.s.fleet)){
     if(v.planet!==p.planet||v.carrier||v.task||v.lock||v.inLock||v.kind==='Base'||p.seat&&v.id!==p.seat)continue
@@ -46,19 +48,25 @@ function access(g,w,p){
     const d=distance(bounds(part),p),b=bases[part.base]
     if(!b)continue
     if(d<best){best=d;base={...b,canShare:b.owner===p.id}}
-    if(!part.hp||!online(g,b)||part.k!==11&&part.k!==12||!reachable(w,p,part))continue
-    const mine=b.owner===p.id
-    if(part.k===11&&(mine||b.build||b.shared))stationId=part.uid
-    if(part.k===12&&(mine||b.shared))out.push({id:part.uid,name:'Crate '+part.uid.slice(5),
+    if(!part.hp)continue
+    const point=visibleControl(w,p,part)
+    const station=part.k===11||part.k===12
+    const allowed=station?online(g,b)&&(b.owner===p.id||b.shared||part.k===11&&b.build):canBuild(g,b,p.id)
+    if(point&&(!use||point.score<use.score))use={target:part.uid,k:part.k,locked:!allowed,score:point.score,
+      label:allowed?point.label:parts[part.k]+' locked'}
+    if(!station||!allowed||!point&&!reachable(w,p,part))continue
+    if(part.k===11)stationId=part.uid
+    if(part.k===12)out.push({id:part.uid,name:'Crate '+part.uid.slice(5),
       stock:stores[part.uid]?.stock??{},canShare:false,shared:b.shared})
   }
-  return {stationId,station:!!stationId,base,stores:out}
+  if(use?.k===11&&!use.locked)stationId=use.target
+  return {stationId,station:!!stationId,base,stores:out,use}
 }
 
-function sound(g,planet,actor,action,at,item,amount){
+function sound(g,planet,actor,action,at,item,amount,completion){
   const {x,y,z}=at
   const events=g.industryEvents
-  events.push({id:g.s.nextId++,actor,action,x,y,z,planet,item,amount,tick:g.s.tick})
+  events.push({id:g.s.nextId++,actor,action,x,y,z,planet,item,amount,tick:g.s.tick,...completion})
   if(events.length>64)events.shift()
 }
 export function industryFrame(g,p,a){
@@ -94,7 +102,8 @@ export function industryAction(g,w,p,m,a){
   if(m.op==='useModule'){
     check(m.planet===p.planet,'Planet changed')
     check(g.s.tick>=(a.interactAt??0),'Controls cycling')
-    useModule(g,w,p,m)
+    const {at,action}=useModule(g,w,p,m)
+    sound(g,p.planet,p.id,action,at)
     a.interactAt=g.s.tick+3
     return true
   }
@@ -152,13 +161,16 @@ export function industryAction(g,w,p,m,a){
 
 export function cutResource(g,w,p,pose,a,press){
   const now=g.s.tick/20,hit=w.prospect.target(pose,now)
+  if(hit)a.miningPress=press
+  if(a.felledPress===press&&press!==undefined)return 'Release to select another target'
   if(hit){
     if(trace(w.p,{x:pose.x,y:pose.y+pose.eye,z:pose.z},hit))return 'Clear the line of sight'
     if(shield(g,w.p,hit,hit.r))return 'Base protected'
     if(hit.health===1&&(p.stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Inventory full'
     const result=w.prospect.strike(hit,now)
     if(!result)return hit.rock?'Clear the fall zone':'Target unavailable'
-    if(hit.kind==='ore')a.miningPress=press
+    pose.harvest=harvestPulse(hit)
+    if(result.finished&&hit.kind!=='ore')a.felledPress=press
     if(result.rows.length){
       w.append(result.rows)
       w.prospect.releaseOre(hit.x,hit.z,hit.r)
@@ -167,7 +179,9 @@ export function cutResource(g,w,p,pose,a,press){
     const {amount,finished,item}=result
     if(amount)check(addStock(p.stock,item,amount),'Invalid material yield')
     const action=hit.rock?amount?'breakRock':'chipRock':hit.kind==='ore'?finished?'fracture':'mine':finished?'fell':'chop'
-    sound(g,w.p.id,p.id,action,hit,item,amount)
+    // The operator can release between snapshots. Keep completion with
+    // the nearby world event even after the active emitter disappears.
+    sound(g,w.p.id,p.id,action,hit,item,amount,finished?{finished:true,emitter:p.seat||p.id,target:hit.id}:undefined)
     w.saveProspect()
     g.industryDirty=true
     return 'cut'
@@ -197,6 +211,7 @@ export function intercept(g,w,shot,from,to){
   Object.assign(shot,at)
   g.events.push({...shot,type:'impact',tick:g.s.tick})
   if(!online(g,g.s.industry.bases[part.base]))return true
+  if(gate(part.k)&&!part.open&&!canBuild(g,g.s.industry.bases[part.base],shot.shooter))return true
   const damaged=hitModule(part,shot.power)
   sound(g,w.p.id,shot.shooter,part.hp?'hit':'breach',at)
   if(damaged){

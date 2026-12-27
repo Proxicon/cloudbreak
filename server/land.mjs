@@ -105,7 +105,7 @@ export class Land {
         cleared:()=>this.cleared,
         treeRecovery:t=>record.burns?.some(b=>b.until>(game?.s.tick??0)&&(t.x-b.x)**2+(t.z-b.z)**2<10)?0:1,
         forest:(x,z,r)=>record.buildings.some(m=>m.hp&&(m.x-x)**2+(m.z-z)**2<(r+3)**2)||
-          record.modules?.some(m=>m.hp&&(m.x-x)**2+(m.z-z)**2<(r+7)**2&&Math.abs(m.y-this.terrain.height(x,z))<16),
+          record.modules?.some(m=>m.hp&&m.k<11&&(m.x-x)**2+(m.z-z)**2<(r+7)**2&&Math.abs(m.y-this.terrain.height(x,z))<16),
         wet:(x,z)=>Math.max(this.water(x,z),this.ice(x,z)),
         wall:(x,y,z)=>moduleBlocked(record.modules??[],x,y,z,.03,.03),
         fits:()=>!this.lowMemory()

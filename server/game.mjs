@@ -4,6 +4,7 @@ import {garageId,groundSchema} from './ground-save.mjs'
 import {roadStep,roadExit,bayBlocked,syncRoad,tracks} from './roads.mjs'
 import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.mjs'
 import {sweep} from '../src/swell.ts'
+import {dryLedge} from '../src/bubble.ts'
 import {thrust,ascent,flare} from './flight.mjs'
 import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
@@ -36,6 +37,7 @@ const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 const point=(x,z,planet=0,y=0)=>({x,z,planet,y,yaw:0})
 const maxSeats={Kestrel:5,Bubble:5,Sol:2,ATV:2,Meridian:5,Alpha:5,Bravo:5,Rail:5,Delta:5,Base:1,Anchor:5,Nova:2}
 import {cutterPose,head} from '../src/cutter.ts'
+import {harvestTicks} from '../src/harvest.ts'
 import {displacement} from '../src/drive.js'
 for(const kind of garageKinds)maxSeats[kind]=profiles[kind].seats
 const aircraft=v=>v.kind==='Kestrel'||v.kind==='Meridian'
@@ -297,7 +299,15 @@ export class Game {
     }
     const q=deck?relative(v,entry.x,entry.y,entry.z):landing||offset(v,aircraft(v)?-12:-6)
     const w=this.world(q.planet)
-    if(v.kind==='Kestrel'&&w.passage(v.x,v.y,v.z)){
+    if(v.kind==='Bubble'&&w.passage(v.x,v.y,v.z)){
+      const ledge=dryLedge(v,v.yaw,(x,z,y)=>this.ground({x,y,z,planet:v.planet},true),
+        (x,y,z)=>w.roomWater(x,y,z,w.passage(x,y,z)?.water??w.water(x,z)),
+        (x,y,z,r,h)=>w.solid(x,y,z)||w.solid(x,y+h,z)||
+          !!w.p.modules?.length&&moduleBlocked(w.p.modules,x,y,z,r,h))
+      // Inside a narrow passage exit by the hatch itself, never on the
+      // far side of a wall or the terrain above the excavated chamber.
+      Object.assign(q,ledge??pos(v))
+    }else if(v.kind==='Kestrel'&&w.passage(v.x,v.y,v.z)){
       // The ramp can face a ledge. Choose the nearest clear place to
       // stand in this gallery before considering an airborne dismount.
       const exits=[q,offset(v,-9),offset(v,-6),offset(v,9),pos(v)]
@@ -310,7 +320,7 @@ export class Game {
       Object.assign(q,safe??pos(v))
     }else if(w.cells.size&&this.ground(q)>v.y+5&&w.passage(v.x,v.y,v.z))Object.assign(q,pos(v))
     const room=w.passage(q.x,q.y,q.z)
-    const water=room?.water??w.water(q.x,q.z)
+    const water=w.roomWater(q.x,q.y,q.z,room?.water??w.water(q.x,q.z))
     const diving=v.kind==='Bubble'&&v.y<water-2
     const floor=diving?(room?.bottom??w.terrain.height(q.x,q.z)):this.ground(q,true)
     const swimming=water>floor+1&&q.y<=water+4
@@ -358,7 +368,12 @@ export class Game {
         const space=w.passage(q.x,p.y,q.z)
         const level=r=>{
           const room=w.passage(r.x,p.y,r.z)
-          return room?Math.max(room.bottom,room.water):Math.max(w.floor(r.x,r.z),w.water(r.x,r.z))
+          if(!room)return Math.max(w.floor(r.x,r.z),w.water(r.x,r.z))
+          // A jetpack pilot can call from a dry band above the pool.
+          // Check the bottom of the same open column for float support.
+          const surface=room.top===Infinity&&room.water<=room.bottom?
+            w.passage(r.x,room.bottom+.1,r.z)?.water??room.water:room.water
+          return Math.max(room.bottom,surface)
         }
         q.y=level(q)
         if(Math.abs(q.y-p.y)>=120||[0,1,2,3].some(i=>Math.abs(level(offset(q,10,i*Math.PI/2))-q.y)>3))continue
@@ -453,6 +468,9 @@ export class Game {
         a.input.cutYaw=m.cutYaw%(2*Math.PI)
         a.input.cutPitch=clamp(m.cutPitch,-Math.PI/2,Math.PI/2)
       }
+      // A sighted resource might already be gone when the server steps.
+      // The client can inhibit a terrain cut, never nominate a hit.
+      if(cut&&m.harvestOnly===true)a.miningPress=a.input.press
       // A full click can arrive between consecutive 20 Hz steps. Keep
       // exactly its leading edge for the next step, never a queued hold.
       if(pressed)a.press={input:a.input,tick:s.tick+1}
@@ -656,18 +674,20 @@ export class Game {
     const kind=t.kind||'Pilot',w=this.world(t.planet)
     const pose=cutterPose(kind,t,input.cutYaw??input.yaw,input.cutPitch??input.pitch)
     // The first eligible step cuts immediately. Tapping, releasing or
-    // switching seats cannot bypass the three-step repeat interval.
-    if(tap)a.contact=undefined
+    // switching seats cannot bypass the tool's repeat interval.
+    if(tap){a.contact=undefined;a.harvest=undefined}
     if(this.s.tick>=(a.nextCut??0)){
-      a.nextCut=this.s.tick+3
       const result=cutResource(this,w,this.s.players[t.kind?t.driver:t.id],pose,a,input.press)
+      a.harvest=pose.harvest
+      a.nextCut=this.s.tick+(a.harvest?harvestTicks:3)
       if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike;a.strikeRevision=w.p.revision}
       a.contact=result
     }
     const ready=a.contact!==undefined
     const blocked=a.contact&&a.contact!=='cut'?a.contact:undefined
     const cutter={...pose,id:t.id,epoch:t.epoch,planet:t.planet,ready,press:input.press,
-      contact:a.contact==='cut',strike:a.contact==='cut'?a.strike:undefined,blocked}
+      contact:a.contact==='cut',strike:a.contact==='cut'?a.strike:undefined,
+      harvest:a.contact==='cut'?a.harvest:undefined,blocked}
     if(cutter.contact){
       cutter.hitTick=a.lastCut;cutter.revision=a.strikeRevision
       if(a.lastCut===this.s.tick)a.lastCutter=cutter

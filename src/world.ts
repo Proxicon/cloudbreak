@@ -248,7 +248,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const trees=distantCanopy(scene,modern,(x,z,r)=>{
     if(bare.opened(x,z))return true
     for(const m of baseworks.save()){
-      if(m.hp&&(m.x-x)**2+(m.z-z)**2<(r+7)**2&&Math.abs(m.y-data.height(x,z))<16)return true
+      if(m.hp&&m.k<11&&(m.x-x)**2+(m.z-z)**2<(r+7)**2&&Math.abs(m.y-data.height(x,z))<16)return true
     }
     return false
   },mining)

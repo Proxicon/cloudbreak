@@ -1,6 +1,9 @@
 import {eyes,head,cutterPose} from './cutter'
 import {localDrive} from './crew-drive.js'
+import {hitsTrunk,bounds} from './modules'
+import {industrySound,harvestSound} from './industry-audio'
 import {cutAim} from './cutter-sight'
+import {harvestView} from './harvest-view'
 import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
 import {weather} from './weather'
@@ -47,6 +50,7 @@ import {instruments} from './bridge'
 import {creature,field} from './guardians'
 import {starship} from './starship'
 import {explorer} from './explorer'
+import {packLights} from './jet-light'
 import {sound} from './audio'
 import {relic,group,piece} from './models'
 import {panel,Ti,Au,carbon,windowBlue,softCube} from './forge'
@@ -77,6 +81,7 @@ function constrainCamera(caves,pivot,eye){
 export async function createView(settings={},send,notify,replaceCanvas){
   let renderer=await graphics()
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
+  const jetLamps=packLights(scene)
   document.body.prepend(renderer.domElement)
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
   const low=(new URLSearchParams(location.search).get('quality')||settings.quality)==='low'
@@ -121,7 +126,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
   }
   const pose=(kind,t,yaw,pitch)=>head(kind)&&cutterPose(kind,t,yaw,pitch)
   const tools=group(scene)
-  const cutters=beams(tools,sound,world.caves,camera)
+  const focus=harvestView(scene,camera,document.getElementById('hud'))
+  const cutters=beams(tools,sound,world.caves,camera,focus)
+  const pullAudio=harvestSound(true)
   const previews=new Set(),drops=new Set(),reticle=document.querySelector('.reticle')
   let nextPreview=0,feedback
   function predict(op,seq,v,yaw,pitch,focus){
@@ -156,8 +163,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     bolts.observe(b.id,origin,end,v,hit?{point:end,wet:b.type==='steam',ice:!!b.ice||b.planet===2}:undefined,
       predicted(b)?-8*b.input-(b.id-b.salvo):undefined)
   }
-  const display=radar(world),panelView=instruments(scene,camera),kestrelView=kestrelPanel(renderer.domElement)
-  let firstPerson=true,shot
+  const display=radar(world),panelView=instruments(renderer.domElement),kestrelView=kestrelPanel(renderer.domElement)
+  let firstPerson=true,shot,excavator=false
   const hud=document.getElementById('hud')
   const cinema=fleetCamera(),clip=(pivot,eye)=>constrainCamera(world.caves,pivot,eye)
   const sea=newSea(),dock=harbour(scene,world,()=>{})
@@ -170,8 +177,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
       Math.hypot(v.x-m.x+.3*(v.vx||0),v.z-m.z+.3*(v.vz||0))<(m.k>=11?3.5:7.5)))return false
     const h=world.caves.floor(m.x,m.z,m.y+.5)
     if(h>m.y+.8)return false
-    if(m.k>=11&&world.caves.solid(m.x,m.y+1,m.z))return false
-    return Math.abs(h-m.y)<=2||world.baseworks.save().some(q=>q.hp&&q.x===m.x&&q.z===m.z&&Math.abs(q.y-m.y)<=6)
+    if(m.k>=11){
+      if(hitsTrunk(m,world.prospect.roadTrees(m.x,m.z,2,(state?.tick??0)/20)))return false
+      const {w,d}=bounds(m)
+      for(const x of [-w,0,w])for(const z of [-d,0,d])if(world.caves.solid(m.x+x,m.y+1.7,m.z+z))return false
+    }
+    return Math.abs(h-m.y)<=2||world.baseworks.save().some(q=>q.hp&&Math.abs(q.x-m.x)<=6&&Math.abs(q.z-m.z)<=6&&Math.abs(q.y-m.y)<=6)
   })
   let state,me,map,hydro,previous=performance.now(),elapsed=0,frames=0
   // Time spent in a background tab is not a GPU stall. Start a fresh
@@ -299,6 +310,14 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(hydro){sea.hydro=hydro;world.hydro(hydro)}
       }
       if(!f.caveOnly){
+        // Equalisation completes on a water tick after the original E
+        // command. Sound that second leaf only when it actually moves.
+        if(append&&map.modules?.some(q=>q.cycle)){
+          for(const prior of map.modules)if(prior.cycle){
+            const opened=m.modules?.find(q=>q.uid===prior.uid&&q.hp&&q.leaf)
+            if(opened)industrySound('doorOpen',bounds(opened),false)
+          }
+        }
         world.baseworks.restore(m.modules||[],append)
         // A four-metre foundation is separate from the habitat modules.
         // Reserve its half-diagonal until an undo or dig removes the panel.
@@ -501,7 +520,13 @@ export async function createView(settings={},send,notify,replaceCanvas){
     hud.classList.toggle('cinematic',!!shot)
     hud.classList.toggle('inbound',shot?.kind==='recall')
     camera.updateMatrixWorld()
-    panelView(inside&&!!crew&&!sight&&!ship&&!dashboard,crew?.kind==='Bubble',t,crew?.drive?.speed??crew?.velocity??0,pos.y,chair)
+    if(inside&&crew&&!ship){
+      const cabin=moving.get(crew.id),sub=crew.kind==='Bubble'
+      const water=sub?world.baseworks.waterLevel(pos.x,pos.y,pos.z,world.sampleWater(pos.x,pos.y,pos.z,t).height):0
+      const bed=sub||crew.kind==='Anchor'||suit?world.caves.floor(pos.x,pos.z,pos.y):0
+      panelView(crew.kind,cabin.drive?.speed??crew.route?.speed??cabin.speed,pos.y,cabin.yaw,bed,water,
+        cabin.drive??crew.drive,sight?pitch:undefined)
+    }else panelView()
     kestrelView(inside&&ship,ship?moving.get(crew.id).speed:0,pos.y)
     renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
     const {x:cx,y:cy,z:cz}=camera.position
@@ -509,7 +534,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const listener=shot?camera.rotation.y:heading
     sound.begin(state.planet,camera.position,Math.cos(listener),-Math.sin(listener),wet?1:0)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
+    const kind=crew?.kind||'Pilot'
+    focus.aim(excavator&&!shot&&!me.transit&&!world.baseworks.enabled&&(!crew||crew.driver===me.id)&&head(kind)?
+      cutAim(camera,world,kind,seat?.pos??pos).hit:undefined)
     cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving)
+    pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     const burning=(state.burns||[]).filter(b=>b.until>state.tick&&world.water(b.x,b.z)<=b.y)
     flames(burning,t,low,settings.flashes,pos)
@@ -542,7 +571,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       readout=(sight?'GUN SIGHT':'CHASE')+' · '+Math.round(pitch*180/Math.PI)+'° · K View'+(crew.kind==='Base'?'':' · G Ramp')+(charge?' · '+Math.min(100,Math.floor((state.tick-charge.start)*2.5))+'%':'')
     }
     const edit=world.baseworks.update(pos,direction,(x,z,y)=>world.caves.floor(x,z,y))
-    if(edit)readout=edit+' · Z Undo · B Use'
+    if(edit)readout=edit+' · Z Undo · E Use'
     hint.classList.toggle('sight',!!sight)
     if(hint.textContent!==readout)hint.textContent=readout
     dock.swell(pos,state.planet,t)
@@ -680,6 +709,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       sound.bed('skyrail','vehicles',.37,1.05,a.root.position,70,true,'rail'+p.id)
     }
     scene.userData.swimmer=null
+    jetLamps.start()
     let closestSwimmer=Infinity
     for(const p of state.pilots){
       if(p.seat)continue
@@ -696,7 +726,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       const hidden=local&&(inside||shot&&camera.position.distanceTo(pos)<2.4)
       // First person still needs the posed lenses. Hide the whole rig from
       // both renderers only after obtaining this frame's attachment points.
-      if(hidden&&!lit)continue
+      if(hidden&&!lit&&!p.jet)continue
       if(d>480)continue
       const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p)}})
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
@@ -707,8 +737,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(local)subView.helmet(a.pose.lamps,facing,lookPitch)
         else subView.remote(p.id,a.pose.lamps,facing,lookPitch,d)
       }
-      if(hidden){a.root.visible=false;continue}
+      if(jet)jetLamps.add(a.pose.exhaust,d)
+      if(hidden)a.root.visible=false
       if(reflection&&d<closestSwimmer){scene.userData.swimmer=reflection;closestSwimmer=d}
+      if(hidden)continue
       if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
     }
     subView.finish()
@@ -888,9 +920,14 @@ export async function createView(settings={},send,notify,replaceCanvas){
     })
   }else watchContext(renderer.domElement)
   renderer.setAnimationLoop(draw)
-  return {driver,cutDirection(kind){
-    const pos=moving.get(me?.id)?.pos
-    return !shot&&pos&&head(kind)?cutAim(camera,world,kind,pos):undefined
+  return {driver,finishHarvest(e,local){
+    pullAudio.finish(e,local)
+    focus.finish(e)
+  },cutDirection(kind){
+    const pos=moving.get(me?.seat||me?.id)?.pos
+    if(shot||!pos||!head(kind))return
+    const {cutYaw,cutPitch,harvestOnly}=cutAim(camera,world,kind,pos)
+    return {cutYaw,cutPitch,harvestOnly}
   },aim(yaw,pitch){
     if(shot||!aimOrigin||aimSeat!==me.seat)return {yaw,pitch,focus:26000}
     const ray=camera.getWorldDirection(new T.Vector3())
@@ -899,7 +936,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const delta=target.sub(aimOrigin)
     if(delta.dot(ray)<1)return {yaw,pitch,focus:12}
     return {yaw:Math.atan2(-delta.x,-delta.z),pitch:T.MathUtils.clamp(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)),-1.5,1.5),focus:delta.length()}
-  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,get canvas(){return renderer.domElement},camera(y,p,first,stepping){
+  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,get canvas(){return renderer.domElement},camera(y,p,first,stepping,digging){
+    excavator=digging
     if(first!==firstPerson)rangeSeat=undefined
     angles.set(y,p,performance.now(),stepping)
     firstPerson=first

@@ -32,6 +32,7 @@ for(const key of Object.keys(settings)){
   el[prop]=settings[key]
   el.oninput=()=>{
     settings[key]=el[prop]
+    if(key==='drag')$('capture').hidden=settings.drag||locked()
     if(key==='weatherQuality')sound.play('skyselect','interface',.56)
     if(key==='alwaysRun')sound.play('runshift','interface',.55,settings.alwaysRun?1.1:.9)
     if(key==='master'){sound.unlock();sound.setVolume(settings.master);mix()}
@@ -215,7 +216,7 @@ const equipment=toolBar($('hud'))
 let digging=false,chosen=0
 let firstPerson=true,diveEyes=false,cabin=false,lastJump=-1000,shooting=false,nextShot=0
 function camera(stepping=false){
-  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson,stepping)
+  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson,stepping,digging)
 }
 function changeView(){
   if(vehicle()){
@@ -299,15 +300,13 @@ function connect(id){
       text('upgradeInfo',f.retrying?'You can keep playing. The server will retry when everyone leaves.':
         'Save and exit so the server can update. Rejoin after everyone has left and the update finishes.')
     }
-    const target=boarding()[0]
-    const flight=target&&['Alpha','Bravo','Delta'].includes(target.kind)&&
-      Math.hypot(p.x-target.x-34.44*Math.cos(target.yaw)+29*Math.sin(target.yaw),p.z-target.z+34.44*Math.sin(target.yaw)+29*Math.cos(target.yaw))<6
+    const use=currentUse()
     const swift=settings.alwaysRun?'Shift Slow':'Shift Boost'
     $('torch').hidden=!canIlluminate(v)
     $('torch').setAttribute('aria-pressed',String(!!settings.torch))
     $('field-switch').hidden=v?.kind!=='Kestrel'||v.driver!==id||!!(v.task||v.docked||v.air||v.spool)
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
-    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · C View · H Kestrel · Tab Ground fleet · G Dig · E '+(f.quad?'Drive ATV':f.ramp?'Rear ramp':flight?'Flight controls':target?'Board '+named(target):'Find craft'):
+    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · C View · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
       'W/S Drive or reverse · A/D Steer · Space Brake · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V Land · E Exit':
@@ -323,7 +322,8 @@ function connect(id){
       !v&&personal?.task?.kind==='recall'?'Approaching · '+Math.round(Math.hypot(dist(personal),personal.y-p.y))+' m':
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · V Land':
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':''
-    text('contextHint',status)
+    text('contextHint',!use||arrival||p.transit?status:!v||!status||use.salvage?'E '+use.label:
+      status.includes('E ')?status:status+' · E '+use.label)
     const checkpoint=!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago'
     text('checkpoint',f.excavationFull?checkpoint+' · Drilling paused to protect saves':checkpoint)
     const cut=f.cutters?.find(c=>c.id===(v?.id||p.id))
@@ -376,6 +376,7 @@ function showIndustry(f,old,change){
     if(!old||change)continue
     const local=e.actor===me.id
     industrySound(e.action,e,local,e.item)
+    if(e.finished)view.finishHarvest(e,local)
     if(e.action==='smelt'||e.action==='craft')view.editor.press()
     if(local&&e.amount){
       if(e.action!=='collect')industrySound('collect')
@@ -391,7 +392,7 @@ function send(op,data={},edge=false){
     data={...data,cmd:Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),planet:frame.planet,rev:frame.industry?.rev}
     if(op==='craft')data.stationId=frame.industry?.stationId
     if(op==='placeModule')data.container=kit?.selected
-  }else if(op==='scanOre'||op==='useModule')data={planet:frame.planet}
+  }else if(op==='scanOre'||op==='useModule')data={...data,planet:frame.planet}
   if(op==='input'){
     // A delayed acknowledgement must never swallow a key press or release.
     if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<(data.cut?120:250))return
@@ -462,6 +463,7 @@ function replaceCanvas(canvas){
   else if(frame&&settings.drag&&document.hasFocus())resume()
 }
 function bindMouse(canvas,replacing=false){
+  $('capture').hidden=settings.drag||locked()
   canvas.tabIndex=-1
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
@@ -483,7 +485,7 @@ function bindMouse(canvas,replacing=false){
   })
   if(replacing)return
   document.addEventListener('pointerlockchange',()=>{
-    $('capture').hidden=locked()
+    $('capture').hidden=settings.drag||locked()
     if(!frame||logbook.open||kit?.isOpen||!$('wheel').hidden||leaving){releaseMouse();return}
     if(locked())resume()
     else{ suspend();text('capture','Click to resume mouse control') }
@@ -527,6 +529,39 @@ const dist=q=>Math.hypot(q.x-me.x,q.z-me.z)
 const nearby=()=>frame.fleet.filter(v=>!v.carrier&&v.id!==me.seat).sort((a,b)=>dist(a)-dist(b))
 const named=v=>(v.owner===me.id?'My ':v.owner?(frame.pilots.find(p=>p.id===v.owner)?.name||'Crew')+' · ':'')+v.kind
 const boarding=()=>frame.boardable.map(id=>frame.fleet.find(v=>v.id===id)).filter(Boolean)
+// A single choice drives both the on-screen hint and the E key. The
+// server rechecks range, visibility and access for the selected part.
+function currentUse(){
+  const v=vehicle(),use=frame.industry?.use
+  const action=(label,op,data)=>({label,act:()=>send(op,data)})
+  if(me.transit)return
+  if(v){
+    if(v.kind==='Bubble'&&v.driver===me.id&&view.salvage())return {...action('Pick up relic','salvage'),salvage:true}
+    return action(v.docked||v.kind==='Meridian'?'Enter hangar':'Exit '+v.kind,'exit')
+  }
+  if(use)return {label:use.label,act:()=>{
+    if(use.locked){industrySound('lockDenied',me);notify(use.label);return}
+    if(use.k===11)kit?.open('craft')
+    else if(use.k===12)kit?.open('pack',use.target)
+    else send('useModule',{target:use.target})
+  }}
+  if(frame.quad)return action('Drive ATV','unloadATV')
+  if(frame.ramp)return action('Rear ramp','ramp')
+  const portal=me.points?.findIndex(q=>q&&q.planet===me.planet&&dist(q)<4&&Math.abs(me.y-q.y)<4)
+  if(portal>=0&&me.points[1-portal]?.planet===me.planet)return action('Use linked portal','portal')
+  if(!frame.pickup&&frame.items.some(q=>dist(q)<5&&Math.abs(me.y-q.y)<5))return action('Pick up relic','collect')
+  const ark=frame.fleet.find(o=>o.kind==='Meridian')
+  if(ark&&Math.hypot(me.x-ark.x-116,me.z-ark.z-233)<12&&me.y>ark.y&&me.y<ark.y+150)return action('Meridian lift','lift')
+  const target=boarding()[0]
+  if(target){
+    const flight=['Alpha','Bravo','Delta'].includes(target.kind)&&
+      Math.hypot(me.x-target.x-34.44*Math.cos(target.yaw)+29*Math.sin(target.yaw),me.z-target.z+34.44*Math.sin(target.yaw)+29*Math.cos(target.yaw))<6
+    return action(flight?'Flight controls':'Board '+named(target),'board',{target:target.id})
+  }
+  if(frame.shuttle)return {label:'Hangar pod',act:()=>openWheel(shuttle())}
+  if(frame.dam)return {label:'Dam controls',act:()=>openWheel(damActions())}
+  if(frame.industry?.stationId?.startsWith('vehicle-'))return {label:'Use forge',act:()=>kit?.open('craft')}
+}
 const boardList=()=>boarding().slice(0,9).map(v=>target(v,'board'))
 let actions=[],index=0
 const choose=(label,icon,desc,op,data={},spec='')=>({label,icon,desc,op,data,spec})
@@ -744,13 +779,10 @@ addEventListener('keydown',e=>{
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')
   if(!v&&e.code==='KeyB')send('useModule')
   if(e.code==='KeyE'){
-    const target=boarding()[0]
-    if(v?.kind==='Bubble'&&view.salvage()&&v.driver===me.id)send('salvage')
-    else if(v)send('exit')
-    else if(frame.quad)send('unloadATV')
-    else if(frame.ramp)send('ramp')
-    else if(target)send('board',{target:target.id})
-    else notify('Move closer to board or use Recall on the wheel')
+    const use=currentUse()
+    if(use)use.act()
+    else notify('Move closer to a usable object')
+    return
   }
   if(!v&&e.code==='KeyG'){
     const ark=frame.fleet.find(o=>o.kind==='Meridian')

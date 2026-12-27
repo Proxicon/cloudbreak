@@ -71,6 +71,9 @@ pnpm start
 ### Family caverns and Frostfall
 
 - Use **J** for the jetpack, **Space** and **Q** for height and **Shift** for boost. Personal shots cut a small passage. Wing guns and heavy artillery open larger galleries. Protected pads and tracks remain intact.
+- In Bubble, tunnel under a roof from a flooded passage and aim the excavator upward. Newly cut space above the submerged approach traps air. Surface and use **E** beside a dry ledge. Breaking through the roof vents the pocket and lets the water rise. With enough sky clearance, use **C** from Bubble for retrieval or **H** on foot to call the Kestrel.
+- Use **K** in a vehicle for the cockpit. Bubble shows depth below the local surface and distance to the floor. Ground vehicles show bank and the number of wheels in contact.
+- On foot, follow the **E** prompt to use a workbench, crate, door or lift, pick up a relic or board. Use **4** and hold on a highlighted resource to harvest it. The [field kit guide](MINING.md) covers wood grades, fine placement and access rights.
 - Check wing clearance before pressing **L** underground. **E** dismounts, **Space** lifts straight up and **K** switches the camera. The ship and explorer lights come on under rock cover.
 - On Frostfall, fire at the tall ice front. The shelf fractures first, then towers tip, split and send out a wave. Returning crews see the surviving floes.
 - When an update is queued, use **Save & exit**. The server waits for everyone to leave before it switches versions.
@@ -118,7 +121,7 @@ The smoke test uses installed Edge on Windows. Elsewhere run `pnpm exec playwrig
 
 - TypeScript and JavaScript in `src/` implement simulation, vehicles, missions, persistence and procedural models. `src/main.ts` starts the game. `index.html` and `src/style.css` define the interface.
 - Three.js 0.187.0 provides scene geometry, transforms and fallback renderers. Gelatin 1.7.3 handles the WebGPU frame through `src/gelatin.js` and WGSL shaders. WateryJS 0.8.4 source is pinned in `vendor/wateryjs/`. Terrain, globes and flood simulation use browser workers.
-- Web Audio plays 188 cues from 238 edited Ogg clips under `public/audio/phase-7/`. The Vite build copies these and the runtime notices. Keep the [third-party notices](THIRD-PARTY-NOTICES.txt) with releases. The repository [license](LICENSE) is retained. Check rights to generated audio and third-party content before distributing outside the private project.
+- Web Audio plays 204 cues from 253 edited Ogg clips under `public/audio/phase-7/`. The Vite build copies these and the runtime notices. Keep the [third-party notices](THIRD-PARTY-NOTICES.txt) with releases. The repository [license](LICENSE) is retained. Check rights to generated audio and third-party content before distributing outside the private project.
 - `runtime/server.mjs` serves only the built game on loopback and handles local launcher health and shutdown. It does not synchronize players or saves. The dedicated family server and its WebSocket endpoint run separately from this launcher.
 
 ### Cloudbreak multiplayer

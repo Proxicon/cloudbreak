@@ -2,8 +2,10 @@ import type {Vector3} from 'three'
 import type {createWorld} from './world'
 import type {Pose} from './cutter'
 import type {Reading,RoadTree} from './prospect'
+import {harvestPulse} from './harvest'
 import type {Manifest} from './industry-ui'
 import {industrySound} from './industry-audio'
+import {control,moduleBlocked,type Module,type Position} from './modules'
 import {addStock,craft,items,recipes,stockText,transfer,MAX_STACK,type Stock,type Supplies} from './industry'
 
 export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
@@ -13,6 +15,24 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   let scan:Reading[]|undefined,guide:Reading[]|undefined
   const editor=world.baseworks
   const crate=(uid:string)=>'crate-'+o.planet()+'-'+uid
+  function visible(m:Module,to:Position){
+    const n=Math.ceil(Math.hypot(to.x-p.x,to.y-p.y,to.z-p.z)*4)
+    const others=editor.save().filter(q=>q!==m&&q.hp&&Math.abs(q.x-p.x)<25&&Math.abs(q.z-p.z)<25)
+    for(let i=1;i<n;i++){
+      const t=i/n,x=p.x+(to.x-p.x)*t,y=p.y+1.45+(to.y-p.y-1.45)*t,z=p.z+(to.z-p.z)*t
+      if(world.caves.solid(x,y,z)||moduleBlocked(others,x,y,z,.01,.04))return false
+    }
+    return true
+  }
+  function nearby(yaw:number){
+    let best:{part:Module,score:number,label:string,store?:string}|undefined
+    for(const part of editor.save()){
+      const point=control(part,p,yaw)
+      if(!point||best&&best.score<=point.score||!visible(part,point))continue
+      best={part,score:point.score,label:point.label,store:part.k===12&&part.uid?crate(part.uid):undefined}
+    }
+    return best
+  }
   function read():Manifest{
     const available:Manifest['stores']=[]
     let station=o.station()
@@ -21,13 +41,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     if(v)offer('locker-'+v,v+' locker')
     else for(const m of editor.save()){
       if(!m.hp||!m.uid||Math.hypot(m.x-p.x,m.y+1-p.y,m.z-p.z)>16)continue
-      let clear=true
-      const steps=Math.ceil(Math.hypot(m.x-p.x,m.y-p.y,m.z-p.z)*4)
-      for(let i=1;i<steps;i++){
-        const t=i/steps,x=p.x+(m.x-p.x)*t,y=p.y+1.45+(m.y-p.y)*t,z=p.z+(m.z-p.z)*t
-        if(world.caves.solid(x,y,z)||editor.blocked(x,y,z,.01,.04)&&Math.hypot(m.x-x,m.z-z)>2){clear=false;break}
-      }
-      if(!clear)continue
+      if(!visible(m,{x:m.x,y:m.y+1.4,z:m.z}))continue
       if(m.k===11)station=true
       if(m.k===12)offer(crate(m.uid),'Crate '+m.uid.slice(0,5))
     }
@@ -72,25 +86,28 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     industrySound('collect')
     o.notice('+'+n+' '+items[item].name+' · '+stock[item]+' in pack')
   }
-  let mining=false
-  function cut(pose:Pose,pressed:boolean){
-    if(pressed)mining=false
+  let mining=false,felled=false
+  function cut(pose:Pose,pressed:boolean,harvestOnly=false){
+    if(pressed)mining=felled=false
+    pose.harvest=undefined
+    if(felled)return 'Release to select another target'
     const hit=world.prospect.target(pose,time)
+    if(hit||harvestOnly)mining=true
     if(hit){
       if((!hit.rock||hit.health===1)&&(stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Pack full'
       const result=world.strikeResource(hit,time)
       if(!result)return hit.rock?'Clear the fall zone':'Move closer'
-      if(hit.kind==='ore')mining=true
+      pose.harvest=harvestPulse(hit)
       active=true
       scan=guide=undefined
       const tree=hit.kind!=='ore'
+      if(tree&&result.finished)felled=true
       if(hit.rock)industrySound(result.amount?'breakRock':'chipRock',hit,true,hit.item)
       else{
         industrySound(tree?'chop':'mine',hit)
         if(result.finished)industrySound(tree?'fell':'fracture',hit)
       }
       if(result.falls?.length)o.notice('Rockfall · mine the fallen slab')
-      else if(!result.amount)o.notice(items[hit.item].name+(hit.rock?' '+hit.rock:'')+' · '+Math.max(0,hit.health-1)+' / '+hit.max)
       collect(result.item,result.amount)
       return 'cut'
     }
@@ -101,7 +118,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   }
   editor.charge(bags,(action,m)=>{active=true;industrySound(action,m,true,m.material)},
     m=>!m.uid||!Object.keys(stores[crate(m.uid)]??{}).length)
-  return {read,execute,cut,
+  return {read,execute,cut,nearby,
     roadTrees:(x:number,z:number,r:number)=>world.prospect.roadTrees(x,z,r,time),
     flatten(tree:RoadTree,angle:number){
       if(!world.prospect.flattenTree(tree,angle,time))return false
