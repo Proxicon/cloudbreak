@@ -13,6 +13,7 @@ import {createOceanTransform} from '../vendor/wateryjs/src/offshore/transform.js
 import {seaShaders} from '../vendor/wateryjs/src/offshore/swell-shader.js'
 import meridian from './meridian.wgsl?raw'
 import impostorShader from './impostor.wgsl?raw'
+import {firePass} from './fire-pass.js'
 const wgsl=meridian+'\n'+seaShaders().shade.wgsl
 
 const vertexBuffers=[
@@ -29,7 +30,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(280)
+  const frame=new Float32Array(340)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   // One immutable destination per swath, shared across tiles, views and shadows.
   // Keep the standard vertex layout for all geometry, including non-grass.
@@ -264,6 +265,7 @@ export async function createCinema(){
         pass.draw(4,instanceCount)
       }
     }})
+  const fire=firePass(engine,wgsl,uniform,clamp,blend)
   function size(){
     canvas.style.width=width+'px';canvas.style.height=height+'px'
     const w=Math.max(1,Math.round(width*ratio)),h=Math.max(1,Math.round(height*ratio))
@@ -382,6 +384,7 @@ export async function createCinema(){
     frame.set((scene.fog?.color??unit).toArray(),40);frame[43]=(scene.fog?.density??0)*(api.world===2?1:.86)
     frame[44]=+api.shadowMap.enabled;frame[45]=api.detail;frame[46]=+api.submerged;frame[47]=api.world
     frame.fill(0,48)
+    if(scene.userData.roadLights)frame.set(scene.userData.roadLights,280)
     const subject=scene.userData.swimmer
     if(subject){
       subject.helmet.toArray(frame,172);frame[175]=.325
@@ -460,12 +463,19 @@ export async function createCinema(){
     }
     if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
     info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length+bolts.length+cards.length;info.memory.geometries=cache.size+cards.length
+    fire.update(scene.userData.fireVolume)
+    if(scene.userData.fireVolume?.count){
+      info.render.calls++
+      info.render.triangles+=12*scene.userData.fireVolume.count
+      info.memory.textures++
+    }
     engine.render(view,api.time)
   }
   function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}
   const api={domElement:canvas,info,render,shadowMap:{enabled:true,type:0},time:0,world:0,detail:1,submerged:false,
     adapterInfo:adapter?.adapterInfo??engine.adapter?.info,engine,compileAsync:async()=>{},
     release(){
+      fire.release()
       loading?.abort()
       for(const g of cache.keys())releaseGeometry({target:g})
       for(const target of textures.keys())releaseAtlas({target})
