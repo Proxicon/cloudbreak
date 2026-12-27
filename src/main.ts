@@ -1867,7 +1867,8 @@ let walkPitch = 0.039;
       jet?Math.min(1,Math.abs(ocean.speed)/30):gait.weight,axis('KeyA','KeyD'),water,swim,
       camera.position,lightEffects(),jet,false,undefined,'flame',valley.air().flow.gust,0,false,helmetOn,helmetPitch,gait)
     helmetLights(helmetOn?scout.lamps:null,helmetAim?.yaw??walkYaw,helmetPitch)
-    clouds(camera,dt,hour,prefs.weatherQuality)
+    const cameraDepth=Math.max(0,waterAt(camera.position.x,camera.position.y,camera.position.z)-camera.position.y)
+    clouds(camera,dt,hour,prefs.weatherQuality,cameraDepth>0)
     const onFoot=mode==='explore'&&walking&&!swim
     valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit,false,urgentDetail)
     valley.lightFocus(debugView?camera.position:player)
@@ -1877,7 +1878,7 @@ let walkPitch = 0.039;
       gel.world=trip.planet
       gel.time=ocean.clock
       gel.detail=prefs.quality==='ultra'?3:prefs.quality==='high'?2:prefs.quality==='balanced'?1:0
-      gel.depth=Math.max(0,waterAt(camera.position.x,camera.position.y,camera.position.z)-camera.position.y)
+      gel.depth=cameraDepth
       gel.submerged=gel.depth>0
     }
     renderer.render(scene, camera);renderCount++;

@@ -549,7 +549,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
     world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
-    clouds(camera,dt,hour,settings.weatherQuality)
+    clouds(camera,dt,hour,settings.weatherQuality,wet)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)

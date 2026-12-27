@@ -246,7 +246,7 @@ export function weather(scene:T.Scene,modern:boolean){
  mat.userData.surface=24
  const cloud=new T.Mesh(new T.BoxGeometry(2,2,2),mat)
  cloud.name='Regional cloud layers';cloud.renderOrder=3;cloud.frustumCulled=false;scene.add(cloud)
- return (camera:T.Camera,_dt:number,hour:number,quality='medium')=>{
+ return (camera:T.Camera,_dt:number,hour:number,quality='medium',submerged=false)=>{
   const air=scene.userData.atmosphere
   if(!air)return
   const strike=air.strike
@@ -263,7 +263,9 @@ export function weather(scene:T.Scene,modern:boolean){
   const steps=quality==='low'?6:quality==='high'?22:13
   scene.userData.cloudSamples=steps
   cover.value=1-T.MathUtils.smoothstep(camera.position.y,3250,5750)
-  cloud.visible=cover.value>0;cloud.position.copy(camera.position);cloud.scale.setScalar(20)
+  // Match the underwater discard in cloudDeck on the Three.js paths.
+  // Keep the chart current so the sky is ready on the first frame in air.
+  cloud.visible=!submerged&&cover.value>0;cloud.position.copy(camera.position);cloud.scale.setScalar(20)
   wind.value.set(air.x,air.z);samples.value=steps
   const sun=Math.sin((hour-6)*Math.PI/12),day=clamp((sun+.18)*2.4,.07,1)
   const ember=air.planet===1
