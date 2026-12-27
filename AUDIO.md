@@ -2,6 +2,22 @@
 
 Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
 
+## Ground fires and driving lights
+
+Five new mono clips come from local Stable Audio 3 Small SFX recordings. Listen in solo and family play.
+
+| Channel | Event | Cue |
+|---|---|---|
+| Environment | A dry patch catches | `firecatch` once, with nearby simultaneous hits grouped |
+| Environment | Sustained fire | `firebrush` from the closest patch, fading with distance and at burnout |
+| Environment | Natural end | `fireout` as the last flame subsides |
+| Environment | Water quenches a patch or a hot shot hits ice | `firequench` with the steam |
+| Interface | The driver switches headlights with **L** | `roadlight` once |
+
+Scorch recovery, drifting embers, automatic headlights, brake and reversing lights and the glow around existing engines are silent. Engine and weapon sounds keep their own channels. Joining an existing fire starts its nearby crackle without replaying the original hit.
+
+After building, set `GAME` to the staged index and `WWQA` to an empty capture directory. Run `node tests/drive-audio.mjs --fires` for the hand weapon, Arc, mute and resume, steam, range and reload. Run the standard driving capture for the Kudu switch. Use `FAMILY_EVIDENCE` with `node tests/family-fire-view.mjs` to record the family mix during a volley and reconnect.
+
 ## Atlas and Lyra
 
 The heavy suits add nine mono Ogg clips from three local Stable Audio 3 Small SFX recordings. In solo and family play, the same boot contact drives the leg pose and the Environment channel. The wearer hears each contact in the centre. Other pilots hear it at the moving pilot's position, fading with distance. First person keeps the same timing.

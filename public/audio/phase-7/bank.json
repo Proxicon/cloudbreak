@@ -1477,6 +1477,41 @@
    ],
    "loop": false,
    "score": false
+  },
+  "firecatch": {
+   "files": [
+    "firecatch-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "firebrush": {
+   "files": [
+    "firebrush-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fireout": {
+   "files": [
+    "fireout-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "firequench": {
+   "files": [
+    "firequench-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "roadlight": {
+   "files": [
+    "roadlight-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }
