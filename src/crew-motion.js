@@ -147,6 +147,7 @@ export function samplePose(m,time,dt,caves){
     const flags=f<.5?v:w
     s.contacts=flags.contacts;s.grounded=flags.grounded;s.powder=flags.powder;s.land=flags.land;s.bump=flags.bump
     s.rock=flags.rock??0
+    s.boulder=flags.boulder??0;s.trunk=flags.trunk??0;s.sapling=flags.sapling??0
   }else m.drive=b.drive?{...b.drive,travel:b.drive.travel.slice()}:undefined
   m.lean=MathUtils.damp(m.lean,Math.min(1,Math.hypot(b.pos.x-a.pos.x,b.pos.z-a.pos.z)/Math.max(1,b.at-a.at)*25),6,dt)
 }

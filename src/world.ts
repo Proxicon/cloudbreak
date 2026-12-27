@@ -87,6 +87,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       data:()=>data,solid:substrate,opened:bare.opened,cleared:()=>cleared,wet:water,fits:bare.fits,
       dug:(i,j,k)=>bare.passages(i,k)?.has(j)??false,liquid:bare.liquid,
       forest:(x,z,r)=>trees.exclude(x,z,r),
+      treeRecovery:t=>trees.recovery(t),
       wall:(x,y,z)=>baseworks.blocked(x,y-.15,z,.05,.3),
       occupied:(x,y,z,r)=>parked(x,z,y-r,y+r),
       blocked:(x,y,z,r)=>trees.reserved(x,z,r)||baseworks.save().some(m=>
@@ -262,9 +263,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const grove=islandGroves(),wilds=frontier()
   function vegetation(chunk:Chunk) {
     if(frontierChunk(chunk.cx,chunk.cz,data.seed)){
-      wilds.populate(chunk.group,chunk.cx,chunk.cz,chunk.step===4,data,cleared);return
+      wilds.populate(chunk.group,chunk.cx,chunk.cz,chunk.step===4,data,cleared,bare.opened);return
     }
-    if(!planet(data.seed)&&grove(chunk.group,chunk.cx,chunk.cz,chunk.step===4,(x,z)=>data.height(x,z),cleared))return
+    if(!planet(data.seed)&&grove(chunk.group,chunk.cx,chunk.cz,chunk.step===4,(x,z)=>data.height(x,z),cleared,bare.opened))return
     if(planet(data.seed)||chunk.step!==4)return;
     const rocks=new THREE.InstancedMesh(rockGeo,rockMat,15)
     const positions:{x:number,z:number,visible:boolean}[]=[]
@@ -461,6 +462,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(touched.size||openings?.size){
       field.invalidate(touched,impact,radius,openings)
       rockRise.invalidate()
+      prospect.invalidateTrees()
     }
     // A ramp can expose roots without changing any terrain indices.
     // Refresh nearby trees and cached landing probes across tile edges.

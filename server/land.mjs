@@ -103,6 +103,7 @@ export class Land {
         liquid:(i,j,k)=>(this.cells.get(cellId(i,j,k))?.[3]??-10000)>j*4,
         opened:this.opened,
         cleared:()=>this.cleared,
+        treeRecovery:t=>record.burns?.some(b=>b.until>(game?.s.tick??0)&&(t.x-b.x)**2+(t.z-b.z)**2<10)?0:1,
         forest:(x,z,r)=>record.buildings.some(m=>m.hp&&(m.x-x)**2+(m.z-z)**2<(r+3)**2)||
           record.modules?.some(m=>m.hp&&(m.x-x)**2+(m.z-z)**2<(r+7)**2&&Math.abs(m.y-this.terrain.height(x,z))<16),
         wet:(x,z)=>Math.max(this.water(x,z),this.ice(x,z)),
@@ -347,6 +348,7 @@ export class Land {
   }
   append(add){
     this.rockRise?.invalidate()
+    this.prospect?.invalidateTrees()
     const list=this.p.caves??=[]
     for(const c of add){
       list.push(c)
@@ -432,6 +434,7 @@ export class Land {
     const tiles=this.terrain.deform(x,z,radius,depth,drift)
     if(tiles.size){
       this.rockRise?.invalidate()
+      this.prospect?.invalidateTrees()
       this.iceNodes?.clear()
       if(this.p.id===4)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)
       if(this.local.owns(x,z)||this.p.id===4)this.local.patch(x,z,radius)

@@ -51,7 +51,13 @@ export function roadField(g,planet){
     const wet=deck?0:Math.max(damp,water>floor?.95:0,Number.isFinite(room?.top)?0:rain(x,z))
     return {floor,deck,roof:room?.top,ice,water,unstable,lava,wet,grip:deck?1:w.local.grip(x,floor,z)}
   }
-  return {sample,ships,platforms,people,w}
+  const trees=(x,z,r)=>w.prospect.roadTrees(x,z,r,g.s.tick/20)
+  function flatten(tree,angle){
+    if(!w.prospect.flattenTree(tree,angle,g.s.tick/20))return false
+    w.saveProspect()
+    return true
+  }
+  return {sample,ships,platforms,people,w,trees,flatten}
 }
 
 function overlaps(q,o,pad){
@@ -92,7 +98,7 @@ function driverFor(g,v,field,body){
     platforms.some(f=>sameHeight(v,f,23)&&distance(v,f)<100)
   const prior={x:v.x,y:v.y,z:v.z,planet,driver:v.driver}
   const entry={
-    body,sample,rockRise:w.rockRise,
+    body,sample,rockRise:w.rockRise,trees:field.trees,flatten:field.flatten,
     throttle:control?.move??0,steer:control?.strafe??0,brake:!control||control.brake,
     parked:!control&&body.grounded,boost:control?.boost,limit:feed,protected:onRamp||aboard||!control,
     clear(x,y,z,yaw){

@@ -1,7 +1,7 @@
 import type {Vector3} from 'three'
 import type {createWorld} from './world'
 import type {Pose} from './cutter'
-import type {Reading} from './prospect'
+import type {Reading,RoadTree} from './prospect'
 import type {Manifest} from './industry-ui'
 import {industrySound} from './industry-audio'
 import {addStock,craft,items,recipes,stockText,transfer,MAX_STACK,type Stock,type Supplies} from './industry'
@@ -102,6 +102,14 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   editor.charge(bags,(action,m)=>{active=true;industrySound(action,m,true,m.material)},
     m=>!m.uid||!Object.keys(stores[crate(m.uid)]??{}).length)
   return {read,execute,cut,
+    roadTrees:(x:number,z:number,r:number)=>world.prospect.roadTrees(x,z,r,time),
+    flatten(tree:RoadTree,angle:number){
+      if(!world.prospect.flattenTree(tree,angle,time))return false
+      // Even a pilot without any inventory needs the saved regrowth clock.
+      active=true
+      scan=guide=undefined
+      return true
+    },
     yard(place:()=>boolean){
       if(!stock.stone){o.notice('Collect stone with 4 first');industrySound('deny');return false}
       if(!place())return false

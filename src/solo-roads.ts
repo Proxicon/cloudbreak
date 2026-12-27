@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {createDrive,profiles,stepDrives,wheelStep,type Drive,type Driver,type RoadKind,type RoadSurface} from './driving'
+import {createDrive,profiles,roadSiteFree,stepDrives,wheelStep,type Drive,type Driver,type RoadKind,type RoadSurface} from './driving'
 import {findGarageSite,garageKinds,validGarageSite,type GarageKind} from './garage'
 import {freshGarage,type GarageSave,type GroundVehicle,type Site} from './ground-save'
 import {createGroundModel,poseGround,groundRift,tyreWake} from './ground-models'
@@ -22,6 +22,7 @@ type Options={
   nav:ReturnType<typeof createNavigation>,fort:Fort,reserve:()=>Fort|undefined,quads:Quad[],
   onFoot:()=>boolean,notify:(s:string)=>void,commit:(g:GarageSave)=>Promise<boolean>,
   save:()=>void,reduced:()=>boolean,heading:()=>number
+  trees:NonNullable<Driver['trees']>,flatten:NonNullable<Driver['flatten']>
 }
 const duration=2
 const pos=(b:Site)=>new T.Vector3(b.x,b.y,b.z)
@@ -231,7 +232,7 @@ export function soloRoads(options:Options){
     if(quads.some(o=>o.root.visible&&o.root.getWorldPosition(point).distanceTo(pos({x,y,z,yaw}))<r+2))return false
     if(trip.ark.busy(point.set(x,y,z),r)||trip.state.sea.craft.some(c=>c.place===trip.planet&&Math.hypot(x-c.x,y-c.y,z-c.z)<r+10))return false
     if(!outline({x,y,z,yaw},kind,(u,w)=>world.ready(u,w)&&!nav.blocked(u,y,w,.6,profiles[kind].height+.25)))return false
-    return !!exit({x,y,z,yaw},kind,true)
+    return roadSiteFree(profiles[kind],x,y,z,yaw,options.trees,world.rockRise)&&!!exit({x,y,z,yaw},kind,true)
   }
   // Both the rift and the Kestrel refer to these same three rows. Leave
   // the source body intact until the beam hands it off, even during a save.
@@ -384,10 +385,10 @@ export function soloRoads(options:Options){
       if(!isQuad&&Math.abs(q.x)<4+p.halfWidth&&q.z> -8-p.halfLength&&q.z<10.5+p.halfLength&&
         Math.hypot(q.x,q.z)<=Math.hypot(old.x,old.z))return false
     }
-    if(nav.blocked(x,y,z,isQuad?.84:p.halfWidth,p.height))return false
+    if(nav.blocked(x,y,z,isQuad?.84:p.halfWidth,p.height,true))return false
     if(!isQuad){
       const s=Math.sin(yaw)*p.halfLength*.74,c=Math.cos(yaw)*p.halfLength*.74
-      if(nav.blocked(x+s,y,z+c,p.halfWidth,p.height)||nav.blocked(x-s,y,z-c,p.halfWidth,p.height))return false
+      if(nav.blocked(x+s,y,z+c,p.halfWidth,p.height,true)||nav.blocked(x-s,y,z-c,p.halfWidth,p.height,true))return false
     }
     return true
   }
@@ -424,6 +425,7 @@ export function soloRoads(options:Options){
         const pilot=body===rider,close=!!rider&&Math.hypot(rider.x-body.x,rider.z-body.z)<12
         if(!pilot&&!close&&(attached||(dormant.get(body)??0)>elapsed))return
         entries.push({body,rockRise:world.rockRise,throttle:pilot?throttle:0,steer:pilot?steer:0,brake:!pilot||brake,parked:!pilot,
+          trees:options.trees,flatten:options.flatten,
           limit:world.cutSpeed,protected:!pilot||assist,clear:pilot?(...args)=>allowed(body,...args):frozen,
           moved:pilot&&gate?(x,_y,z)=>{x1=x;z1=z}:undefined,sample:body.kind==='ATV'?quadSurface:sample})
       }

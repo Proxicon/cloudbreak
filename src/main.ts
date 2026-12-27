@@ -207,7 +207,10 @@ async function startGame() {
   let walkYaw = -0.4;
   const habitat=valley.baseworks
   const waterAt=(x:number,y:number,z:number)=>habitat.waterLevel(x,y,z,valley.sampleWater(x,y,z).height)
-  navigation.setModular((x,y,z,w,h)=>valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||habitat.blocked(x,y,z,w,h)||valley.ridge(x,y,z,w,h))
+  // Wheeled vehicles sample the individual ridge rocks, independent of the
+  // loaded render chunks. Keep the mined faces solid for all travellers.
+  navigation.setModular((x,y,z,w,h,road)=>valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||
+    habitat.blocked(x,y,z,w,h)||(road?valley.prospect.obstructs(x,y,z,w,h):valley.ridge(x,y,z,w,h)))
   navigation.setCeiling(valley.caves.roof)
   let drilling=false,cutHeld=false,cutTime=0,cutSeat='',nextCut=0,contact='',coasting=0
   let toolYaw=0,toolPitch=0,toolCamera=''
@@ -333,6 +336,7 @@ let walkPitch = 0.039;
   let secondary:ReturnType<typeof deckMachines>|undefined
   const roads:ReturnType<typeof soloRoads>=soloRoads({
     scene,world:valley,trip,nav:navigation,fort:fortress,reserve:()=>parked,quads:vehicles,
+    trees:(x,z,r)=>industry.roadTrees(x,z,r),flatten:(t,angle)=>industry.flatten(t,angle),
     onFoot:()=>mode==='explore'&&!trip.state.ride&&trip.state.sea.pilot<0&&!trip.menu&&!trip.state.sky.piloting&&
       !trip.warping&&!trip.state.rescue&&!trip.state.sky.route&&!trip.state.sky.dispatch&&!ocean.transfer&&!trip.wild.held,
     notify,save:()=>void saveGame(),heading:()=>walkYaw+Math.PI,reduced:()=>prefs.reducedFlash,

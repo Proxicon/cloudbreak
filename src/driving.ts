@@ -1,6 +1,8 @@
 // Wheel integration is independent of Three, the camera and the network clock.
 // Metres, seconds, radians. A level vehicle's origin is on the road, +Z is the
 // nose, +X is the driver's left. Rates and positions are always in world units.
+import type {RoadTree} from './prospect'
+
 export type RoadKind = 'ATV' | 'Kudu' | 'Springbok' | 'Pangolin'
 export type RoadProfile = {
   mass:number, halfWidth:number, halfLength:number, height:number,
@@ -34,18 +36,24 @@ export type RoadSurface = {
 export type DrivePose = {
   pitch:number, roll:number, speed:number, spin:number, travel:number[], steer:number,
   load:number, slip:number, grounded:boolean, contacts:number, land:number, bump:number,
-  wet:number, powder:boolean, rock?:number
+  wet:number, powder:boolean, rock?:number, boulder?:number, trunk?:number, sapling?:number
 }
 export type Drive = DrivePose & {
   kind:RoadKind, x:number, y:number, z:number, yaw:number,
   vx:number, vy:number, vz:number, turn:number, pitchRate:number, rollRate:number,
   ax:number, az:number, flight:number, quiet:number, rockMask?:number, rockQuiet?:number
 }
+type RockRise={
+  (x:number,z:number,floor:number,radius:number,contact?:{large:boolean},previousHubBottomY?:number):number
+  plate?:(x:number,z:number,radius:number,rolling?:boolean,undersideY?:number)=>number
+  blocked?:(x:number,y:number,z:number,yaw:number,p:RoadProfile,previous?:Drive)=>boolean
+}
+export type RoadTrees=(x:number,z:number,r:number)=>RoadTree[]
 export type Driver = {
   body:Drive, throttle:number, steer:number, brake:boolean, boost?:boolean,
   parked?:boolean, protected?:boolean, limit?:number,
   sample:(x:number,y:number,z:number)=>RoadSurface,
-  rockRise?:(x:number,z:number,floor:number,radius:number)=>number,
+  rockRise?:RockRise, trees?:RoadTrees, flatten?:(tree:RoadTree,angle:number)=>boolean,
   clear:(x:number,y:number,z:number,yaw:number)=>boolean,
   moved?:(x:number,y:number,z:number)=>void
 }
@@ -74,7 +82,8 @@ export function validDrive(value:unknown,kind:RoadKind):value is Drive {
     [d.speed,d.vx,d.vy,d.vz,d.ax,d.az].every(v=>finite(v,200))&&
     [d.pitchRate,d.rollRate,d.turn,d.spin].every(v=>finite(v,20))&&
     [d.pitch,d.roll,d.steer].every(v=>finite(v,1.6))&&
-    [d.land,d.bump,d.rock===undefined?0:d.rock].every(v=>Number.isSafeInteger(v)&&v>=0)&&
+    [d.land,d.bump].every(v=>Number.isSafeInteger(v)&&v>=0)&&
+    [d.rock,d.boulder,d.trunk,d.sapling].every(v=>v===undefined||Number.isSafeInteger(v)&&v>=0)&&
     (d.rockMask===undefined||Number.isInteger(d.rockMask)&&d.rockMask>=0&&d.rockMask<(1<<count))&&
     (d.rockQuiet===undefined||finite(d.rockQuiet,1)&&d.rockQuiet>=0)&&
     [d.load,d.slip,d.quiet,d.wet].every(v=>finite(v,1.001)&&v>=0)&&finite(d.flight,60)&&d.flight>=0&&
@@ -85,7 +94,76 @@ const round=(n:number)=>Math.round(n*1000)/1000
 export function drivePose(d:Drive):DrivePose {
   return {pitch:round(d.pitch),roll:round(d.roll),speed:round(d.speed),spin:round(d.spin),
     travel:d.travel.map(round),steer:round(d.steer),load:round(d.load),slip:round(d.slip),
-    contacts:d.contacts,grounded:d.grounded,land:d.land,bump:d.bump,rock:d.rock??0,wet:round(d.wet),powder:d.powder}
+    contacts:d.contacts,grounded:d.grounded,land:d.land,bump:d.bump,rock:d.rock??0,
+    boulder:d.boulder??0,trunk:d.trunk??0,sapling:d.sapling??0,wet:round(d.wet),powder:d.powder}
+}
+
+// Signed separation of the trunk circle from the oriented bumper, including
+// the rounded corners. Negative separation also orders escape from old saves.
+function treeGap(t:RoadTree,p:RoadProfile,x:number,y:number,z:number,yaw:number){
+  if(t.y>=y+p.height||t.y+t.height<=y)return Infinity
+  const dx=t.x-x,dz=t.z-z,c=Math.cos(yaw),s=Math.sin(yaw)
+  const u=Math.abs(dx*c-dz*s)-p.halfWidth,v=Math.abs(dx*s+dz*c)-p.halfLength
+  return (u>0&&v>0?Math.hypot(u,v):Math.max(u,v))-t.r
+}
+
+export function roadSiteFree(p:RoadProfile,x:number,y:number,z:number,yaw:number,
+  trees:RoadTrees,rocks:RockRise){
+  return !rocks.blocked?.(x,y,z,yaw,p)&&
+    !trees(x,z,Math.hypot(p.halfWidth,p.halfLength)).some(t=>treeGap(t,p,x,y,z,yaw)<0)
+}
+
+// Called for an otherwise valid move, including a vehicle pushed by a
+// neighbour. Sweep the corners as the steering turns. A trunk can stop a
+// bumper well before the centre reaches the tree. Only flatten saplings on
+// the portion actually travelled, even if there's a solid tree just beyond.
+function sweepObstacles(d:Driver,x:number,z:number,yaw:number){
+  const b=d.body,p=profiles[b.kind],dx=x-b.x,dz=z-b.z,da=wrap(yaw-b.yaw)
+  const reach=Math.hypot(p.halfWidth,p.halfLength),distance=Math.hypot(dx,dz)
+  const trees=d.trees?.(b.x,b.z,reach+distance)
+  const blocked=d.rockRise?.blocked
+  if(!trees?.length&&!blocked)return
+  const steps=Math.max(1,Math.ceil((distance+reach*Math.abs(da))/(trees?.length ? .12 : .38)))
+  let stop:'boulder'|'trunk'|undefined
+  let fraction=1
+  const hit=(s:number)=>{
+    const u=b.x+dx*s,v=b.z+dz*s,a=b.yaw+da*s
+    if(blocked?.(u,b.y,v,a,p,b))return 'boulder'
+    if(trees)for(const t of trees){
+      if(t.small)continue
+      const gap=treeGap(t,p,u,b.y,v,a)
+      if(gap<0&&gap<treeGap(t,p,b.x,b.y,b.z,b.yaw)-1e-8)return 'trunk'
+    }
+  }
+  for(let i=1;i<=steps;i++){
+    stop=hit(i/steps)
+    if(!stop)continue
+    let hi=i/steps
+    fraction=(i-1)/steps
+    for(let j=0;j<7;j++){
+      const s=(hi+fraction)/2
+      if(hit(s))hi=s
+      else fraction=s
+    }
+    break
+  }
+  if(trees&&d.flatten&&distance*fraction>0){
+    for(const t of trees){
+      if(!t.small)continue
+      for(let i=1;i<=steps;i++){
+        const s=fraction*i/steps
+        if(treeGap(t,p,b.x+dx*s,b.y,b.z+dz*s,b.yaw+da*s)>=0)continue
+        if(d.flatten(t,Math.atan2(dx,dz)))b.sapling=(b.sapling??0)+1
+        break
+      }
+    }
+  }
+  if(!stop)return
+  b.x+=fraction*dx;b.z+=fraction*dz;b.yaw=wrap(b.yaw+fraction*da)
+  if(!b.quiet)b[stop]=(b[stop]??0)+1
+  b.quiet=.36
+  b.vx=b.vz=b.speed=b.turn=0
+  return true
 }
 
 // A soft support impulse at a tyre may only lift the chassis. The accumulated
@@ -100,10 +178,58 @@ export function springImpulse(error:number,velocity:number,previous:number,inver
 export const axleForce=(left:number,right:number,bar:number,both:boolean)=>both?(right-left)*bar:0
 export const stopCorrection=(penetration:number)=>Math.max(0,penetration)*.2
 
-type Foot = {x:number,z:number,gap:number,y:number,vertical:number,grip:number,touch:boolean,
+type Foot = {x:number,z:number,gap:number,y:number,bottom:number,vertical:number,grip:number,touch:boolean,large:boolean,
   bias:number,push:number,stop:number,weight:number}
-const feet:Foot[]=Array.from({length:6},()=>({x:0,z:0,gap:0,y:0,vertical:0,grip:0,touch:false,
+const feet:Foot[]=Array.from({length:6},()=>({x:0,z:0,gap:0,y:0,bottom:0,vertical:0,grip:0,touch:false,large:false,
   bias:0,push:0,stop:0,weight:0}))
+
+// At full bump, lift and rotate the body about its loaded corners. Project
+// only the excess over suspension travel. This is a position constraint,
+// not a vertical kick proportional to how fast a tyre hit a steep shoulder.
+function rockStops(b:Drive,p:RoadProfile,count:number,plate:NonNullable<RockRise['plate']>,
+  previousY:number,previousSlope:number){
+  const pitchMass=3/(p.halfLength**2+p.centre**2),rollMass=3/(p.halfWidth**2+p.centre**2)
+  const s=Math.sin(b.yaw),c=Math.cos(b.yaw),end=p.axles.at(-1)!
+  const start=b.y
+  function lift(x:number,z:number,depth:number){
+    if(depth<=0)return
+    const h=depth/(1+pitchMass*z*z+rollMass*x*x)
+    b.y+=h
+    b.pitch=clamp(b.pitch+h*pitchMass*z,-1.15,1.15)
+    b.roll=clamp(b.roll-h*rollMass*x,-1.06,1.06)
+  }
+  // A stone between the tracks can touch the skid plate even if the
+  // leading wheels straddle its tip. The nose and tail slope upwards.
+  let pivot:number|undefined,deepest=-.005
+  for(let i=-2;i<=2;i++){
+    const z=i*end*.5,w=z*Math.cos(b.pitch)
+    const clearance=p.radius*(.84+.08*i*i)
+    const y=plate(b.x+w*s,b.z+w*c,p.radius,false,previousY+z*previousSlope+clearance)
+    const depth=y-(b.y+z*Math.sin(b.pitch)+clearance)
+    if(depth>deepest){deepest=depth;pivot=z}
+    lift(0,z,depth)
+  }
+  // A fast axle can move 75 cm in one step. Refit the tread at the final
+  // position, including the sideways motion of the hub as the body rolls.
+  for(let pass=0;pass<3;pass++){
+    let changed=false
+    const cp=Math.cos(b.pitch),sp=Math.sin(b.pitch),cr=Math.cos(b.roll),sr=Math.sin(b.roll)
+    for(let j=0;j<count;j++){
+      const i=pass%2?count-j-1:j,{x,z}=feet[i],hub=p.radius+b.travel[i]
+      const u=x*cr+hub*sr,v=z*cp+(x*sr-hub*cr)*sp
+      const top=plate(b.x+u*c+v*s,b.z-u*s+v*c,p.radius,true,feet[i].bottom)
+      if(!Number.isFinite(top))continue
+      const gap=(top+p.radius-b.y-z*sp+x*sr*cp)/Math.max(.6,cr*cp)-p.radius
+      const travel=clamp(gap,-p.travel,p.travel)
+      if(gap>p.travel+.001||Math.abs(travel-b.travel[i])>.01)changed=true
+      b.travel[i]=travel
+      lift(x,z,gap-p.travel)
+    }
+    if(!changed)break
+  }
+  if(b.y>start)b.vy=Math.max(0,b.vy)
+  return pivot
+}
 
 function friction(s:RoadSurface,planet:number){
   if(s.deck)return 1
@@ -128,7 +254,7 @@ function driveOne(driver:Driver,planet:number){
   const depth=mid.deck||mid.ice?0:Math.max(0,(mid.water??-Infinity)-mid.floor)
   b.wet=clamp(depth,0,1)
   b.powder=!mid.deck&&(mid.grip??1)<.99
-  let contacts=0,touches=0,stones=0,ceiling=mid.roof??Infinity
+  let contacts=0,touches=0,stones=0,large=0,ceiling=mid.roof??Infinity
   let terrain=!mid.deck&&!mid.ice&&!Number.isFinite(mid.roof)
   let highest=mid.floor-.28,groundVX=0,groundVZ=0
   for(let i=0;i<count;i++){
@@ -139,23 +265,42 @@ function driveOne(driver:Driver,planet:number){
     const s=driver.sample(wx,b.y+h,wz)
     const bare=!s.deck&&!s.ice&&!s.lava&&!Number.isFinite(s.roof)&&Number.isFinite(s.floor)
     terrain&&=bare
-    // Loose field stones are tyre contacts only. They don't raise the bed
-    // used for headroom, water depth, dismounts or the chassis step test.
-    const stone=bare&&driver.rockRise?driver.rockRise(wx,wz,s.floor,p.radius):0
+    // Keep the physical bed for water, headroom and grade. A boulder
+    // changes the individual hub loads, not the slope of the whole road.
+    f.large=false
+    const hub=p.radius+b.travel[i]
+    f.bottom=b.y+h+hub*cr*cp-p.radius
+    let stone=bare&&driver.rockRise?driver.rockRise(wx,wz,s.floor,p.radius,f,f.bottom):0
     f.x=x;f.z=z;f.y=s.floor;f.gap=s.floor+stone-(b.y+h)
-    f.touch=Number.isFinite(f.gap)&&f.gap>=-p.travel&&f.gap<p.travel+1.25
+    if(f.large&&driver.rockRise){
+      // Follow the tilted suspension axis to the hub used by poseGround.
+      // Rolling a tall tyre up the face moves the patch back towards the axle.
+      const dx=hub*sr,dz=-hub*cr*sp
+      const u=wx+dx*cy+dz*sy,v=wz-dx*sy+dz*cy
+      const road=driver.sample(u,b.y+h,v)
+      if(!road.deck&&!road.ice&&!road.lava&&!Number.isFinite(road.roof)&&Number.isFinite(road.floor)){
+        stone=driver.rockRise(u,v,road.floor,p.radius,f,f.bottom)
+        f.gap=(road.floor+stone-b.y-h+p.radius)/Math.max(.6,cr*cp)-p.radius
+      }
+    }
+    f.touch=Number.isFinite(f.gap)&&f.gap>=-p.travel&&(f.large||f.gap<p.travel+1.25)
     f.vertical=s.vy??0
+    // Feed the rising shoulder into the damper, limiting rebound speed on
+    // sharp edges. The position solver handles the rest at full compression.
+    if(f.large&&f.touch&&!driver.parked)
+      f.vertical+=clamp((f.gap-b.travel[i])*.45/dt,0,2.4)
     f.grip=friction(s,planet)
     f.bias=f.push=f.stop=0
     f.weight=im+ip*z*z+ir*x*x
     b.travel[i]=f.touch?clamp(f.gap,-p.travel,p.travel):-p.travel
     if(!f.touch)continue
     if(stone>.075)stones|=1<<i
+    if(f.large&&stone>.075)large|=1<<i
     ceiling=Math.min(ceiling,s.roof??Infinity)
     groundVX+=s.vx??0;groundVZ+=s.vz??0
     contacts|=1<<i
     touches++
-    highest=Math.max(highest,s.floor+stone-h-p.travel)
+    if(!f.large)highest=Math.max(highest,s.floor+stone-h-p.travel)
   }
   // Estimate the ground plane even if an axle is at full droop. A missing
   // corner produces large diagonal twist, so only trust intact pairs there.
@@ -179,7 +324,8 @@ function driveOne(driver:Driver,planet:number){
   const lateral=(b.vx-groundVX)*cy-(b.vz-groundVZ)*sy
   b.rockQuiet=Math.max(0,(b.rockQuiet??0)-dt)
   if((stones&~(b.rockMask??0))&&!b.rockQuiet&&Math.hypot(forward,lateral)>.55&&!driver.parked){
-    b.rock=(b.rock??0)+1
+    if(large&~(b.rockMask??0))b.boulder=(b.boulder??0)+1
+    else b.rock=(b.rock??0)+1
     b.rockQuiet=.18
   }
   b.rockMask=stones
@@ -253,6 +399,12 @@ function driveOne(driver:Driver,planet:number){
   const drag=b.grounded?clamp(depth*2,0,5):0
   let v=forward+dt*(pull-down*grade-drag*forward)
   let u=lateral+dt*(sweep-down*cross-drag*lateral)
+  // Rolling up a large face consumes forward momentum. Keep enough torque
+  // in low range for a stationary crawler to pull itself over the shoulder.
+  if(large&&b.grounded){
+    const loss=Math.min(Math.max(0,Math.abs(v)-2),dt*(2+Math.abs(v)*.8))
+    v=approach(v,0,loss)
+  }
   if(hold||driver.parked){u=v=b.turn=0}
   const limit=Math.max(0,Math.min(driver.limit??Infinity,p.speed*1.36))
   const scale=Math.min(1,limit/Math.max(.0001,Math.hypot(v,u)))
@@ -289,8 +441,8 @@ function driveOne(driver:Driver,planet:number){
       bed=next.floor
     }
     if(clear){
-      b.x=x;b.z=z;b.yaw=newYaw
-      driver.moved?.(x,b.y,z)
+      if(!sweepObstacles(driver,x,z,newYaw)){b.x=x;b.z=z;b.yaw=newYaw}
+      driver.moved?.(b.x,b.y,b.z)
     }else{
       if(Math.hypot(u,v)>3&&!b.quiet){b.bump++;b.quiet=.36}
       b.vx=b.vz=b.turn=0
@@ -323,7 +475,27 @@ function driveOne(driver:Driver,planet:number){
   b.pitch=clamp(b.pitch+b.pitchRate*dt,-1.15,1.15)
   b.roll=clamp(b.roll+b.rollRate*dt,-1.06,1.06)
   b.vy=clamp(b.vy,-65,Math.max(10,Math.abs(v)*.9))
+  const previousY=b.y
   b.y+=b.vy*dt
+  const plate=terrain&&!mid.lava?driver.rockRise?.plate:undefined
+  const pivot=plate&&rockStops(b,p,count,plate,previousY,sp)
+  if(pivot!==undefined&&b.vy<=0){
+    // The skid plate can balance on a narrow crest with every spring at
+    // full droop. Settle on the free axle before asking it for traction.
+    if(b.flight>.1&&landingSpeed>1.8)b.land++
+    b.flight=0;b.grounded=true
+    if(gas&&support<g*.2&&Math.abs(b.speed)<1.5){
+      const towards=pivot?Math.sign(pivot):-Math.sign(gas)
+      b.pitchRate=approach(b.pitchRate,towards*.68,dt*5)
+      // Two longitudinal contacts may pin the plate. Let the nearer
+      // side settle as well so a hanging tyre can reach the shoulder.
+      if(touches){
+        let closest=feet[0]
+        for(let i=1;i<count;i++)if(feet[i].gap>closest.gap)closest=feet[i]
+        b.rollRate=approach(b.rollRate,Math.sign(closest.x)*.48,dt*3)
+      }
+    }
+  }
   if(b.y<highest){
     b.y+=Math.max(stopCorrection(highest-b.y),highest-b.y-.004)
     b.vy=Math.max(0,b.vy)
@@ -363,7 +535,7 @@ function bump(a:Driver,b:Driver){
     const body=entry.body,sign=A?-1:1
     const shift=sign*Math.min(.65,Math.max(0,overlap-.006))*m/(ma+mb)
     const x=body.x+shift*nx,z=body.z+shift*nz
-    if(shift&&entry.clear(x,body.y,z,body.yaw)){
+    if(shift&&entry.clear(x,body.y,z,body.yaw)&&!sweepObstacles(entry,x,z,body.yaw)){
       body.x=x;body.z=z
     }
     if(!hit)continue

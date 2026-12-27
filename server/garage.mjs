@@ -1,6 +1,6 @@
 import {garageId} from './ground-save.mjs'
 import {findGarageSite,garageKinds,isGarage,validGarageSite} from '../src/garage.ts'
-import {profiles,isRoad} from '../src/driving.ts'
+import {profiles,isRoad,roadSiteFree} from '../src/driving.ts'
 import {gates} from '../src/course.ts'
 import {moduleBlocked} from '../src/modules.ts'
 import {track} from '../src/terrain-data.ts'
@@ -36,7 +36,7 @@ export function garageList(g,id){
 // Never use Kestrel flight clearances to place a ground vehicle. Reserve
 // the vehicle AND walking space on its own level, including other arrivals.
 function parking(g,id,kind,planet,ship){
-  const w=g.world(planet),{sample}=roadField(g,planet)
+  const w=g.world(planet),{sample,trees}=roadField(g,planet)
   const {halfWidth,halfLength,height}=profiles[kind],radius=Math.hypot(halfWidth,halfLength)
   const callers=Object.entries(g.s.groundCalls??{})
   const fleet=values(g.s.fleet),people=values(g.s.players)
@@ -67,7 +67,7 @@ function parking(g,id,kind,planet,ship){
         }
       }
     }
-    return !!roadExit(g,q,0)
+    return roadSiteFree(profiles[kind],x,y,z,yaw,trees,w.rockRise)&&!!roadExit(g,q,0)
   }
   return {sample,clear}
 }

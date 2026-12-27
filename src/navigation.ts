@@ -70,7 +70,7 @@ export function createNavigation(
   movingBlocked: (x:number,y:number,z:number,width:number,height:number)=>boolean = () => false
 ) {
   const player = arrival.clone();
-  let modular=(x:number,y:number,z:number,w:number,h:number)=>false
+  let modular=(x:number,y:number,z:number,w:number,h:number,road=false)=>false
   let ceiling=(x:number,y:number,z:number)=>Infinity
   let away=false;
   let awaySurface=(x:number,y:number,z:number)=>-Infinity
@@ -94,8 +94,8 @@ export function createNavigation(
     return level;
   }
 
-  function blocked(x: number, y: number, z: number, width: number, height: number) {
-    if(modular(x,y,z,width,height))return true
+  function blocked(x: number, y: number, z: number, width: number, height: number, road=false) {
+    if(modular(x,y,z,width,height,road))return true
     if(y+height>ceiling(x,y,z))return true
     if(away)return awaySolid(x,y,z,width,height);
     return movingBlocked(x,y,z,width,height) || solids.some(solid => x + width > solid.minX && x - width < solid.maxX
