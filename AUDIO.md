@@ -192,3 +192,19 @@ Both solo and crew mixers use the Environment channel and the listener's current
 | `basaltset` | The tracked molten surface hardens at the listener | One shot |
 
 Deposition, gradual grip changes, subsurface bookkeeping and motionless basalt are silent. Existing ice fracture, digging, engines and sea beds continue separately. Solo and family playback captured both flow and solidification with music muted. Also check near and distant mixes, moving and parked vehicles, pause, mute, travel and reload with normal settings. Use disposable accounts and listen to actual game output before release.
+
+## Erosion, rockfalls and mining
+
+The geology update adds 17 mono Ogg edits under 11 keys. The source was generated locally with Stable Audio 3 Small SFX on the Windows LiteRT workstation. The alternate catalogue, seeds, prompts, WAV masters, gain and trim decisions stay outside the game.
+
+| Mixer | Keys | Timing and position |
+| --- | --- | --- |
+| Environment | `bankrun`, `bankmud`, `bankdrift` | Rain loosens soil at the eroding bank and rolls gravel to the downhill deposit. Transfer volume drives gain and pitch. |
+| Environment | `slabcrack`, `slabslide` | The split starts at the failed support. One crossfaded loop follows the descending mass and ends on contact. |
+| Environment | `slabland`, `slabice`, `slabwater` | The landing point selects a ground thud, Frostfall crack or splash. Submerged roof fragments also use the splash. |
+| Environment | `slabsettle` | Loose stone rattles briefly after dry or frozen contact. |
+| Combat | `rockchip`, `rockbreak` | The cutter strikes a formation or slab. The final mining stroke breaks the slab. The operator hears the tool centrally and other pilots hear it at the strike. Only the collector hears the Interface pickup. |
+
+Weathering without displaced material, protected sites, settled blocks and background erosion on empty planets are silent. Loading a saved slab does not repeat its fall. The existing cutter ignition, load, beam and release remain on the Combat channel.
+
+Run `node --test tests/geology-audio.mjs` for timing, positions, clearance and cleanup. For listening, build both clients, set `WWQA` to a fresh evidence folder and `GAME` to the local preview index. Run `node tests/geology-listening.mjs` and `node tests/geology-listening.mjs family`, then repeat with `MUSIC=1`. Family uses a disposable server on loopback port 4935 by default. Listen to the captured stereo WAVs alongside the mixer reports. The Home gate falls through normal cutter input. The cabin and Frostfall checks stage impact events on the test server because natural slides seek safe dry footing.
