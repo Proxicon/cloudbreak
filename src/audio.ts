@@ -230,7 +230,16 @@ function mix(){
     else play(r<10?'spark':'debris','combat',.76,r>60?.8:1,p,760)
     if(r>15)play('blast','combat',r>65?1:.79,r>65?.77:1,p,1300,.2)
   }
-  return {levels,set,flight(p?:Point){projectile=p},get previous(){return previous},unlock,play,bed,begin,end,score,shot,impact,warm,clear,setVolume,
+  // Each committed transfer has two locations. Keep the downhill gravel at
+  // the deposit, and never start a permanent water loop from a single event.
+  function erosion(bank:Point,deposit:Point,volume:number){
+    if(!Number.isFinite(volume)||volume<=0)return
+    const load=clamp(Math.sqrt(volume)/2)
+    play('bankrun','environment',.31+load*.25,1.08-load*.23,bank,95,1.8)
+    play('bankmud','environment',.35+load*.27,1.14-load*.27,bank,62,1.1)
+    play('bankdrift','environment',.36+load*.28,1.08-load*.24,deposit,75,1.3)
+  }
+  return {levels,set,flight(p?:Point){projectile=p},get previous(){return previous},unlock,play,bed,begin,end,score,shot,impact,erosion,warm,clear,setVolume,
     soundStart(){unlock();active=true},suspend(){active=false;clear()},dispose(){clear();void ctx?.close()},
     charge(n:number){charge=n},ready:()=>[...loops.keys()],
     report:()=>({levels,volume,active,world,theme:theme?.key,destination,musicAt,bytes,peakBytes,peak,voices:live.size,

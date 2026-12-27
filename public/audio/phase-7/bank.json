@@ -1246,6 +1246,89 @@
    ],
    "loop": false,
    "score": false
+  },
+  "slabcrack": {
+   "files": [
+    "slabcrack-0.ogg",
+    "slabcrack-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabslide": {
+   "files": [
+    "slabslide-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "slabland": {
+   "files": [
+    "slabland-0.ogg",
+    "slabland-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabwater": {
+   "files": [
+    "slabwater-0.ogg",
+    "slabwater-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabsettle": {
+   "files": [
+    "slabsettle-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rockchip": {
+   "files": [
+    "rockchip-0.ogg",
+    "rockchip-1.ogg",
+    "rockchip-2.ogg",
+    "rockchip-3.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rockbreak": {
+   "files": [
+    "rockbreak-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "bankrun": {
+   "files": [
+    "bankrun-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "bankdrift": {
+   "files": [
+    "bankdrift-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "bankmud": {
+   "files": [
+    "bankmud-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabice": {
+   "files": [
+    "slabice-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }
