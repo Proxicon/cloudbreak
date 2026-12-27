@@ -83,6 +83,7 @@ test('a cold worker keeps distinct water and pressure steps and publishes the ac
  w.solver=waterJobs(w,1)
  t.after(()=>w.solver.close())
  for(let n=0;n<32;n++){
+  if(n&&n%12===0)await w.solver.idle()
   if(n===16)w.dig(642,3814,24,28)
   if(n===24)w.append([[160,-2,953,dry]])
   w.step(2*n)

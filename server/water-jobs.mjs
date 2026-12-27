@@ -20,9 +20,11 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   const queue=[],wakes=[],observations=[]
   let climate,cuts
   let running=0,completed=0,coalesced=0,lastProgress=Date.now(),batchMs=0
-  // Only combine duplicate samples at the same simulation instant.
-  // Distinct 100 ms steps retain their edit and door order during startup.
-  let sampled,processed,steps=0,pressureSteps=0
+  // Bound both posted batches and work waiting here. If the simulation
+  // outruns the worker, leave one live sample behind the accepted jobs.
+  // Its cursors stay put until capture, so every cut, grade, observation
+  // and wake since the last accepted job accompanies the latest clock.
+  let processed,steps=0,pressureSteps=0
   let deferred=false,deferredCave=false,epoch=0
   // Only user changes invalidate the pending chamber simulation. A reply
   // to a prior door command must not open a newly closed door.
@@ -51,7 +53,6 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       job.runs=packCaves(p.caves,count,true)
       count=p.caves.length
     }
-    sampled=job.seconds
     job.editsThrough=edits
     job.rowsThrough=count;job.gradesThrough=grades
     job.queued=performance.now()
@@ -68,7 +69,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     const {shore,surface}=spare.pop()??{}
     running+=jobs.length
     inFlight.push({length:jobs.length,pressure:jobs.filter(j=>j.cave).length,
-      through:jobs.at(-1),started:performance.now()})
+      through:jobs.at(-1),oldest:jobs[0].queued,started:performance.now()})
     const buffers=jobs.filter(j=>j.runs).map(j=>j.runs.buffer)
     if(shore)buffers.push(shore.buffer)
     if(surface)buffers.push(surface.buffer)
@@ -121,8 +122,8 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       if(p.id===2){climate.cuts=p.ice.cuts;climate.floes=structuredClone(p.ice.floes)}
     },
     get busy(){return running>0},
-    stats(){return {lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs,pressureSteps,processed,
-      oldestMs:running?Math.round(performance.now()-inFlight[0].through.queued):0}},
+    stats(){return {planet:p.id,lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs,pressureSteps,processed,
+      oldestMs:running?Math.round(performance.now()-inFlight[0].oldest):0}},
     idle(){return running?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},
     async close(){
       await this.idle()
@@ -131,11 +132,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       await exit
     },
     step(){
-      if(deferred&&(land.seconds!==sampled||panelKey()!==panels)){
-        capture();deferred=deferredCave=false
-        return
-      }
-      if(queue.length>=12&&land.seconds===sampled&&panelKey()===panels){
+      if(running+queue.length>=12){
         if(deferred)coalesced++
         deferredCave||=land.waterTick%2===1
         deferred=true

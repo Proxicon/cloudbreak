@@ -162,10 +162,13 @@ test('queued surface steps wait for every pressure debit and publish both passes
   b.solver=waterJobs(b,3,false)
   t.after(()=>b.solver.close())
   for(const count of [26,7,17]){
-    for(let i=0;i<count;i++)for(const w of [a,b]){
-      if(w.waterTick===14)w.append([[196,-1,976,-10000]])
-      if(w.waterTick===21)w.dig(650,3882,12,6)
-      w.step();w.cavesStep()
+    for(let i=0;i<count;i++){
+      if(i&&i%12===0)await b.solver.idle()
+      for(const w of [a,b]){
+        if(w.waterTick===14)w.append([[196,-1,976,-10000]])
+        if(w.waterTick===21)w.dig(650,3882,12,6)
+        w.step();w.cavesStep()
+      }
     }
     await b.solver.idle()
     assert.deepEqual(b.p.caves,a.p.caves)
@@ -290,7 +293,9 @@ test('rain moves both beds through queued shore solves, reconnect and a migrated
   assert.ok(wash.volume>0&&b.solver.busy)
   assert.deepEqual([wash.x,wash.z,...wash.drift.slice(0,2)],[10952,-972,10952,-976])
   for(const game of [direct,background])game.connect(id)
-  advance(background,15)
+  advance(background,7)
+  await b.solver.idle()
+  advance(background,8)
   await completed(b,20)
   assert.ok(b.local.lookup(10950,-970).bed<bank&&b.local.lookup(10950,-974).bed>bar)
   assert.ok(b.p.caves[0][3]>-10000)
@@ -352,15 +357,20 @@ test('a stalled worker keeps a bounded queue including last edits, cave addition
   for(let i=0;i<82000;i++){
     if(i===81000)land.dig(642,3814,24,28)
     if(i===81999)land.append([[160,-2,953,-10000]])
-    land.waterTick++
-    land.solver.step()
+    // The actual game always advances the clock, even when a worker
+    // has already missed its 100 ms deadline. A frozen timestamp hides
+    // a queue that coalesces duplicates but accepts every real step.
+    land.step(i*2)
   }
   const stats=land.solver.stats()
-  assert(stats.pending<=17&&stats.coalesced>81970)
+  assert(stats.pending<=13&&stats.coalesced>81970)
   await land.solver.idle()
   const done=land.solver.stats()
   assert.equal(done.pending,0)
   assert.equal(done.completed+done.coalesced,82000)
+  assert.equal(done.processed.seconds,8199.9)
+  assert.equal(done.processed.edits,land.p.changes.length)
+  assert.equal(done.processed.rows,land.p.caves.length)
   assert(land.flow.wet.size>0)
   assert(land.p.caves.at(-1)[3]>-10000)
 })
