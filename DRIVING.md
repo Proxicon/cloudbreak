@@ -20,6 +20,14 @@ Every pilot also has these three vehicles from the first visit. You can call one
 4. Walk up and press **E**. In family play the owner takes the wheel. Friends can board the other seats. Keep **W** down to pull away. Use **A/D** to steer, **S** to slow and reverse and **Space** to brake. **K** switches between chase and cabin views. Mouse aim is independent of steering.
 5. Stop, then press **E** to park and step out. The same vehicle can be called to another planet once empty and stationary. A passenger or a reconnect reservation keeps it in place. A family pilot has a 15-second reconnect window. The Kestrel's ATV bay stays available for a quad.
 
+## Headlights and braking
+
+The Kudu, Springbok, Pangolin, ATV, tracked fortresses and train start each drive with automatic lights. The headlights and red taillights come on at dusk, in caves and in covered rail tunnels. Press **L** to switch the lights on or off for the rest of this drive. Moving the camera leaves the beams pointing down the road. In family play, only the driver controls these lights. Passengers and other pilots see the same settings. Your on-foot torch keeps its own setting.
+
+Hold **S** while moving forward to brake. The rear lamps shine bright red even when the headlights are off. As you start backing up, the white reversing lamps light the ground behind you. **Space** holds the brakes on a wheeled vehicle or train. A family fortress uses **Space** to lift off, so use opposing throttle to brake on the tracks. The fortress retains its flight, landing and hangar controls when off the tracks.
+
+Parked vehicles go dark when you leave. A summoned train can run with automatic lights and briefly light its brakes on arrival. Starting a new drive or restoring a checkpoint resets the override. No lamp settings are written to a save.
+
 ## Kestrel transport
 
 Kudu, Springbok and Pangolin each have a dedicated bay alongside the ATV and the four heavy bays. A rift and a bay use the same vehicle. If you left one on another planet, call it to you on foot before picking it up.
@@ -53,6 +61,7 @@ Use Node 24 and pnpm 11.25.0 with a fresh checkout. Build with `pnpm install --f
 | Solo terrain, all 28 combinations, old saves and recovery | `node tests/solo-roads.mjs` |
 | Kestrel bays, pickup, cancellation and checkpoint restore | `node tests/solo-cargo.mjs` and `node --test tests/family-cargo.test.mjs` |
 | Family authority, seats, rifts, storage and stale input | `pnpm run test:family` |
+| Lamp placement, priority, shared controls and station stops | `node --test tests/road-lights.test.mjs tests/family-road-lights.test.mjs` |
 | Two real family clients | Set `FAMILY_GROUND=1` and run `node tests/family-browser.mjs`. |
 | Travel with delayed updates | `node tests/family-coast.mjs` |
 
@@ -63,6 +72,7 @@ For Edge captures set `GAME` to the staged index URL and `WWQA` to a new evidenc
 - `node tests/solo-driving.cjs` exercises the menus, keys and checkpoints. Set `BASELINE` to the old index URL for a paired slope run.
 - `node --test tests/family-offroad.test.mjs tests/ember-stone.test.mjs tests/prospect.mjs` checks Ember climbs, a plasma crater, recovery, rock placement and Home obstacles. On seed 2841 drive along +Z from (852.70, 477) for the one-sided Pangolin climb, (843.95, 288) for a high face, (−798.80, 296) for a mature oak or (−411.51, 850.66) for a young birch.
 - `node tests/ground-views.cjs native balanced` checks wheel, chase, underside and seat views. Repeat for `compat` and `webgl`, and for Low, High and Ultra.
+- Set `ROAD_LIGHTS=1` to include night driving, reversing, stop lamps, cabin views and the fortress in the ground captures. Use the same flag for `node tests/rail-loop.cjs native balanced` to check the tunnel and for `node tests/family-lamps.mjs` to check a three-vehicle convoy. Set `FAMILY_EVIDENCE` for family screenshots and timings. Gelatin lights surfaces from up to three vehicles, and Three lights them from the closest two in family play or one in solo. Your vehicle takes priority. Every visible vehicle keeps its own lamp faces.
 - `node tests/drive-perf.mjs camera` flies a 60-second closed path. Repeat against both builds with different output labels. `node tests/drive-perf.mjs drive --drive` uses timed throttle, steering, braking and reverse inputs. Both reports use measured wall intervals, retain the actual backend and leave unsupported GPU timing empty.
 - `node tests/drive-audio.mjs` and `node tests/drive-audio.mjs family` capture the master output for [listening checks](AUDIO.md). The family pass creates a temporary server. Add `--obstacles` for Home impacts, including cabin recordings with music, or `--rocks` for the loose stones on Ember.
 - Run `node tests/valley-perf.cjs <read-only-export> <label> native` three times per build with `DEFAULT_EDGE`, `STRESS_VALLEY` and `SOAK_VALLEY` set to 1. Check seed 2841 and 2,351 edits. Repeat separately with `BLOCK=1` for local water.

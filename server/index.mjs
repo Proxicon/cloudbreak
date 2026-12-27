@@ -289,6 +289,10 @@ export async function run(dir,port,origin,options={}){
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const travel=ws.planet!==p.id
     const reset=force||travel||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    // A full anchor list on join, travel or revision only. Absolute times
+    // keep unchanged patches ageing without per-frame particle traffic.
+    if(!reset&&ws.fireRevision===land.fires.revision)delete f.fires
+    ws.fireRevision=land.fires.revision
     // Ballistic paths do not turn in flight. Keep new shots at full rate,
     // then stagger corrections at 5 Hz. Impacts are still sent immediately.
     if(!reset)f.bombs=f.bombs.filter(b=>b.mode!=='plasma'||f.tick-b.launch<4||(f.tick+b.id)%4===0)

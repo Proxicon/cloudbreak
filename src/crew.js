@@ -5,6 +5,7 @@ import './tools.css'
 import {toolBar,cycle} from './tool-view.js'
 import {head} from './cutter'
 import {isRoad,profiles} from './driving'
+import {driving,headlights,manual} from './road-signals'
 import {isGarage} from './garage'
 import {flameNames} from './ignition.js'
 import {hourAt} from './sky-clock.js'
@@ -302,13 +303,15 @@ function connect(id){
     }
     const use=currentUse()
     const swift=settings.alwaysRun?'Shift Slow':'Shift Boost'
-    $('torch').hidden=!canIlluminate(v)
-    $('torch').setAttribute('aria-pressed',String(!!settings.torch))
+    const lights=canDriveLights(v)
+    $('torch').hidden=!lights&&!canIlluminate(v)
+    text('torch',lights?(v.signals&manual?'Lights · L':'Auto lights · L'):'Torch · L')
+    $('torch').setAttribute('aria-pressed',String(lights?!!(v.signals&headlights):!!settings.torch))
     $('field-switch').hidden=v?.kind!=='Kestrel'||v.driver!==id||!!(v.task||v.docked||v.air||v.spool)
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
     const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · C View · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
-      'W/S Drive or reverse · A/D Steer · Space Brake · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
+      'W/S Drive or reverse · A/D Steer · Space Brake · L Lights · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V Land · E Exit':
       (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
     const ark=f.fleet.find(o=>o.kind==='Meridian')
@@ -621,7 +624,14 @@ function groundFleet(){
 const ramp=choose('Ramp','gate','Open or shut the rear garage.','ramp')
 const browse=()=>panel(true)
 const canIlluminate=v=>!v||['Kestrel','Sol','Nova'].includes(v.kind)
+const canDriveLights=v=>!!(v?.signals&driving)&&v.driver===me.id
 function toggleTorch(){
+  const v=vehicle()
+  if(canDriveLights(v)){
+    send('roadLights',{planet:frame.planet})
+    sound.play('roadlight','interface',.68,(v.signals&headlights)?.94:1.08)
+    return
+  }
   if(!canIlluminate(vehicle()))return
   settings.torch=!settings.torch
   if(!vehicle())controls(true)
@@ -670,7 +680,7 @@ function menu(){
     choose('Seabed','depth','Right click to drop. Breaks through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
     choose('Land','land','Touch down on clear ground or water below.','land',{},'V · Land'),
     sub('Bays','bays','Deploy, enter or pick up a vehicle.',bays),meridian())
-  if(['Alpha','Bravo','Delta','Sol','Nova'].includes(v.kind))list.push(choose('Land','land','Descend to the surface.','land',{},canIlluminate(v)?'V · Land':'L · Land'))
+  if(['Alpha','Bravo','Delta','Sol','Nova'].includes(v.kind)&&!canDriveLights(v))list.push(choose('Land','land','Descend to the surface.','land',{},canIlluminate(v)?'V · Land':'L · Land'))
   if(['Alpha','Bravo','Delta'].includes(v.kind))list.push(meridian())
   if(canRetrieve(v))list.push(choose('Retrieve','radio','Call your free ship and return with this vehicle.','retrieve',{},'C · Retrieve / X · Cancel'))
   if(['Alpha','Bravo','Delta'].includes(v.kind))list.push(ramp)
@@ -773,7 +783,7 @@ addEventListener('keydown',e=>{
   if(e.code==='Comma')return panel()
   if(e.code==='KeyN')return browse()
   if(me.transit)return
-  if(canIlluminate(v)&&e.code==='KeyL')return toggleTorch()
+  if((canIlluminate(v)||canDriveLights(v))&&e.code==='KeyL')return toggleTorch()
   if(!v&&view.editor.key(e.code)){shooting=false;controls(true);return}
   if(!v&&view.editor.enabled&&['KeyX','KeyZ'].includes(e.code))return send(e.code==='KeyZ'?'undoModule':'removeModule',view.editor.target)
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')
@@ -815,7 +825,7 @@ addEventListener('keydown',e=>{
     if(e.code==='KeyX'&&v.lock)send('cancel')
     if(e.code==='KeyM'&&['Alpha','Bravo','Delta'].includes(v.kind))send(meridian().op)
     if(v.kind==='Kestrel'&&e.code==='KeyY')send('shield')
-    if(!isRoad(v.kind)&&e.code===(canIlluminate(v)?'KeyV':'KeyL')){
+    if(!isRoad(v.kind)&&v.kind!=='Rail'&&e.code===(canIlluminate(v)?'KeyV':'KeyL')){
       const ark=frame.fleet.find(o=>o.kind==='Meridian')
       send(v.kind==='Bubble'?'lights':v.docked?'dock':ark&&['Alpha','Bravo','Delta','Kestrel'].includes(v.kind)&&padded(v,ark)?'berth':'land')
     }

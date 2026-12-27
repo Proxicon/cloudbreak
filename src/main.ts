@@ -3,7 +3,10 @@ import {harvestView} from './harvest-view'
 import {pulseSeconds} from './harvest'
 import {soloRoads} from './solo-roads'
 import {poseGround,seatEye} from './ground-models'
-import {profiles,type Drive} from './driving'
+import {profiles,rollingSpeed,type Drive} from './driving'
+import {createRoadLights} from './road-lights'
+import {autoLights,headlights,signals,roadMotion,trainStops} from './road-signals'
+import {railCovered} from './tracks'
 import type {GarageKind} from './garage'
 import {toolBar,cycle,beams} from './tool-view.js'
 import {cutterPose,head,eyes,type Pose} from './cutter'
@@ -16,6 +19,8 @@ import {sound} from './audio'
 import {weather} from './weather'
 import {explorer} from './explorer'
 import {packLights} from './jet-light'
+import {thrusterLights} from './vehicle-light'
+import {groundFireView} from './ground-fire-view'
 import {bootSurface,createGait,sampleGait,stride,type Stride} from './gait'
 import {soloLamps} from './dive.js'
 import {thrust} from './thrust'
@@ -93,10 +98,10 @@ const headingWords = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const pressed = new Set<string>();
 const modeTitles: Record<Mode, string> = { explore: 'Explore', atv: 'ATV', rover:'Ground fleet', cannon: 'Terrain cannon', build: 'Build yard', fortress:'Mobile fortress' };
 const modesHelp: Record<Mode, string> = {
-  fortress:'<span><kbd>WASD</kbd> Drive</span><span><kbd>G</kbd> Ramp</span><span><kbd>C</kbd> Deck pickup</span><span><kbd>Mouse</kbd> Aim</span><span><kbd>Hold left</kbd> Charge / plasma</span><span><kbd>Wheel</kbd> Weapon</span><span><kbd>Space</kbd> Brake</span><span><kbd>E</kbd> Park & exit</span>',
+  fortress:'<span><kbd>WASD</kbd> Drive</span><span><kbd>G</kbd> Ramp</span><span><kbd>C</kbd> Deck pickup</span><span><kbd>Mouse</kbd> Aim</span><span><kbd>Hold left</kbd> Charge / plasma</span><span><kbd>Wheel</kbd> Weapon</span><span><kbd>L</kbd> Lights</span><span><kbd>Space</kbd> Brake</span><span><kbd>E</kbd> Park & exit</span>',
   explore: '<span><kbd>WASD</kbd> Walk</span><span><kbd>Space</kbd> Hop</span><span><kbd>Shift</kbd> Run</span><span><kbd>E</kbd> Interact</span><span><kbd>B</kbd> Build</span><span><kbd>Esc</kbd> Settings</span>',
-  atv: '<span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Brake</span><span><kbd>K</kbd> View</span><span><kbd>E</kbd> Exit</span><span><kbd>R</kbd> Recover</span>',
-  rover: '<span><kbd>WASD</kbd> Drive</span><span><kbd>Space</kbd> Brake</span><span><kbd>C</kbd> Pickup</span><span><kbd>K</kbd> View</span><span><kbd>E</kbd> Park & exit</span>',
+  atv: '<span><kbd>WASD</kbd> Drive</span><span><kbd>L</kbd> Lights</span><span><kbd>Space</kbd> Brake</span><span><kbd>K</kbd> View</span><span><kbd>E</kbd> Exit</span><span><kbd>R</kbd> Recover</span>',
+  rover: '<span><kbd>WASD</kbd> Drive</span><span><kbd>L</kbd> Lights</span><span><kbd>Space</kbd> Brake</span><span><kbd>C</kbd> Pickup</span><span><kbd>K</kbd> View</span><span><kbd>E</kbd> Park & exit</span>',
   cannon: '<span><kbd>Mouse / arrows</kbd> Aim</span><span><kbd>Click / Space</kbd> Launch pulse</span><span><kbd>F</kbd> Center on valley</span><span><kbd>E</kbd> Exit</span>',
   build: '<span><kbd>WASD</kbd> Move</span><span><kbd>Click</kbd> Place</span><span><kbd>B</kbd> Exit</span><span><kbd>Esc</kbd> Settings</span>'
 };
@@ -169,15 +174,16 @@ async function startGame() {
   const vehicles = [...complex.vehicles,...fortress.complex.vehicles];
   const vehicleParents=vehicles.map(v=>v.root.parent!);
   const deckParent=vehicleParents[3];
-  const headlamp = new THREE.SpotLight('#ffe6b5', 0, 42, 0.46, 0.8, 1.35);
   const overlook = addOverlook(scene);
   const builder = createBuilding(scene, valley.heightAt);
   const homeObjects=scene.children.slice(homeStart);
-  // Keep the same light count on every planet. Adding a spotlight at dusk
-  // forces both Three renderers to rebuild the lit scene's shader programs.
-  scene.add(headlamp, headlamp.target);
+  const roadLights=createRoadLights(scene,nativeWebGPU)
+  let manualLights:{root:THREE.Object3D,on:boolean}|undefined
+  let railStops=trainStops(),roadTime=0
   const helmetLights=soloLamps(scene,nativeWebGPU)
   const jetLamps=packLights(scene)
+  const engines=thrusterLights(scene)
+  const fires=groundFireView(scene,valley,renderer instanceof WebGPURenderer)
   const navigation = createNavigation(
     (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y),valley.ice.top(x,z)), (x,z,y)=>{
       const rail=track(x,z)
@@ -322,7 +328,7 @@ let walkPitch = 0.039;
 
   const effects = createEffects(scene, point => {
     sound.impact(point,valley.water(point.x,point.z)>point.y,impactRadius)
-    lastImpact = { x: point.x, z: point.z, ...valley.deform(point,impactRadius,impactDepth) };
+    lastImpact = { x: point.x, z: point.z, ...valley.deform(point,impactRadius,impactDepth,false,true) };
 
     shake = prefs.reducedMotion ? 0 : 0.48;
     notify('The ridgeline has changed.');
@@ -330,7 +336,7 @@ let walkPitch = 0.039;
   },valley.heightAt);
 
   const orbs=plasma(scene,valley,camera,effects.burst,(point,radius,depth)=>{
-    lastImpact={x:point.x,z:point.z,...valley.deform(point,radius,depth)}
+    lastImpact={x:point.x,z:point.z,...valley.deform(point,radius,depth,false,true)}
 
     if(!prefs.reducedMotion&&point.distanceTo(camera.position)<160)shake=Math.max(shake,.14)
     syncWorldStatus()
@@ -681,9 +687,7 @@ let walkPitch = 0.039;
     interact = null;
     aim.classList.toggle('large', mode === 'cannon'||mode==='fortress');
     aim.hidden = !started || paused || wheeled();
-    if (!wheeled()) {
-      headlamp.intensity = 0;
-    }
+    manualLights=undefined
     if (mode !== 'build') builder.update(camera, false, player);
     if (mode === 'build') refreshPieces();
     if (mode !== 'cannon') {
@@ -770,6 +774,7 @@ let walkPitch = 0.039;
   function reset(nextSeed: number) {
     kit?.reset();industry.restore()
     roads.restore()
+    railStops=trainStops()
     orbs.clear();cancelFire()
     effects.clear();
     valley.reset(nextSeed);trip.restore();ocean.reset();syncBay();
@@ -1382,6 +1387,7 @@ let walkPitch = 0.039;
       pressed.add(code);
     }
     if (event.repeat) return;
+    if(code==='KeyL'&&!trip.menu&&toggleRoadLights())return
     if(code==='KeyX'&&roads.cancel())return
     if(code==='KeyK'&&wheeled()&&!drilling){cab=!cab;pan=elevation=0;cameraInitialized=false;return}
     if(['KeyE','KeyY','KeyC','KeyP','KeyJ','KeyM','KeyT','KeyL','KeyR','KeyH','Digit1','Digit2','Digit3'].includes(code)&&mode==='explore')cancelFire()
@@ -1598,16 +1604,43 @@ let walkPitch = 0.039;
     }
   }
 
-  function updateHeadlamp(night: number) {
-    if (!wheeled() || (night<=.06 && !Number.isFinite(valley.caves.roof(player.x,player.y,player.z)))) {
-      headlamp.intensity=0
-      return
+  function drivingRoot(){
+    const a=trip.state.sky
+    if(trip.state.rescue||a.piloting)return
+    if(wheeled())return roads.root()
+    if(trip.state.ride==='train')return trip.coach
+    if(mode==='fortress'&&ark.here()&&!a.fortBay&&!a.flying&&!a.floating&&!a.portal)return fortress.root
+  }
+  function automaticLights(root:THREE.Object3D){
+    if(root===trip.coach)return autoLights(hour,railCovered(trip.state.rail,valley.heightAt))
+    const {x,y,z}=root===fortress.root?root.position:roads.active()!
+    return autoLights(hour,Number.isFinite(valley.caves.roof(x,y+.7,z)))
+  }
+  function toggleRoadLights(){
+    const root=drivingRoot()
+    if(!root)return false
+    const on=!(manualLights?.root===root?manualLights.on:automaticLights(root))
+    manualLights={root,on}
+    sound.play('roadlight','interface',.68,on?1.08:.94)
+    notify(on?'Headlights on':'Headlights off')
+    return true
+  }
+  function updateRoadLights(dt:number){
+    roadLights.start()
+    roadTime+=dt
+    const root=drivingRoot(),r=trip.state.rail,riding=root===trip.coach
+    if(manualLights?.root!==root)manualLights=undefined
+    const railMotion=railStops(roadTime,r.speed,!!(r.goal||r.calling),riding)
+    if(root){
+      const speed=riding?r.speed:root===fortress.root?fortress.speed():rollingSpeed(roads.active()!)
+      const motion=roadMotion(speed,axis('KeyW','KeyS'),pressed.has('Space'))||(riding?railMotion:0)
+      roadLights.add(root,signals(automaticLights(root),manualLights?.on,motion),true,0)
     }
-    headlamp.angle=.46;headlamp.color.setHex(0xffe6b5)
-    const root=roads.root()!,p=profiles[roads.active()!.kind]
-    root.localToWorld(headlamp.position.set(0,p.height*.44,p.halfLength))
-    root.localToWorld(headlamp.target.position.set(0,-.42,18))
-    headlamp.intensity=Math.max(.6,night)*350
+    if(!riding&&!trip.away&&(r.calling||railMotion)){
+      const distance=Math.hypot(r.x-player.x,r.z-player.z)
+      roadLights.add(trip.coach,railMotion|(automaticLights(trip.coach)?headlights:0),false,distance)
+    }
+    roadLights.finish()
   }
 
   function adjustResolution(elapsed: number) {
@@ -1806,7 +1839,7 @@ let walkPitch = 0.039;
     message.textContent=trip.wild.status
     message.hidden=!started||paused||!trip.wild.status
     if(!paused){saveClock+=dt;if(saveClock>12){saveClock=0;void saveGame();}}
-    updateHeadlamp(night);
+    updateRoadLights(waterDt)
     if (toastTime > 0) {
       toastTime -= dt;
       if (toastTime <= 0) notice.textContent = '';
@@ -1841,7 +1874,7 @@ let walkPitch = 0.039;
     }
     if(mode==='atv'&&(trip.away||trip.pickup)){
       element('mode-title').textContent='Expedition ATV • '+Math.round(Math.abs(speed)*3.6)+' km/h'
-      element('key-guide').textContent='WASD Drive   Space Brake   K View   E Exit   C Ship   P Park   Y Rescue'
+      element('key-guide').textContent='WASD Drive   Space Brake   K View   L Lights   E Exit   C Ship   P Park   Y Rescue'
     }
     const riding=mode==='atv'&&!inside?vehicles[vehicleSlot]?.root:undefined
     const water=waterAt(player.x,player.y,player.z)
@@ -1874,6 +1907,7 @@ let walkPitch = 0.039;
     if(activeRescue)element('key-guide').textContent='ATV recovery • Y to board ship';else if(swim&&mode==='explore'&&!trip.state.ride)element('key-guide').textContent='WASD Swim   Q Dive   Space Rise   C Pickup   Y Rescue'
     ocean.render(dt,started&&!paused,lightEffects(),prefs.reducedFlash,prefs.reducedMotion,mode==='explore',
       inside&&wheeled()?roads.active()??undefined:undefined)
+    fires.update(valley.fires.records,valley.fires.now,camera,prefs.quality==='low'||lightEffects(),prefs.reducedFlash)
     if(started&&!paused){
       if(mode==='explore'&&!trip.menu&&!ocean.open){
        ark.hud()
@@ -1887,6 +1921,7 @@ let walkPitch = 0.039;
       if(effects.inFlight())sound.flight(effects.inFlight())
       listen(dt,hour,mode,speed,pressed,false,()=>{
         valley.geologySound()
+        fires.audio()
         const active=emitter?[emitter]:[]
         beamView(active,'local',prefs.reducedFlash,lightEffects())
         pullAudio(active,'local')
@@ -1919,6 +1954,7 @@ let walkPitch = 0.039;
       gel.depth=cameraDepth
       gel.submerged=gel.depth>0
     }
+    engines(camera.position)
     renderer.render(scene, camera);renderCount++;
   }
 
@@ -1971,13 +2007,14 @@ let walkPitch = 0.039;
   window.addEventListener('pageshow',event=>{if(event.persisted){lastFrame=performance.now();paused=true;renderer.setAnimationLoop(frame);if(started)openMenu();}});
 
   if (query.has('qa')) {
-    const dev = {industry,forestNear:valley.forestNear,fluids:valley.fluids,weatherTime:valley.weatherTime,waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>inspect(null,v),streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
+    const dev = {fires:valley.fires,industry,forestNear:valley.forestNear,fluids:valley.fluids,weatherTime:valley.weatherTime,waterSample:valley.sampleWater,ice:valley.ice,bedAt:valley.bedAt,frameView:(v:number[]|null)=>inspect(null,v),streamStats:valley.streamStats,orbs,chargeState:()=>launchTime,rampBlocker,driveOut,atvs:vehicles,carrierDeck:fortress,ocean,tideWater:valley.water,bed:valley.heightAt,checkpointIssue,excavate:valley.drill,caves:valley.caves,habitat,audioLayers:effects.audioLayers,audioReport:sound.report,sound,trip,saves,syncBay, scene,
       camera,roads:{active:roads.active,state:roads.state,root:roads.root,fleet:roads.fleet,call:roads.call,sample:roads.sample,
         cancel:roads.cancel,mount:mountRover,move:roads.move,view:inspect},
       state: () => ({
         seed, mode, hour, paused, started, renderCount, adapter:adapterInfo?{description:adapterInfo.description,vendor:adapterInfo.vendor,architecture:adapterInfo.architecture}:null, fortress:fortress.snapshot(),world:valley.stats(), pointerLocked: document.pointerLockElement === canvas,
         vehicleSlot, speed, yaw: mode === 'cannon' ? gunYaw : walkYaw, pitch: mode === 'cannon' ? gunPitch : walkPitch,
         at: player.toArray(), camera: camera.position.toArray(), built: builder.count(), lastImpact,
+        fires:fires.stats,impacts:valley.fires.records,fireTime:valley.fires.now,
         effect: effects.stats(), fortressEffects:fortress.effectsStats(), terrain: valley.stats(), quality: prefs.quality,
         backend: nativeWebGPU ? 'WebGPUBackend' : renderer instanceof WebGPURenderer ? 'WebGLBackend' : 'WebGLRenderer',
         pacing:{graphics,shadowRefreshes,level:budget.level,fps:budget.fps,light:lightEffects()},

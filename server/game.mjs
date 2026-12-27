@@ -1,7 +1,9 @@
 import {isRoad,profiles,drivePose} from '../src/driving.ts'
+import {createImpactStore} from '../src/fire-impacts.ts'
 import {isGarage,garageKinds,heavyBays} from '../src/garage.ts'
 import {garageId,groundSchema} from './ground-save.mjs'
 import {roadStep,roadExit,bayBlocked,syncRoad,tracks} from './roads.mjs'
+import {roadLamps} from './road-lamps.mjs'
 import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.mjs'
 import {sweep} from '../src/swell.ts'
 import {dryLedge} from '../src/bubble.ts'
@@ -67,6 +69,7 @@ export class Game {
     migrate(state)
     this.s=state
     this.active=new Map()
+    this.roadLamps=roadLamps(this)
     this.gaitEpoch=0
     this.land=new Map()
     this.events=[]
@@ -74,7 +77,7 @@ export class Game {
     this.guards=[]
     for(const p of values(state.planets)){
       p.sky??={...morning,tick:state.tick}
-      this.land.set(p.id,new Land(p,{game:this}))
+      this.addLand(p)
     }
     industrySchema(state)
     state.schema=6
@@ -100,13 +103,22 @@ export class Game {
     for(const w of this.land.values())w.snapshot()
     return this.s
   }
+  addLand(p){
+    const w=new Land(p,{game:this})
+    // Keep visual state out of p, the save, and the hydrology worker.
+    w.fires=createImpactStore({
+      terrain:()=>w.terrain,cleared:()=>w.cleared,opened:w.opened,wind:()=>w.p.sky.wind,
+      ice:(x,z)=>w.ice(x,z),rock:(x,z)=>w.local.rock.floor(x,z),water:(x,z)=>w.water(x,z)
+    },this.s.tick/20)
+    this.land.set(p.id,w)
+  }
   world(id){
     if(!this.land.has(id)){
       check(Number.isInteger(id)&&id>0&&id<worlds.length,'Unknown planet')
       const p=planet(id,-randomInt(1,10000001)*10-id)
       this.s.planets[id]=p
       p.sky={...morning,tick:this.s.tick}
-      this.land.set(id,new Land(p,{game:this}))
+      this.addLand(p)
     }
     return this.land.get(id)
   }
@@ -443,6 +455,7 @@ export class Game {
     // Discard them without moving the new vehicle or interrupting the HUD.
     if(!sameSeat&&m.op==='input')return false
     check(sameSeat,'Seat changed')
+    if(m.op==='roadLights')return this.roadLamps.toggle(a,v,m.planet)
     if(m.op==='input'){
       check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
       check(m.torch===undefined||typeof m.torch==='boolean','Invalid torch')
@@ -960,9 +973,16 @@ export class Game {
           const y=wet?h:bore?b.y:w.floor(b.x,b.z)
           this.events.push({...b,y,ice:ice&&!bore,type:wet?'steam':'impact',tick:this.s.tick})
           if(!wet&&!protectedArea&&!w.prospect.solid(b.x,b.y,b.z))this.contacts.push(()=>{
+            const surface={x:b.x,z:b.z,y:w.floor(b.x,b.z)}
+            if(ice&&!bore)w.fires.ice(b.x,y,b.z)
             if(b.arc){
+              // Preserve the existing gameplay lockout and recovery timer.
+              // A repeated pulse can refresh the visual without digging again.
               const burns=w.p.burns??=[]
-              if(burns.some(o=>o.until>this.s.tick&&Math.hypot(o.x-b.x,o.z-b.z)<3))return
+              if(burns.some(o=>o.until>this.s.tick&&Math.hypot(o.x-b.x,o.z-b.z)<3)){
+                if(!ice&&!bore)w.fires.arc(b.x,surface.y,b.z)
+                return
+              }
               burns.push({x:b.x,y,z:b.z,until:this.s.tick+180})
               if(burns.length>48)burns.shift()
             }
@@ -970,7 +990,8 @@ export class Game {
             else if(!w.cut(b.x,b.z,b.power)){
               // Both impacts are visible. As in solo, overlapping pulses
               // in a volley share a single surface crater.
-              if(!this.scars.has(b.salvo??b.id))w.dig(b.x,b.z,b.power,b.depth??b.power*.62)
+              if(!this.scars.has(b.salvo??b.id))w.dig(b.x,b.z,b.power,b.depth??b.power*.62,
+                ice?undefined:w.fires.prepare(surface,b.power,b.arc))
               this.scars.add(b.salvo??b.id)
             }
           })
@@ -1006,7 +1027,9 @@ export class Game {
     if(deep&&b.y>ground+.6)return false
     if(b.mode!=='plasma')hitGuard(this,b,b.power*.6)
     const steam=b.mode==='plasma'&&water>floor
-    if(deep||(!steam&&!w.cut(b.x,b.z,b.power)&&ground>=water))w.dig(b.x,b.z,b.power,b.power*.62)
+    if(!deep&&!steam&&w.ice(b.x,b.z)>ground)w.fires.ice(b.x,floor,b.z)
+    if(deep||(!steam&&!w.cut(b.x,b.z,b.power)&&ground>=water))w.dig(b.x,b.z,b.power,b.power*.62,
+      deep?undefined:w.fires.prepare({x:b.x,y:floor,z:b.z},b.power))
     this.events.push({...b,y:deep?ground:Math.max(floor,water),ice:!deep&&w.ice(b.x,b.z)>ground,type:steam?'steam':deep?'depth':'impact',tick:this.s.tick})
     return true
   }
@@ -1020,6 +1043,7 @@ export class Game {
       w.prospect.gravity(this.s.tick/20)
       if(this.s.tick%2===0)w.step(this.s.tick,actors)
       else w.cavesStep()
+      w.fires.step(this.s.tick/20)
     }
     lockStep(this)
     // Hold an offline seat briefly, then leave the pilot safely on the
@@ -1045,6 +1069,7 @@ export class Game {
       if(!isRoad(v.kind)&&(v.driver||aircraft(v)||v.kind==='Anchor'))this.motion(null,v,this.active.get(v.driver))
     }
     roadStep(this)
+    this.roadLamps.step()
     for(const [id,a] of this.active){
       const p=this.s.players[id]
       if(p.seat||p.transit){a.boots=undefined;a.torch=false;a.pitch=0}
@@ -1104,12 +1129,15 @@ export class Game {
         const pilot=this.s.players[v.driver]??this.s.players[v.owner]
         const {road,...publicVehicle}=v
         if(road)publicVehicle.drive=drivePose(road)
+        const signals=this.roadLamps.read(v)
+        if(signals)publicVehicle.signals=signals
         if(pilot)publicVehicle.accent=exhaustColour(pilot.color,pilot.flame)
         return publicVehicle
       }),items:this.items(p.planet),gallery:this.s.gallery,
       shuttle:canRide(this.s.fleet.meridian,p),quad:!!behind(this,p,this.s.fleet[id+'-Kestrel']),
       dam:damAccess(p,this.s.fleet[p.seat],this.world(p.planet)),ramp:rampStation(this,p),
       burns:this.s.planets[p.planet].burns?.filter(r=>r.until>this.s.tick),
+      fires:this.world(p.planet).fires.records,
       charges:values(this.s.fleet).filter(here).flatMap(v=>{
         const start=this.active.get(v.driver)?.charge
         return start&&start.epoch===v.epoch?[{id:v.id,start:start.tick}]:[]

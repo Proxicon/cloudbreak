@@ -4,6 +4,14 @@ Cloudbreak is a solo and family multiplayer exploration and engineering game. Dr
 
 Press **I** to survey, smelt and build. Follow the [first workshop guide](MINING.md) to mine a giant deposit, grow timber and share a fortified base.
 
+## Fire and night driving
+
+Fire a weapon into dry grass to see flames spread about one to two metres. Taller grass supports higher flames. A normal patch burns for three seconds after the last hit. Sol and Nova’s Flame Arc holds a concentrated burn for nine seconds. A large explosion can also light surviving grass around the rim. Bare earth burns locally, rock sparks and ice steams. Rising water puts fires out.
+
+Walking or driving through a fire is harmless. Grass and ground colour recover over about a minute and a half. Pilots who join a running family world see the remaining fire and scorch marks. These effects clear on server restart or solo reload. The terrain changes from the weapon itself still save.
+
+Ground vehicles turn their lights on in the dark and under cover. Press **L** while driving to override them for this drive. Dim red tail lights follow the headlights. Braking lights the rear lamps even in daylight. White lights show reverse. See [driving controls](DRIVING.md) and [sound checks](AUDIO.md).
+
 ## Play on a new PC
 
 Use a current desktop Edge or Chrome with hardware acceleration enabled, a keyboard and a mouse. Windows with Edge is the tested configuration. A WebGPU-capable GPU and driver give the full ocean effects. A WebGL 2 path is available on other hardware.

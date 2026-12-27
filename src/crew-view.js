@@ -13,6 +13,7 @@ import {motionClock,recordPose,samplePose,viewAngles} from './crew-motion.js'
 import {fleetCamera,tractorPose} from './crew-camera.js'
 import {isRoad,profiles} from './driving'
 import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
+import {createRoadLights} from './road-lights'
 import {kestrelMount,volley} from '../server/weapons.mjs'
 import {kestrelPanel} from './kestrel-panel.js'
 import {slipstream,bayLighting} from './crew-air.js'
@@ -44,13 +45,15 @@ import {createVehicle} from './complex'
 import {mothership} from './mothership'
 import {fleet,floats} from './fleet'
 import {radar} from './crew-radar'
-import {flamePatches,burners,portal,transfer,recallRift} from './crew-effects'
+import {portal,transfer,recallRift} from './crew-effects'
 import {thrust} from './thrust'
 import {instruments} from './bridge'
 import {creature,field} from './guardians'
 import {starship} from './starship'
 import {explorer} from './explorer'
 import {packLights} from './jet-light'
+import {thrusterLights} from './vehicle-light'
+import {groundFireView} from './ground-fire-view'
 import {sound} from './audio'
 import {relic,group,piece} from './models'
 import {panel,Ti,Au,carbon,windowBlue,softCube} from './forge'
@@ -95,16 +98,19 @@ export async function createView(settings={},send,notify,replaceCanvas){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
+  const engines=thrusterLights(scene)
+  const fires=groundFireView(scene,world,renderer instanceof WebGPURenderer)
   if(!renderer.engine)compatibilityFlight(scene)
   const clouds=weather(scene,false),shower=weatherAudio(sound)
   const rubble=rockfall(scene,world,sound)
   let runoffSound
   let subView=dive(scene,world,renderer)
+  let roadLights=createRoadLights(scene,!!renderer.engine,true)
   const wind=slipstream(scene),lights=bayLighting(scene)
   let cells=[],waterRuns=[],hour
   const explosions=createEffects(scene,()=>{},world.bedAt)
   const bolts=projectiles(scene,world,camera,explosions.burst,()=>{})
-  const audio=crewSound(),flames=flamePatches(scene)
+  const audio=crewSound()
   // Play the release at input time. Negative ids are local only, and
   // cannot create contacts. The server owns travel, cooldowns and damage.
   const driver=localDrive()
@@ -240,7 +246,6 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(v.kind==='ATV')return createVehicle(scene,0,0,0x489a91,Au)
     if(isRoad(v.kind))return createGroundModel(scene,v.kind,point(me).distanceTo(v))
     const rig=fleet(scene,[['Anchor','Bubble','Sol','Nova'].indexOf(v.kind)],true)[0]
-    if(['Sol','Nova'].includes(v.kind))rig.fire=burners(rig.root,1.45,5.86,2.05,1.17)
     return rig
   }
   function get(key,make){
@@ -345,6 +350,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(f.ice)world.ice.sync(f.ice)
     if(f.flood)world.receiveFlood(f.flood,f.spills??world.spills())
     if(f.tributaries)world.receiveStreams(f.tributaries)
+    f.fires??=state?.planet===f.planet?state.fires:[]
     if(state&&state.planet!==f.planet)arrival=true
     if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&!(player.vy< -7)&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
     sea.journal=[...(player.journal||[])]
@@ -540,12 +546,6 @@ export async function createView(settings={},send,notify,replaceCanvas){
     cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving)
     pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
-    const burning=(state.burns||[]).filter(b=>b.until>state.tick&&world.water(b.x,b.z)<=b.y)
-    flames(burning,t,low,settings.flashes,pos)
-    if(burning.length){
-      const closest=burning.reduce((a,b)=>pos.distanceToSquared(a)<pos.distanceToSquared(b)?a:b)
-      sound.bed('fire','environment',.42,.96,closest,82,true,'scorch')
-    }
     bolts.step(dt,low||quality<.72,settings.flashes)
     explosions.step(dt)
     rubble.draw(t)
@@ -585,7 +585,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
     const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
     shower(world.air(),camera.position,wet||covered||!!(inside&&crew)||world.baseworks.dry(pos.x,pos.y,pos.z))
-    const headlamp=settings.torch&&(road||ship||suit)?{local:true,height:ship?5:suit?6:road.height*.72}:null
+    const headlamp=settings.torch&&(ship||suit)?{local:true,height:ship?5:6}:null
     subView.start(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
@@ -598,6 +598,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       get('garage-rift-'+e.vehicle+e.entering,()=>groundRift(scene)).show(e,t-e.tick*.05,settings.flashes,e.entering)
     }
     const hauling=state.fleet.filter(v=>v.task?.cargo)
+    roadLights.start()
     let strongest=Infinity,wash
     for(const v of state.fleet){
       const tow=hauling.find(o=>o.task.cargo===v.id)
@@ -670,9 +671,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
         afloat(a.pose,p,m.yaw,Number(v.kind==='Bubble'),state.planet,t,dt,world.water(p.x,p.z),
           !!tow||!!v.docked||!!v.carrier,undefined,(x,z)=>world.sampleWater(x,p.y,z,t).height,true)
       }
-      a.update?.(d,t,m.walk,!!v.air&&!tow,v.tool||0,!!v.driver,d>120)
-      a.fire?.(!!v.air&&!tow,t,v.accent)
-      if(v.air&&a.fire)sound.bed('jet','vehicles',.45,1.16,m.pos,120,true,v.id+'pack')
+      a.update?.(d,t,m.walk,!!v.air&&!tow,v.tool||0,!!v.driver,d>120,v.accent)
+      if(v.air&&!tow&&(v.kind==='Sol'||v.kind==='Nova'))sound.bed('jet','vehicles',.45,1.16,m.pos,120,true,v.id+'pack')
       if(isRoad(v.kind)){
         // Network headings use -Z. Every local model, including the ATV,
         // has its headlights on +Z. The Kestrel's stowed quad is separate.
@@ -683,6 +683,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         poseGround(a,v.kind,m.drive,camera.position.distanceTo(m.pos),dt,detail,seats)
         if(m.drive&&d<80&&!tow)treads.scatter(a,v.kind,m.drive,world,state.planet,dt,low||quality<.85)
       }
+      if(v.signals)roadLights.add(a.coach??a.root,v.signals,v.id===crew?.id,d)
       a.show?.(pos,1,true,0,0,t)
       if((inside&&!sight&&!dashboard||occludes)&&crew?.id===v.id)a.root.visible=false
       audio.vehicle(v,m,me,world)
@@ -696,11 +697,14 @@ export async function createView(settings={},send,notify,replaceCanvas){
         tag(a,m.pos.clone().add(new T.Vector3(0,a.complex?25:6,0)),(v.owner===me.id?'My ':'')+v.kind+(rider?' · '+rider.name:''),rider?.color||'#98d6d7')
       }
     }
+    roadLights.finish()
     treads.step(dt)
     scene.userData.downwash=wash
     const walkers=state.pilots.filter(p=>!p.seat&&!p.swim&&!p.transit&&moving.has(p.id))
       .map(p=>{const {x,y,z}=moving.get(p.id).pos;return {id:p.id,x,y,z,jet:p.jet,d:(x-pos.x)**2+(z-pos.z)**2}})
       .sort((a,b)=>a.d-b.d)
+    fires.update(state.fires,t,camera,low||quality<.85,settings.flashes)
+    fires.audio()
     world.landscapes(camera,dt,low,quality<.85,walkers,
       [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgentDetail)
     for(const p of state.pilots)if(p.transit){
@@ -813,6 +817,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       fx.mesh.visible=fx.age<1.48
     }
     for(const a of pool.values())if(!a.used){a.root.visible=false;a.wash?.hide();a.hardware?.(camera,dt,t,0,false,false,0)}
+    engines(camera.position)
     sound.end();renderer.render(scene,camera)
     if(warmFleet){
       // Only this first populated frame includes the actual fortress and
@@ -853,7 +858,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         cargo:load?.root.visible&&load.root.position.toArray(),scale:load?.root.scale.x,
         beam:!!pool.get('beam'+ship)?.root.visible,ramp:craft?.ramp.rotation.x}
     }
-    window.crewReport=(x,z)=>({industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+    window.crewReport=(x,z)=>({fires:fires.stats,impacts:state?.fires,industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       shot:shotReport(),dust:scene.userData.dustStats,frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   }
   if(renderer.isWebGLRenderer){
@@ -905,6 +910,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         scene.userData.nativeOcean=false
         compatibilityFlight(scene)
         subView=dive(scene,world,next)
+        roadLights=createRoadLights(scene,false,true)
         watchContext(next.domElement)
         resumed=true
         next.setAnimationLoop(draw)

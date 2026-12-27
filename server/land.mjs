@@ -418,20 +418,21 @@ export class Land {
     }
     return true
   }
-  dig(x,z,radius,depth){
+  dig(x,z,radius,depth,impact){
     const p=this.p
     if(!this.prospect.safeErosion(x,z,radius,depth)||this.unsafeCrater(x,z,radius,depth)||this.p.id===4&&this.unsafeRock(x,this.terrain.height(x,z),z,radius+depth))return false
     if(this.flow&&Math.abs(z-damZ)<radius+12&&Math.abs(x-damX)<radius+115)breach(p.hydro)
-    this.deform(x,z,radius,depth)
+    this.deform(x,z,radius,depth,undefined,impact?.changed)
     if(this.cells.size)this.collapse(null,{x,z,radius})
     this.recheck(x,z,radius)
     p.changes.push({x,z,radius,depth})
     p.revision++
+    impact?.finish()
     return true
   }
-  deform(x,z,radius,depth,drift){
+  deform(x,z,radius,depth,drift,changed){
     const old=this.flow&&homeRegion(x,z)?channelDepths(x,z,radius,(i,j)=>this.terrain.vertex(i,j)):undefined
-    const tiles=this.terrain.deform(x,z,radius,depth,drift)
+    const tiles=this.terrain.deform(x,z,radius,depth,drift,changed)
     if(tiles.size){
       this.rockRise?.invalidate()
       this.prospect?.invalidateTrees()
