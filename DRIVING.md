@@ -35,7 +35,9 @@ Home sets the reference gravity. Lumina has 80% of that pull for wheeled vehicle
 
 Hold **W** to climb or **S** to back out of a crater. The drive automatically gears down on steep ground. If the chassis balances on a crest, keep the key down while it rocks back onto the tyres. Approach a rim slowly to follow the slope into the hole. A fast approach can still launch the Springbok.
 
-Loose field rocks lift the individual wheels and roll the body without damage. Listen for the axles crossing in turn. Give solid mineral deposits, large formations and vertical faces room, especially after blasting a hole that exposes rock.
+Loose stones work the suspension. On a bigger boulder, line up a tyre with a sloping edge and ease forward. Watch the Pangolin lift and roll as each of its three axles takes the weight. If a face is too high for the tyres, reverse and try a lower line. Give solid mineral deposits and large formations room, especially after blasting.
+
+A mature trunk stops the vehicle with a bang. Reverse to clear it. A narrow young tree bends in the direction of travel and lies flat as the rear wheels pass. It grows back over time. Use the cutter if you want timber.
 
 Brake before reaching dust or ice. Expect a longer slide on a wet bank and slow down for the ford. The ATV can cross the 1.2 m crossing. Water deeper than 1.5 m blocks a driven entry. If the level rises around you, back out toward shallower ground. In the air the motor can spin the tyres, but it takes ground contact to accelerate.
 
@@ -59,13 +61,15 @@ Use `pnpm start` and run `pnpm run test:smoke` in a second terminal. The normal 
 For Edge captures set `GAME` to the staged index URL and `WWQA` to a new evidence folder. Run these passes separately to avoid competing for the GPU.
 
 - `node tests/solo-driving.cjs` exercises the menus, keys and checkpoints. Set `BASELINE` to the old index URL for a paired slope run.
-- `node --test tests/family-offroad.test.mjs tests/ember-stone.test.mjs` checks a natural Ember climb, an unrelated tunnel, a plasma crater, recovery after reload, tyre contact and rock placement across the seven worlds.
+- `node --test tests/family-offroad.test.mjs tests/ember-stone.test.mjs tests/prospect.mjs` checks Ember climbs, a plasma crater, recovery, rock placement and Home obstacles. On seed 2841 drive along +Z from (852.70, 477) for the one-sided Pangolin climb, (843.95, 288) for a high face, (−798.80, 296) for a mature oak or (−411.51, 850.66) for a young birch.
 - `node tests/ground-views.cjs native balanced` checks wheel, chase, underside and seat views. Repeat for `compat` and `webgl`, and for Low, High and Ultra.
 - `node tests/drive-perf.mjs camera` flies a 60-second closed path. Repeat against both builds with different output labels. `node tests/drive-perf.mjs drive --drive` uses timed throttle, steering, braking and reverse inputs. Both reports use measured wall intervals, retain the actual backend and leave unsupported GPU timing empty.
-- `node tests/drive-audio.mjs` and `node tests/drive-audio.mjs family` capture the master output for [listening checks](AUDIO.md). The family pass creates a temporary server. The recordings exclude music.
+- `node tests/drive-audio.mjs` and `node tests/drive-audio.mjs family` capture the master output for [listening checks](AUDIO.md). The family pass creates a temporary server. Add `--obstacles` for Home impacts, including cabin recordings with music, or `--rocks` for the loose stones on Ember.
 - Run `node tests/valley-perf.cjs <read-only-export> <label> native` three times per build with `DEFAULT_EDGE`, `STRESS_VALLEY` and `SOAK_VALLEY` set to 1. Check seed 2841 and 2,351 edits. Repeat separately with `BLOCK=1` for local water.
 
 ## Checkpoints and rollback
+
+The wheel impact counters and the size of a flattened tree are optional in existing vehicle and timber records. Crushing the first sapling activates the solo resource clock even with an empty pack. Older saves load without these fields.
 
 Solo reads versions 2–10. Version 9 introduced the garage and active wheel state. Family reads schemas 1–6. A stored model has an identity without a physical vehicle. A deployed model has one owner and a single location. The family server saves transfers in progress. Solo saves the source location until handover. The first upgrade keeps a pre-fleet copy. Do not load a checkpoint with personal cargo into an earlier app.
 

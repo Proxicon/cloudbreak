@@ -251,6 +251,59 @@ test('bumps are once per encounter, weight dependent and separated by floor',()=
   assert.equal(hit('ATV',false,8).a.body.bump,0)
 })
 
+test('swept bumpers stop at the trunk in either direction and can back away',()=>{
+  for(const kind of Object.keys(profiles))for(const sign of [-1,1]){
+    const d=rig(kind),b=d.body,p=profiles[kind]
+    const trunk={x:0,y:0,z:sign*8,r:.2,height:14}
+    d.trees=()=>[trunk]
+    d.throttle=sign;d.boost=true;b.vz=sign*p.speed
+    run(d,120)
+    near(sign*b.z,8-p.halfLength-trunk.r,.002)
+    near(b.speed,0)
+    assert.equal(b.trunk,1)
+    assert.equal(b.bump,0)
+    const saved=JSON.parse(JSON.stringify(b))
+    d.body=saved
+    run(d,30)
+    assert.equal(saved.trunk,1)
+    d.throttle=-sign
+    run(d,120)
+    assert.ok(saved.z*sign<0)
+    d.throttle=sign
+    for(let i=0;i<780&&saved.trunk<2;i++)run(d,1)
+    assert.equal(drivePose(saved).trunk,2)
+    for(const field of ['trunk','sapling','boulder'])for(const value of [-1,1.1,Infinity,null])
+      assert.ok(!validDrive({...saved,[field]:value},kind))
+  }
+})
+
+test('only the travelled arc can hit a sapling and old overlaps allow retreat',()=>{
+  const d=rig('Springbok'),b=d.body,p=profiles.Springbok
+  b.yaw=Math.PI/2;b.vx=42;d.throttle=1;d.boost=true
+  const oak={x:p.halfLength+.6,y:0,z:0,r:.31,height:12}
+  const shoot={...oak,x:oak.x+.01,r:.11,small:true}
+  let angle
+  d.trees=()=>angle===undefined?[shoot,oak]:[oak]
+  d.flatten=(_,a)=>{angle=a;return true}
+  run(d,10)
+  assert.equal(b.trunk,1)
+  assert.equal(angle,undefined)
+  // The oak above the road no longer shields the small tree.
+  oak.y=4
+  run(d,20)
+  near(angle,Math.PI/2)
+  assert.equal(b.sapling,1)
+  const before=b.x
+  d.trees=()=>[{...oak,x:before+.5,y:0}]
+  d.throttle=-1;b.vx=0
+  run(d,60)
+  assert.ok(b.x<before-2)
+  const pass=rig('ATV')
+  pass.trees=()=>[{...oak,x:profiles.ATV.halfWidth+oak.r+.02,y:0,z:4}]
+  pass.throttle=1
+  assert.ok(run(pass,120).z>10)
+})
+
 test('garage sites require safe doors, tyres, a roof gap and occupancy at arrival',()=>{
   const p={x:5,y:0,z:3,yaw:0}
   for(const kind of garageKinds){

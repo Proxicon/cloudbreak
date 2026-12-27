@@ -110,6 +110,36 @@ q.frameView(null)
 assert.equal(q.camera.fov,fov)
 q.restore(snapshot)
 assert.equal(r.active().kind,'Kudu')
+// The garage alone uses a v9 save. Running down a sapling must also keep
+// the resource clock even when the driver has never equipped the cutter.
+function approach(x,z){
+  r.move(x,q.sample(x,z),z,0)
+  q.drive(.4,0,0)
+}
+approach(852.76,477)
+let height=0
+for(let i=0;i<120&&r.active().z<497;i++){
+  q.drive(.05,.25,0)
+  const b=r.active()
+  height=Math.max(height,b.y-q.sample(b.x,b.z))
+}
+assert.ok(r.active().z>=497&&r.active().boulder>=2&&height>.65)
+approach(-798.79646,296)
+q.drive(4,1,0)
+assert.equal(r.active().trunk,1)
+assert.equal(r.active().speed,0)
+q.drive(2,-1,0)
+assert.ok(r.active().z<296)
+approach(-411.51452,850.66)
+q.drive(3,1,0)
+assert.equal(r.active().sapling,1)
+const flattened=checkpoint()
+assert.equal(flattened.version,10)
+assert.ok(flattened.world.prospect.trees.some(t=>t.crushed))
+q.restore(flattened)
+assert.equal(q.valley.forestNear(-411.51452,862.66,.5).length,0)
+assert.equal(r.active().sapling,1)
+q.restore(snapshot)
 assert(q.dismount())
 console.log('Legacy garage, pending restore, cancellation, save refusal, occupancy, malformed rows, camera lenses PASS')
 

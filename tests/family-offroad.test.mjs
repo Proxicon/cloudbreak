@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 import {garageKinds} from '../src/garage.ts'
 import {freshGeology} from '../src/geology.js'
+import {profiles} from '../src/driving.ts'
 
 function ember(kind){
   const state=firstWorld()
@@ -141,4 +142,108 @@ test('a cached tyre contact follows clearing, storm erosion, excavations and cra
   assert.ok(rise(169.05,8.95)>.74)
   assert.ok(land.dig(169.05,8.95,13,12))
   assert.equal(rise(169.05,8.95),0)
+})
+
+// These lanes use the normal Home seed, terrain and vegetation. Only the
+// initial approach pose is staged. Movement comes from actual pilot input.
+function homeLane(kind,x,z){
+  const g=new Game(firstWorld()),w=g.world(0),p=g.create('Rider','#7098bc',0)
+  g.connect(p.id)
+  Object.assign(p,{x:252,z:100,y:w.floor(252,100),yaw:0})
+  const act=(op,args={})=>g.action(p.id,{op,seq:g.active.get(p.id).seq+1,seat:p.seat,
+    epoch:g.s.fleet[p.seat]?.epoch,planet:0,...args})
+  act('groundCall',{kind})
+  for(let i=0;i<40;i++)g.step()
+  const v=g.s.fleet[p.id+'-'+kind]
+  Object.assign(v,{x,z,y:w.floor(x,z),yaw:Math.PI})
+  delete v.road
+  Object.assign(p,{x:v.x+3,z,y:v.y})
+  act('board',{target:v.id})
+  act('resume')
+  function drive(move,count=1){
+    for(let i=0;i<count;i++){
+      act('input',{move,brake:!move,strafe:0,lift:0,yaw:0})
+      g.step()
+    }
+    return v.road
+  }
+  drive(0,16)
+  return {v,g,w,p,drive,pose:()=>g.frame(p.id).fleet.find(q=>q.id===v.id).drive}
+}
+
+test('Home boulder lifts every chassis and loads the uphill wheels in order',()=>{
+  for(const kind of garageKinds){
+    const cfg=profiles[kind],n=cfg.axles.length
+    const {v,w,drive,pose}=homeLane(kind,854.11-cfg.track,477)
+    const compressed=new Set()
+    let lift=0,tilt=0,pitch=0
+    for(let i=0;i<160&&v.z<497;i++){
+      const b=drive(5/cfg.speed)
+      lift=Math.max(lift,b.y-w.floor(b.x,b.z))
+      pitch=Math.max(pitch,Math.abs(b.pitch))
+      tilt=Math.max(tilt,Math.abs(b.roll))
+      for(let j=0;j<n;j++){
+        if(b.travel[n+j]-b.travel[j]>.27)compressed.add(j)
+        // Independent wheel-to-world transform for the +X tyre. A 1.45 m
+        // boulder is much higher than the old one-radius suspension bump.
+        const hub=cfg.radius+b.travel[j+n],u=cfg.track,k=cfg.axles[j]
+        const h=hub*Math.cos(b.roll)-u*Math.sin(b.roll)
+        const x=b.x+u*Math.cos(b.roll)+hub*Math.sin(b.roll)
+        const z=b.z+k*Math.cos(b.pitch)-h*Math.sin(b.pitch)
+        const y=b.y+h*Math.cos(b.pitch)+k*Math.sin(b.pitch)-cfg.radius
+        assert.ok(y>=w.rockRise.plate(x,z,cfg.radius,true)-.045,kind+' tyre inside the rock')
+      }
+    }
+    assert.ok(v.z>=497&&lift>.65&&tilt>.24&&pitch>.16,kind+' climb')
+    assert.deepEqual([...compressed],n===3?[2,1,0]:[1,0])
+    assert.ok(pose().boulder>=n&&pose().bump===0)
+    assert.ok(Math.abs(v.y-w.floor(v.x,v.z))<.12)
+    if(kind==='Pangolin'){
+      for(let i=0;i<155&&v.z>=481;i++)drive(-.4)
+      assert.ok(v.z<481&&pose().boulder>=n*2)
+    }
+  }
+})
+
+test('a tall rock or mature oak stops a Pangolin once and permits reversing',()=>{
+  for(const [x,z,contact,limit] of [[843.94753,288,'boulder',292.25],[-798.79646,296,'trunk',304.60]]){
+    const {v,drive,pose}=homeLane('Pangolin',x,z)
+    drive(1,80)
+    assert.ok(Math.abs(v.z-limit)<.15)
+    assert.equal(pose().speed,0)
+    assert.equal(pose()[contact],1)
+    assert.equal(pose().bump,0)
+    drive(-1,45)
+    assert.ok(v.z<z)
+  }
+})
+
+test('a Kudu balanced on its skid plate can restart slowly in either direction',()=>{
+  const z=251.402657
+  for(const sign of [-1,1]){
+    const {v,drive,w}=homeLane('Kudu',807.364953,z)
+    const b=drive(0,40)
+    assert.ok(b.grounded&&b.y>w.floor(b.x,b.z)+.75)
+    assert.ok(Math.abs(b.z-z)<.1)
+    for(let i=0;i<160&&sign*(v.z-z)<4;i++)drive(sign*.1)
+    assert.ok(sign*(v.z-z)>=4&&v.road.contacts)
+  }
+})
+
+test('flattening a young birch reaches nearby pilots and survives restart without awarding timber',()=>{
+  const {v,g,w,p,drive,pose}=homeLane('Pangolin',-733.937405,356)
+  const peer=g.create('Walker','#7098bc',0)
+  g.connect(peer.id)
+  Object.assign(peer,{x:v.x+9,z:v.z,y:v.y})
+  const stock=structuredClone(p.stock)
+  const trees=()=>g.frame(peer.id).industry.prospect.trees
+  assert.equal(trees().length,0)
+  for(let i=0;i<110&&v.z<376;i++)drive(1)
+  assert.ok(v.z>=376)
+  assert.equal(pose().sapling,1)
+  assert.ok(trees()[0].crushed)
+  assert.deepEqual(p.stock,stock)
+  const saved=structuredClone(g.snapshot()),copy=new Game(saved)
+  assert.deepEqual(copy.world(0).prospect.save().trees,w.prospect.save().trees)
+  assert.equal(copy.world(0).prospect.roadTrees(v.x,368.44,.1,copy.s.tick/20).length,0)
 })
