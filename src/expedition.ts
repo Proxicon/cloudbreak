@@ -913,7 +913,7 @@ export function expedition(
     const cuts=new Set(g.caves?.map(([i,,k])=>i*160001+k))
     const ground=(x:number,z:number)=>cuts.has(Math.floor(x/4)*160001+Math.floor(z/4))
     const blocked=(x:number,z:number,r:number,protectEdits=true)=>{
-      if(routeGuard(land,x,z,r)||parkedGround(x,z,id)||g.modules?.some(m=>m.hp&&Math.hypot(m.x-x,m.z-z)<r+10)||
+      if(routeGuard(land,x,z,r)||reservedGround(x,z,r,id)||g.modules?.some(m=>m.hp&&Math.hypot(m.x-x,m.z-z)<r+10)||
         s.sea.craft.some(c=>c.place===id&&Math.hypot(c.x-x,c.z-z)<r+15)||
         s.sky.shipPlace===id&&Math.hypot(ship.x-x,ship.z-z)<r+26||
         s.sea.worlds[id]?.sites.some(([u,,v])=>Math.hypot(u-x,v-z)<r+25))return true
@@ -1545,6 +1545,7 @@ export function expedition(
   }
   restore();
   const api = {
+    construction:(_x:number,_z:number,_r:number)=>false,
     groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},
     preparePlanet:space.prepare,wild,model:m.ship,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
@@ -1610,12 +1611,29 @@ export function expedition(
     finds,
     ship,
   };
-  world.protect((x,z,y,top)=>Math.hypot(ship.x-x,ship.z-z)<17&&ship.y>=y-7&&ship.y<top+10||
-    ark.here()&&fortress.overHull(x,z,3)||s.sea.craft.some(c=>c.place===place&&Math.hypot(c.x-x,c.z-z)<10&&c.y>=y-6&&c.y<top+5)||
-    parkedGround(x,z))
-  function parkedGround(x:number,z:number,planet=place){
+  // The stored crew can be on a third planet. Test its hull, unstowed
+  // vehicles and arrival pads even while that scene has no active meshes.
+  function reservedGround(x:number,z:number,r:number,id:number){
+    const nearby=(u:number,v:number,size:number)=>Math.hypot(u-x,v-z)<size+r
+    if(!id&&api.construction(x,z,r))return true
+    const other=s.reserve
+    if(other){
+      const [a,,b]=other.hull.position
+      if(other.place===id&&nearby(a,b,76))return true
+      if(other.atvs.some(v=>v.place===id&&!v.attached&&nearby(v.position[0],v.position[2],5)))return true
+      if(other.machines.some(v=>v.place===id&&nearby(v.x,v.z,14)))return true
+    }
+    const pads=id===place?s.pads:id?s.sea.worlds[id]?.pads:s.homePads
+    if(pads?.some(([u,,v])=>nearby(u,v,6)))return true
+    if(id!==place&&s.sky.fortPlace===id&&nearby(fortress.root.position.x,fortress.root.position.z,76))return true
+    return parkedGround(x,z,id,r)
+  }
+  world.protect((x,z,y,top,r=0)=>Math.hypot(ship.x-x,ship.z-z)<17+r&&ship.y>=y-7&&ship.y<top+10||
+    ark.here()&&fortress.overHull(x,z,3+r)||s.sea.craft.some(c=>c.place===place&&Math.hypot(c.x-x,c.z-z)<10+r&&c.y>=y-6&&c.y<top+5)||
+    reservedGround(x,z,r,place))
+  function parkedGround(x:number,z:number,planet=place,r=0){
     let occupied=false
-    api.groundVehicles((a,b)=>{if(Math.hypot(a-x,b-z)<5)occupied=true},planet)
+    api.groundVehicles((a,b)=>{if(Math.hypot(a-x,b-z)<5+r)occupied=true},planet)
     return occupied
   }
   return api;

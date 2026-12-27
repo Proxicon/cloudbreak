@@ -69,13 +69,13 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     let local:PlanetFluids=localState(),coating=-1,observed=-1
     const phases=phaseView(scene,bare.floor)
-    let parked=(x:number,z:number,y:number,top:number)=>false
+    let parked=(x:number,z:number,y:number,top:number,r=0)=>false
     const exchange=(x:number,z:number,q:number,head?:number)=>local.owns(x,z)?local.exchange(x,z,q,head):!planet(data.seed)?flow.exchange(x,z,q,head):0
     let cleared=new Set<string>();
     const substrate=(x:number,y:number,z:number)=>bare.solid(x,y,z)||ice.solid(x,y,z)||!!local.rock.solid(x,y,z)
     let observerX=0,observerZ=0
     const hazard=(x:number,y:number,z:number,r:number)=>routeGuard(data,x,z,r)||
-      Math.hypot(observerX-x,observerZ-z)<r+1.5||parked(x,z,y-r,y+r)||
+      Math.hypot(observerX-x,observerZ-z)<r+1.5||parked(x,z,y-r,y+r,r)||
       trees.reserved(x,z,r)||baseworks.save().some(m=>m.hp&&Math.hypot(m.x-x,m.z-z)<r+10)
     const prospect:Prospect=new Prospect({
       hazard,

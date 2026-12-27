@@ -367,6 +367,12 @@ export function createBuilding(scene: THREE.Scene, heightAt: (x: number, z: numb
 
   return {
     update, place, undo, remove, floorAt,
+    intersects(x:number,z:number,r:number){
+      return placed.some(o=>{
+        const bounds=footprint(o.piece,o.quarter)
+        return Math.abs(x-o.x)<=bounds.x+r&&Math.abs(z-o.z)<=bounds.z+r
+      })
+    },
     snapshot: () => placed.map(({piece,x,y,z,quarter}) => ({piece,x,y,z,quarter})),
     restore(items: Array<{piece:Piece;x:number;y:number;z:number;quarter:number}>) {
       for(const item of new Set([...placed,...history.map(e=>e.item)]))item.view.traverse(o=>o.dispose());

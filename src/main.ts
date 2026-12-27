@@ -416,6 +416,7 @@ let walkPitch = 0.039;
       machine.update(player.distanceTo(machine.root.position),0,0,false,0,false)
     }
   }
+  trip.construction=builder.intersects
   trip.groundVehicles=(check,place=trip.planet)=>{
     const s=trip.state
     vehicles.forEach((v,i)=>{

@@ -106,7 +106,8 @@ export class Land {
     if(routeGuard(this.terrain,x,z,r)||this.guarded({x,z,y:0,h:100000},r,true))return true
     const state=this.game?.s
     return !!state&&[...Object.values(state.players),...Object.values(state.fleet)].some(a=>
-      a.planet===this.p.id&&Math.hypot(a.x-x,a.z-z)<r+(a.kind?14:1.5))
+      a.planet===this.p.id&&Math.hypot(a.x-x,a.z-z)<r+
+        (['Alpha','Bravo','Delta'].includes(a.kind)?76:a.kind==='Kestrel'?26:a.kind?14:1.5))
   }
   recheck(x,z,r,visible=true){
     const pieces=this.prospect?.recheck(x,z,r)
