@@ -10,23 +10,8 @@ const lerp=(a,b,t)=>a+(b-a)*t
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const range=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pickupRise=(a,b)=>Math.min(36,range(a,b)*.3)
-const pose=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
-export const heavy=k=>['Bubble','Sol','Nova','Anchor'].includes(k)
-export const mech=k=>k==='Sol'||k==='Nova'
-export const fort=k=>['Alpha','Bravo','Delta'].includes(k)
-export function relative(v,x,y,z){
-  const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
-  return {...pose(v),x:v.x+x*c+z*s,y:v.y+y,z:v.z-x*s+z*c}
-}
-export function local(v,q){
-  const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
-  return {x:(q.x-v.x)*c-(q.z-v.z)*s,z:(q.x-v.x)*s+(q.z-v.z)*c}
-}
-export function hangar(v,p){
-  if(v.planet!==p.planet)return false
-  const {x,z}=local(v,p)
-  return Math.abs(x)<440&&z>=72&&z<=452&&p.y>v.y+10&&p.y<v.y+150
-}
+import {pose,heavy,mech,fort,relative,local,hangar} from './fleet-pose.mjs'
+export {heavy,mech,fort,relative,local,hangar}
 export function approach(g,v,to,kind,seconds,extra={}){
   check(!v.task,'Manoeuvre in progress')
   if(fort(v.kind))v.trackSpeed=0

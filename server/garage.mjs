@@ -4,7 +4,7 @@ import {profiles,isRoad} from '../src/driving.ts'
 import {gates} from '../src/course.ts'
 import {moduleBlocked} from '../src/modules.ts'
 import {track} from '../src/terrain-data.ts'
-import {fort,local} from './operations.mjs'
+import {fort,local} from './fleet-pose.mjs'
 import {roadField,roadExit} from './roads.mjs'
 
 const values=Object.values

@@ -4,7 +4,7 @@ import {moduleBlocked} from '../src/modules.ts'
 import {fronts} from '../src/fronts.js'
 import {cell} from '../src/planet-fluids.js'
 import {radii,canonical} from '../src/globe.ts'
-import {hangar,local,relative,fort} from './operations.mjs'
+import {hangar,local,relative,fort} from './fleet-pose.mjs'
 import {fordRun} from './stations.mjs'
 
 const values=Object.values

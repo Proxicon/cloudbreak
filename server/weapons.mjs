@@ -1,4 +1,4 @@
-import {relative,fort,mech} from './operations.mjs'
+import {relative,fort,mech} from './fleet-pose.mjs'
 
 // Muzzle positions are in the vehicle's own frame. The pilot supplies aim
 // only. All barrels, charge time, limits, travel and contacts live here.

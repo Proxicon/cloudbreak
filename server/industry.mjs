@@ -2,7 +2,7 @@ import {MAX_STACK,addStock,craft,hitModule,transfer,recipes,missing,stockText} f
 import {buildAction,useModule} from './building.mjs'
 import {bounds,distance,online,shield,trace} from './bases.mjs'
 import {deckAt} from './stations.mjs'
-import {hangar,local} from './operations.mjs'
+import {hangar,local} from './fleet-pose.mjs'
 import {validCommand} from './industry-save.mjs'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
