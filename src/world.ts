@@ -146,7 +146,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   bendSurface(terrainMat)
   const rockGeo=specimen('stone')
   const rockMat=new THREE.MeshStandardMaterial({color:'#ded4c7',roughness:1,vertexColors:true})
-  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior)
+  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior,()=>weatherTime)
   const field=livingField(scene,water,bare.opened,modern,bare.exterior)
   rockMat.userData.surface=25
   const dummy=new THREE.Object3D();

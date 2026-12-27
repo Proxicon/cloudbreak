@@ -135,7 +135,7 @@ const {stone}=await import('../src/field-tile.ts')
 const dry=()=>-10000,intact=()=>false
 test('tyre support matches full-size field instances on all seven planets',()=>{
   let data
-  const cleared=new Set(),rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined)
+  const cleared=new Set(),rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)
   const scene=new T.Scene(),field=livingField(scene,dry,intact)
   const eye=new T.Vector3(561,0,-194),matrix=new T.Matrix4()
   for(let id=0;id<7;id++){
@@ -169,7 +169,7 @@ test('tyre support matches full-size field instances on all seven planets',()=>{
 test('rolling contact eases onto one Ember rock, clears after cuts, and never props up a tunnel',()=>{
   const x=163.07082513349596,z=379.0442529720627
   const data=new TerrainData(-2001,new Float32Array()),cleared=new Set()
-  const rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined)
+  const rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)
   const at=offset=>rise(x,z+offset,data.height(x,z+offset),.76)
   const top=at(0)
   assert.ok(Math.abs(top-.6328157763790294)<1e-6)
@@ -183,4 +183,20 @@ test('rolling contact eases onto one Ember rock, clears after cuts, and never pr
   data.deform(x,z,13,12)
   rise.invalidate()
   assert.equal(at(0),0)
+})
+
+test('a flooded field loses tyre support and regains it as water recedes without a terrain edit',()=>{
+  const data=new TerrainData(2841,new Float32Array(289*265)),cleared=new Set()
+  let water=-10000,seconds=0
+  const rise=wheelRocks(()=>data,()=>cleared,()=>water,intact,()=>undefined,()=>seconds)
+  const x=553,z=-195,floor=data.height(x,z)
+  const at=()=>rise(x,z,floor,.76)
+  const dryHeight=at()
+  assert.ok(dryHeight>.05)
+  water=floor+5
+  seconds+=2
+  assert.equal(at(),0)
+  water=-10000
+  seconds+=2
+  assert.equal(at(),dryHeight)
 })

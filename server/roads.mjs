@@ -23,7 +23,7 @@ export function roadField(g,planet){
   if(!w.rockRise){
     const data=()=>w.terrain
     const {exterior}=caveSkin(data,w.cells,w.ramps,(i,j)=>w.support.cuts(i,j))
-    w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior)
+    w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior,()=>g.s.tick/20)
   }
   const platforms=fleet.filter(v=>fort(v.kind)),ships=fleet.filter(v=>v.kind==='Kestrel')
   const context={platforms,ships,ramps:new Map()}

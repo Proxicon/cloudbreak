@@ -7,15 +7,19 @@ const shapes=new Map<string,ReturnType<typeof specimen>>()
 // Use the full-size mesh aligned to the visible terrain. Distance fade, quality,
 // camera culling and GPU instance capacity must never change the wheel path.
 export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
-  water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,exterior:Exterior){
+  water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,exterior:Exterior,
+  seconds:()=>number){
   const seed=fieldTiles(water,opened,true)
-  const tiles=new Map<number,Shoulder[]>()
+  const tiles=new Map<number,{rocks:Shoulder[],period:number}>()
   let data:TerrainData,cleared:Set<string>,removed=0
   function tile(a:number,b:number){
     const id=a*200001+b
-    let rocks=tiles.get(id)
-    if(rocks)return rocks
-    rocks=[]
+    // A bank can flood or drain without an edit. Like the visible field,
+    // revisit resident tiles in turn, including previously empty tiles.
+    const period=Math.floor((seconds()+(id%37)*.05)/2)
+    const cached=tiles.get(id)
+    if(cached?.period===period)return cached.rocks
+    const rocks:Shoulder[]=[]
     for(const p of seed(a,b,data,cleared).stems){
       if(!stone(p.kind))continue
       let mesh=shapes.get(p.kind)
@@ -33,8 +37,8 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
         u:(max.x-min.x)*k*.5,v:(max.z-min.z)*k*.5,top})
     }
     // Bound memory while allowing a full garage on each of sixteen pilots.
-    if(tiles.size>=1024)tiles.delete(tiles.keys().next().value!)
-    tiles.set(id,rocks)
+    if(!cached&&tiles.size>=1024)tiles.delete(tiles.keys().next().value!)
+    tiles.set(id,{rocks,period})
     return rocks
   }
   function rise(x:number,z:number,floor:number,radius:number){
