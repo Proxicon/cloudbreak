@@ -355,6 +355,9 @@ export class Game {
           if(rise<2||!clearPath(w,{...q,y:q.y+Math.min(40,rise)},q,0,0))continue
         }
       }
+      // A flat centre can still place a wing inside a pier. Reserve a
+      // clear descent before scheduling a recall or its departure rift.
+      if(w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw,{...q,y:q.y+Math.min(40,rise)}))continue
       if(values(this.s.fleet).some(v=>{
         if(v===ship||v===fort||v===ark||v.carrier)return false
         const at=v.task?.to||v
@@ -579,6 +582,7 @@ export class Game {
           q.y=landingFloor(w,v,q.y)
           check(q.y<=v.y+.1&&clearPath(w,v,q,0,0),'Clear both wings before landing')
         }
+        check(!w.prospect.blocksHull(v.kind,q.x,q.y,q.z,q.yaw,v),'Clear the rock formation before landing')
         check(!values(s.fleet).some(o=>o!==v&&!o.carrier&&!fortress(o)&&distance(v,o)<12&&Math.abs(o.y-q.y)<10),'Landing area occupied')
         check(!mech(v.kind)||this.ground(q)>=q.y-1,'Land on solid ground')
         approach(this,v,q,'land',1.6+Math.min(6,Math.abs(v.y-q.y)/85))
@@ -708,7 +712,10 @@ export class Game {
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
     const tunnel=w.passage(q.x,q.y,q.z)
     const floor=!v||mech(v.kind)?this.ground(q,true):tunnel?.bottom??w.floor(q.x,q.z),water=w.roomWater(q.x,q.y,q.z,tunnel?.water??w.water(q.x,q.z))
-    const roof=tunnel?.top??w.prospect.roof(q.x,q.y,q.z)
+    // A low arch above open ground blocks the hull. Treating its underside
+    // as a tunnel ceiling would push a tall vehicle below the terrain.
+    const roof=tunnel?.top??(v?Infinity:w.prospect.roof(q.x,q.y,q.z))
+    if(!v&&roof<floor+2)return
     const underground=tunnel||t.y<w.terrain.height(t.x,t.z)||w.passage(t.x,t.y,t.z)||
       (v?.kind==='Kestrel'&&t.y<w.terrain.height(q.x,q.z)-5)
     if(underground&&floor>t.y+4)return
@@ -740,12 +747,13 @@ export class Game {
         if(!clearPath(w,v,q,0,0))return
       }
       if(t.y<=base+.3&&!clearance&&drive.lift<=0)q.y=base
-      v.air=q.y>base+.35
-      if(!v.air&&!clearance&&drive.lift<=0&&!drive.move&&!drive.strafe&&!v.cruise){
+      // Commit flight state together with the pose, after collision tests.
+      q.air=q.y>base+.35
+      if(!q.air&&!clearance&&drive.lift<=0&&!drive.move&&!drive.strafe&&!v.cruise){
         v.vertical=v.spool=v.velocity=v.side=0
         v.boost=false
       }
-      v.afloat=!v.air&&water>floor+.35
+      q.afloat=!q.air&&water>floor+.35
     }else if(v?.kind==='Bubble'){
       v.lightPitch=drive.pitch??v.lightPitch
       // Test the hull after applying the surface current below.
@@ -766,7 +774,7 @@ export class Game {
       if(!powered&&floor>t.y+4)return
       if(!powered&&water-floor>1&&mech(v.kind))return
       q.y=powered?clamp(t.y+drive.lift*dt*(fortress(v)?48:22),base,20000):base
-      v.air=q.y>base+.08
+      q.air=q.y>base+.08
       v.lifting=drive.lift>0
       v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation
     }else if(!v){
@@ -832,6 +840,10 @@ export class Game {
     if(v?.kind==='Anchor'&&!tunnel){
       if(!sweep(0,t,t.yaw,q.x,q.z,q.yaw,(x,z)=>w.water(x,z)-w.floor(x,z)>=.77))return
       q.y=w.surface(q.x,q.z,this.s.tick)
+    }
+    if(w.prospect.blocksHull(v?.kind??'Pilot',q.x,q.y,q.z,q.yaw,t)){
+      if(v?.kind==='Kestrel')v.velocity=v.side=v.vertical=0
+      return
     }
     if(boat&&!tunnel&&t.y>=water-3&&(dx||dz)){
       const distance=Math.hypot(dx,dz)

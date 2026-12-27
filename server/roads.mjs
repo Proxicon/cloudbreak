@@ -88,6 +88,7 @@ function driverFor(g,v,field,body){
     clear(x,y,z,yaw){
       const q={x,y,z,yaw,planet}
       if(aboard&&!hangar(ark,q))return false
+      if(w.prospect.blocksHull(v.kind,x,y,z,yaw,body))return false
       if(w.prospect.obstructs(x,y,z,cfg.halfWidth,cfg.height)&&
          !w.prospect.obstructs(body.x,body.y,body.z,cfg.halfWidth,cfg.height))return false
       if(w.p.modules?.length&&moduleBlocked(w.p.modules,x,y,z,cfg.halfWidth,cfg.height))return false
