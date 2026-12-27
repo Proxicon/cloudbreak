@@ -2,7 +2,7 @@
 // Rendering, collision and cutter contact all use the same convex stone faces.
 import {biome,habitatAt,hash,key,planet,smooth,track,type TerrainData} from './terrain-data'
 import {radii} from './globe'
-import {forestTile,type ForestTree} from './forest'
+import {acceptsGround,forestTile,type ForestTree} from './forest'
 import {Outcrops,type Formation,type Fall} from './outcrops'
 import type {Pose,Grade} from './cutter'
 import type {VoidCell} from './caverns'
@@ -21,6 +21,7 @@ type Env={
   occupied?:(x:number,y:number,z:number,r:number)=>boolean
   hazard?:(x:number,y:number,z:number,r:number)=>boolean
   forest?:(x:number,z:number,r:number)=>boolean
+  treeRecovery?:(t:ForestTree)=>number
   wall?:(x:number,y:number,z:number)=>boolean
   fits?:(count:number)=>boolean
   dug?:(i:number,j:number,k:number)=>boolean
@@ -161,6 +162,8 @@ function assemble(s:Site,seed:number):Deposit{
 }
 
 export const stem=(t:ForestTree)=>Math.min(.052*t.height,Math.max(.21,t.trunk*.71))
+export type RoadTree=Point & {tree:ForestTree,r:number,height:number,small:boolean}
+const noClearings=new Set<string>()
 export const stumpHeight=.72
 const range=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
 const tile=(v:number)=>Math.floor(v/pitch)
@@ -186,6 +189,7 @@ export class Prospect{
   private env:Env
   private marks=new Map<string,Mark>()
   private trees=new Map<string,Cut>()
+  private roadGroves=new Map<string,ForestTree[]>()
   private cache=new Map<string,Deposit|null>()
   private contacts=new WeakMap<Hit,Contact>()
   private next=Infinity
@@ -202,6 +206,7 @@ export class Prospect{
   safeErosion(x:number,z:number,r:number,depth=0){return this.rocks.safeErosion(x,z,r,depth)}
   safeCut(rows:VoidCell[],profiles?:Grade[]){return this.rocks.safeCut(rows,profiles)}
   recheck(x:number,z:number,r:number){
+    this.invalidateTrees()
     const falls=this.rocks.recheck(x,z,r)
     if(falls.length)this.epoch++
     this.releaseOre(x,z,r+6)
@@ -347,10 +352,59 @@ export class Prospect{
   }
   floor(x:number,z:number,y:number){return this.surface(x,y,z,'floor')}
   roof(x:number,y:number,z:number){return this.surface(x,y,z,'roof')}
+  private excluded=(x:number,z:number,r:number)=>{
+    const e=this.env
+    return e.opened(x,z)||(e.forest?.(x,z,r)??e.blocked(x,e.data().height(x,z),z,r))
+  }
   private grove(i:number,k:number){
-    const e=this.env,d=e.data()
-    return forestTile(d,i,k,e.cleared(),(x,z,r)=>e.opened(x,z)||
-      (e.forest?.(x,z,r)??e.blocked(x,d.height(x,z),z,r)))
+    return forestTile(this.env.data(),i,k,this.env.cleared(),this.excluded)
+  }
+  invalidateTrees(){this.roadGroves.clear()}
+  roadTrees(x:number,z:number,r:number,now:number):RoadTree[]{
+    const result:RoadTree[]=[],e=this.env,d=e.data(),cleared=e.cleared()
+    // Include roots across a section edge. Even the widest landmark stem
+    // is under 3 m. Only cache plantings, never live clearance or growth.
+    const span=r+3
+    for(let i=Math.floor((x-span)/128);i<=Math.floor((x+span)/128);i++)
+      for(let k=Math.floor((z-span)/128);k<=Math.floor((z+span)/128);k++){
+        const id=key(i,k)
+        let grove=this.roadGroves.get(id)
+        if(!grove){
+          grove=forestTile(d,i,k,noClearings)
+          if(this.roadGroves.size>=256)this.roadGroves.delete(this.roadGroves.keys().next().value!)
+          this.roadGroves.set(id,grove)
+        }
+        for(const t of grove){
+          if(!near(t,x,z,span))continue
+          const scale=this.growth(t,now)*(e.treeRecovery?.(t)??1)
+          const radius=stem(t)*scale,height=t.height*scale
+          if(scale<=0||!near(t,x,z,r+radius))continue
+          if(cleared.size&&(cleared.has(t.cell)||cleared.has(key(Math.floor(t.x/4),Math.floor(t.z/4)))))continue
+          if(!acceptsGround(d,t.x,t.z,t.y,t.trunk,t.crown,this.excluded))continue
+          // A short, thick trunk can still stop the bumper. A new shoot
+          // from the same slot yields until it has grown back.
+          const small=radius<=.32&&height<=12&&(this.trees.size<100000||this.trees.has(t.key))
+          result.push({x:t.x,y:t.y,z:t.z,tree:t,r:radius,height,small})
+        }
+      }
+    return result
+  }
+  flattenTree(contact:RoadTree,angle:number,now:number){
+    if(!validTime(now)||!Number.isFinite(angle))return false
+    // Another vehicle or a cutter may already have felled this tree.
+    const live=this.roadTrees(contact.x,contact.z,0,now).find(q=>q.tree.key===contact.tree.key)
+    if(!live?.small)return false
+    const t=live.tree
+    this.trees.set(t.key,{id:t.key,x:t.x,y:t.y,z:t.z,wear:0,when:now,cut:now,
+      angle:Math.atan2(Math.sin(angle),Math.cos(angle)),crushed:this.growth(t,now)})
+    this.next=Math.min(this.next,now+maturity)
+    this.epoch++
+    return true
+  }
+  restingTilt(t:ForestTree,scale:number,angle:number){
+    const reach=.72*t.height*scale
+    const ground=this.env.data().height(t.x+Math.sin(angle)*reach,t.z+Math.cos(angle)*reach)
+    return Math.atan2(reach,ground-t.y)
   }
   private trunkSites(x:number,z:number,r:number,visit:(t:ForestTree)=>void){
     for(let i=Math.floor((x-r)/128);i<=Math.floor((x+r)/128);i++)
@@ -387,7 +441,7 @@ export class Prospect{
     }
     this.trunkSites(x,z,distance+3,t=>{
       const m=this.trees.get(t.key),stump=m?.cut!==undefined
-      if(m?.removed||stump&&(now-m.cut!<fallDuration||now-m.cut!>=sprout))return
+      if(m?.removed||m?.crushed||stump&&(now-m.cut!<fallDuration||now-m.cut!>=sprout))return
       const d=trunkHit(t,p,stump)
       if(d===undefined||d>=distance)return
       distance=d
@@ -667,6 +721,7 @@ export class Prospect{
   save(){return this.state()}
   nearby(origin:Point,_now:number){return this.state(origin)}
   private load(s:ProspectState){
+    this.invalidateTrees()
     this.trees.clear();this.marks.clear();this.falling.clear();this.next=Infinity
     this.rocks.load(s.fractures)
     for(const t of s.trees){

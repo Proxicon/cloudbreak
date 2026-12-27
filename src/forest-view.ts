@@ -143,7 +143,7 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     scene.add(mesh)
     return {mesh,fade,last:frame}
   }
-  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number,tilt=0,angle=0){
+  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number,tilt=0,angle=0,flatten?:number){
     const form=tree.species+'/'+variant+'/'
     let id=form+level,b=batches.get(id)
     // A sudden arrival can expose dozens of cold forms in one frame.
@@ -172,11 +172,17 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     const c=h*Math.cos(tree.yaw),s=h*Math.sin(tree.yaw)
     matrix.set(c,0,s,tree.x, 0,h,0,tree.y, -s,0,c,tree.z, 0,0,0,1)
     if(tilt){
-      // Rotate the complete crown and trunk about the cut hinge in world
-      // space. Leave the base ring at the stump, including on a hillside.
-      const a=Math.sin(angle),b=Math.cos(angle),u=Math.sin(tilt)*.72
-      matrix.setPosition(0,0,0).premultiply(fall.makeRotationAxis(axis.set(b,0,-a),tilt))
-      matrix.setPosition(tree.x-u*a,tree.y+.72*(1-Math.cos(tilt)),tree.z-u*b)
+      const hinge=flatten===undefined?.72:Math.min(.28,h*.03)
+      const a=Math.sin(angle),b=Math.cos(angle),u=Math.sin(tilt)*hinge
+      matrix.setPosition(0,0,0)
+      if(flatten){
+        // Compress branches normal to the resting slope. Keep the length
+        // of the trunk and the width across the track.
+        const f=.86*flatten
+        matrix.premultiply(fall.set(1-f*a*a,0,-f*a*b,0, 0,1,0,0, -f*a*b,0,1-f*b*b,0, 0,0,0,1))
+      }
+      matrix.premultiply(fall.makeRotationAxis(axis.set(b,0,-a),tilt))
+      matrix.setPosition(tree.x-u*a,tree.y+hinge*(1-Math.cos(tilt)),tree.z-u*b)
     }
     mesh.setMatrixAt(n,matrix)
     mesh.setColorAt(n,tint)

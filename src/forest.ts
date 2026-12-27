@@ -138,7 +138,10 @@ function frontierHabitat(id:number,y:number,slope:number,wet:number,stand:number
   return stand>.42?'woodland':'grassland'
 }
 
-function acceptsGround(data:TerrainData,x:number,z:number,y:number,r:number,blocked?:Blocked){
+// Check the same dynamic reservations and root footprint on a cached planting
+// as on a freshly drawn tile. Openings and structures can change independently.
+export function acceptsGround(data:TerrainData,x:number,z:number,y:number,r:number,crown:number,blocked?:Blocked){
+  if(blocked?.(x,z,crown))return false
   const pad=Math.max(.48,r)
   if(r>1.5){
     // Large buttresses and aerial roots need continuous support beyond the
@@ -224,7 +227,7 @@ export function forestTile(data:TerrainData,cx:number,cz:number,cleared:Readonly
       if(home&&basaltAt(u,v,trunk))continue
       if((id===3||id===5)&&landmarkAt(id,seed,u,v,trunk))continue
       const ground=x===u&&z===v?y:data.height(x,z)
-      if(blocked?.(x,z,crown)||!acceptsGround(data,x,z,ground,trunk,blocked))continue
+      if(!acceptsGround(data,x,z,ground,trunk,crown,blocked))continue
       const yaw=Math.PI*2*hash(s.u,s.v,seed+436)
       // A 4 m cell can intersect at most two rows and two columns. Record
       // the original slot, even if its neighbours were rejected or removed.

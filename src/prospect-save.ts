@@ -1,6 +1,8 @@
 // Directly importable by Node storage validation, without loading a renderer.
 type Point={x:number,y:number,z:number}
-export type Cut=Point & {id:string,wear:number,cut?:number,removed?:boolean,when:number,angle:number}
+// A vehicle can flatten a regrowing tree. Keep its size at impact so peers
+// can draw the same fall without reconstructing the previous cut.
+export type Cut=Point & {id:string,wear:number,cut?:number,removed?:boolean,when:number,angle:number,crushed?:number}
 // Positions refer to the original shard index, just like wear. Keeping the
 // release time lets a late joiner sample the same descent without pose traffic.
 export type Drop={n:number,start:number,from:number,rest:number}
@@ -46,6 +48,8 @@ export function validProspect(v:unknown):v is ProspectState{
     s.trees.every(t=>t&&typeof t.id==='string'&&t.id.length<80&&/^\d:-?\d+:-?\d+,-?\d+:forest:[0-3]$/.test(t.id)&&
       [t.x,t.y,t.z,t.angle].every(n=>Number.isFinite(n)&&Math.abs(n)<500000)&&
       flag(t.removed)&&Number.isInteger(t.wear)&&t.wear>=0&&t.wear<=32&&
-      validTime(t.when)&&(t.cut===undefined||validTime(t.cut)))&&
+      validTime(t.when)&&(t.cut===undefined||validTime(t.cut))&&
+      (t.crushed===undefined||Number.isFinite(t.crushed)&&t.crushed>0&&t.crushed<=1&&
+        t.cut===t.when&&!t.removed&&t.wear===0))&&
     new Set(s.trees.map(t=>t.id)).size===s.trees.length&&new Set(s.ore.map(m=>m.i+","+m.k)).size===s.ore.length
 }

@@ -210,7 +210,7 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
     let tilt=0
     if((t.x-eye.x)**2+(t.z-eye.z)**2<140**2){
       const r=stem(t),tint=items[wood(t)].color
-      if(age>=0&&age<sprout&&!m.removed){
+      if(age>=0&&age<sprout&&!m.removed&&!m.crushed){
         matrix.makeScale(r,stumpHeight,r).setPosition(t.x,t.y,t.z)
         add('end grain',stump,bark,tint)
       }
@@ -232,6 +232,14 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
           add('splinters',()=>stoneFaces(1,0,true),bark,tint)
         }
       }
+    }
+    if(m.crushed&&age<3){
+      // A bumper pushes the whole stem over at the root. Press the crown
+      // against the slope and leave it visible as the rear tyres pass.
+      moving=true
+      const progress=Math.min(1,age/.24)
+      tilt=prospect.restingTilt(t,m.crushed,angle)*progress*(2-progress)
+      return {scale:m.crushed,tilt,angle,flatten:smooth(.07,.31,age),fade:smooth(1.95,3,age)}
     }
     if(age>=0&&age<fallDuration&&!m.removed){
       moving=true

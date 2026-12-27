@@ -16,7 +16,7 @@ type Tile = {cx:number, cz:number, trees:Instance[], bounds:T.Sphere}
 type Scar = {x:number,z:number,t:number}
 type Cover = {x:number,y:number,z:number,r:number}
 type Reservation = {x:number,z:number,r:number}
-type Harvest = {growth:(t:ForestTree)=>number,draw:(t:ForestTree)=>{scale:number,tilt:number,angle:number}|undefined}
+type Harvest = {growth:(t:ForestTree)=>number,draw:(t:ForestTree)=>{scale:number,tilt:number,angle:number,flatten?:number,fade?:number}|undefined}
 type Blocked = (x:number,z:number,r:number)=>boolean
 
 // One grid for every view. A tile owns only stable planting records. Draw
@@ -212,7 +212,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
         const state=harvest?.draw(t)
         const live=recovery(t)*(state?.scale??1)
         if(live<=0)continue
-        if(rain&&flat<32**2)branches.push({x:t.x,y:t.y+t.height*live*.88,z:t.z,r:t.crown*live})
+        if(rain&&flat<32**2&&!state?.tilt)branches.push({x:t.x,y:t.y+t.height*live*.88,z:t.z,r:t.crown*live})
         const h=t.height*live
         const sink=Math.min(.34,.014*h)
         let x=t.x,y=t.y-sink,z=t.z
@@ -226,7 +226,10 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
           y+=bend*((radius+height)*Math.cos(angle)-radius-y)
         }
         if(d2>90*90||low){
-          sphere.center.set(x,y+.5*h,z)
+          if(state?.tilt){
+            const shift=.5*h*Math.sin(state.tilt)
+            sphere.center.set(x+shift*Math.sin(state.angle),y+.5*h*Math.cos(state.tilt),z+shift*Math.cos(state.angle))
+          }else sphere.center.set(x,y+.5*h,z)
           sphere.radius=Math.max(.65*h,t.crown*1.22)
           if(!frustum.intersectsSphere(sphere))continue
         }
@@ -249,7 +252,8 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
         }
         const level=coverage>(inst.level===0?.26:.31)?0:coverage>(inst.level===2?.092:.077)?1:2
         inst.level=level
-        const drawn=models.add(pose,variant,level,inst.tint,useCard?card:1-horizon,state?.tilt,state?.angle)
+        const fade=Math.max(state?.fade??0,useCard?card:1-horizon)
+        const drawn=models.add(pose,variant,level,inst.tint,fade,state?.tilt,state?.angle,state?.flatten)
         if(drawn===0)stats.close++
         else if(drawn===1)stats.play++
         else stats.coarse++

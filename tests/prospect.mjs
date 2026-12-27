@@ -12,7 +12,7 @@ registerHooks({
     return next(url,context)
   }
 })
-const {Prospect,validProspect,clipPatch,minerals,sprout,maturity,replacementDelay}=await import('../src/prospect.ts')
+const {Prospect,validProspect,clipPatch,minerals,sprout,maturity,replacementDelay,stem}=await import('../src/prospect.ts')
 const {cutterPose}=await import('../src/cutter.ts')
 const {TerrainData}=await import('../src/terrain-data.ts')
 const {forestTile}=await import('../src/forest.ts')
@@ -341,4 +341,94 @@ test('timber comes from an actual forest slot, fells once, sprouts, and a remove
   assert.equal(cleared.target(p,0),undefined)
   view.dispose()
   assert.equal(scene.children.length,0)
+})
+
+test('wheel queries match seeded trunks across tile edges, openings, fire and cleared plots',()=>{
+  const d=home(2841),cleared=new Set()
+  let hole=false,reserved=false,recovery=1
+  const q=fixture(d,{cleared:()=>cleared,opened:()=>hole,forest:()=>reserved,treeRecovery:()=>recovery})
+  const x=-768,z=384,r=88
+  const visible=[]
+  for(const i of [-7,-6])for(const k of [2,3]){
+    for(const t of forestTile(d,i,k,cleared))if(Math.hypot(x-t.x,z-t.z)<=r+stem(t))visible.push(t)
+  }
+  const trunks=q.roadTrees(x,z,r,1)
+  assert.ok(trunks.some(t=>t.x<x)&&trunks.some(t=>t.x>x))
+  assert.deepEqual(trunks.map(t=>t.tree),visible)
+  const oak=trunks.find(t=>Math.hypot(t.x+798.79646,t.z-308.573565)<.01)
+  assert.ok(oak&&!oak.small&&oak.r===stem(oak.tree))
+  assert.equal(q.flattenTree(oak,0,2),false)
+  const at=(offset=0)=>q.roadTrees(oak.x+offset,oak.z,0,2)
+  assert.equal(at(oak.r+.001).length,0)
+  assert.equal(at(oak.r-.001).length,1)
+  hole=true;assert.deepEqual(at(),[])
+  hole=false;reserved=true;assert.deepEqual(at(),[])
+  reserved=false;recovery=0;assert.deepEqual(at(),[])
+  recovery=.2;assert.equal(at()[0].small,true)
+  recovery=1;cleared.add(oak.tree.cell);assert.deepEqual(at(),[])
+  cleared.clear();assert.equal(at()[0].small,false)
+  d.deform(oak.x,oak.z,12,9)
+  q.recheck(oak.x,oak.z,12)
+  assert.deepEqual(at(),[])
+})
+
+test('a driven-over birch lies across the ground once, stays down on reload and regrows at its original slot',async()=>{
+  const d=home(2841),q=fixture(d),angle=-Math.PI/2
+  const [young]=q.roadTrees(-733.937405,368.44005,0,3)
+  assert.ok(young.small&&young.tree.species==='birch')
+  const {x,z,tree}=young
+  const pose=aim(d,x,z+6,young,1.43)
+  const hit=q.target(pose,3)
+  assert.equal(hit.id,tree.key)
+  assert.equal(q.flattenTree(young,angle,3),true)
+  assert.equal(q.flattenTree(young,angle,3),false)
+  assert.equal(q.strike(hit,3),undefined)
+  const saved=q.save()
+  assert.equal(saved.trees.length,1)
+  assert.ok(validProspect(saved))
+  for(const crushed of [0,-1,Infinity,1.01,'1']){
+    assert.equal(validProspect({...saved,trees:[{...saved.trees[0],crushed}]}),false)
+  }
+  const late=fixture(d),restored=fixture(d)
+  late.sync(q.nearby(young,4))
+  restored.restore(saved,[],[],4)
+  for(const copy of [late,restored]){
+    assert.deepEqual(copy.roadTrees(x,z,0,4),[])
+    assert.equal(copy.target(aim(d,x,z+6,young,.35),6),undefined)
+    assert.deepEqual(copy.save(),saved)
+  }
+  const {treeBatches}=await import('../src/forest-view.ts')
+  const scene=new T.Scene(),view=prospectView(scene,late),batch=treeBatches(scene,false)
+  function draw(time){
+    view.time(time)
+    view.begin(new T.Vector3(x,young.y,z+6),false)
+    const pose=view.draw(tree)
+    assert.ok(view.end())
+    return pose
+  }
+  try{
+    const tipping=draw(3.1),flat=draw(4)
+    assert.ok(tipping.tilt>0&&tipping.tilt<flat.tilt)
+    assert.equal(flat.flatten,1)
+    assert.equal(flat.angle,angle)
+    assert.ok(!scene.children.some(m=>m.visible&&m.name.includes('end grain')))
+    batch.begin(4,false,false)
+    batch.add(tree,0,0,new T.Color(),0,flat.tilt,flat.angle,flat.flatten)
+    batch.end()
+    const mesh=scene.children.find(m=>m.visible&&m.name.startsWith('Forest / birch'))
+    const m=new T.Matrix4()
+    mesh.getMatrixAt(0,m)
+    const tip=new T.Vector3(0,.72,0).applyMatrix4(m)
+    assert.ok(mesh.castShadow&&tip.x<x-tree.height*.6&&Math.abs(tip.z-z)<.01)
+    assert.ok(Math.abs(tip.y-d.height(tip.x,tip.z))<.4)
+    assert.ok(draw(5.5).fade>.1)
+    assert.equal(draw(6).scale,0)
+    const [shoot]=late.roadTrees(x,z,0,3+sprout)
+    assert.ok(shoot.small&&shoot.height<tree.height*.1)
+    assert.ok(late.flattenTree(shoot,0,3+sprout))
+    assert.equal(draw(3+sprout+.2).scale,shoot.height/tree.height)
+  }finally{batch.dispose();view.dispose()}
+  assert.ok(restored.step(3+maturity))
+  assert.deepEqual(restored.roadTrees(x,z,0,3+maturity),[young])
+  assert.deepEqual(restored.save().trees,[])
 })
