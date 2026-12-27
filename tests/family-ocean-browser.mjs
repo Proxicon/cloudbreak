@@ -11,11 +11,16 @@ const dir=mkdtempSync(join(tmpdir(),'ford-underwater-'))
 const port=+(process.env.FAMILY_PORT||4308),origin='http://127.0.0.1:'+port
 const device=token(),pin=String(1000+Math.floor(Math.random()*9000))
 async function seed(){
-  const game=new Game(firstWorld())
+  // Family planets normally get a random seed. Fix both the -181 m
+  // seabed and the hill over the flooded gallery before mining is built.
+  const state=firstWorld()
+  state.planets[6]={...new Game(firstWorld()).world(6).p,seed:-28436}
+  delete state.planets[6].prospect
+  const game=new Game(state)
   const pilot=game.create('Survey','#6599aa',0)
-  game.world(6)
+  assert.ok(game.world(6).floor(-1360,-1400)>40)
   const sub=game.s.fleet[pilot.id+'-Bubble']
-  const site={planet:6,x:890,z:990,y:-171,yaw:0}
+  const site={planet:6,x:810,z:860,y:-171,yaw:0}
   Object.assign(sub,site,{carrier:null,lamps:true,last:pilot.id})
   Object.assign(pilot,site,{seat:sub.id,visits:[0,6],swim:true})
   const db=store(dir,{admin:await pinHash(token()),world:game.s})
@@ -111,6 +116,7 @@ try{
   await page.keyboard.press('e')
   await until(()=>!p.seat,'exit at depth')
   await page.waitForTimeout(450)
+  assert.ok(p.swim&&p.y< -160)
   const beforeSwim=hits.size
   await page.mouse.click(640,360)
   await until(()=>hits.size>beforeSwim,'plasma while swimming')
@@ -160,6 +166,7 @@ try{
     },Uint8Array.from(sample))
     console.log('lit',on,stats)
     assert.ok(stats.white<.25,'spotlight washed out the pool')
+    assert.ok(stats.contrast>1,'water lost its texture')
     await snap(on?'torch-on':'torch-off')
   }
   assert.deepEqual(errors,[])
