@@ -18,6 +18,8 @@ Scorch recovery, drifting embers, automatic headlights, brake and reversing ligh
 
 After building, set `GAME` to the staged index and `WWQA` to an empty capture directory. Run `node tests/drive-audio.mjs --fires` for the hand weapon, Arc, mute and resume, steam, range and reload. Run the standard driving capture for the Kudu switch. Use `FAMILY_EVIDENCE` with `node tests/family-fire-view.mjs` to record the family mix during a volley and reconnect.
 
+Run `node tests/drive-audio.mjs family --fires` to hear a passenger ride in a remote Kudu, then switch the lights in their own ATV and listen to nearby fire from the cab with music enabled.
+
 ## Atlas and Lyra
 
 The heavy suits add nine mono Ogg clips from three local Stable Audio 3 Small SFX recordings. In solo and family play, the same boot contact drives the leg pose and the Environment channel. The wearer hears each contact in the centre. Other pilots hear it at the moving pilot's position, fading with distance. First person keeps the same timing.

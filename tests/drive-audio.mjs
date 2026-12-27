@@ -392,6 +392,31 @@ try{
     await key.press('e');await wait(620)
     act('exit')
     await capture('remote-stop',1530,'empty')
+    if(fires){
+      // The Kudu still belongs to the other pilot. Use the listener's
+      // own ground vehicle for the driver-only switch and cabin mix.
+      const quad=g.s.fleet[p.id+'-ATV']
+      Object.assign(quad,{x:250,y:g.world(0).floor(250,105),z:105,yaw:0,carrier:null})
+      locate(p,247,105)
+      g.board(p,quad)
+      await page.waitForFunction(()=>document.querySelector('#seat').textContent.includes('ATV'))
+      assert.equal(quad.driver,p.id)
+      const light=capture('family-switch',1150,'roadlight')
+      await wait(280);await key.press('l');await light
+      assert.equal(stats.at(-1).events.filter(k=>k==='roadlight').length,1)
+      if(await ev(()=>document.querySelector('canvas').dataset.view!=='cabin'))await key.press('k')
+      await page.waitForFunction(()=>document.querySelector('canvas').dataset.view==='cabin')
+      await ev(()=>{
+        const slider=document.querySelector('#mix-music')
+        slider.valueAsNumber=45;slider.dispatchEvent(new Event('input'))
+      })
+      await page.waitForFunction(()=>!!crewReport().audio.theme)
+      const mix=capture('family-fire-music',3100,'firebrush')
+      const land=g.world(0)
+      await wait(320);land.fires.arc(246,land.floor(246,100),100)
+      await mix
+      assert.ok(stats.at(-1).loops.includes('ground brush'))
+    }
     console.log(await ev(()=>crewReport().backend))
   }
   assert.deepEqual(errors,[])
