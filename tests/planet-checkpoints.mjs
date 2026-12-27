@@ -51,6 +51,16 @@ q.scene.traverse(o=>{
 })
 assert.ok(surface)
 const p=surface.attributes.position,indices=surface.index.array
+// harbour.seaGrid stages at least 128 samples per draw, then switches
+// positions, seabed and mask together. A single frame can still show the
+// initial unit plane. Wait for this camera's grid without advancing time.
+const centre=(p.count-1)/2
+for(let n=0;n<Math.ceil(p.count/128)&&(p.getX(centre)!==6||p.getZ(centre)!==42);n++){
+ q.ocean.render(0,true,true,true)
+}
+assert.equal(p.getX(centre),6)
+assert.equal(p.getZ(centre),42)
+assert.equal(surface.attributes.seabed.getX(centre),Math.fround(q.bedAt(6,42)))
 let dry=0,wet=0
 for(let i=0;i<indices.length;i+=3){
  const a=indices[i],b=indices[i+1],c=indices[i+2]
