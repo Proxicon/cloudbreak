@@ -79,6 +79,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   // Mark both owners of a shared skirt. Even a buried tunnel needs the
   // adjacent tile at matching resolution, so neither mesh seals the hole.
   function mark(x:number,z:number,touched?:Set<string>){
+    inlets?.columnChanged?.(x*4,z*4)
     for(const [a,b] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){
       const tile=key((x+a)>>5,(z+b)>>5)
       tiles.add(tile);touched?.add(tile)
@@ -171,7 +172,10 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(y===0&&head<top&&seaCuts.has(cell(x,0,z)))continue
       const ground=bed(x,z),h=Math.min(head,top)
       if(h>=top-.001&&h<ground&&!over)continue
-      if(h>=ground&&lake(x*4+2,z*4+2)>=ground)continue
+      if(h>=ground&&lake(x*4+2,z*4+2)>=ground){
+        if(solo)inlets?.columnChanged?.(x*4,z*4)
+        continue
+      }
       faces.push(c)
     }
     pool.draw(faces,cells,inlets&&!planet(get().seed)?inlets:undefined)
@@ -436,6 +440,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(!cells.has(id))continue
       graph?.regrade(id)
       const [x,y,z]=g,owner=columns.get(key(x,z))?.values().next().value
+      inlets?.columnChanged?.(x*4,z*4)
       if(y<=0&&seaCuts.has(cell(x,0,z)))seaGeometry++
       // A lower ramp can expose a new lip in either of its two bands
       // without changing any of the terrain's masked indices.
@@ -491,6 +496,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         const prev=c[3]
         c[3]=h
         if(prev===h)continue
+        if(prev<=floor||h<=floor)inlets?.columnChanged?.(c[0]*4,c[2]*4)
         if(prev>=floor+4&&h>=floor+4){
           // A buried full cell has no surface. At a cut sill the head
           // band also determines which adjacent lip shares its corners.

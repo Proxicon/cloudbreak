@@ -3,7 +3,7 @@ import * as T from 'three'
 import { cell, channel, east, natural, regional, south, stride } from './flow'
 import { shore, smooth, type TerrainData } from './terrain-data'
 
-type Point = { k:number, river:boolean, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, pool?:number, bottom?:number, inlet?:boolean }
+type Point = { k:number, river:boolean, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, pool?:number, bottom?:number, inlet?:boolean, dryOpening?:boolean }
 const side=32, width=side+1, capacity=width*width
 const deep=new T.Color('#125369'), shallow=new T.Color('#55afaa')
 
@@ -89,7 +89,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       const p=vertices[i],y=height(p)
       low=Math.min(low,y);high=Math.max(high,y)
       pos.setY(i,y)
-      const mask=y<=-999?2:p.inlet?1:0
+      const mask=y<=-999?2:p.inlet||p.dryOpening?1:0
       if(hidden[i]!==mask){hidden[i]=mask;rebuild=true}
       const bed=p.bottom??p.floor
       if(y>=bed&&mask!==2){minWet=Math.min(y,minWet);maxWet=Math.max(y,maxWet)}
@@ -251,6 +251,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   // Match the vertices on both sides of a newly cut riverbank. Never
   // sample a surface through a solid roof, or modify the solver's levels.
   const links=new Map<number,Set<Point>>()
+  const cuts=new Set<Point>()
   let linked:Set<Point>
   function changed(k:number){
     const x=east(k),z=south(k)
@@ -258,10 +259,18 @@ export function waterSurface(group:T.Group,material:T.Material) {
       for(let a=(x-4)>>7;a<=x>>7;a++)patches.get(cell(a*128,b*128))?.mark(true)
   }
   const inlets:Inlets={
+    // A dry shaft has no pool mesh to claim its quad. Defer the check
+    // until the entire column and its ramp have arrived, in either order.
+    columnChanged(x,z){
+      if(Math.abs(x)>9216||Math.abs(z)>8448)return
+      const p=points.get(cell(x,z))
+      if(p?.river&&z<shore(x)-26)cuts.add(p)
+    },
     start(tile){
       linked=links.get(tile)??new Set()
       links.set(tile,linked)
       for(const p of linked){
+        if(p.inlet&&p.river)inlets.columnChanged?.(east(p.k),south(p.k))
         p.inlet=false;p.bottom=p.pool=undefined
         changed(p.k)
       }
@@ -278,7 +287,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
         const exposed=inlets.openHead?.(x+2,z+2)
         if(exposed!==undefined){
           if(Math.abs(h-exposed)>.001)return false
-          if(owner){p.inlet=true;linked.add(p)}
+          if(owner){p.inlet=true;p.dryOpening=false;cuts.delete(p);linked.add(p)}
           return true
         }
       }
@@ -303,7 +312,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
     finish(){for(const p of linked)changed(p.k)}
   }
   function dispose(){
-    links.clear()
+    links.clear();cuts.clear()
     for(const item of patches.values())item.dispose()
     patches.clear();points.clear();ordered.length=0
   }
@@ -353,6 +362,11 @@ export function waterSurface(group:T.Group,material:T.Material) {
   // on every worker packet. The solver and near camera keep their cadence.
   let batch=0
   function draw(cx=0,cz=0){
+    for(const p of cuts){
+      const dry=inlets.openHead?.(east(p.k)+2,south(p.k)+2)===-10000
+      if(dry!==!!p.dryOpening){p.dryOpening=dry;changed(p.k)}
+    }
+    cuts.clear()
     batch=(batch+1)%3
     let i=0
     for(const item of patches.values()){

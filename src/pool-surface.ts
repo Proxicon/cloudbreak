@@ -8,6 +8,7 @@ import type {VoidCell} from './caverns'
 export type Inlets={
   surfaceChanged?:(x:number,z:number)=>void
   openHead?:(x:number,z:number)=>number|undefined
+  columnChanged?:(x:number,z:number)=>void
   start(tile:number):void
   join(x:number,z:number,head:number,owner:boolean):boolean
   edge(x:number,z:number,head:number,bed:number,owner:boolean):number
