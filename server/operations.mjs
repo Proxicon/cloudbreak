@@ -95,7 +95,8 @@ export function retrieve(g,p,o){
   check(w.floor(o.x,o.z)<=o.y+2,'Move clear of ice or an overhang')
   const q={...pose(o),y:Math.max(o.y,w.water(o.x,o.z))+26}
   check(!w.prospect.blocksHull(o.kind,q.x,q.y,q.z,o.yaw,o)&&
-    !w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw),'Move clear of the rock before retrieval')
+    !w.prospect.blocksHull(ship.kind,ship.x,ship.y+36,ship.z,ship.yaw,ship)&&
+    !w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw,{...q,y:q.y+36}),'Move clear of the rock before retrieval')
   approach(g,ship,q,'retrieve',3+Math.min(range(ship,o)/110,7),{cargo:o.id,site:pose(o),operator:p.id})
   delete o.road
   o.lock=ship.id
@@ -151,12 +152,25 @@ export function advance(g,v){
   if(t.cargo){
     const o=g.s.fleet[t.cargo]
     const returning=kind==='retrieve',gate=returning?.62:.27
+    const w=g.world(v.planet),next=pose(v)
     if(returning){
       if(o.driver!==t.operator){cancel(g,v);return true}
-      const k=ease(u/gate)
-      for(const axis of ['x','z','yaw'])v[axis]=lerp(from[axis],to[axis],k)
-      v.y=lerp(from.y,to.y,k)+Math.sin(Math.PI*clamp(u/gate))*36
-    }else v.y=lerp(from.y,to.y,ease(u/.27))
+      // Long pickups used to sweep a wing through the nearest pier while
+      // the ship was still climbing. Keep both end legs vertical.
+      const phase=clamp(u/gate),k=ease((phase-.24)/.52)
+      for(const axis of ['x','z','yaw'])next[axis]=lerp(from[axis],to[axis],k)
+      const peak=Math.max(from.y,to.y)+36
+      next.y=lerp(lerp(from.y,peak,ease(phase/.24)),to.y,ease((phase-.76)/.24))
+      if(k>0&&k<1)next.y=Math.max(next.y,w.floor(next.x,next.z)+36)
+    }else next.y=lerp(from.y,to.y,ease(u/.27))
+    // Also protect transfers resumed from a checkpoint made before
+    // hull checks. Cancel before changing seats or detaching cargo.
+    if(w.prospect.blocksHull(v.kind,next.x,next.y,next.z,next.yaw,v)||
+      u>=gate&&w.prospect.blocksHull(o.kind,to.x,to.y,to.z,t.site.yaw,t.site)){
+      cancel(g,v)
+      return true
+    }
+    Object.assign(v,next)
     if(kind!=='deploy'&&u>=gate){
       const k=ease((u-gate)/(1-gate))
       for(const key of ['x','y','z'])o[key]=lerp(t.site[key],v[key],k)

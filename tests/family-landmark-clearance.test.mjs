@@ -87,3 +87,34 @@ test('a tractor lowers cargo beside the span and cannot pull a parked ATV throug
   assert.equal(ship.task,undefined)
   assert.equal(p.seat,ship.id)
 })
+
+test('a long crew pickup climbs vertically past the bridge before heading for the ATV',()=>{
+  const g=new Game(firstWorld()),w=g.world(0)
+  const p=g.create('Scout','#7799bb',0)
+  g.connect(p.id)
+  const ship=g.s.fleet[p.id+'-Kestrel'],atv=g.s.fleet[p.id+'-ATV']
+  const {x,z,yaw}=routes[0].arch
+  const pos=d=>{
+    const a=x+d*Math.sin(yaw),b=z+d*Math.cos(yaw)
+    return {x:a,z:b,y:w.floor(a,b),yaw}
+  }
+  Object.assign(ship,pos(12.5))
+  Object.assign(atv,pos(-460),{carrier:null})
+  Object.assign(p,pos(-460))
+  const act=(op,args={})=>g.action(p.id,{op,seq:g.active.get(p.id).seq+1,seat:p.seat,planet:0,
+    epoch:g.s.fleet[p.seat]?.epoch,...args})
+  act('board',{target:atv.id})
+  act('retrieve')
+  assert.equal(atv.lock,ship.id)
+  while(ship.task){
+    assert.ok(g.s.tick<=210)
+    const from={...ship}
+    g.step()
+    assert.equal(w.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,ship.yaw,from),false)
+    if(ship.task)assert.equal(p.seat,atv.id)
+  }
+  assert.equal(atv.lock,undefined)
+  assert.equal(atv.carrier,ship.id)
+  assert.equal(p.seat,ship.id)
+  assert.equal(ship.driver,p.id)
+})
