@@ -248,7 +248,7 @@ test('the server owns steering, wheel poses and brake hold across stale controls
   input(g,a)
   step(g,5)
   assert.equal(v.road.speed,0)
-  assert.throws(()=>act(g,a,'retrieve'),/action|available|command/i)
+  assert.throws(()=>act(g,a,'retrieve'),/riders/i)
   assert.throws(()=>act(g,a,'rampLoad'),/ATV/)
 })
 

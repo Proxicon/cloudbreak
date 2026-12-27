@@ -18,13 +18,14 @@ export function groundSchema(s){
   let version=s.groundCalls?4:1
   for(const [id,v] of keys(s.fleet)){
     if(v.trackSpeed!==undefined)check(bounded(v.trackSpeed,100))
+    if(v.task?.cargo&&isGarage(s.fleet[v.task.cargo]?.kind))check(s.fleet[v.task.cargo].lock===id)
     if(!isRoad(v.kind)){check(v.road===undefined);continue}
     if(!isGarage(v.kind)&&v.road===undefined)continue
     version=4
     check(id===v.id&&pose(v)&&counter(v.epoch)&&Number.isInteger(v.planet)&&s.planets[v.planet])
     if(isGarage(v.kind)){
       check(Object.hasOwn(s.players,v.owner)&&id===garageId(v.owner,v.kind))
-      check(!v.carrier&&!v.lock&&!v.task&&!v.docked&&!v.inLock)
+      check(!v.task&&!v.docked&&!v.inLock)
       const seats=new Set()
       for(const p of Object.values(s.players))if(p.seat===id){
         check(p.planet===v.planet&&counter(p.chair)&&p.chair<profiles[v.kind].seats&&!seats.has(p.chair))
@@ -33,6 +34,20 @@ export function groundSchema(s){
         seats.add(p.chair)
       }
       if(v.driver)check(s.players[v.driver]?.seat===id&&seats.has(0))
+      if(v.carrier||v.lock){
+        const ship=s.fleet[v.carrier||v.lock]
+        check(ship?.kind==='Kestrel'&&ship.id===v.owner+'-Kestrel'&&ship.owner===v.owner&&ship.planet===v.planet)
+        check(v.road===undefined&&(!v.carrier||v.carrier===ship.id&&!seats.size))
+        if(v.lock){
+          const t=ship.task
+          check(v.lock===ship.id&&t?.cargo===id&&calls[v.owner]?.kind!==v.kind)
+          check(['load','deploy','retrieve'].includes(t.kind)&&!!v.carrier===(t.kind==='deploy'))
+          check([t.from,t.site,t.to].every(q=>pose(q)&&q.planet===v.planet))
+          check(counter(t.start)&&t.start<=s.tick&&counter(t.duration)&&t.start+t.duration>s.tick)
+          if(t.kind==='retrieve')check(t.operator===v.owner&&seats.size===1&&seats.has(0)&&s.players[v.owner].seat===id)
+          else check(!seats.size&&(!t.enter||t.enter===v.owner))
+        }
+      }
     }
     if(v.road!==undefined){
       check(validDrive(v.road,v.kind)&&v.road.x===v.x&&v.road.y===v.y&&v.road.z===v.z)

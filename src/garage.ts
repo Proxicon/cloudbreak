@@ -1,6 +1,7 @@
 import type {Driver} from './driving'
 
 export const garageKinds=['Kudu','Springbok','Pangolin'] as const
+export const heavyBays=4
 export type GarageKind=typeof garageKinds[number]
 export function isGarage(kind:string):kind is GarageKind {
   return garageKinds.some(k=>k===kind)

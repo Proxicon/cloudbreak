@@ -1,12 +1,15 @@
 // Timed manoeuvres are part of the saved world. One ship owns a transfer
 // until the final tick. Cargo stays attached until touchdown.
 import {isRoad} from '../src/driving.ts'
+import {heavyBays,isGarage} from '../src/garage.ts'
+import {garageDrop,reserved} from './garage.mjs'
 const values=Object.values
 const clamp=x=>Math.min(1,Math.max(0,x))
 const ease=x=>clamp(x)**2*(3-2*clamp(x))
 const lerp=(a,b,t)=>a+(b-a)*t
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const range=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
+const pickupRise=(a,b)=>Math.min(36,range(a,b)*.3)
 const pose=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 export const heavy=k=>['Bubble','Sol','Nova','Anchor'].includes(k)
 export const mech=k=>k==='Sol'||k==='Nova'
@@ -30,11 +33,22 @@ export function approach(g,v,to,kind,seconds,extra={}){
   Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
     task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
 }
+// Heavy craft share the hold. Each road model has its own slot.
+function freeBay(g,v,o){
+  const cargo=values(g.s.fleet).filter(c=>c.carrier===v.id)
+  if(heavy(o.kind))return cargo.filter(c=>heavy(c.kind)).length<heavyBays
+  return isRoad(o.kind)&&!cargo.some(c=>c.kind===o.kind)
+}
+function personal(g,v,o,id){
+  return v.owner===id&&o.owner===id&&!reserved(g,o)&&!o.inLock&&!o.docked
+}
 export function pickup(g,v,o,id){
   if(!o||o===v||v.task||o.lock||o.task||!g.parked(o)||o.owner&&o.owner!==id||
-    !heavy(o.kind)&&o.kind!=='ATV'||range(v,o)>25||v.y-o.y>145||o.y-v.y>5)return false
+    range(v,o)>25||v.y-o.y>145||o.y-v.y>5)return false
   if(o.claimAt>g.s.tick&&o.last!==id)return false
-  return values(g.s.fleet).filter(c=>c.carrier===v.id&&heavy(c.kind)===heavy(o.kind)).length<(heavy(o.kind)?3:1)
+  if(isGarage(o.kind)&&(!personal(g,v,o,id)||g.riders(o).length||
+    o.road&&(!o.road.grounded||Math.hypot(o.road.vx,o.road.vy,o.road.vz)>.35)))return false
+  return freeBay(g,v,o)
 }
 function vacant(g,v,o,q){
   return !values(g.s.fleet).some(r=>r!==v&&r!==o&&!r.carrier&&range(q,r)<(fort(r.kind)?60:11)&&Math.abs(r.y-q.y)<16)
@@ -42,6 +56,7 @@ function vacant(g,v,o,q){
 export function startBeam(g,p,v,o,load,enter){
   check(!v.task&&!v.docked&&!v.cruise,'Hover clear of the hangar')
   check(o&&!o.lock,'Vehicle unavailable')
+  if(isGarage(o.kind))check(personal(g,v,o,p.id),'Personal vehicle unavailable')
   const w=g.world(v.planet)
   let target
   if(load){
@@ -53,6 +68,7 @@ export function startBeam(g,p,v,o,load,enter){
     // Prefer directly below. On a shore or ice edge look for a clear,
     // level patch in the requested medium within tractor range.
     const wet=['Bubble','Anchor'].includes(o.kind)
+    const parking=isGarage(o.kind)&&garageDrop(g,v,o)
     const sites=[pose(v)]
     for(const r of [19,30,45,65])for(let i=0;i<16;i++){
       const a=(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8
@@ -63,6 +79,7 @@ export function startBeam(g,p,v,o,load,enter){
       if(wet?water-floor<3:floor<water-.1)continue
       q.y=wet?water:floor
       if(v.y-q.y>(wet?145:180)||q.y-v.y>12||!vacant(g,v,o,q))continue
+      if(parking&&!parking(q))continue
       if([[-3,0],[3,0],[0,-4],[0,4]].some(([x,z])=>{
         const h=w.floor(q.x+x,q.z+z)
         return wet?h>water-1.5:Math.abs(h-floor)>2.8
@@ -88,15 +105,16 @@ export function startBeam(g,p,v,o,load,enter){
 export function retrieve(g,p,o){
   const ship=g.s.fleet[p.id+'-Kestrel']
   check(ship&&g.parked(ship)&&!ship.docked&&ship.planet===o.planet,'Your Kestrel must be free on this planet')
-  check(!o.lock&&(!o.owner||o.owner===p.id)&&g.occupants(o).length===1,'Park or disembark other riders first')
+  check(!o.lock&&(!o.owner||o.owner===p.id)&&g.riders(o).length===1,'Park or disembark other riders first')
+  if(isGarage(o.kind))check(personal(g,ship,o,p.id)&&(!o.road||o.road.grounded),'Park on solid ground first')
   check(!ship.claimAt||ship.last===p.id||ship.claimAt<=g.s.tick,'Ship reserved')
-  check(values(g.s.fleet).filter(c=>c.carrier===ship.id&&heavy(c.kind)===heavy(o.kind)).length<(heavy(o.kind)?3:1),'Bay full')
+  check(freeBay(g,ship,o),'Bay full')
   const w=g.world(o.planet)
   check(w.floor(o.x,o.z)<=o.y+2,'Move clear of ice or an overhang')
-  const q={...pose(o),y:Math.max(o.y,w.water(o.x,o.z))+26}
+  const q={...pose(o),y:Math.max(o.y,w.water(o.x,o.z))+26},rise=pickupRise(ship,q)
   check(!w.prospect.blocksHull(o.kind,q.x,q.y,q.z,o.yaw,o)&&
-    !w.prospect.blocksHull(ship.kind,ship.x,ship.y+36,ship.z,ship.yaw,ship)&&
-    !w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw,{...q,y:q.y+36}),'Move clear of the rock before retrieval')
+    !w.prospect.blocksHull(ship.kind,ship.x,ship.y+rise,ship.z,ship.yaw,ship)&&
+    !w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw,{...q,y:q.y+rise}),'Move clear of the rock before retrieval')
   approach(g,ship,q,'retrieve',3+Math.min(range(ship,o)/110,7),{cargo:o.id,site:pose(o),operator:p.id})
   delete o.road
   o.lock=ship.id
@@ -159,9 +177,10 @@ export function advance(g,v){
       // the ship was still climbing. Keep both end legs vertical.
       const phase=clamp(u/gate),k=ease((phase-.24)/.52)
       for(const axis of ['x','z','yaw'])next[axis]=lerp(from[axis],to[axis],k)
-      const peak=Math.max(from.y,to.y)+36
+      // A nearby pickup needs only a short correction to beam height.
+      const rise=pickupRise(from,to),peak=Math.max(from.y,to.y)+rise
       next.y=lerp(lerp(from.y,peak,ease(phase/.24)),to.y,ease((phase-.76)/.24))
-      if(k>0&&k<1)next.y=Math.max(next.y,w.floor(next.x,next.z)+36)
+      if(k>0&&k<1)next.y=Math.max(next.y,w.floor(next.x,next.z)+Math.min(36,26+rise))
     }else next.y=lerp(from.y,to.y,ease(u/.27))
     // Also protect transfers resumed from a checkpoint made before
     // hull checks. Cancel before changing seats or detaching cargo.
@@ -184,10 +203,11 @@ export function advance(g,v){
         if(returning){
           const p=g.s.players[t.operator]
           o.driver=null;o.last=null;o.epoch++;o.claimAt=0
+          delete p.chair;delete p.seatUntil
           v.claimAt=0;g.take(p,v);p.seat=v.id
         }
       }
-      else if(vacant(g,v,o,t.site)){
+      else if(vacant(g,v,o,t.site)&&(!isGarage(o.kind)||garageDrop(g,v,o)(t.site))){
         Object.assign(o,t.site,{carrier:null,air:false,last:null,claimAt:0})
         if(t.enter&&v.driver===t.enter){
           const p=g.s.players[t.enter]
@@ -197,25 +217,30 @@ export function advance(g,v){
       }
     }
   }else{
-    const next=pose(v),crossing=t.jump&&g.s.tick===t.crossAt
+    const next=pose(v),crossing=t.jump&&g.s.tick===t.crossAt,recall=kind==='recall'
+    // Finish the approach above the pad, hover for eight simulation
+    // ticks and settle vertically. A low cave or hangar can cap the rise.
+    const hover=Math.round(t.duration*.65),elapsed=g.s.tick-t.start
+    const height=to.y+Math.min(15,t.jump?t.jump.y-to.y:15)
     if(t.jump){
       if(crossing)Object.assign(next,t.jump)
-      const elapsed=g.s.tick-t.crossAt-10
-      next.y=lerp(t.jump.y,to.y,ease(elapsed/(t.start+t.duration-t.crossAt-10)))
+      const leave=t.crossAt-t.start+10
+      next.y=lerp(t.jump.y,height,ease((elapsed-leave)/(hover-leave)))
     }else{
-      const dock=kind==='dock',recall=kind==='recall'
+      const dock=kind==='dock',arrival=elapsed/hover
       const end=dock&&u<.64?t.entry:to,start=dock&&u>=.64?t.entry:from
-      const k=dock?ease(u<.64?u/.64:(u-.64)/.36):recall?ease((u-.14)/.58):ease(u)
+      const k=dock?ease(u<.64?u/.64:(u-.64)/.36):recall?ease((arrival-.2)/.8):ease(u)
       for(const key of ['x','z'])next[key]=lerp(start[key],end[key],k)
-      next.yaw=lerp(from.yaw,to.yaw,ease(u))
+      next.yaw=lerp(from.yaw,to.yaw,ease(recall?arrival:u))
       const peak=Math.max(from.y,to.y)+33
-      next.y=recall?lerp(lerp(from.y,peak,ease(u/.24)),to.y,ease((u-.57)/.43)):
+      next.y=recall?lerp(lerp(from.y,peak,ease(u/.24)),height,ease((arrival-.6)/.4)):
         dock?lerp(start.y,end.y,k):lerp(from.y,to.y,1-(1-u)**2)
-      if(recall&&u<.73){
+      if(recall&&arrival<1){
         const w=g.world(v.planet)
-        next.y=Math.max(next.y,Math.max(w.floor(next.x,next.z),w.water(next.x,next.z))+12*Math.sin(Math.PI*u))
+        next.y=Math.max(next.y,Math.max(w.floor(next.x,next.z),w.water(next.x,next.z))+12*Math.sin(Math.PI*arrival))
       }
     }
+    if(recall&&elapsed>=hover)Object.assign(next,to,{y:lerp(height,to.y,ease((elapsed-hover-8)/(t.duration-hover-8)))})
     if(u===1)Object.assign(next,to)
     // Check the actual changing yaw and altitude, including approaches
     // restored from a checkpoint. A rift only touches its destination.

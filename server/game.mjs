@@ -1,6 +1,6 @@
 import {isRoad,profiles,drivePose} from '../src/driving.ts'
-import {isGarage,garageKinds} from '../src/garage.ts'
-import {groundSchema} from './ground-save.mjs'
+import {isGarage,garageKinds,heavyBays} from '../src/garage.ts'
+import {garageId,groundSchema} from './ground-save.mjs'
 import {roadStep,roadExit,bayBlocked,syncRoad,tracks} from './roads.mjs'
 import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.mjs'
 import {sweep} from '../src/swell.ts'
@@ -20,7 +20,7 @@ import {track} from '../src/terrain-data.ts'
 import {dives} from '../src/tides.ts'
 import {voidKey} from '../src/excavation.ts'
 import {volley} from './weapons.mjs'
-import {advance,approach,cancel,dock,hangar,local,mech,openPad,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
+import {advance,approach,cancel,dock,hangar,heavy,local,mech,openPad,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
 import {patrol,hitGuard,guarded} from './patrol.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
 import {Land,planet} from './land.mjs'
@@ -133,7 +133,7 @@ export class Game {
   equipBoat(ship){
     const id=ship.owner+'-Anchor'
     const cargo=values(this.s.fleet).filter(o=>o.carrier===ship.id)
-    if(this.s.fleet[id]||cargo.some(o=>o.kind==='Anchor')||cargo.filter(o=>o.kind!=='ATV').length>=3)return
+    if(this.s.fleet[id]||cargo.some(o=>o.kind==='Anchor')||cargo.filter(o=>heavy(o.kind)).length>=heavyBays)return
     this.s.fleet[id]={...craft(id,'Anchor',pos(ship),ship.owner),carrier:ship.id}
   }
   create(name,color,suit){
@@ -550,7 +550,7 @@ export class Game {
         check(v.rollStart==null||s.tick-v.rollStart>=22,'Already rolling')
         v.rollStart=s.tick;v.rollDirection=m.direction
         return false
-      }else if(m.op==='retrieve'&&['Anchor','Sol','Nova','Bubble','ATV'].includes(v.kind))retrieve(this,p,v)
+      }else if(m.op==='retrieve'&&(heavy(v.kind)||isRoad(v.kind)))retrieve(this,p,v)
       else if(m.op==='dock'&&(v.kind==='Kestrel'||fortress(v)))dock(this,v)
       else if(m.op==='summon'&&(v.kind==='Kestrel'||fortress(v))){
         const ark=s.fleet.meridian
@@ -587,7 +587,12 @@ export class Game {
         check(!mech(v.kind)||this.ground(q)>=q.y-1,'Land on solid ground')
         approach(this,v,q,'land',1.6+Math.min(6,Math.abs(v.y-q.y)/85))
       }else if((m.op==='load'||m.op==='deploy')&&v.kind==='Kestrel'){
-        startBeam(this,p,v,at,m.op==='load',m.enter===true)
+        // A never-used personal vehicle has a dedicated slot but no world
+        // entity. Materialise it only if the first drop can actually start.
+        const kind=!at&&m.op==='deploy'&&v.owner===id&&garageKinds.find(k=>m.target===garageId(id,k))
+        const cargo=kind?{...craft(m.target,kind,pos(v),id),carrier:v.id}:at
+        startBeam(this,p,v,cargo,m.op==='load',m.enter===true)
+        if(kind)s.fleet[cargo.id]=cargo
       }else if(m.op==='arm'&&['surface','seabed'].includes(m.mode))v.mode=m.mode
       else if(m.op==='drop'){
         check(s.tick>=p.cooldown,'Weapon cooling')

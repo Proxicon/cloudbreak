@@ -18,7 +18,8 @@ function availability(g,v){
   if(!v)return stored
   if(v.driver||g.occupants(v).length)return 'Occupied'
   if(v.claimAt>g.s.tick||values(g.s.players).some(p=>p.seat===v.id))return 'Reserved'
-  if(v.lock||v.task||v.carrier||v.inLock||v.docked)return 'In transit'
+  if(v.lock||v.task||v.inLock||v.docked)return 'In transit'
+  if(v.carrier)return 'Aboard'
   const d=v.road
   if(d&&(!d.grounded||Math.hypot(d.vx,d.vy,d.vz)>.35))return 'Moving'
   return 'Parked'
@@ -27,14 +28,14 @@ export function garageList(g,id){
   const call=g.s.groundCalls?.[id]
   return garageKinds.map(kind=>{
     if(call?.kind===kind)return {kind,status:'Arriving',planet:call.planet,until:call.until}
-    const v=g.s.fleet[garageId(id,kind)]
-    return {kind,status:availability(g,v),planet:v?.planet}
+    const target=garageId(id,kind),v=g.s.fleet[target]
+    return {kind,target,status:availability(g,v),planet:v?.planet}
   })
 }
 
 // Never use Kestrel flight clearances to place a ground vehicle. Reserve
 // the vehicle AND walking space on its own level, including other arrivals.
-function parking(g,id,kind,planet){
+function parking(g,id,kind,planet,ship){
   const w=g.world(planet),{sample}=roadField(g,planet)
   const {halfWidth,halfLength,height}=profiles[kind],radius=Math.hypot(halfWidth,halfLength)
   const callers=Object.entries(g.s.groundCalls??{})
@@ -52,7 +53,7 @@ function parking(g,id,kind,planet){
       if(distance(q,c.site)<radius+Math.hypot(cfg.halfWidth,cfg.halfLength)+3)return false
     }
     for(const o of fleet){
-      if(o.carrier)continue
+      if(o.carrier||o===ship)continue
       for(const loc of [o,o.task?.to,o.task?.site]){
         if(!loc||loc.planet!==planet)continue
         if(fort(o.kind)){
@@ -70,6 +71,13 @@ function parking(g,id,kind,planet){
   }
   return {sample,clear}
 }
+// The ship climbs clear before lowering cargo. Ignore its own reservation
+// and use the same tyre, door and support checks as a personal rift.
+export function garageDrop(g,ship,v){
+  const {sample,clear}=parking(g,null,v.kind,ship.planet,ship)
+  return q=>validGarageSite(v.kind,{...q,yaw:q.yaw+Math.PI},sample,clear)
+}
+const callable=(g,v)=>['Parked','Aboard'].includes(availability(g,v))
 function rift(g,v,entering){
   const {x,y,z,yaw,planet,kind}=v
   g.events.push({x,y,z,yaw,planet,kind,vehicle:v.id,entering,type:'groundRift',tick:g.s.tick,id:g.s.nextId++})
@@ -86,7 +94,7 @@ export function callGround(g,p,m){
   check(!m.target||m.target===key,'Call your own vehicle')
   check(onFoot(g,p),'Step onto solid ground to open a vehicle rift')
   check(!s.groundCalls?.[id]&&!(p.nextCall>s.tick),'Wait for your current rift to close')
-  check(!v||v.owner===id&&availability(g,v)==='Parked',occupied)
+  check(!v||v.owner===id&&callable(g,v),occupied)
   // Bound failed parking searches as well as successful requests.
   const active=g.active.get(id)
   check(!(active.nextSearch>s.tick),'Wait a moment before calling again')
@@ -108,11 +116,11 @@ export function finishCalls(g,make){
   for(const [id,call] of Object.entries(g.s.groundCalls??{})){
     const {kind,planet,site,until,source}=call
     const key=garageId(id,kind),v=g.s.fleet[key],p=g.s.players[id]
-    if(g.s.tick===until-20&&v)rift(g,v,false)
+    if(g.s.tick===until-20&&v&&!v.carrier)rift(g,v,false)
     if(g.s.tick<until)continue
     changed=true
     const {sample,clear}=parking(g,id,kind,planet)
-    if((v?.epoch??null)!==source||v&&availability(g,v)!=='Parked'||p.planet!==planet||
+    if((v?.epoch??null)!==source||v&&!callable(g,v)||p.planet!==planet||
       !validGarageSite(kind,site,sample,clear)){
       cancelGround(g,p,'Arrival blocked. Your vehicle stayed in place. '+blocked)
       continue
@@ -120,7 +128,7 @@ export function finishCalls(g,make){
     // A single committed change of location, never a second fleet member.
     const target={...site,planet,yaw:site.yaw-Math.PI}
     const vehicle=v??make(key,kind,target,id)
-    Object.assign(vehicle,target,{epoch:vehicle.epoch+1,claimAt:0,last:null})
+    Object.assign(vehicle,target,{carrier:null,epoch:vehicle.epoch+1,claimAt:0,last:null})
     delete vehicle.road
     g.s.fleet[key]=vehicle
     delete g.s.groundCalls[id]
