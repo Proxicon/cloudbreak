@@ -434,11 +434,14 @@ export class Game {
       if(a.held||v&&v.driver!==id||m.planet!==undefined&&m.planet!==p.planet)return false
       const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
       if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
+      // Expiry stops the beam and clears stale contacts. Only an actual
+      // release or a changed driver context can rearm a mined face.
+      const expired=a.until<s.tick
+      if(expired)a.contact=undefined
+      const pressed=cut&&(!a.input?.cut||(expired&&a.miningPress!==a.input.press)||a.input.seat!==p.seat||
+        a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
       a.until=s.tick+7
       a.cruiseUntil=s.tick+25
-      const pressed=cut&&(!a.input?.cut||a.untilCut<s.tick||a.input.seat!==p.seat||
-        a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
-      a.untilCut=a.until
       if(cut)a.charge=null
       a.input={seq:m.seq,press:cut?(pressed?m.seq:a.input.press):undefined,cut,brake:m.brake===true||m.lift>0,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
       if(!v&&!p.transit){
