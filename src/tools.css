@@ -8,8 +8,8 @@
 .equipment[hidden]{display:none}
 .harvest {
   --tint:#81ffe9;
-  position:fixed;z-index:7;pointer-events:none;left:min(calc(50% + 46px),100% - 266px);
-  top:calc(50% + 24px);width:226px;display:grid;grid-template-columns:1fr auto;
+  position:fixed;z-index:7;pointer-events:none;left:min(calc(50% + clamp(106px,15vw,218px)),100% - 270px);
+  top:max(16px,50% - 132px);width:226px;display:grid;grid-template-columns:1fr auto;
   align-items:center;gap:6px 10px;padding:11px 13px 10px;box-sizing:content-box;
   font:500 12px/1.25 system-ui,sans-serif;letter-spacing:.01em;font-variant-numeric:tabular-nums;
   color:#c4e4ed;background:linear-gradient(110deg,#051922ec,#072339ce);
@@ -23,7 +23,8 @@
 .harvest b{color:var(--tint);font-weight:600}
 .harvest>div{grid-column:1/-1;background:#ffffff26;border-radius:4px;overflow:hidden}
 .harvest>div>div{height:4px;background:var(--tint);transform-origin:left}
-@media(max-height:530px){.harvest{top:auto;bottom:calc(50% + 20px)}}
+@media(max-width:1024px){.harvest{top:max(16px,50% - 96px);width:202px;left:min(calc(50% + 105px),100% - 244px)}}
+@media(max-width:670px){.harvest{top:max(16px,50% - 158px);left:auto;right:10px}}
 .equipment span{display:flex;align-items:center;gap:6px;padding:7px;border:1px solid transparent;border-radius:10px}
 .equipment kbd{font:bold 12px monospace;color:inherit;background:#d6eff714;padding:3px 5px;border-radius:5px}
 .equipment svg{width:19px;height:19px}

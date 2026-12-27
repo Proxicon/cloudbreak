@@ -235,8 +235,8 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
         add('end grain '+t.key,()=>cap,bark,tint)
       }
       if(m.wear&&!m.removed){
-        matrix.makeRotationY(angle+Math.PI).scale(dummy.scale.set(r,1,r)).setPosition(t.x,t.y+(age<0?.72:.42),t.z)
-        add('kerf '+m.wear,()=>notch(m.wear),bark,tint)
+        matrix.makeRotationY(angle+Math.PI).scale(dummy.scale.set(r*.86,.26,r*.86)).setPosition(t.x,t.y+(age<0?.72:.38),t.z)
+        add('kerf '+m.wear,()=>notch(m.wear),bark,0x533120)
       }
       if(delta>=0&&delta<.65){
         moving=true

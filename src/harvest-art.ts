@@ -128,15 +128,31 @@ export function harvestArt(scene:T.Scene,camera:T.Camera){
   function outline(hit:Hit,pull?:Pull){
     const s=hit.shape,vertices:T.Vector3[]=[]
     const c=Math.cos(s.yaw),d=Math.sin(s.yaw)
+    const radius=Math.max(.003,camera.position.distanceTo(hit)*.0016)
+    function edge(p:T.Vector3,q:T.Vector3){
+      segment(a.lerpVectors(p,camera.position,.004),b.lerpVectors(q,camera.position,.004),radius,
+        s.type==='stem'?0xffcf81:0x73fff2)
+    }
     function vertex(x:number,y:number,z:number){
       const w=new T.Vector3(s.x+c*x+d*z,s.y+y,s.z-d*x+c*z)
       if(pull)w.sub(hit).multiplyScalar(pull.scale).add(pull)
       vertices.push(w)
     }
     if(s.type==='stem'){
+      // Follow the two outer tangents independently. A single convex
+      // outline would enclose the air between the roots and the fork.
+      let left:T.Vector3|undefined,right:T.Vector3|undefined
       for(const row of profile(hit.id,s)){
-        if(hit.kind==='stump'&&row.level>stumpHeight)break
-        vertices.push(...row.ring)
+        if(hit.kind==='stump'&&row.level>stumpHeight||!row.ring.length)break
+        let l=row.ring[0],r=l,min=Infinity,max=-Infinity
+        for(const p of row.ring){
+          const x=pos.copy(p).project(camera).x
+          if(x<min){l=p;min=x}
+          if(x>max){r=p;max=x}
+        }
+        if(left&&right){edge(l,left);edge(r,right)}
+        left=l;right=r
+        if(hit.kind==='stump'&&row.level===stumpHeight)vertices.push(...row.ring)
       }
     }else if(s.type==='shard'){
       for(const face of minerals[s.form])for(const [x,y,z] of face.vertices)vertex((x+s.shear*y)*s.rx,y*s.ry,z*s.rz)
@@ -146,11 +162,9 @@ export function harvestArt(scene:T.Scene,camera:T.Camera){
           vertex((x+sx)*s.scale,(y+sy)*s.scale,(z+sz)*s.scale)
     }
     const rim=silhouette(camera,vertices)
-    const radius=Math.max(.003,camera.position.distanceTo(hit)*.0016)
     for(let j=0;j<rim.length;j++){
       const p=rim[j],q=rim[(j+1)%rim.length]
-      segment(a.lerpVectors(p,camera.position,.004),b.lerpVectors(q,camera.position,.004),radius,
-        s.type==='stem'?0xffcf81:0x73fff2)
+      edge(p,q)
     }
   }
   function collar(hit:Harvest,s:Stem,start:T.Vector3,end:T.Vector3,f:number,age:number){

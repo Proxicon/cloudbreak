@@ -274,7 +274,11 @@ test('tree cutting, ground credit, scanner cooldown and directed mining respect 
   }
   assert.equal(a.stock.timber,trunk.amount)
   assert.ok(w.p.prospect.trees.some(t=>t.id===trunk.id&&t.cut!==undefined))
-  assert.equal(g.frame(a.id).industry.events.filter(e=>e.action==='fell').length,1)
+  const completion=g.frame(a.id).industry.events.filter(e=>e.action==='fell')
+  assert.equal(completion.length,1)
+  assert.equal(completion[0].finished,true)
+  assert.equal(completion[0].emitter,a.id)
+  assert.equal(completion[0].target,trunk.id)
   Object.assign(a,{x:360,y:2,z:0})
   act(g,a,'input',{...aim,cutYaw:0,cutPitch:-Math.PI/2})
   for(let i=0;i<3;i++)g.step()

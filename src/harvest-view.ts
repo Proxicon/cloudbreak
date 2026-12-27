@@ -43,30 +43,48 @@ function readout(parent:HTMLElement){
 export function harvestView(scene:T.Scene,camera:T.Camera,parent:HTMLElement){
   const hud=readout(parent),art=harvestArt(scene,camera)
   let selected:Hit|undefined,local=false,now=0
-  const recent=new Map<string,{id:string,health:number,start:number,last:number}>()
+  const recent=new Map<string,{hit:Harvest,nozzle:T.Vector3,start:number,last:number}>()
+  const tip=new T.Vector3()
   function begin(t:number,reduced:boolean,low:boolean){
     now=t;local=false
     art.begin(t,reduced,low)
   }
   function draw(id:string,hit:Harvest,start:T.Vector3,end:T.Vector3,mine:boolean){
     let pulse=recent.get(id)
-    if(!pulse||pulse.id!==hit.id||pulse.health!==hit.health){
-      pulse={id:hit.id,health:hit.health,start:now,last:now}
+    if(!pulse||pulse.hit.id!==hit.id||pulse.hit.health!==hit.health||pulse.hit.kind!==hit.kind){
+      pulse={hit,nozzle:start.clone(),start:now,last:now}
       recent.set(id,pulse)
     }
+    pulse.nozzle.copy(start)
     pulse.last=now
     const age=now-pulse.start
-    const progress=hit.progress-(1-Math.min(1,age/pulseSeconds))/hit.max
+    // The first stroke lands immediately. Interpolate the remaining
+    // intervals and reserve completion for the confirmed final strike.
+    const progress=hit.finished?1:Math.min(.99,(hit.max-hit.health+age/pulseSeconds)/(hit.max-1))
     if(mine){
       local=true
-      hud(hit,hit.finished?1:progress,true,age)
+      hud(hit,progress,true,age)
     }
     art.draw(hit,start,end,progress,age,mine)
   }
+  // A receipt can arrive after the active-beam packet, or instead of
+  // it when a pilot lets go between snapshots. Finish the observed
+  // resource only. Never recreate a lost beam, grant loot or replay on join.
+  function finish(e:{emitter:string,target:string,x:number,y:number,z:number}){
+    const pulse=recent.get(e.emitter)
+    if(!pulse||pulse.hit.id!==e.target||pulse.hit.finished)return
+    pulse.start=performance.now()*.001
+    pulse.hit={...pulse.hit,x:e.x,y:e.y,z:e.z,progress:1,health:1,finished:true}
+  }
   function end(){
-    for(const [id,q] of recent)if(q.last!==now)recent.delete(id)
+    for(const [id,q] of recent){
+      if(q.last===now)continue
+      const age=now-q.start
+      if(q.hit.finished&&age<pulseSeconds)art.draw(q.hit,q.nozzle,tip.copy(q.hit),1,age,false)
+      else if(now-q.last>.65)recent.delete(id)
+    }
     if(!local)hud(selected,selected?1-selected.health/selected.max:0)
     art.end(local?undefined:selected)
   }
-  return {aim(hit?:Hit){selected=hit},begin,draw,end,clear(){selected=undefined;recent.clear();hud();art.begin(now,true,true);art.end()}}
+  return {aim(hit?:Hit){selected=hit},begin,draw,end,finish,clear(){selected=undefined;recent.clear();hud();art.begin(now,true,true);art.end()}}
 }
