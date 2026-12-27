@@ -1,4 +1,5 @@
 import {test} from 'node:test'
+import {harvestTicks} from '../src/harvest.ts'
 import assert from 'node:assert/strict'
 import {mkdtempSync,rmSync,existsSync,copyFileSync,mkdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -260,12 +261,26 @@ test('tree cutting, ground credit, scanner cooldown and directed mining respect 
   const aim={move:0,strafe:0,lift:0,cut:true,yaw:0,pitch:0}
   for(let i=0;i<trunk.health;i++){
     act(g,a,'input',aim)
-    for(let j=0;j<3;j++)g.step()
+    for(let j=0;j<harvestTicks;j++){
+      if(j===4)act(g,a,'input',aim)
+      g.step()
+      const beam=g.cutters.find(c=>c.id===a.id)
+      assert.ok(beam.contact)
+      assert.equal(beam.harvest.id,trunk.id)
+      assert.equal(beam.harvest.shape.species,tree.size)
+      assert.equal(beam.harvest.finished,i===trunk.health-1)
+      assert.ok(Math.abs(beam.harvest.progress-(i+1)/trunk.health)<1e-6)
+    }
   }
   assert.equal(a.stock.timber,trunk.amount)
   assert.ok(w.p.prospect.trees.some(t=>t.id===trunk.id&&t.cut!==undefined))
   assert.equal(g.frame(a.id).industry.events.filter(e=>e.action==='fell').length,1)
   Object.assign(a,{x:360,y:2,z:0})
+  act(g,a,'input',{...aim,cutYaw:0,cutPitch:-Math.PI/2})
+  for(let i=0;i<3;i++)g.step()
+  assert.equal(a.stock.stone,undefined)
+  assert.equal(w.cells.size,0)
+  act(g,a,'input',{...aim,cut:false})
   act(g,a,'input',{...aim,cutYaw:0,cutPitch:-Math.PI/2})
   g.step()
   assert.equal(a.stock.stone,1)
@@ -572,7 +587,7 @@ test('two sockets receive only committed ore, last disconnect freezes and restar
         send(s,'input',{...aim,cut:false})
       }
       await wait(()=>peers.every(s=>s.ore?.some(q=>q.i===-1&&q.k===-2&&q.wear[0]===2*round)))
-      if(round===1)await wait(()=>live.s.tick>=live.industryTick+3)
+      if(round===1)await wait(()=>live.s.tick>=live.industryTick+harvestTicks)
     }
     assert.equal(new Set(events).size,1)
     assert.ok(durableAtReceipt>0)

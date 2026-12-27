@@ -3,6 +3,7 @@
 // positions stand in for travel. Report travel separately from command time.
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
+import {harvestTicks,pulseSeconds} from '../src/harvest.ts'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -61,7 +62,11 @@ if(!process.argv.includes('--solo'))test('real shaft, protected ore, excavated u
   const stage=(x,y,z)=>Object.assign(actor,{x,y,z,vy:0,yaw:0,jet:false})
   function cut(yaw,pitch,count){
     const aim={move:0,strafe:0,lift:0,yaw,pitch:0,cutYaw:yaw,cutPitch:pitch}
-    for(let i=0;i<count;i++){act('input',{...aim,cut:true});advance()}
+    for(let i=0;i<count;i++){
+      act('input',{...aim,cut:true})
+      advance(1)
+      if(i<count-1)advance(g.cutters[0]?.harvest?harvestTicks-1:2)
+    }
     act('input',{...aim,cut:false});advance()
   }
   act('resume')
@@ -207,7 +212,8 @@ if(!process.argv.includes('--solo'))test('all scanner upgrades, hardened steel a
     const aim={move:0,strafe:0,lift:0,yaw:0,pitch:0,cutYaw:0,cutPitch:-Math.PI/2}
     for(let i=0;i<12&&!p.stock[item];i++){
       act('input',{...aim,cut:true})
-      advance()
+      advance(1)
+      advance(g.cutters[0]?.harvest?harvestTicks-1:2)
     }
     act('input',{...aim,cut:false})
     assert.ok(p.stock[item]>0,'no cutter reward for '+item)
@@ -269,7 +275,7 @@ if(!process.argv.includes('--solo'))test('fresh family Home • empty pack to se
     const input={move:0,strafe:0,lift:0,yaw:0,pitch:s.pitch,cutYaw:0,cutPitch:s.pitch}
     for(let n=0;n<s.count;n++){
       command('input',{...input,cut:true})
-      advance(3)
+      advance(harvestTicks)
       if(n<s.count-1)assert.equal(read().stock[s.item],undefined)
     }
     command('input',{...input,cut:false})
@@ -330,8 +336,8 @@ if(!process.argv.includes('--family'))test('fresh solo Home • empty pack to se
     const p=go(s)
     for(let i=0;i<s.count;i++){
       const pose=cutterPose('Pilot',p,0,s.pitch)
-      assert.equal(industry.cut(pose),'cut')
-      advance(.15)
+      assert.equal(industry.cut(pose,i===0),'cut')
+      advance(pulseSeconds)
       if(i<s.count-1)assert.equal(read().stock[s.item],undefined)
     }
     assert.ok(read().stock[s.item]>0,s.item)

@@ -3,6 +3,7 @@ import { forestTile, type ForestTree } from './forest'
 import { createImpostors } from './impostors'
 import { treeBatches } from './forest-view'
 import { treeVariants } from './tree-models'
+import { rootSink } from './tree-section'
 import { flightProjection } from './projection'
 import { key, planet, type TerrainData } from './terrain-data'
 
@@ -16,7 +17,8 @@ type Tile = {cx:number, cz:number, trees:Instance[], bounds:T.Sphere}
 type Scar = {x:number,z:number,t:number}
 type Cover = {x:number,y:number,z:number,r:number}
 type Reservation = {x:number,z:number,r:number}
-type Harvest = {growth:(t:ForestTree)=>number,draw:(t:ForestTree)=>{scale:number,tilt:number,angle:number,flatten?:number,fade?:number}|undefined}
+type Harvest = {growth:(t:ForestTree)=>number,draw:(t:ForestTree)=>{scale:number,tilt:number,angle:number,flatten?:number,fade?:number,
+  stump?:T.BufferGeometry,crown?:T.BufferGeometry}|undefined}
 type Blocked = (x:number,z:number,r:number)=>boolean
 
 // One grid for every view. A tile owns only stable planting records. Draw
@@ -210,11 +212,16 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
         const far=range*(t.landmark?1:.92)
         if(d2>far*far||cleared.size&&cleared.has(t.cell))continue
         const state=harvest?.draw(t)
+        if(state?.stump){
+          Object.assign(pose,t)
+          pose.y-=rootSink(t.height)
+          models.add(pose,inst.variant,0,inst.tint,0,0,0,undefined,state.stump)
+        }
         const live=recovery(t)*(state?.scale??1)
         if(live<=0)continue
         if(rain&&flat<32**2&&!state?.tilt)branches.push({x:t.x,y:t.y+t.height*live*.88,z:t.z,r:t.crown*live})
         const h=t.height*live
-        const sink=Math.min(.34,.014*h)
+        const sink=rootSink(h)
         let x=t.x,y=t.y-sink,z=t.z
         // Three's terrain bends about the camera. Curve a complete tree
         // around the same anchor. Gelatin performs this in its vertex shader.
@@ -253,7 +260,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
         const level=coverage>(inst.level===0?.26:.31)?0:coverage>(inst.level===2?.092:.077)?1:2
         inst.level=level
         const fade=Math.max(state?.fade??0,useCard?card:1-horizon)
-        const drawn=models.add(pose,variant,level,inst.tint,fade,state?.tilt,state?.angle,state?.flatten)
+        const drawn=models.add(pose,variant,level,inst.tint,fade,state?.tilt,state?.angle,state?.flatten,state?.crown)
         if(drawn===0)stats.close++
         else if(drawn===1)stats.play++
         else stats.coarse++

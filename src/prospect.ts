@@ -42,7 +42,11 @@ export const replacementDelay=1200
 const sizes=['hand','small','medium','large','giant'] as const
 const reach=[32,240,820,5200]
 export type Reading=Point & {distance:number,depth:number,item?:string,size?:string}
-export type Hit=Point & {id:string,item:string,kind:'ore'|'tree'|'stump',rock?:'formation'|'slab',r:number,health:number,max:number,amount:number}
+type Shape=({type:'shard'} & Patch) |
+  ({type:'rock'} & Pick<Formation,'x'|'y'|'z'|'form'|'yaw'|'height'|'scale'>) |
+  ({type:'stem',radius:number} & Pick<ForestTree,'x'|'y'|'z'|'yaw'|'species'|'height'|'seed'>)
+export type Hit=Point & {id:string,item:string,kind:'ore'|'tree'|'stump',rock?:'formation'|'slab',r:number,
+  health:number,max:number,amount:number,shape:Shape}
 type Result={item:string,amount:number,finished:boolean,rows:VoidCell[],falls?:Fall[]}
 
 // Packed, convex rings give the same hard planes in Three, Gelatin and the
@@ -359,28 +363,34 @@ export class Prospect{
   private grove(i:number,k:number){
     return forestTile(this.env.data(),i,k,this.env.cleared(),this.excluded)
   }
+  private plantings(i:number,k:number){
+    const id=key(i,k)
+    let grove=this.roadGroves.get(id)
+    if(!grove){
+      grove=forestTile(this.env.data(),i,k,noClearings)
+      if(this.roadGroves.size>=256)this.roadGroves.delete(this.roadGroves.keys().next().value!)
+      this.roadGroves.set(id,grove)
+    }
+    return grove
+  }
+  private rooted(t:ForestTree,cleared:ReadonlySet<string>){
+    if(cleared.size&&(cleared.has(t.cell)||cleared.has(key(Math.floor(t.x/4),Math.floor(t.z/4)))))return false
+    return acceptsGround(this.env.data(),t.x,t.z,t.y,t.trunk,t.crown,this.excluded)
+  }
   invalidateTrees(){this.roadGroves.clear()}
   roadTrees(x:number,z:number,r:number,now:number):RoadTree[]{
-    const result:RoadTree[]=[],e=this.env,d=e.data(),cleared=e.cleared()
+    const result:RoadTree[]=[],e=this.env,cleared=e.cleared()
     // Include roots across a section edge. Even the widest landmark stem
     // is under 3 m. Only cache plantings, never live clearance or growth.
     const span=r+3
     for(let i=Math.floor((x-span)/128);i<=Math.floor((x+span)/128);i++)
       for(let k=Math.floor((z-span)/128);k<=Math.floor((z+span)/128);k++){
-        const id=key(i,k)
-        let grove=this.roadGroves.get(id)
-        if(!grove){
-          grove=forestTile(d,i,k,noClearings)
-          if(this.roadGroves.size>=256)this.roadGroves.delete(this.roadGroves.keys().next().value!)
-          this.roadGroves.set(id,grove)
-        }
-        for(const t of grove){
+        for(const t of this.plantings(i,k)){
           if(!near(t,x,z,span))continue
           const scale=this.growth(t,now)*(e.treeRecovery?.(t)??1)
           const radius=stem(t)*scale,height=t.height*scale
           if(scale<=0||!near(t,x,z,r+radius))continue
-          if(cleared.size&&(cleared.has(t.cell)||cleared.has(key(Math.floor(t.x/4),Math.floor(t.z/4)))))continue
-          if(!acceptsGround(d,t.x,t.z,t.y,t.trunk,t.crown,this.excluded))continue
+          if(!this.rooted(t,cleared))continue
           // A short, thick trunk can still stop the bumper. A new shoot
           // from the same slot yields until it has grown back.
           const small=radius<=.32&&height<=12&&(this.trees.size<100000||this.trees.has(t.key))
@@ -409,10 +419,10 @@ export class Prospect{
   private trunkSites(x:number,z:number,r:number,visit:(t:ForestTree)=>void){
     for(let i=Math.floor((x-r)/128);i<=Math.floor((x+r)/128);i++)
       for(let k=Math.floor((z-r)/128);k<=Math.floor((z+r)/128);k++){
-        for(const t of this.grove(i,k))if((x-t.x)**2+(z-t.z)**2<=r*r)visit(t)
+        for(const t of this.plantings(i,k))if((x-t.x)**2+(z-t.z)**2<=r*r)visit(t)
       }
   }
-  target(p:Pose,now:number){
+  target(p:Pose,now=this.seconds){
     if(!validTime(now)||![p.x,p.y,p.z,p.dx,p.dy,p.dz,p.flat,p.eye,p.reach].every(Number.isFinite)||
        p.reach<0||p.reach>100)return
     const x=p.x,y=p.y+p.eye,z=p.z,dx=p.dx*p.flat,dy=p.dy,dz=p.dz*p.flat
@@ -427,7 +437,7 @@ export class Prospect{
         distance=Math.max(0,ray.low)
         const chamber=b.size==='giant'&&!this.marks.get(b.id)?.opened&&!this.marks.get(b.id)?.drops
         found={id:b.id+'#'+n,item:b.item,kind:'ore',x:x+dx*distance,y:y+dy*distance,z:z+dz*distance,
-          r:chamber?36:Math.max(a.ry,1)*2.6,health,max:a.max,amount:a.amount}
+          r:chamber?36:Math.max(a.ry,1)*2.6,health,max:a.max,amount:a.amount,shape:{type:'shard',...a}}
         contact.body=b;contact.patch=n
       }
     })
@@ -436,19 +446,21 @@ export class Prospect{
       const {f,d,health,max,amount}=rock
       distance=d
       found={id:'rock:'+f.id,item:f.item,kind:'ore',rock:f.fallen?'slab':'formation',
-        x:x+d*dx,y:y+d*dy,z:z+d*dz,r:f.radius,health,max,amount}
+        x:x+d*dx,y:y+d*dy,z:z+d*dz,r:f.radius,health,max,amount,
+        shape:{type:'rock',x:f.x,y:f.y,z:f.z,form:f.form,yaw:f.yaw,height:f.height,scale:f.scale}}
       contact.rock=f
     }
     this.trunkSites(x,z,distance+3,t=>{
       const m=this.trees.get(t.key),stump=m?.cut!==undefined
       if(m?.removed||m?.crushed||stump&&(now-m.cut!<fallDuration||now-m.cut!>=sprout))return
       const d=trunkHit(t,p,stump)
-      if(d===undefined||d>=distance)return
+      if(d===undefined||d>=distance||!this.rooted(t,this.env.cleared())||(this.env.treeRecovery?.(t)??1)<1)return
       distance=d
       const max=stump?2:Math.min(7,Math.ceil(2+stem(t)*2))
       found={id:t.key,item:wood(t),kind:stump?'stump':'tree',x:x+dx*d,y:y+dy*d,z:z+dz*d,
         r:stump?2:Math.max(2,t.height*.6),health:max-(m?.wear??0),max,
-        amount:stump?0:Math.max(10,Math.round(t.height*1.45))}
+        amount:stump?0:Math.max(10,Math.round(t.height*1.45)),
+        shape:{type:'stem',x:t.x,y:t.y,z:t.z,species:t.species,yaw:t.yaw,height:t.height,seed:t.seed,radius:stem(t)}}
       contact.tree=t
     })
     if(!found)return

@@ -4,6 +4,8 @@ import { attribute, positionLocal, screenCoordinate, screenSize, uniform, vec3 }
 import { treeModel, treeTexture } from './tree-models'
 import { specimen } from './field'
 import type { ForestTree } from './forest'
+import { rootSink } from './tree-section'
+import { stumpHeight } from './prospect'
 
 type Level = 0 | 1 | 2
 type Batch = {
@@ -115,10 +117,10 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     if(surface)surface.now.value=time
     for(const b of batches.values())b.mesh.count=0
   }
-  function create(species:string, variant:number, level:Level, old?:Batch){
+  function create(species:string, variant:number, level:Level, old?:Batch,section?:T.BufferGeometry){
     surface??=treeMaterial(modern,texture??=treeTexture(),glow)
-    const capacity=old?old.fade.count*2:level===0?8:level===1?32:128
-    const geometry=old?.mesh.geometry??treeModel(species,variant,level)
+    const capacity=old?old.fade.count*2:section?1:level===0?8:level===1?32:128
+    const geometry=old?.mesh.geometry??section??treeModel(species,variant,level)
     const mesh=new T.InstancedMesh(geometry,surface.mat,capacity)
     mesh.name='Forest / '+species+' / '+variant+' / '+level
     mesh.frustumCulled=false // filtered per instance before filling the batch
@@ -143,12 +145,13 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     scene.add(mesh)
     return {mesh,fade,last:frame}
   }
-  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number,tilt=0,angle=0,flatten?:number){
+  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number,tilt=0,angle=0,flatten?:number,section?:T.BufferGeometry){
     const form=tree.species+'/'+variant+'/'
-    let id=form+level,b=batches.get(id)
+    if(section)level=0
+    let id=section?'cut/'+section.id:form+level,b=batches.get(id)
     // A sudden arrival can expose dozens of cold forms in one frame.
     // Keep drawing their matching simpler meshes while the bank warms.
-    if(!b&&level<2){
+    if(!section&&!b&&level<2){
       const now=performance.now()
       if(!expanded)deadline=now+3
       if(expanded>=3||now>=deadline){
@@ -165,14 +168,14 @@ export function treeBatches(scene:T.Scene,modern:boolean){
       }else expanded++
     }
     if(!b||b.mesh.count===b.fade.count){
-      b=create(tree.species,variant,level,b)
+      b=create(tree.species,variant,level,b,section)
       batches.set(id,b)
     }
     const mesh=b.mesh,n=mesh.count++,h=tree.height
     const c=h*Math.cos(tree.yaw),s=h*Math.sin(tree.yaw)
     matrix.set(c,0,s,tree.x, 0,h,0,tree.y, -s,0,c,tree.z, 0,0,0,1)
     if(tilt){
-      const hinge=flatten===undefined?.72:Math.min(.28,h*.03)
+      const hinge=flatten===undefined?stumpHeight+rootSink(h):Math.min(.28,h*.03)
       const a=Math.sin(angle),b=Math.cos(angle),u=Math.sin(tilt)*hinge
       matrix.setPosition(0,0,0)
       if(flatten){
@@ -183,11 +186,19 @@ export function treeBatches(scene:T.Scene,modern:boolean){
       }
       matrix.premultiply(fall.makeRotationAxis(axis.set(b,0,-a),tilt))
       matrix.setPosition(tree.x-u*a,tree.y+hinge*(1-Math.cos(tilt)),tree.z-u*b)
+      if(section){
+        // Squeeze against the closing beam, then open a narrow split
+        // above the fixed cut plane before the crown swings away.
+        const load=1-T.MathUtils.smoothstep(tilt,.01,.08)
+        const lift=.13*T.MathUtils.smoothstep(tilt,0,.045)*(1-T.MathUtils.smoothstep(tilt,.06,.25))
+        matrix.elements[5]*=1-.012*load
+        matrix.elements[13]+=lift+.012*load*hinge
+      }
     }
     mesh.setMatrixAt(n,matrix)
     mesh.setColorAt(n,tint)
     b.fade.setX(n,fade)
-    if(!tilt&&level===0&&tree.seed%4===0&&tree.habitat==='woodland')climber(tree,mesh.geometry)
+    if(!section&&!tilt&&level===0&&tree.seed%4===0&&tree.habitat==='woodland')climber(tree,mesh.geometry)
     return level
   }
   function end(){

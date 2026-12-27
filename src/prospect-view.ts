@@ -4,7 +4,9 @@ import {rockTint,weatheredRock} from './rock-mesh'
 import {outcropArt} from './outcrop-art.js'
 import {lithicForms} from './outcrop-data.js'
 import {hash,smooth,planet} from './terrain-data'
-import {fallDuration,minerals,sprout,stem,stumpHeight,wood,type Patch,type Prospect} from './prospect'
+import {fallDuration,minerals,sprout,stem,wood,type Patch,type Prospect} from './prospect'
+import {rootSink,treeSection} from './tree-section'
+import type {Pull} from './harvest'
 import type {ForestTree} from './forest'
 
 type Vertex=[number,number,number]
@@ -62,23 +64,6 @@ export function stoneFaces(form:number,wear:number,far=false){
   }
   return finish()
 }
-// One closed bark skirt and a separate end-grain disk, tapering into the soil.
-function stump(){
-  const {polygon,finish}=facets()
-  const at=(j:number,r:number,y:number):Vertex=>{
-    const a=(j%24)*Math.PI/12
-    const f=r*(1+.078*Math.sin(5*a)+.041*Math.cos(9*a))
-    return [Math.sin(a)*f,y,Math.cos(a)*f]
-  }
-  for(let j=0;j<24;j++){
-    polygon([at(j,1.3,-.32),at(j+1,1.3,-.32),at(j+1,.98,1),at(j,.98,1)],.17+.31*hash(j,5,749))
-    for(let n=0;n<12;n++){
-      const a=n*.08,b=a+.08
-      polygon([at(j,a,1),at(j,b,1),at(j+1,b,1),at(j+1,a,1)],n===11?.42:n%3?1.65:1.1)
-    }
-  }
-  return finish()
-}
 function notch(wear:number){
   const {polygon,finish}=facets(),arc=.57+.32*wear
   const at=(j:number,r:number,y:number):Vertex=>{
@@ -106,6 +91,8 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
   mineral.userData.surface=25
   const bark=new T.MeshStandardMaterial({vertexColors:true,roughness:.89,side:T.DoubleSide})
   const batches=new Map<string,Batch>(),matrix=new T.Matrix4(),colour=new T.Color()
+  const sections=new Map<string,ReturnType<typeof treeSection>&{last:number}>()
+  let pulls:Map<string,Pull>|undefined
   const dummy=new T.Object3D()
   let frame=0,seconds=0,low=false,moving=false,previous=false
   const eye=new T.Vector3()
@@ -162,6 +149,7 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
     const [r,g,b]=rockTint[planet(seed)]
     for(const site of sites){
       const {id,x,y,z,form,scale,yaw}=site
+      if(site.fallen&&pulls?.has('rock:'+id))continue
       if(site.fallen&&scene.userData.activeSlides?.has(Math.round(10*x)+','+Math.round(10*z))){
         moving=true
         continue
@@ -187,6 +175,7 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
   const dummyTint=new T.Color()
   function begin(camera:T.Vector3,quality:boolean){
     frame++;eye.copy(camera);low=quality;moving=prospect.movingOre
+    pulls=scene.userData.harvestPulls
     for(const b of batches.values())b.mesh.count=0
     if(camera.y>1800)return
     formations()
@@ -196,8 +185,28 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
         const distance=Math.hypot(p.x-eye.x,p.y-eye.y,p.z-eye.z)
         if(distance>limit)continue
         const wear=prospect.wear(b,n)
-        if(wear>=p.max)continue
+        if(wear>=p.max||pulls?.size&&pulls.has(b.id+'#'+n))continue
         shard(p,items[b.item].color,wear,distance>Math.max(45,p.ry*(low?21:32)))
+      }
+    }
+    // Keep the original, authoritative hit volume until the last strike.
+    // The visible facets contract towards the point on the exposed face,
+    // never the centre of a half-buried crystal below the ground.
+    if(pulls?.size){
+      moving=true
+      for(const {hit,scale,x,y,z} of pulls.values()){
+        if(scale<.005)continue
+        const s=hit.shape
+        const u=x+(s.x-hit.x)*scale,v=y+(s.y-hit.y)*scale,w=z+(s.z-hit.z)*scale
+        const wear=hit.max-hit.health+1
+        if(s.type==='shard'){
+          shard({...s,x:u,y:v,z:w,rx:s.rx*scale,ry:s.ry*scale,rz:s.rz*scale},items[hit.item].color,wear,false)
+        }else if(s.type==='rock'){
+          matrix.makeRotationY(s.yaw).scale(dummy.scale.setScalar(s.scale*scale)).setPosition(u,v,w)
+          const tier=low?1:2,stage=Math.ceil(3*wear/hit.max)
+          colour.fromArray(rockTint[planet(seed)]).multiplyScalar(1.16).lerp(dummyTint.setHex(items[hit.item].color),.23)
+          add('rock '+lithicForms[s.form].name+' '+tier+' '+stage,()=>weatheredRock(outcropArt[s.form][tier],stage/3),mineral,colour)
+        }
       }
     }
   }
@@ -208,11 +217,22 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
     const delta=seconds-m.when
     const scale=prospect.growth(t,seconds),angle=m.angle
     let tilt=0
+    let stump:T.BufferGeometry|undefined,crown:T.BufferGeometry|undefined
     if((t.x-eye.x)**2+(t.z-eye.z)**2<140**2){
       const r=stem(t),tint=items[wood(t)].color
       if(age>=0&&age<sprout&&!m.removed&&!m.crushed){
-        matrix.makeScale(r,stumpHeight,r).setPosition(t.x,t.y,t.z)
-        add('end grain',stump,bark,tint)
+        let part=sections.get(t.key)
+        if(!part){
+          part={...treeSection(t,age<fallDuration),last:frame}
+          sections.set(t.key,part)
+        }
+        part.last=frame
+        stump=part.stump
+        if(age<fallDuration)crown=part.crown
+        else part.crown=undefined
+        matrix.makeRotationY(t.yaw).scale(dummy.scale.setScalar(t.height)).setPosition(t.x,t.y-rootSink(t.height),t.z)
+        const cap=part.cap
+        add('end grain '+t.key,()=>cap,bark,tint)
       }
       if(m.wear&&!m.removed){
         matrix.makeRotationY(angle+Math.PI).scale(dummy.scale.set(r,1,r)).setPosition(t.x,t.y+(age<0?.72:.42),t.z)
@@ -245,12 +265,15 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
       moving=true
       const f=age/fallDuration
       tilt=1.51*Math.min(1,(f/.83)**2)-.047*Math.sin((f-.83)*18)*Number(f>.83)
-      return {scale:1-smooth(.88,1,f),tilt,angle}
+      return {scale:1,tilt,angle,stump,crown,fade:smooth(.72,1,f)}
     }
-    return {scale,tilt,angle}
+    return {scale,tilt,angle,stump}
   }
   let lastRevision=-1
   function end(){
+    // Geometry belongs to the corresponding render batch. Release our
+    // lookup once the section has left the active grid.
+    for(const [id,s] of sections)if(frame-s.last>180)sections.delete(id)
     for(const [id,b] of batches){
       if(frame-b.last>300){release(b);batches.delete(id);continue}
       const mesh=b.mesh
@@ -266,5 +289,5 @@ export function prospectView(scene:T.Scene,prospect:Prospect,land?:(x:number,y:n
   }
   return {begin,draw,end,growth:(t:ForestTree)=>prospect.growth(t,seconds),
     time:(t:number)=>{if(Number.isFinite(t)){seconds=t;prospect.gravity(t,land)}},
-    dispose(){for(const b of batches.values())release(b);batches.clear();detail.clear();rock.dispose();mineral.dispose();bark.dispose()}}
+    dispose(){for(const b of batches.values())release(b);batches.clear();sections.clear();detail.clear();rock.dispose();mineral.dispose();bark.dispose()}}
 }

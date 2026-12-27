@@ -127,7 +127,7 @@ function fragments(scene,camera){
 
 // Strike positions travel with the actual excavation. Interpolate only
 // the nozzle with the pilot, so the rock face stays fixed in world space.
-export function beams(scene,sound,caves,camera){
+export function beams(scene,sound,caves,camera,extraction){
   const active=new Map()
   const geometry=new T.CylinderGeometry(.75,1,1,8)
   const core=new T.MeshBasicMaterial({color:0xcbffff,toneMapped:false})
@@ -150,6 +150,7 @@ export function beams(scene,sound,caves,camera){
   }
   return (list,local,reduced=false,low=false,moving=undefined)=>{
     const live=new Set(),t=performance.now()*.001
+    extraction.begin(t,reduced,low)
     for(const p of list){
       if(p.blocked)continue
       const id=p.id,at=id===local?undefined:p
@@ -166,10 +167,10 @@ export function beams(scene,sound,caves,camera){
       }
       fx.at=at
       const gain=p.width>10?.88:1
-      if(p.ready)sound.bed('cutbeam','combat',.19,gain,at,130,!!at,'coil'+id)
+      if(p.ready&&!p.harvest)sound.bed('cutbeam','combat',.19,gain,at,130,!!at,'coil'+id)
       if(p.contact&&p.strike){
         fx.hit.fromArray(p.strike)
-        fx.lastRock=t
+        fx.lastRock=p.harvest?-Infinity:t
       }
       // At 6 m/s a walking cutter reaches the next column about every
       // 0.67 s. Bridge that interval without restarting the rock loop.
@@ -186,7 +187,7 @@ export function beams(scene,sound,caves,camera){
       const q=moving?.get(id)?.pos??p,hand=p.kind==='Pilot'
       const h=hand?1.23:p.above*.38,d=p.reach
       const pulse=reduced?.4:.5+.5*Math.sin(74*t)
-      const radius=Math.min(.086,.014+p.width*.003)*(loaded?.85+.38*pulse:.55)
+      const radius=Math.min(.086,.014+p.width*.003)*(loaded||p.harvest ? .85+.38*pulse : .55)
       // Debris and audio can ring out, but the beam must leave the old
       // impact as soon as the operator moves the sight.
       let onFace=!!(p.contact&&p.strike)
@@ -195,7 +196,7 @@ export function beams(scene,sound,caves,camera){
         // dust at the confirmed strike when sweeping off that surface.
         camera.getWorldDirection(viewRay)
         delta.subVectors(fx.hit,camera.position)
-        onFace=onFace&&delta.dot(viewRay)>.998*delta.length()
+        onFace=onFace&&(!!p.harvest||delta.dot(viewRay)>.998*delta.length())
         const ahead=delta.set(q.x,q.y+p.eye,q.z).sub(camera.position).dot(viewRay)
         end.copy(camera.position).addScaledVector(viewRay,Math.max(1,ahead+d))
       }else end.set(q.x+p.dx*p.flat*d,q.y+p.eye+p.dy*d,q.z+p.dz*p.flat*d)
@@ -208,6 +209,7 @@ export function beams(scene,sound,caves,camera){
         if(!line.visible)continue
         const side=i?-spread:spread
         start.set(q.x-side*p.dz+nose*p.dx,q.y+h-(hand?0:Math.min(3.9,p.above*.27)),q.z+side*p.dx+nose*p.dz)
+        if(i===0&&p.harvest)extraction.draw(id,p.harvest,start,end,id===local)
         delta.subVectors(end,start)
         line.position.lerpVectors(start,end,.5)
         line.scale.set(radius,delta.length(),radius)
@@ -217,7 +219,7 @@ export function beams(scene,sound,caves,camera){
         bolt.position.y=(t*11)%1-.5
         bolt.scale.set(2.1,.077,2.1)
       }
-      fx.corona.visible=fx.focus.visible=loaded&&onFace
+      fx.corona.visible=fx.focus.visible=(loaded||!!p.harvest)&&onFace
       fx.corona.position.copy(end)
       fx.corona.scale.setScalar(radius*(48+15*pulse))
       fx.focus.position.copy(end)
@@ -230,5 +232,6 @@ export function beams(scene,sound,caves,camera){
       active.delete(id)
     }
     debris.step(t)
+    extraction.end()
   }
 }

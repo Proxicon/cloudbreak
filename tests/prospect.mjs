@@ -26,8 +26,68 @@ function aim(d,x,z,p,offset=0){
   return cutterPose('Pilot',{x,y,z},Math.atan2(x-p.x,z-p.z),pitch)
 }
 const {stoneFaces,prospectView}=await import('../src/prospect-view.ts')
+const {treeSection,rootSink}=await import('../src/tree-section.ts')
+const {treeModel,treeVariants}=await import('../src/tree-models.ts')
+const {cutAim}=await import('../src/cutter-sight.ts')
+const {harvestPulse}=await import('../src/harvest.ts')
 const T=await import('three')
 const starter={x:0,y:0,z:0}
+
+test('offset sights converge on the visible trunk, and its cut retains the root mesh, grain and atlas',()=>{
+  const d=home(2841),q=fixture(d)
+  const [pine]=q.guide(starter,0)
+  const actor={x:pine.x,y:d.height(pine.x,pine.z+6),z:pine.z+6}
+  const camera=new T.PerspectiveCamera()
+  camera.position.set(actor.x+1.2,actor.y+2.8,actor.z+4)
+  camera.lookAt(pine.x,pine.y+1,pine.z)
+  const sight=cutAim(camera,{prospect:q,rayHit:()=>null},'Pilot',actor)
+  assert.equal(sight.hit.kind,'tree')
+  assert.equal(sight.hit.shape.species,pine.size)
+  assert.equal(sight.harvestOnly,true)
+  const shield=fixture(d,{wall:(x,y,z)=>Math.abs(z-actor.z+3)<.25})
+  assert.equal(cutAim(camera,{prospect:shield,rayHit:()=>null},'Pilot',actor).hit,undefined)
+  const t=sight.hit.shape
+  const source=treeModel(t.species,t.seed%treeVariants(t.species),0)
+  const {stump,cap,crown}=treeSection(t,true)
+  const plane=(.72+rootSink(t.height))/t.height
+  const stem=stump.attributes.position
+  assert(stump.userData.treeSurface&&crown.userData.treeSurface)
+  for(let i=0;i<stem.count;i++)assert(stem.getY(i)<plane+1e-6)
+  for(const i of crown.index.array)assert(crown.attributes.position.getY(i)>plane-1e-6)
+  assert(cap.attributes.position.count>0)
+  for(let i=0;i<cap.attributes.position.count;i++)assert(Math.abs(cap.attributes.position.getY(i)-plane)<1e-6)
+  // Every original vertex below the cut is still there, with no change
+  // in its normal, vertex colour or UV placement on the bark atlas.
+  const sample=(g,i)=>Object.values(g.attributes).flatMap(a=>Array.from(a.array.subarray(i*a.itemSize,(i+1)*a.itemSize))).join(',')
+  const preserved=new Set(Array.from({length:stem.count},(_,i)=>sample(stump,i)))
+  for(const i of new Set(source.index.array))if(source.attributes.position.getY(i)<plane)assert(preserved.has(sample(source,i)))
+  const old=treeSection(t,false)
+  assert.deepEqual(stump.attributes.uv1.array,old.stump.attributes.uv1.array)
+  assert.equal(old.crown,undefined)
+})
+
+test('the cut crystal shrinks onto the exposed contact without moving the claim or releasing terrain',()=>{
+  const d=home(2841),q=fixture(d),scene=new T.Scene(),view=prospectView(scene,q)
+  const pos={x:-38,y:d.height(-38,-102)+4,z:-102}
+  const pose=cutterPose('Pilot',pos,0,-Math.PI/2),hit=q.target(pose,0)
+  assert.equal(hit.item,'ironOre')
+  const pulse=harvestPulse(hit),result=q.strike(hit,0)
+  assert.equal(pulse.progress,.25);assert.equal(result.amount,0)
+  const camera=new T.Vector3().copy(pos)
+  scene.userData.harvestPulls=new Map([[hit.id,{hit:pulse,scale:.5,x:hit.x,y:hit.y,z:hit.z}]])
+  view.begin(camera,false);view.end()
+  const mesh=scene.children.find(m=>m.visible&&m.name==='Prospecting · ore '+hit.shape.form+' 1')
+  assert(mesh)
+  const matrix=new T.Matrix4()
+  mesh.getMatrixAt(0,matrix)
+  assert(Math.abs(matrix.elements[5]-hit.shape.ry*.5)<1e-5)
+  assert(Math.abs(matrix.elements[13]-(hit.y+hit.shape.y)*.5)<1e-5)
+  const repeat=q.target(pose,.4)
+  assert.equal(repeat.id,hit.id);assert.equal(repeat.health,3)
+  assert.equal(repeat.y,hit.y)
+  assert.deepEqual(d.edits,{})
+  view.dispose()
+})
 
 test('all seven worlds use immutable biome-specific ore, size and depth, including the seabed',()=>{
   const catalogue=[
