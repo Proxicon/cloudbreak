@@ -229,6 +229,7 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
         drops.setMatrixAt(dropsUsed++, o.matrix);
       }
     }
+    geo.userData.liveVertices=n
     geo.setDrawRange(0, m);
     sheet.visible = m > 0;
     drops.visible = dropsUsed > 0;
@@ -239,7 +240,7 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
         attr.needsUpdate = true;
       }
     waterfall.visible=sheets>0
-    if(sheets){curtain.setDrawRange(0,sheets*288);flight.needsUpdate=cp.needsUpdate=cc.needsUpdate=true;curtain.computeVertexNormals()}
+    if(sheets){curtain.userData.liveVertices=sheets*63;curtain.setDrawRange(0,sheets*288);flight.needsUpdate=cp.needsUpdate=cc.needsUpdate=true;curtain.computeVertexNormals()}
     drops.count = dropsUsed;
     if (dropsUsed) {
       drops.material.opacity = light * 0.83;

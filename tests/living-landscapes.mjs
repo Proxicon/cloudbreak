@@ -15,9 +15,11 @@ registerHooks({
    return next(url,ctx)
  }
 })
-const {disturbance,livingField,specimen}=await import('../src/field.ts')
+const {disturbance,fieldRockY,livingField,specimen}=await import('../src/field.ts')
+const {rockLift}=await import('../src/rock-contact.ts')
 const {squall,weatherAudio}=await import('../src/squall.ts')
-const {TerrainData,habitatAt,key}=await import('../src/terrain-data.ts')
+const {TerrainData,habitatAt,key,hash}=await import('../src/terrain-data.ts')
+const {grassDetail,grassSlotSize}=await import('../src/grass.ts')
 const {radii}=await import('../src/globe.ts')
 const {climate}=await import('../src/climate.ts')
 
@@ -162,6 +164,89 @@ test('soil and style meet at both longitude edges and poles on all planets',()=>
  })
 })
 
+test('grass detail follows elapsed time, reverses, pauses and sheds load immediately',()=>{
+ for(const fps of [20,30,60]){
+  const lod=grassDetail()
+  lod.step(0,false,false,false)
+  for(let n=0;n<fps*.3;n++)lod.step(1/fps,false,true,false)
+  const midway=lod.near
+  assert.ok(Math.abs(midway-(32-9*.3/.55))<1e-6)
+  assert.ok(Math.abs(lod.mid-(82-17*.3/.55))<1e-6)
+  lod.step(0,false,true,false)
+  assert.equal(lod.near,midway)
+  lod.step(1/fps,false,false,false)
+  assert.ok(lod.near>midway&&lod.near<32)
+  lod.step(1/fps,false,true,true)
+  assert.deepEqual([lod.near,lod.mid],[23,65])
+  for(let n=0;n<fps;n++)lod.step(1/fps,false,false,false)
+  assert.deepEqual([lod.near,lod.mid],[32,82])
+  lod.step(.01,true,true,false)
+  assert.deepEqual([lod.near,lod.mid],[16,53])
+  lod.reset()
+  lod.step(0,false,true,false)
+  assert.equal(lod.near,23)
+ }
+})
+
+test('every blended swath ends on the exact triangles, colours and normals of the next mesh',()=>{
+ const scene=new T.Scene(),data=new TerrainData(2841,new Float32Array(289*265))
+ const field=livingField(scene,()=>-10000,()=>false)
+ const eye=new T.Vector3(),still={x:0,z:0,gust:0},cleared=new Set()
+ const draw=()=>field.draw(data,cleared,eye,1/60,still,false,false,[])
+ const mesh=name=>scene.getObjectByName('Habitat · '+name)
+ for(const [x,z] of [[675,-775],[860,-1550],[400,-300],[768,-781]]){
+  eye.set(x,data.height(x,z)+2,z)
+  for(let n=0;n<5;n++)draw()
+ }
+ for(const kind of ['meadow','painterly','lawn','stubble']){
+  const g=mesh(kind).geometry,next=mesh(kind==='stubble'?'fringe':'stubble').geometry
+  assert.ok(g.attributes.position.count<=grassSlotSize)
+  const to=g.attributes.grassPosition
+  let index=0
+  for(let i=0;i<g.index.count;i+=3){
+   const ids=[0,1,2].map(offset=>g.index.getX(i+offset))
+   const [a,b,c]=ids.map(j=>new T.Vector3().fromBufferAttribute(to,j))
+   if(a.equals(b)||a.equals(c)||b.equals(c))continue
+   for(const j of ids){
+    const k=next.index.getX(index++)
+    for(const [src,dst] of [['grassPosition','position'],['grassNormal','normal'],['grassColor','color']]){
+     assert.deepEqual(new T.Vector3().fromBufferAttribute(g.attributes[src],j),
+       new T.Vector3().fromBufferAttribute(next.attributes[dst],k))
+    }
+   }
+  }
+  assert.equal(index,next.index.count)
+ }
+ // Follow one planted tuft through both changes. Pool indices can move on any frame.
+ const x=675.1361083984375,z=-775.3858032226562,j=hash(x,z,41)
+ function sample(distance){
+  eye.set(x,data.height(x,z)+10,z+distance)
+  for(let n=0;n<6;n++)draw()
+  const found=[]
+  for(const kind of ['meadow','stubble','fringe']){
+   const o=mesh(kind),a=o.instanceMatrix.array
+   for(let i=0;i<o.count;i++){
+    if(a[i*16+12]===x&&a[i*16+14]===z)
+     found.push([kind,o.geometry.attributes.grassBlend?.getX(i),Math.hypot(a[i*16],a[i*16+2])])
+   }
+  }
+  assert.equal(found.length,1)
+  return found[0]
+ }
+ for(const [cut,width,from,to] of [[32+j*12,6,'meadow','stubble'],[82+j*18,9,'stubble','fringe']]){
+  const first=sample(cut-width-.01),half=sample(cut-width/2),end=sample(cut-.001),after=sample(cut+.001)
+  assert.equal(first[1],0)
+  assert.equal(half[0],from)
+  assert.ok(Math.abs(half[1]-.5)<.001)
+  assert.ok(end[1]>.999)
+  assert.equal(after[0],to)
+  assert.ok(Math.abs(after[2]-end[2])<.0001)
+  assert.deepEqual(sample(cut-width/2),half)
+  assert.deepEqual(sample(cut-width-.01),first)
+ }
+ field.dispose()
+})
+
 test('tile order, edits, clearings, high flight and a return to the same site',()=>{
  const scene=new T.Scene(),data=new TerrainData(2841,new Float32Array(289*265))
  const grass=livingField(scene,()=>-10000,()=>false)
@@ -212,6 +297,60 @@ test('tile order, edits, clearings, high flight and a return to the same site',(
  grass.invalidate(touched);grow()
  assert.ok(roots().every(([x,,z])=>!cleared.has(cell(x,z))&&Math.hypot(x-768,z+781)>9))
  grass.dispose();assert.equal(scene.children.length,0)
+})
+
+test('all six rock models stay planted on a plane as they shrink',()=>{
+ // Exercise each baked model directly. A planet visit can legitimately
+ // contain no instances of a particular formation, especially tsingy.
+ const data=new TerrainData(-103,new Float32Array())
+ for(const kind of ['stone','concretion','moss','hoodoo','tsingy','basalt']){
+  const g=specimen(kind),positions=g.getAttribute('position')
+  for(const slope of [0,.25]){
+   data.vertex=(i,j)=>40+4*i*slope
+   const root={x:-.6,z:3.99,y:40-.6*slope,dx:slope,dz:0,size:1.7,yaw:.73,kind}
+   const samples=new Map()
+   for(const fade of [1,.68,.2,.03,.2,.68,1]){
+    const scale=root.size*fade,y=fieldRockY(root,g,scale,data)
+    if(samples.has(scale))assert.equal(y,samples.get(scale))
+    samples.set(scale,y)
+    let bottom=Infinity
+    for(let i=0;i<positions.count;i++){
+     const x=positions.getX(i),z=positions.getZ(i)
+     if(kind==='stone'||kind==='moss'||kind==='concretion')assert.ok(x*x+z*z<=2)
+     const horizontal=scale*(Math.cos(root.yaw)*x+Math.sin(root.yaw)*z)
+     bottom=Math.min(bottom,y+positions.getY(i)*scale-root.y-slope*horizontal)
+    }
+    assert.ok(bottom<0,kind+' floated at '+fade)
+    if(['stone','concretion','moss'].includes(kind))assert.ok(Math.abs(bottom+.28*scale)<1e-9)
+    else assert.equal(y,root.y+.28*scale)
+   }
+  }
+  g.dispose()
+ }
+})
+
+test('a shrinking rock releases a ridge and never takes support from a hole',()=>{
+ const g=specimen('stone'),data=new TerrainData(-101,new Float32Array())
+ for(const steepness of [.004,.65]){
+  data.vertex=(i,j)=>20-Math.abs(i+j-1)*4*steepness
+  const pt=(i,j)=>new T.Vector3(4*i,data.vertex(i,j),4*j)
+  const ground=[[pt(0,0),pt(0,1),pt(1,0)],[pt(1,0),pt(0,1),pt(1,1)]]
+  const x=1.7,z=1.7,y=data.height(x,z)
+  const root={x,y,z,dx:steepness,dz:steepness,size:1,yaw:.32,kind:'stone'}
+  for(const cut of [false,true]){
+   const stone={...root},faces=cut?[ground[0]]:ground
+   const skin=cut?()=>faces:undefined
+   for(const s of [1,.75,.31,.2,.07,.31,1]){
+    const target=rockLift(g,x,z,stone.yaw,s,faces,.28*s)
+    const placed=fieldRockY(stone,g,s,data,skin)
+    const tolerance=cut||steepness>.01?1e-9:.04*s
+    assert.ok(Math.abs(placed-target)<=tolerance)
+    assert.equal(placed,fieldRockY({...root},g,s,data,skin))
+   }
+  }
+  assert.ok(Number.isNaN(fieldRockY({...root},g,1,data,()=>[])))
+ }
+ g.dispose()
 })
 
 test('barren planets have no rooted plants and reefs stay on the ocean shelf',()=>{

@@ -1,14 +1,32 @@
-// Cave pressure can refer to the previous layout. Apply complete updates in
-// order, discarding unfinished fragments when a map or altitude resets them.
+// The wire is ordered. Receiving a fragment releases its byte allowance,
+// not the complete pressure layout. Reject a missing base before rendering.
 export function receiveWater(){
-  let pending=''
+  let pending='',version,index=0,applied=0,local=0
   return (frame,pilot)=>{
-    if(frame.map&&frame.editOffset===undefined||pilot.y>=6000)pending=''
-    if(!frame.waterPart)return
-    pending+=frame.waterPart
-    if(frame.waterEnd){
-      Object.assign(frame,JSON.parse(pending))
-      pending=''
+    if(frame.streamReset||frame.map&&frame.editOffset===undefined||pilot.y>=6000){
+      pending='';version=undefined;index=applied=local=0
     }
+    if(frame.waterDiscard){pending='';version=undefined;index=0}
+    if(frame.waterBase!==undefined&&frame.waterBase!==applied||
+       frame.fluidBase!==undefined&&frame.fluidBase!==local)return false
+    if(frame.waterPart){
+      if(frame.waterIndex!==undefined){
+        if(!index)version=frame.waterVersion
+        if(index!==frame.waterIndex||frame.waterVersion!==version)return false
+        index++
+      }
+      if(pending.length+frame.waterPart.length>32*1024*1024)return false
+      pending+=frame.waterPart
+      if(frame.waterEnd){
+        let data
+        try{data=JSON.parse(pending)}catch{return false}
+        if(version!==undefined&&data.waterVersion!==version||!Array.isArray(data.waterHeads))return false
+        Object.assign(frame,data)
+        pending='';version=undefined;index=0
+      }
+    }else if(pending&&frame.waterHeads)return false
+    if(frame.waterUpdate&&(!frame.waterPart||frame.waterEnd))applied=frame.waterUpdate
+    if(frame.fluidUpdate)local=frame.fluidUpdate
+    return {applied,local}
   }
 }

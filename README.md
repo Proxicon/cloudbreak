@@ -2,6 +2,8 @@
 
 Cloudbreak is a solo and family multiplayer exploration and engineering game. Drive a mobile fortress, fly between seven worlds, dive, reshape terrain and watch water fill the channels you cut. **Beacon Falls** is the current Gelatin edition. The game lives at the root of this repository. The title still says *Cloudbreak Ford*.
 
+Press **I** to survey, smelt and build. Follow the [first workshop guide](MINING.md) to mine a giant deposit, grow timber and share a fortified base.
+
 ## Play on a new PC
 
 Use a current desktop Edge or Chrome with hardware acceleration enabled, a keyboard and a mouse. Windows with Edge is the tested configuration. A WebGPU-capable GPU and driver give the full ocean effects. A WebGL 2 path is available on other hardware.
@@ -22,6 +24,12 @@ Open **[http://127.0.0.1:4173/](http://127.0.0.1:4173/)** and wait for the valle
 After building once, use `pnpm start` again or double-click **Play Gelatin.cmd** on Windows. **Play Cloudbreak Works.cmd** is an alias. Both launch the same game in the browser. Use **Stop Cloudbreak Works.cmd** to stop the background launcher. If port 4173 is busy, stop the previous Cloudbreak server first. Launcher diagnostics go to `runtime/server-error.log` and `runtime/server.log`.
 
 The initial install needs access to the package registry. All game assets and sounds needed to play are included or generated locally. Play does not require an AI model, a separate Gelatin installation, a database server or a connection to the Git host.
+
+### Take a drive
+
+Stand on firm ground on any planet and open **Tab → Ground fleet**. In solo, **G** opens that page from the fleet book. Pick **Kudu**, **Springbok** or **Pangolin**. Everyone starts with all three. Allow two seconds for the rift, or press **X** to cancel. Your existing ATV and ship bays stay with the ship.
+
+Approach the vehicle and press **E**. Use **W/S** to drive or reverse, **A/D** to steer and **Space** to brake. **K** changes the camera. Stop and use **E** to step out. For the best grip, slow down before turning on ice. Try the same ridge on Lumina and Ocean World to feel the difference in airtime. The [ground fleet guide](DRIVING.md) covers seats, calls, recovery and testing.
 
 ### First flight
 
@@ -71,6 +79,10 @@ pnpm start
 
 Use `node tests/living-landscapes.mjs` and `node --test tests/planet-effects.test.mjs` for field and weather checks. For a staged Edge run set `GAME` to the local index URL and `WWQA` to a new capture folder. Run `node tests/landscapes.cjs native balanced` with `PLANETS=1` for the extended route. Set `MATRIX=1` for the short pass and repeat for native, compat and webgl on each preset. Use `node tests/weather-save.cjs` with `PREVIOUS_DIST` pointing at the prior build to rehearse a rollback in a disposable profile.
 
+For decorative rocks, run `node tests/rock-contact.mjs` and `node tests/field.mjs` to check mesh contact and excavated terrain. Run `node tests/family-rocks.mjs` after a build to check support through digging and reconnect with two disposable pilots. Set `FAMILY_EVIDENCE` to a new folder to retain captures.
+
+To compare rendered placement, run `node tests/rock-screen.cjs native` with `GAME` pointing at the previous build, `WWQA` set to an empty folder and `ROCK_BASELINE=1`. Unset `ROCK_BASELINE`, set `ROCK_REFERENCE` to that folder, point `GAME` and `WWQA` at the new build and a fresh folder, and repeat. The survey counts gaps over 1 mm where the whole mesh fits a single terrain triangle and its scale exceeds 0.03. Near, play and far captures use the live camera. The diagnostic close-up replays the recorded far transform to make small gaps visible.
+
 Run `node --test tests/lightning.test.mjs` for the channel and timing checks. With the same Edge setup, run `node tests/lightning-browser.cjs native` and repeat with `compat` and `webgl`. Set `MATRIX=1` to cover all graphics and weather choices. Use a separate `WWQA` folder and `BASELINE=1` when capturing the old build. The test holds the first Home strike on seed 2841 at fixed offsets from contact, including the leader at −58 ms and the first repeat at +200 ms. Compare the recorded backend, camera and resolution scale before pairing images.
 
 For the Ember replay, set `GAME` to the staged solo index URL, `WWQA` to an empty capture folder and `EMBER_SAVE` to a new temporary JSON path. Run `node tests/ember-dust.cjs native balanced`. The first run creates an Ember visit on seed −2001. Reuse that file with a fresh capture directory for each build. Run the same test script against the old build with `BASELINE=1`. Unset it for the candidate. Compare the same views at weather time 120 s and the calm control at 330 s. Use `FILM=1` to record the timed pass and mixer output, or `MATRIX=1` for all presets on each of `native`, `compat` and `webgl`.
@@ -78,6 +90,18 @@ For the Ember replay, set `GAME` to the staged solo index URL, `WWQA` to an empt
 Run `node tests/family-dust.mjs` after building for the two-pilot approach, late join, wind toggle and planet return. It starts a disposable family server. Set `FAMILY_RENDERER` to select a renderer and `FAMILY_EVIDENCE` for captures. For a baseline, point `FAMILY_DIST` at the older build’s `dist` beside its matching `dist-server` and set `BASELINE=1`.
 
 With the same environment, `node tests/field-flight.cjs` measures bending in the rendered grass and `node tests/landscape-return.cjs` records three Verdara and Home round trips. Use `node tests/deep-spill.mjs` to step the 185 m and 2,080 m cuts. With `GAME` and `WWQA` set, it also loads the solver checkpoint in Edge to inspect the spill from 111 m. To investigate a slow valley replay, enable `PROFILE_OVERLAP=1` alongside `STRESS_VALLEY=1` in a separate run so CPU profiling stays out of matched timings.
+
+### Grass transitions
+
+Cloudbreak draws a whole tuft per instance. Each tuft changes shape over the last 6 m and 9 m before its two detail switches. The first change leaves 26 blades and the second leaves 10. Shape, colour and normals reach the next mesh before the switch. Automatic adjustments move both distances together. Critical slowdowns can request immediate relief. The controls affect presentation only.
+
+Run `node --test tests/grass-reference.mjs` for the [worked reference cases](https://blueprintbin.com/grass-rendering--maxliebscher-weedsjs). The game keeps its own terrain, distances and planting pattern. Run `node tests/living-landscapes.mjs` and `node tests/pacing.mjs` to check the actual game logic.
+
+For each build set `GAME` to the staged index URL and use a fresh `WWQA` directory per run. Set `GRASS_ROOT=675.1361083984375,-775.3858032226562` and `GRASS_RISE=0.3` for the same meadow route on seed 2841.
+
+- Run `node tests/grass-transitions.cjs native balanced timing` on the ordinary production build. Use `motion` in a separate run for the clip. Repeat for `compat` and `webgl` as needed. Check the actual backend, resolution and pacing in each report.
+- Run `node tests/grass-pressure.cjs native` to replay controlled frame intervals at a fixed camera. Use `node tests/family-grass.mjs` with `FAMILY_EVIDENCE`, `FAMILY_RENDERER` and `FAMILY_QUALITY` for a temporary family world. These checks simulate pressure and cannot measure throughput.
+- For a pixel comparison, use the same script from the feature checkout in each source directory. Run `node tests/grass-transitions.cjs build` with the script path adjusted for older revisions. Serve `dist-grass-qa` separately with `pnpm exec vite preview --outDir dist-grass-qa --host 127.0.0.1 --port 4190 --strictPort`. Set `GAME` to that index, `GRASS_CONTROL=1`, `GRASS_DETAIL=light` and `GRASS_STEP=0.5`. Run `node tests/grass-transitions.cjs native balanced capture` to compare the same view with one tuft shown and hidden. The paired Edge crops end in `-shown.png` and `-hidden.png`. Keep diagnostic builds out of releases and unset the controls before measuring performance.
 
 | Command | Purpose |
 | --- | --- |

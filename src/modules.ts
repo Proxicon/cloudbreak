@@ -1,8 +1,11 @@
-export const parts=['Foundation','Wall','Ceiling','Lamp','Blast door','Bulkhead','Airlock','Stairs','Ramp','Lift','Garage']
-export type Module={x:number;y:number;z:number;k:number;r:number;open:boolean;hp:number;fill?:number;leaf?:-1|0|1;cycle?:number}
+export const parts=['Foundation','Wall','Ceiling','Lamp','Blast door','Bulkhead','Airlock','Stairs','Ramp','Lift','Garage','Workbench','Storage crate']
+export type Module={x:number;y:number;z:number;k:number;r:number;open:boolean;hp:number;fill?:number;leaf?:-1|0|1;cycle?:number;material?:string;uid?:string;owner?:string;base?:string}
 export const side=(k:number)=>k===1||k>=4&&k<=6||k===10
 export const gate=(k:number)=>k===4||k===5||k===6||k===10
 export const step=12,H=6
+// Keep the walking surface above a flat excavated floor. Existing builds retain
+// their original contact plane and the bay origin stays on the metre grid.
+export const tread=(m:Module)=>m.k===0&&m.material?0.18:0
 export const ds=[[0,-1],[-1,0],[0,1],[1,0]]
 export const label=(x:number,y:number,z:number)=>[x,y,z].join()
 export const face=(m:Module)=>label(m.x+6*ds[m.r][0],m.y,m.z+6*ds[m.r][1])
@@ -105,8 +108,9 @@ export function moduleBlocked(list:Module[],x:number,y:number,z:number,w:number,
     return list.some(m=>{
       if(!m.hp||m.k===3||m.k===7||m.k===8)return false
       const [a,b]=ds[m.r],u=Math.abs((x-m.x)*b-(z-m.z)*a),v=(x-m.x)*a+(z-m.z)*b
+      if(m.k===11||m.k===12)return u<w+1.6&&Math.abs(v)<w+.88&&y<m.y+1.45&&y+h>m.y
       if(!side(m.k)){
-        const f=m.y+(m.k===2||m.k===9&&m.open?6:0)
+        const f=m.y+tread(m)+(m.k===2||m.k===9&&m.open?6:0)
         return u<6&&Math.abs(v)<6&&y+h>f-.45&&y<f-.66
       }
       if(m.k===6&&y+h>m.y&&y<m.y+6&&u<1.7+w){
@@ -120,10 +124,10 @@ export function moduleBlocked(list:Module[],x:number,y:number,z:number,w:number,
 export function moduleFloor(list:Module[],x:number,z:number,y:number){
     let top=-Infinity
     for(const m of list){
-      if(!m.hp||side(m.k)||m.k===3||Math.abs(x-m.x)>6||Math.abs(z-m.z)>6)continue
+      if(!m.hp||m.k>=11||side(m.k)||m.k===3||Math.abs(x-m.x)>6||Math.abs(z-m.z)>6)continue
       const [a,b]=ds[m.r]
       if((m.k===7||m.k===8)&&Math.abs((x-m.x)*b-(z-m.z)*a)>(m.k===7?2.5:5))continue
-      const f=m.y+(m.k===2||m.k===9&&m.open?6:m.k===7||m.k===8?3+((x-m.x)*a+(z-m.z)*b)*.5:0)
+      const f=m.y+tread(m)+(m.k===2||m.k===9&&m.open?6:m.k===7||m.k===8?3+((x-m.x)*a+(z-m.z)*b)*.5:0)
       if(f<=y+.65)top=Math.max(top,f)
     }
     return top

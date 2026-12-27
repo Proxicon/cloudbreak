@@ -126,6 +126,61 @@ test('opposite longitude and polar faces share the same store and conserve volum
   assert.equal(a.edges.length,1)
  }
 })
+test('the family shore reuses only unchanged faces and tracks airlock leaves and new beds',()=>{
+ const game=new Game(firstWorld())
+ function fixture(w,cache){
+  w.terrain.height=w.terrain.raw=()=>10
+  w.p.modules=[{k:6,r:3,x:-3.65,y:9,z:2,hp:100,open:false,leaf:0}]
+  const f=w.local
+  const left=f.ensure(2,2),right=f.ensure(6,2)
+  left.h=4
+  const wall=f.wall
+  let calls=0
+  f.wall=(a,b)=>{calls++;return wall(a,b)}
+  if(!cache)f.wallKey=()=>undefined
+  return {f,left,right,door:w.p.modules[0],calls:()=>calls}
+ }
+ const a=fixture(game.world(6),true),b=fixture(new Game(firstWorld()).world(6),false)
+ function advance(change){
+  for(const store of [a,b]){
+   change?.(store)
+   store.f.step(.1,store.f.tick*.1,12)
+  }
+  assert.deepEqual(a.f.save(),b.f.save())
+ }
+ advance()
+ const count=a.calls()
+ assert.ok(count>0)
+ advance()
+ assert.equal(a.calls(),count)
+ assert.equal(a.right.h,0)
+ advance(s=>{s.door.leaf=1})
+ assert.ok(a.right.h>0)
+ advance()
+ advance(s=>{s.door.leaf=0})
+ assert.equal(a.left.e,0)
+ advance(s=>{s.left.bed=s.right.bed=16})
+ assert.ok(a.left.e>0)
+ advance(s=>{s.f.ensure(10,2)})
+ advance(s=>{s.f.restore(s.f.save())})
+ advance()
+})
+test('a rising finite pool expands in face order across successive boundary rings',()=>{
+ const f=new PlanetFluids(land(()=>10),6,80000)
+ const centre=f.ensure(2,2)
+ centre.h=3
+ const ring=()=>[...f.water.values()].map(c=>[c.x,c.z])
+ for(let i=1;i<=4;i++)f.step(.1,i/10,12)
+ assert.equal(f.water.size,1)
+ f.step(.1,.5,12)
+ assert.deepEqual(ring(),[[2,2],[6,2],[-2,2],[2,6],[2,-2]])
+ const replay=new PlanetFluids(f.land,6,80000)
+ replay.restore(f.save())
+ for(let i=6;i<=10;i++)for(const state of [f,replay])state.step(.1,i/10,12)
+ assert.ok(ring().some(([x,z])=>x===10&&z===2))
+ assert.deepEqual(f.save(),replay.save())
+ close(total(f),48)
+})
 test('opening an ice lid sends the remaining snow and runoff to the ocean once',()=>{
  const ice=new PlanetFluids(land(()=>-3),2,61831)
  ice.lid=()=>2
@@ -192,7 +247,7 @@ test('the first family upgrade keeps the old database and persists graded therma
  const saved=store(dir)
  try{
   const next=saved.read()
-  assert.equal(next.schema,3)
+  assert.equal(next.schema,5)
   assert.equal(next.planets[4].fluids.lava[0][6],2)
   next.planets[4].fluids.lava[0][6]=Infinity
   assert.throws(()=>saved.save(next),/invalid planetary fluids/)

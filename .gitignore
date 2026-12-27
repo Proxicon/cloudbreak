@@ -26,6 +26,7 @@ coverage/
 /runtime/node.exe
 /runtime/NODE-LICENSE.txt
 /runtime/server-state.json
+/runtime/server-state-*.json
 /public/classic/
 /public/audio/*.wav
 *.log

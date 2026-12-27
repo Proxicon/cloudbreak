@@ -79,8 +79,10 @@ test('Meridian ramp supports feet and a real drive-out ATV through crew warp, re
   act('unloadATV')
   assert.equal(p.seat,quad.id)
   assert.equal(quad.carrier,null)
-  move(0,-1,10)
-  assert.equal(quad.y,ark.y+20)
+  // The quad is facing out. Drive forward until the rear axle is clear.
+  move(0,1,31)
+  assert.ok(quad.z>ship.z+10)
+  assert.ok(Math.abs(quad.y-(ark.y+20))<.15)
   Object.assign(b,{x:ark.x,y:ark.y+20,z:ark.z+213})
   act('board',{target:ark.id},b);act('warp',{planet:3},b)
   assert.equal(p.planet,3)
@@ -117,11 +119,16 @@ test('dam controls stay local, lock carries both boat passengers, submarine ligh
   assert.equal(copy.s.fleet[sub.id].lamps,false)
 })
 test('module slots, repairs, shared doors and owner-only removal and undo',()=>{
-  const {g,p,b,act}=scenario()
-  Object.assign(p,{x:243,y:24,z:0});Object.assign(b,{x:249,y:24,z:1})
+  const {g,p,b,act:send}=scenario()
+  let counter=0
+  const act=(op,data={},who=p)=>send(op,{planet:0,cmd:'construct-'+counter++,rev:g.frame(who.id).industry.rev,...data},who)
+  g.world(0).terrain.height=()=>24
+  Object.assign(p,{x:243,y:24,z:0,stock:{stone:2,iron:1}});Object.assign(b,{x:249,y:24,z:1})
   const part={x:252,y:24,z:0,k:4,r:1}
   act('placeModule',part)
   const list=g.s.planets[0].modules
+  assert.throws(()=>act('useModule',{},b),/locked/)
+  act('shareBase',{base:list[0].base,shared:false,build:true})
   act('useModule',{},b)
   assert.equal(list[0].open,true)
   assert.throws(()=>act('removeModule',part,b),/your own/)
@@ -232,15 +239,20 @@ test('manual berth with a passenger and a single accessible fortress return slot
 })
 test('Ford Run route and personal best survive a restart',()=>{
   const {g,p,act,step,board}=scenario(),quad=g.s.fleet[p.id+'-ATV']
-  Object.assign(quad,{carrier:null,x:245,y:g.world(0).floor(245,69),z:69})
+  Object.assign(quad,{carrier:null,x:245,y:g.world(0).floor(245,69),z:69,yaw:-Math.PI/2})
   board(quad);act('resume')
-  for(const [x,z] of [[253,69],[335,42],[421,83],[514,54],[615,81],[705,65],[789,43],[883,84]]){
-    for(let i=0;i<400&&quad.x<x;i++){
-      if(!(i%3))act('input',{move:1,strafe:0,lift:0,yaw:Math.atan2(quad.x-x,quad.z-z),pitch:0})
-      step(1)
-    }
-    assert.ok(quad.x>=x,'stopped at '+quad.x+' '+quad.z)
+  // Hold W and tap A/D toward a point 22 m along the route. Keep the
+  // camera bearing constant to catch a regression to mouse steering.
+  const gates=[[253,69],[335,42],[421,83],[514,54],[615,81],[705,65],[789,43],[883,84]]
+  for(let i=0;i<1200&&!p.time;i++){
+    const x=quad.x+22,j=gates.findIndex(([gx])=>gx>=x)
+    const [a,b]=gates[j-1]??[245,69],[c,d]=gates[j]??gates.at(-1)
+    const z=j<0?d:b+(d-b)*(x-a)/(c-a)
+    const error=Math.atan2(quad.x-x,quad.z-z)-quad.yaw
+    act('input',{move:1,strafe:Math.abs(error)>.1?-Math.sign(error):0,lift:0,yaw:0,pitch:0})
+    step(1)
   }
+  assert.ok(quad.x>=883,'stopped at '+quad.x+' '+quad.z)
   assert.equal(p.gate,0)
   assert.ok(p.time>25&&p.time<55)
   const saved=new Game(structuredClone(g.snapshot()))

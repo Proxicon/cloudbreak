@@ -38,36 +38,32 @@ assert(visible(30,4));assert(!visible(90,4));assert(visible(89))
 console.log('Detail hysteresis on approach and retreat, protected near view and recovery PASS')
 const q=globalThis.cloudbreakQA,w=q.valley
 q.reset(2841)
-const woodland=()=>{
-  const list=[]
-  w.ground.traverse(o=>{if(o.isInstancedMesh&&o.userData.positions&&o.name!=='Grass')
-    for(const [i,pt] of o.userData.positions.entries())if(Math.abs(pt.x+640)<128&&Math.abs(pt.z-720)<128)
-     list.push({o,i,pt})
-  })
-  return list
-}
 const visit=(x,z)=>{w.prepare(x,z);for(let i=0;i<120;i++)w.tick(x,z)}
 visit(-640,720)
-const all=woodland()
-const tree=all.find(a=>a.pt.visible&&a.o.material.color.getHex()===0x645344)
+const tree=w.forestNear(-640,720,96)[0]
 assert(tree,'no woodland trunk in the scene')
-const {x,z}=tree.pt
-const count=()=>woodland().filter(a=>a.pt.x===x&&a.pt.z===z&&a.o.material.color.getHex()===0x645344)
-const size=obj=>new T.Matrix4().fromArray(obj.o.instanceMatrix.array,obj.i*16).getMaxScaleOnAxis()
-const before=size(tree)
-w.scorch([{x,z,t:11}]);assert(size(tree)<before*.01)
-w.scorch([{x,z,t:135}]);assert(size(tree)>0&&size(tree)<before)
-w.scorch([]);assert.equal(size(tree),before)
+const {x,z}=tree
+const count=()=>w.forestNear(x,z,1).filter(a=>a.key===tree.key)
+const size=()=>w.treeRecovery(tree)
+assert.equal(size(),1)
+w.scorch([{x,z,t:11}]);assert(size()<.01)
+w.scorch([{x,z,t:135}]);assert(size()>0&&size()<1)
+w.scorch([]);assert.equal(size(),1)
 visit(1080,700);visit(-640,720)
-assert.equal(count().length,1);assert.equal(size(count()[0]),before)
+assert.deepEqual(count(),[tree])
 w.crush(new T.Vector3(x,0,z),0)
-assert(!count()[0].pt.visible)
+assert.equal(count().length,0)
+const saved=w.snapshot()
+assert(saved.cleared.includes(tree.cell))
 visit(1080,700);visit(-640,720)
-assert.equal(count().length,1);assert(!count()[0].pt.visible)
+assert.equal(count().length,0)
+w.restore(saved)
+assert.equal(count().length,0)
 console.log('Burn, regrowth, flattening and chunk round trips preserve one tree per site PASS')
 
 q.reset(2841)
 const race=q.fordRun,atv=q.vehicles[0].root
+const {radius,travel}=(await import('./qa-driving.mjs')).profiles.ATV
 race.reset()
 const first=race.goal()
 for(const dx of [-4,4])race.update(.05,new T.Vector3(first[0]+dx,0,first[1]+23),()=>{})
@@ -79,10 +75,13 @@ for(let j=0;j<8;j++){
  // Approach each edited gate from the west under the normal drive controller.
  w.prepare(x,z)
  atv.position.set(x-6,q.sample(x-6,z),z);atv.rotation.y=Math.PI/2
- for(let i=0;i<45&&race.goal()===target;i++){
+ // The ford's shallow water now drags the tyres on the approach.
+ for(let i=0;i<90&&race.goal()===target;i++){
   q.drive(.04,1,0)
   race.update(.04,atv.position,()=>{})
-  assert(q.vehicles[0].wheels.every(wheel=>Number.isFinite(wheel.rotation.x)&&wheel.position.y>=.49&&wheel.position.y<=.75))
+  assert(q.vehicles[0].wheels.every((wheel,n)=>Number.isFinite(wheel.rotation.x)&&
+    Math.abs(wheel.position.y-radius)<=travel+1e-6&&
+    Math.abs(wheel.position.y-radius-q.roads.active().travel[n])<1e-6))
  }
  assert.notEqual(race.goal(),target,'missed gate '+j+' at '+atv.position.toArray())
  gates.push(x)

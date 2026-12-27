@@ -289,6 +289,40 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(g&&!cells.has(id-1))return g
     if(cells.has(id-1)&&!cells.has(id-2))return ramps.get(id-1)
   }
+  // Only this part of the cave shell can support surface rocks. Keep the
+  // renderer and the field on the same clipped triangles at each mouth.
+  function remainingSkin(x:number,z:number,{cuts,min,max,triangles}:ReturnType<typeof bands>){
+    const faces:T.Vector3[][]=[]
+    function keep(poly:T.Vector3[]){
+      for(let i=2;i<poly.length;i++)faces.push([poly[0],poly[i-1],poly[i]])
+    }
+    let floor=-Infinity
+    for(const cut of [...cuts,Infinity]){
+      const ceiling=cut*4
+      if(ceiling>floor&&floor<max&&ceiling>=min)
+        for(const tri of triangles)keep(clip(clip(tri,p=>p.y-floor),p=>ceiling-p.y))
+      // The surface mask removes the entire terrain quad. Restore the
+      // skin below a ramp too, including the part above the grid line.
+      if(cut!==Infinity){
+        const g=grade(cell(x,cut,z))
+        if(g)for(const tri of triangles){
+          const band=clip(clip(tri,p=>p.y-ceiling),p=>ceiling+4-p.y)
+          keep(clip(band,p=>rampSurface(g,cut,p.x,p.z)-p.y))
+        }
+      }
+      floor=ceiling+4
+    }
+    return faces
+  }
+  // Grid indices in, world-space triangles out. Undefined keeps the
+  // original height field. An empty array means the surface is gone.
+  function exterior(x:number,z:number){
+    if(!cells.size)return
+    const col=columns.get(key(x,z))
+    if(!col)return
+    const surface=bands(x,z,col)
+    if(surface.cuts.length)return remainingSkin(x,z,surface)
+  }
   function rebuildSection(id:number){
     pending.delete(id)
     const chunk=sections.get(id)
@@ -308,22 +342,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const {cuts,min,max,triangles}=surface
       // Draw the remaining cliff exactly once, even at a section boundary.
       if(cuts.length&&y===col.values().next().value){
-        let floor=-Infinity
-        for(const cut of [...cuts,Infinity]){
-          const ceiling=cut*4
-          if(ceiling>floor&&floor<max&&ceiling>=min)
-            for(const tri of triangles)emit(points,clip(clip(tri,p=>p.y-floor),p=>ceiling-p.y))
-          // The surface mask removes the entire terrain quad. Restore the
-          // skin below a ramp too, including the part above the grid line.
-          if(cut!==Infinity){
-            const g=grade(cell(x,cut,z))
-            if(g)for(const tri of triangles){
-              const band=clip(clip(tri,p=>p.y-ceiling),p=>ceiling+4-p.y)
-              emit(points,clip(band,p=>rampSurface(g,cut,p.x,p.z)-p.y))
-            }
-          }
-          floor=ceiling+4
-        }
+        for(const tri of remainingSkin(x,z,surface))emit(points,tri)
       }
       if(y*4>=max)continue
       for(const [a,b,d] of directions){
@@ -440,6 +459,13 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(!cells.has(id))continue
       graph?.regrade(id)
       const [x,y,z]=g,owner=columns.get(key(x,z))?.values().next().value
+      // A lower ramp can expose a new lip in either of its two bands
+      // without changing any of the terrain's masked indices.
+      if(openings&&!cells.has(id-1)){
+        const top=(y+(cells.has(id+1)?2:1))*4
+        if(vertex(x,z)<=top||vertex(x+1,z)<=top||vertex(x,z+1)<=top||vertex(x+1,z+1)<=top)
+          openings.add(key(x,z))
+      }
       if(owner!==undefined)dirty.add(section(x,owner,z))
       for(let h=y;h<=y+1;h++){
         dirty.add(section(x,h,z))
@@ -464,6 +490,11 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         mark(x,z,touched)
         openings?.add(key(x,z))
         minima.set(k,Infinity)
+      }else if(openings&&min<=(y+3)*4){
+        // A newly graded row can reach an existing upper band. Removing
+        // the floor below a previous ramp can disable both of its bands.
+        const id=cell(x,y,z)
+        if(ramps.has(id+1)||(min<=(y+2)*4&&ramps.has(id)&&cells.has(id+1)))openings.add(key(x,z))
       }
     }
     for(const id of dirty)if(sections.has(id)){
@@ -497,7 +528,9 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
-  return {stream,invalidate,receive,levels,
+  return {stone,stream,invalidate,receive,levels,exterior,
+    fits:(count:number)=>cells.size+count<=soloCellLimit,
+    liquid:(i:number,j:number,k:number)=>(cells.get(cell(i,j,k))?.[3]??-10000)>4*j,
     ramps:()=>[...ramps.values()],
     excavate(pose:Pose){
       const cut=sweepCut(get(),cells,pose,ramps)

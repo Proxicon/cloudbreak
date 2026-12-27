@@ -104,7 +104,7 @@ export function expedition(
   let lift = 0;
   const ark=carrier(scene,world,fortress,()=>s,()=>place,p,ship,move,notify,save,()=>{
     if(!s.sky.route&&!s.sky.portal&&!recall){menu='space';selection=0;sound.play('menu','interface',.41)}
-  },q=>groundBusy(q)||!!place&&(props.userData.footprints??[]).some((o:{x:number,z:number,r:number})=>Math.hypot(o.x-q.x,o.z-q.z)<o.r+10))
+  },q=>groundBusy(q)||world.treeOccupied(q.x,q.z,10)||!!place&&(props.userData.footprints??[]).some((o:{x:number,z:number,r:number})=>Math.hypot(o.x-q.x,o.z-q.z)<o.r+10))
   const local = (v: T.Vector3) => v.clone().sub(ship).applyAxisAngle(T.Object3D.DEFAULT_UP, -s.yaw);
   const port = (x: number, z: number) =>
     new V(x, 0, z).applyAxisAngle(T.Object3D.DEFAULT_UP, s.yaw).add(ship);
@@ -179,7 +179,7 @@ export function expedition(
     return r;
   });
   const props = group(alien),
-    detail = landmarks(props,h,world.modern);
+    detail = landmarks(props,h);
   const rock = new T.DodecahedronGeometry(),
     spire = new T.ConeGeometry(1, 1, 6);
   const landforms = [0xc45324, 0xb5efff, 0x53308a, 0x231928, 0x23744c].map((c, i) => {
@@ -296,6 +296,10 @@ export function expedition(
     refresh();
   }
   function refresh() {
+    world.reserveTrees([
+      ...(place?s.sites.map(([x,,z])=>({x,z,r:65})):[]),
+      ...s.pads.map(([x,,z])=>({x,z,r:5})),
+    ])
     display.forEach((r, i) => (r.visible = s.gallery.includes(i)));
     finds.forEach(
       (r, i) =>
@@ -467,6 +471,7 @@ export function expedition(
   }
   function flat(x: number, z: number, r: number) {
     const y = h(x, z);
+    if(r!==9 && world.treeOccupied(x,z,r))return false
     if (
       place &&
       s.sites.length === 3 &&
@@ -882,12 +887,14 @@ export function expedition(
     if(!store){
       const land=new TerrainData(g.seed,world.homeData());land.edits=g.edits
       store=new PlanetFluids(land,id,radii[id]);store.restore(g.fluids)
+      if(id===4)store.rock.cut(g.fluids?[]:g.caves??[],g.ramps)
       const ice=g.ice??freshIce()
       store.lid=(x,z)=>iceTop(land,g.ice??ice,x,z)
       store.shore=(x,z,t)=>amplitude(id,x,z)*crest(x,z,t,id)
       store.wall=(a,b)=>!!g.modules?.length&&moduleBlocked(g.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
       store.shelter=(x,y,z)=>g.modules?.some(m=>m.hp&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6&&m.y>y-.3)??false
-      store.obstructed=(x,z)=>s.sea.craft.some(c=>c.place===id&&Math.hypot(c.x-x,c.z-z)<15)||
+      store.occupied=(x,z)=>s.sea.craft.some(c=>c.place===id&&Math.hypot(c.x-x,c.z-z)<15)||
+        parkedGround(x,z,id)||
         !!g.modules?.some(m=>m.hp&&Math.abs(m.x-x)<8&&Math.abs(m.z-z)<8)
       absent.set(g,store)
     }
@@ -960,6 +967,7 @@ export function expedition(
         else if(record&&data&&(!wet||c.deep)&&data.deform(x,z,145,160).size){
           if(c.deep&&wet&&(c.place===2||!c.place&&Math.abs(z)>1.28*radii[0]))(record.ice??=freshIce()).waves.push([x,z,Math.max(.18,(lake-bed)/112)])
           if(store){
+            if(c.place===4)store.rock.mine(x,target,z,145)
             store.patch(x,z,145)
             record.fluids=store.save()
           }
@@ -1013,7 +1021,6 @@ export function expedition(
   function step(dt: number, keys: Set<string>,holding=false) {
     age += dt;if(!menu&&!holding)falling(dt);
     if(s.reserve&&s.reserve.dock>=0&&(s.flight!=='park'||s.dock>=0||s.sky.shipBay))s.reserve.dock=-1;
-    if(place===3||place===5)detail.tick(age)
     if(jumping>=0){
      jumpTime-=dt
      if(jumpTime>0)return
@@ -1479,14 +1486,14 @@ export function expedition(
           .join('') +
         '</section>' +
         (menu==='space'?(resetting?'Securing backup…':resetPreview>0?
-          'Regenerate '+worlds[resetPreview]+'? Lose '+s.sea.worlds[resetPreview].ground.count+' edits, '+(s.sea.worlds[resetPreview].ground.modules?.length??0)+' modules, caves, pads and surveyed terrain. B Evacuate fleet and regenerate • Esc Cancel':
+          'Regenerate '+worlds[resetPreview]+'? Lose '+s.sea.worlds[resetPreview].ground.count+' edits, '+(s.sea.worlds[resetPreview].ground.modules?.length??0)+' modules, caves, pads and surveyed terrain. Empty any crates first. B Evacuate fleet and regenerate • Esc Cancel':
           'Arrows + Enter • R Regenerate selected planet • Esc Close') :menu === 'gallery'?'E to close':'Arrows + Enter or number keys • M close');
       if(panel.dataset.screen!==markup){panel.dataset.screen=markup;panel.innerHTML=markup;if(menu==='space')space.icons()}
     }
   }
   restore();
   const api = {
-    groundVehicles:(_check:(x:number,z:number)=>void)=>{},
+    groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},
     preparePlanet:space.prepare,wild,model:m.ship,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
     get warping(){return jumping>=0},
@@ -1554,9 +1561,9 @@ export function expedition(
   world.protect((x,z,y,top)=>Math.hypot(ship.x-x,ship.z-z)<17&&ship.y>=y-7&&ship.y<top+10||
     ark.here()&&fortress.overHull(x,z,3)||s.sea.craft.some(c=>c.place===place&&Math.hypot(c.x-x,c.z-z)<10&&c.y>=y-6&&c.y<top+5)||
     parkedGround(x,z))
-  function parkedGround(x:number,z:number){
+  function parkedGround(x:number,z:number,planet=place){
     let occupied=false
-    api.groundVehicles((a,b)=>{if(Math.hypot(a-x,b-z)<5)occupied=true})
+    api.groundVehicles((a,b)=>{if(Math.hypot(a-x,b-z)<5)occupied=true},planet)
     return occupied
   }
   return api;

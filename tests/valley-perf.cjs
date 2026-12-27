@@ -67,7 +67,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
    await p.waitForTimeout(duration)
    const stats=await p.evaluate(()=>{
     const q=cloudbreakQA,s=q.state(),a=q.frames(true).sort((a,b)=>a-b),w=q.snapshot().world
-    return {frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
+    return {frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],p99:a[Math.floor(.99*a.length)],over350:a.filter(n=>n>=350).length,max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
    })
    if(process.env.BLOCK||process.env.TRACE_HULL){
     const trace=await p.evaluate(()=>window.hullTrace)
@@ -86,7 +86,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
    await measure('dig',7800,async()=>p.evaluate(()=>cloudbreakQA.damage(710,320,145,79)))
    const profiler=process.env.PROFILE_VALLEY&&await p.context().newCDPSession(p)
    if(profiler){await profiler.send('Profiler.enable');await profiler.send('Profiler.start')}
-   await measure('flood',9200,async()=>p.evaluate(()=>cloudbreakQA.ocean.action('KeyI','explore',0)))
+   await measure('flood',9200,async()=>p.evaluate(()=>cloudbreakQA.ocean.action('Backslash','explore',0)))
    if(profiler){
     const {profile}=await profiler.send('Profiler.stop')
     const top=profile.nodes.sort((a,b)=>b.hitCount-a.hitCount).slice(0,18)

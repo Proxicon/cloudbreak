@@ -1,0 +1,242 @@
+import {registerHooks,stripTypeScriptTypes} from 'node:module'
+import {readFileSync} from 'node:fs'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+registerHooks({
+  resolve(specifier,context,next){
+    if(context.parentURL?.endsWith('.ts')&&specifier.startsWith('.')&&!/\.[jt]s$/.test(specifier))specifier+='.ts'
+    return next(specifier,context)
+  },
+  load(url,context,next){
+    if(url.endsWith('.ts'))return {format:'module',shortCircuit:true,source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8'),{mode:'transform'})}
+    return next(url,context)
+  }
+})
+const {Prospect,validProspect,clipPatch,minerals,sprout,maturity,replacementDelay}=await import('../src/prospect.ts')
+const {cutterPose}=await import('../src/cutter.ts')
+const {TerrainData}=await import('../src/terrain-data.ts')
+const {forestTile}=await import('../src/forest.ts')
+const {homeElevations}=await import('../src/valley.ts')
+const home=seed=>new TerrainData(seed,homeElevations(seed).heights)
+function fixture(d,env={}){
+  return new Prospect({data:()=>d,solid:(x,y,z)=>y<=d.height(x,z),blocked:()=>false,opened:()=>false,cleared:()=>new Set(),...env})
+}
+function aim(d,x,z,p,offset=0){
+  const y=d.height(x,z),pitch=Math.atan2(p.y+offset-y-1.73,Math.hypot(p.x-x,p.z-z))
+  return cutterPose('Pilot',{x,y,z},Math.atan2(x-p.x,z-p.z),pitch)
+}
+const {stoneFaces,prospectView}=await import('../src/prospect-view.ts')
+const T=await import('three')
+const starter={x:0,y:0,z:0}
+
+test('all seven worlds use immutable biome-specific ore, size and depth, including the seabed',()=>{
+  const catalogue=[
+    ['ironOre','copperOre','stone','granite'],['titaniumOre','basalt','stone'],
+    ['nickelOre','stone','granite'],['crystal','stone','granite'],
+    ['tungstenOre','basalt','obsidian'],['manganeseOre','stone','granite'],
+    ['cobaltOre','basalt','stone']
+  ]
+  for(let id=0;id<7;id++){
+    const d=id?new TerrainData(-100-id,new Float32Array(0)):home(2841)
+    const q=fixture(d),all=q.deposits(0,0,1740)
+    assert.deepEqual(new Set(all.map(b=>b.item)),new Set(catalogue[id]))
+    assert.deepEqual(new Set(all.map(b=>b.size)),new Set(['hand','small','medium','large','giant']))
+    assert.equal(new Set(all.map(b=>b.id)).size,all.length)
+    for(const b of all){
+      if(b.item==='cobaltOre')assert.ok(b.y+b.depth< -65)
+      if(b.item==='nickelOre')assert.ok(b.y+b.depth<0&&b.depth>=4)
+      if(b.item==='tungstenOre')assert.ok(b.depth>=8)
+      if(b.size==='giant'){
+        assert.equal(2*b.patches[0].ry,10*1.8)
+        assert.equal(b.patches.length,13)
+      }
+    }
+    const b=all.find(s=>s.x< -400&&s.z< -400)
+    d.deform(b.x,b.z,16,23)
+    assert.deepEqual(fixture(d).deposits(b.x,b.z,0).find(v=>v.id===b.id),b)
+  }
+})
+
+test('the actual render mesh and collider meet the same plane on worn and pristine crystals',()=>{
+  const mat=new T.MeshBasicMaterial()
+  for(const [form,faces] of minerals.entries()){
+    for(const plane of faces){
+      assert.ok(plane.h>0)
+      for(const p of faces.flatMap(f=>f.vertices)){
+        assert.ok(p.reduce((s,a,i)=>s+a*plane.normal[i],0)<=plane.h+1e-7)
+      }
+    }
+    for(const wear of [0,1,4]){
+      const g=stoneFaces(form,wear),mesh=new T.Mesh(g,mat)
+      const p={x:13.2,y:-55,z:-64,rx:2.6,ry:4.11,rz:1.7,yaw:.64,shear:.24,form}
+      const c=Math.cos(p.yaw),s=Math.sin(p.yaw)
+      mesh.matrixAutoUpdate=false
+      mesh.matrix.set(c*p.rx,c*p.shear*p.rx,s*p.rz,p.x,0,p.ry,0,p.y,-s*p.rx,-s*p.shear*p.rx,c*p.rz,p.z,0,0,0,1)
+      mesh.updateMatrixWorld(true)
+      for(let n=0;n<90;n++){
+        const direction=new T.Vector3(Math.cos(n*1.67),Math.sin(n*.27),Math.sin(n*1.67)).normalize()
+        const origin=new T.Vector3(p.x,p.y,p.z).addScaledVector(direction,-13)
+        const hit=new T.Raycaster(origin,direction).intersectObject(mesh)[0]
+        const ray=clipPatch(p,...origin.toArray(),...direction.toArray())
+        assert.ok(hit&&Math.abs(hit.distance-ray.low)<1e-4)
+      }
+      g.dispose()
+    }
+  }
+  mat.dispose()
+})
+
+test('Home outcrop is reachable. A closed wall or intact roof shields it. Stale and duplicate claims fail',()=>{
+  const d=home(2841),q=fixture(d)
+  const seam=q.deposits(-38,-102,0)[0]
+  const p=aim(d,-38,-96,seam,1.49)
+  assert.equal(seam.item,'ironOre')
+  assert.equal(fixture(d,{wall:(_x,_y,z)=>Math.abs(z+99)<.14}).target(p,1),undefined)
+  assert.equal(fixture(d,{solid:(_x,_y,z)=>z< -100}).target(p,1),undefined)
+  const first=q.target(p,1)
+  assert.equal(first.health,4)
+  assert.equal(q.strike({...first},1),undefined)
+  assert.equal(q.strike(first,1).amount,0)
+  assert.equal(q.strike(first,1),undefined)
+  const saved=q.save()
+  assert.ok(validProspect(saved))
+  assert.equal(validProspect({...saved,ore:[{i:0,k:1,wear:[Infinity]}]}),false)
+  assert.equal(validProspect({...saved,ore:[...saved.ore,...saved.ore]}),false)
+  const restored=fixture(d)
+  restored.restore(saved)
+  assert.equal(restored.target(p,2).health,3)
+  for(let i=0;i<2;i++)assert.equal(restored.strike(restored.target(p,2+i),2+i).amount,0)
+  const one=restored.target(p,4),two=restored.target(p,4)
+  assert.equal(restored.strike(one,4).amount,11)
+  assert.equal(restored.strike(two,4),undefined)
+  assert.equal(restored.solid(seam.x,seam.y+1.46,seam.z),false)
+  const remote=fixture(d)
+  assert.deepEqual(restored.nearby({x:30000,y:0,z:4500},5).ore,[])
+  remote.sync(restored.nearby(starter,5))
+  assert.equal(remote.wear(seam,0),4)
+  assert.equal(saved.ore[0].wear[0],1)
+})
+
+test('giant survives wide excavation, opens one dry chamber and preserves other galleries',()=>{
+  const d=home(2841)
+  const giant=fixture(d).deposits(-34,202,1)[0]
+  assert.equal(giant.size,'giant')
+  const {x,y,z}=giant,p=cutterPose('Pilot',{x,y:y-1.73,z:z+18},0,0)
+  assert.equal(fixture(d).target(p,0),undefined)
+  const hall=(a,b,c)=>Math.abs(b-y)<2&&Math.abs(a-x)<3&&c>z-1
+  const solid=(a,b,c)=>!hall(a,b,c)&&b<=d.height(a,c)
+  const q=fixture(d,{solid})
+  assert.ok(q.solid(x,y,z))
+  const first=q.target(p,0)
+  assert.equal(first.kind,'ore')
+  const result=q.strike(first,0)
+  assert.ok(result.rows.length>120)
+  assert.ok(result.rows.every(([i,j,k,h])=>!hall(4*i+2,4*j+2,4*k+2)&&h===-10000))
+  assert.equal(result.amount,0)
+  for(let n=1;n<first.health;n++){
+    const done=q.strike(q.target(p,n),n)
+    assert.equal(done.amount,n===first.health-1?first.amount:0)
+    assert.deepEqual(done.rows,[])
+  }
+  assert.notEqual(q.target(p,8)?.id,first.id)
+  assert.ok(q.solid(x,y,z),'core still present')
+  assert.ok(q.floor(x,z,y+12)>y&&q.roof(x,y-12,z)<y)
+  for(const guard of [{wet:()=>4},{blocked:()=>true},{fits:()=>false},{liquid:()=>true},
+    {dug:(_i,j)=>j===Math.ceil((y+13)/4)+1}]){
+    const other=fixture(d,{solid,...guard})
+    assert.deepEqual(other.strike(other.target(p,0),0).rows,[])
+  }
+})
+
+test('scanner tiers, shutdown on depletion, blocked replacement retry and migration keep old sites empty',()=>{
+  const d=home(2841),s=fixture(d).deposits(-226,54,1)[0]
+  assert.equal(s.size,'hand')
+  let blocked=true
+  const q=fixture(d,{blocked:()=>blocked})
+  const pos={x:s.x,y:s.y+2,z:s.z+3}
+  assert.ok(q.scan(pos,0,0).some(a=>a.x===s.x&&a.z===s.z))
+  assert.ok(q.scan(pos,1,0).every(a=>!a.item&&!a.size&&a.distance<=240))
+  assert.ok(q.scan(pos,2,0,true).every(a=>a.item&&a.size&&a.distance<=820))
+  const regions=q.scan({...pos,y:51000},3,0,true)
+  assert.ok(regions.length>1&&regions.every(a=>(a.x-128)%256===0&&(a.z-128)%256===0))
+  const p=aim(d,s.x,s.z+3,s,.08)
+  assert.ok(q.strike(q.target(p,0),0).finished)
+  assert.ok(q.scan(pos,1,0,true).every(a=>a.x!==s.x||a.z!==s.z))
+  assert.equal(q.step(replacementDelay-1),false)
+  q.step(replacementDelay)
+  assert.equal(q.save().ore.length,1)
+  blocked=false
+  for(let n=1;n<=8&&!q.save().ore.some(m=>m.extra);n++)q.step(replacementDelay+n*60)
+  const m=q.save().ore.find(v=>v.extra)
+  assert.ok(m)
+  const fresh=fixture(d)
+  fresh.restore(q.save())
+  const candidate=fresh.deposits(m.i*64+32,m.k*64+32,48).find(v=>v.i===m.i&&v.k===m.k)
+  assert.equal(candidate.item,s.item)
+  assert.notEqual(candidate.id,s.id)
+  assert.equal(fresh.solid(s.x,s.y,s.z),false)
+  const legacy=fixture(d)
+  legacy.restore(undefined,[[Math.floor(s.x/4),Math.floor(s.y/4),Math.floor(s.z/4),-10000]])
+  assert.equal(legacy.solid(s.x,s.y,s.z),false)
+  legacy.restore(undefined,[],[s])
+  assert.equal(legacy.solid(s.x,s.y,s.z),false)
+  d.deform(s.x,s.z,15,20)
+  legacy.restore()
+  assert.equal(legacy.solid(s.x,s.y,s.z),false)
+  legacy.restore({seed:d.seed,ore:[],trees:[]})
+  assert.equal(legacy.solid(s.x,s.y,s.z),true,'a modern blast never claims ore')
+  assert.equal(legacy.obstructs(s.x,s.y-1,s.z,.4,1.7),true)
+  assert.equal(legacy.obstructs(s.x,s.y+1,s.z,.4,1.7),false)
+})
+
+test('timber comes from an actual forest slot, fells once, sprouts, and a removed stump never regrows',()=>{
+  const d=home(2841),q=fixture(d)
+  const [pine,stone]=q.guide(starter,0)
+  assert.equal(pine.item,'timber');assert.equal(stone.item,'stone')
+  const trees=forestTile(d,Math.floor(pine.x/128),Math.floor(pine.z/128),new Set())
+  const tree=trees.find(t=>t.x===pine.x&&t.z===pine.z)
+  const p=aim(d,pine.x,pine.z+6,pine,1.43)
+  const scene=new T.Scene(),view=prospectView(scene,q)
+  const draw=time=>{
+    view.time(time)
+    view.begin(new T.Vector3(p.x,p.y,p.z),false)
+    const shown=view.draw(tree)
+    view.end()
+    return shown
+  }
+  for(let i=0;i<3;i++){
+    const hit=q.target(p,i)
+    assert.equal(hit.id,tree.key)
+    assert.equal(q.strike(hit,i).amount,i===2?28:0)
+    draw(i+.2)
+    if(!i)assert.ok(scene.children.some(m=>m.visible&&m.name.includes('kerf')))
+  }
+  assert.ok(draw(3).tilt>.15)
+  assert.equal(draw(5).scale,0)
+  assert.ok(scene.children.some(m=>m.visible&&m.name.includes('end grain')))
+  assert.equal(q.target(p,6),undefined)
+  assert.ok(trees.filter(t=>t!==tree).every(t=>q.growth(t,6)===1))
+  const state=q.save(),stump=fixture(d)
+  stump.restore(state)
+  const low=aim(d,pine.x,pine.z+6,pine,.33)
+  for(let i=0;i<2;i++){
+    const hit=stump.target(low,6+i)
+    assert.equal(hit.kind,'stump')
+    assert.equal(stump.strike(hit,6+i).amount,0)
+  }
+  stump.step(2+maturity)
+  assert.equal(stump.growth(tree,2+maturity),0)
+  assert.equal(stump.target(p,2+maturity),undefined)
+  assert.ok(draw(3+sprout).scale>.08&&draw(3+sprout).scale<.15)
+  assert.equal(q.step(2+maturity),true)
+  assert.equal(draw(2+maturity),undefined)
+  assert.equal(q.target(p,2+maturity).id,tree.key)
+  const blocked=fixture(d,{opened:()=>true})
+  blocked.restore(state)
+  assert.equal(blocked.step(2+maturity),false)
+  assert.equal(blocked.target(p,2+maturity),undefined)
+  const cleared=fixture(d,{cleared:()=>new Set([tree.cell])})
+  assert.equal(cleared.target(p,0),undefined)
+  view.dispose()
+  assert.equal(scene.children.length,0)
+})

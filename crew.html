@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloudbreak · Home Fleet</title>
 <link href="/src/crew.css" rel="stylesheet">
+<link rel="stylesheet" href="/src/industry.css">
 </head>
 <body>
 <main id="port">
@@ -41,8 +42,9 @@
     <form id="parent" hidden autocomplete="off">
       <label class="eyebrow">Flight control</label><h2>Family settings</h2>
       <label>Parent passphrase<input type="password" id="pass" minlength="12" autocomplete="current-password" required></label>
-      <select id="command" aria-label="Manage"><option value="approve">Approve this device</option><option value="create">Create a pilot</option><option value="list">Review pilots and devices</option><option value="reset">Reset pilot PIN</option><option value="revoke">Revoke device</option><option value="recover">Recover shared cargo</option></select>
+      <select id="command" aria-label="Manage"><option value="approve">Approve this device</option><option value="create">Create a pilot</option><option value="list">Review pilots and devices</option><option value="reset">Reset pilot PIN</option><option value="revoke">Revoke device</option><option value="recover">Recover shared cargo</option><option value="claimBase">Assign unowned fortress</option></select>
       <input id="callsign" maxlength="20" placeholder="Device name" aria-label="Name">
+      <select id="claim-site" aria-label="Select unowned fortress" hidden></select>
       <select id="target" aria-label="Select record" hidden></select>
       <div id="suit" hidden><select id="cut" aria-label="Suit"><option value="0">Atlas · broad armour</option><option value="1">Lyra · fitted armour</option></select><input id="paint" type="color" aria-label="Armour colour" value="#62e3cc"></div>
       <input id="newpin" type="password" placeholder="New four-digit PIN" aria-label="New PIN" inputmode="numeric" maxlength="4" hidden>
@@ -63,7 +65,7 @@
     <span id="upgradeInfo">Save and exit so the server can update. Rejoin after everyone has left and the update finishes.</span>
     <button id="upgradeExit">Save &amp; exit</button>
   </aside>
-  <div id="instruments"></div><div id="utilities"><button id="torch" aria-keyshortcuts="L" aria-pressed="false">Torch · L</button><button id="field-switch" aria-keyshortcuts="Y" aria-pressed="false" hidden>Shield · Y</button></div><button id="sky-button" aria-keyshortcuts="` ~">☼ Sky · ~</button><button id="preferences">Options · ,</button><div id="contextHint"></div><div id="help"></div><button id="leave">Save &amp; exit</button>
+  <div id="instruments"></div><div id="utilities"><button id="inventory" aria-keyshortcuts="I">Inventory · I</button><button id="torch" aria-keyshortcuts="L" aria-pressed="false">Torch · L</button><button id="field-switch" aria-keyshortcuts="Y" aria-pressed="false" hidden>Shield · Y</button></div><button id="sky-button" aria-keyshortcuts="` ~">☼ Sky · ~</button><button id="preferences">Options · ,</button><div id="contextHint"></div><div id="help"></div><button id="leave">Save &amp; exit</button>
 </aside>
 <dialog id="logbook" aria-labelledby="log-title">
   <div class="eyebrow" id="panel-label">Home Fleet / Flight deck</div><h2 id="log-title">Options</h2>
@@ -78,6 +80,7 @@
     <label>Graphics after reload<select id="quality"><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
     <label><input type="checkbox" id="alwaysRun" checked> Always run &amp; boost · Hold Shift for slow movement</label>
     <label><input type="checkbox" id="flashes"> Reduce flashes</label>
+    <label><input type="checkbox" id="reducedMotion"> Reduce camera shake</label>
     <label><input type="checkbox" id="drag"> Drag to look</label>
   </div>
   <div id="sky-controls" hidden>

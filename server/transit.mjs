@@ -9,9 +9,9 @@ export function behind(g,p,ship){
   return Object.values(g.s.fleet).find(v=>v.kind==='ATV'&&v.carrier===ship.id)
 }
 
-export function rampHeight(g,q){
+export function rampHeight(g,q,ships){
   let h=-Infinity
-  for(const v of Object.values(g.s.fleet)){
+  for(const v of ships??Object.values(g.s.fleet)){
     if(v.kind!=='Kestrel'||v.task||v.air||v.planet!==q.planet||Math.abs(q.y-v.y)>4)continue
     const {x,z}=local(v,q)
     h=Math.max(h,v.y+bayFloor(x,z))
@@ -22,6 +22,7 @@ export function rampHeight(g,q){
 export function rollOut(g,p,atv){
   const ship=g.s.fleet[atv.carrier]
   if(behind(g,p,ship)!==atv||atv.driver||atv.task||atv.lock||g.occupants(atv).length||atv.claimAt>g.s.tick||ship.claimAt>g.s.tick&&ship.last!==p.id)throw Error('Use the open rear ramp of your parked ship')
+  if(g.bayBlocked(ship,atv))throw Error('Clear the rear ramp')
   atv.carrier=null
   Object.assign(atv,relative(ship,0,.78,2),{yaw:ship.yaw+Math.PI})
   g.take(p,atv);p.seat=atv.id;p.vy=0;p.jet=p.swim=false

@@ -1,4 +1,5 @@
 import {local,relative,fort,mech,hangar,approach,openPad} from './operations.mjs'
+import {profiles,isRoad} from '../src/driving.ts'
 import {deckFloor,rampFit} from '../src/deck.ts'
 import {motion,snap,nodes,freshRail} from '../src/tracks.ts'
 import {track,damX,damZ,shore} from '../src/terrain-data.ts'
@@ -32,14 +33,19 @@ export function rampOccupied(g,f){
   return [...all(g.s.players),...all(g.s.fleet)].some(o=>{
     if(o.seat||o.carrier||o.planet!==f.planet||Math.abs(o.y-f.y)>10)return false
     const {x,z}=local(f,o)
-    return Math.abs(x+21)<5.1&&z>55&&z<55+reach
+    const cfg=isRoad(o.kind)&&profiles[o.kind]
+    const c=Math.abs(Math.cos(o.yaw-f.yaw)),s=Math.abs(Math.sin(o.yaw-f.yaw))
+    const width=cfg?cfg.halfWidth*c+cfg.halfLength*s:0
+    const length=cfg?cfg.halfWidth*s+cfg.halfLength*c:0
+    return Math.abs(x+21)<5.1+width&&z>55-length&&z<55+reach+length
   })
 }
-export function deckAt(v,q,w){
+export function deckAt(v,q,w,cache){
   const {x,z}=local(v,q),y=q.y-v.y
   if(z>=55&&x>-26.04&&x<-15.96){
     if(!v.ramp&&z>55.9)return -Infinity
-    const fit=rampExtent(v,w)
+    const fit=cache?.get(v)??rampExtent(v,w)
+    cache?.set(v,fit)
     return z<=55+fit.reach?3+fit.incline*(z-55):-Infinity
   }
   return deckFloor(x/.84,z,y)
@@ -50,7 +56,7 @@ export function moveDeck(g,before,after,carried){
   // exactly once even when the parent fortress is inside Meridian.
   for(const o of [...all(g.s.fleet),...all(g.s.players)]){
     if(carried?.includes(o)||o===after||o.id===after.id||o.planet!==before.planet||o.seat||o.carrier||o.task||o.lock||
-      o.kind&&!['Kestrel','Sol','Nova','ATV','Anchor','Bubble'].includes(o.kind))continue
+      o.kind&&!isRoad(o.kind)&&!['Kestrel','Sol','Nova','Anchor','Bubble'].includes(o.kind))continue
     const {x,z}=local(before,o),y=o.y-before.y
     if(Math.abs(deckAt(before,o,w)-y)>.85)continue
     Object.assign(o,relative(after,x,y,z),{yaw:o.yaw+after.yaw-before.yaw})
@@ -116,6 +122,7 @@ export function stationAction(g,p,v,m,w,a){
       !all(s.fleet).some(o=>o.carrier===ship.id&&o.kind==='ATV'),'Line up behind your landed ship with an empty ATV bay')
     check(g.occupants(v).length===1&&!ship.driver&&g.occupants(ship).length<5&&
       (!ship.claimAt||ship.last===p.id||ship.claimAt<=s.tick),'Clear the ATV and reserve the helm')
+    check(!g.bayBlocked(ship,v),'Clear the rear ramp')
     g.exit(p,v);v.carrier=ship.id
     Object.assign(p,relative(ship,0,1,6));g.board(p,ship);g.carry(ship)
   }else if(m.op==='returnFort'){

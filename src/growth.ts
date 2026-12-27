@@ -3,7 +3,6 @@ import {flightGuide} from '../vendor/animajs/bird-flight-tracks.js'
 import * as T from 'three'
 import {MeshStandardNodeMaterial} from 'three/webgpu'
 import {attribute,positionLocal,uniform,vec3} from 'three/tsl'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 // Share a single position shader across every instance of the species. Only
 // the exposed tips bend. Separate copies of time permit a paused world.
@@ -31,27 +30,6 @@ export function breeze(modern:boolean,color:number,amount:number,base:number,ext
   }
  }
  return {mat,now}
-}
-export function trunk(){
- const parts=[new T.CylinderGeometry(.225,.62,7,9)]
- for(let j=0;j<6;j++){
-  const a=2.4*j
-  const branch=new T.CylinderGeometry(.061,.245,2.86,5)
-  branch.rotateZ(-1.08);branch.translate(1.13,.48+j*.48,0);branch.rotateY(a);parts.push(branch)
- }
- return mergeGeometries(parts)
-}
-export function crown(){
- const leaves=[new T.IcosahedronGeometry(3.16,1)]
- for(let i=0;i<8;i++){
-  const a=i*2.41
-  const g=new T.IcosahedronGeometry(1.67+.19*(i%3),0)
-  g.scale(1,.81,1.12);g.translate(2.12*Math.cos(a),Math.sin(i*4)*1.53,2.12*Math.sin(a))
-  leaves.push(g)
- }
- const geo=mergeGeometries(leaves)
- geo.computeVertexNormals()
- return geo
 }
 export function grass(count:number,marine=false){
  const points:number[]=[]

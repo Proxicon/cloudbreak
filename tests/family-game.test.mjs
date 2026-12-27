@@ -211,7 +211,8 @@ test('planet transfers preserve cargo, independent edits, identities and seeds',
   act(a,'board',{target:ship.id});act(b,'board',{target:ship.id})
   assert.throws(()=>act(a,'warp',{planet:2}),/1,500/)
   ship.y=1600;act(a,'warp',{planet:2})
-  act(c,'build')
+  Object.assign(c,{x:360,z:0,y:game.world(0).floor(360,0),stock:{stone:1}})
+  act(c,'build',{cmd:'place-slab',planet:c.planet,rev:game.frame(c.id).industry.rev})
   assert.equal(game.s.planets[0].buildings.length,1)
   assert.equal(game.frame(a.id).pilots.length,2)
   const other=game.s.fleet[c.id+'-Kestrel']
@@ -230,7 +231,7 @@ test('planet transfers preserve cargo, independent edits, identities and seeds',
 })
 test('seabed penetrates ice, calving and flood simulation continue with no clients',()=>{
   const {game,pilots:[a],step}=setup(1)
-  game.s.planets[2]={...structuredClone(game.s.planets[0]),id:2,seed:-40005532,hydro:undefined}
+  game.s.planets[2]={...structuredClone(game.s.planets[0]),id:2,seed:-40005532,hydro:undefined,prospect:{seed:-40005532,ore:[],trees:[]}}
   const g=new Game(structuredClone(game.snapshot())),w=g.world(2),z=650
   let x=10
   while(x<8000&&(w.floor(x,z)<1||w.terrain.height(x,z)>-60))x+=5

@@ -30,20 +30,27 @@ export class Swash {
   this.axis=new Int8Array(this.capacity*2)
   this.speed=faces();this.q=faces()
  }
- step(cells,edges,dt,dx,friction,blocked,passes,budget){
+ step(cells,edges,dt,dx,friction,blocked,passes,budget,wallKey=undefined){
   const n=cells.length,m=edges.length
   if(!n)return
   this.resize(Math.max(n,Math.ceil(m/2)))
   const {h,bed,delta,scale,foam,wet,transport,div,u,v,sea,a,b,axis,speed,q}=this
+  // PlanetFluids replaces both arrays on reconnection. Only an owner
+  // that can identify every barrier change may reuse the face layout.
+  let reuse=wallKey!==undefined&&wallKey===this.wallKey&&cells===this.cells&&edges===this.edges&&blocked===this.blocked
   for(let i=0;i<n;i++){
    const c=cells[i]
+   if(bed[i]!==c.bed)reuse=false
    c.index=i;h[i]=c.h;bed[i]=c.bed;foam[i]=c.foam;wet[i]=c.wet??0;sea[i]=+!!c.sea
   }
-  for(let i=0;i<m;i++){
-   const e=edges[i]
-   a[i]=e.a.index;b[i]=e.b.index;speed[i]=e.speed
-   // Module barriers are fixed during a single 100 ms fluid tick.
-   axis[i]=blocked?.(e.a,e.b)?0:e.east?1:e.pole?-2:2
+  if(!reuse){
+   for(let i=0;i<m;i++){
+    const e=edges[i]
+    a[i]=e.a.index;b[i]=e.b.index;speed[i]=e.speed
+    axis[i]=blocked?.(e.a,e.b)?0:e.east?1:e.pole?-2:2
+   }
+   this.wallKey=wallKey
+   if(wallKey!==undefined){this.cells=cells;this.edges=edges;this.blocked=blocked}
   }
   const ratio=dt/dx,cap=.45/ratio,drag=1+dt*friction,decay=Math.exp(-dt/6)
   for(let pass=0;pass<passes;pass++){

@@ -1,3 +1,4 @@
+import {profiles} from './driving.ts'
 import {Vector3,MathUtils} from 'three'
 
 // One timeline for the pilot, camera and every moving object. Packets can
@@ -33,7 +34,7 @@ export function motionClock(){
 export function recordPose(old,q,seat,tick,cutting=false){
   const at=tick*step,pos=new Vector3(q.x,q.y,q.z)
   const vehicle=seat||q,ship=vehicle.kind==='Kestrel',rail=vehicle.kind==='Rail'
-  const sample={at,pos,yaw:q.yaw||0,pitch:q.pitch||0}
+  const sample={at,pos,yaw:q.yaw||0,pitch:q.pitch||0,drive:q.drive}
   const last=old?.path.at(-1)
   const jump=vehicle.task?.jump&&vehicle.task.crossAt*step
   const span=last?at-last.at:0
@@ -41,7 +42,7 @@ export function recordPose(old,q,seat,tick,cutting=false){
   if(!last||span<0||span>500||old.seat!==q.seat||old.epoch!==vehicle.epoch||
     (jump&&last.at<jump&&at>=jump)||pos.distanceToSquared(last.pos)>limit*limit){
     return {path:[sample],pos:pos.clone(),yaw:sample.yaw,pitch:sample.pitch,seat:q.seat,
-      epoch:vehicle.epoch,speed:0,walk:0,lean:0}
+      epoch:vehicle.epoch,radius:profiles[q.kind]?.radius??1,speed:0,walk:0,lean:0}
   }
   const path=old.path
   if(span===0)path.pop()
@@ -88,5 +89,17 @@ export function samplePose(m,time,dt,caves){
   const angle=b.yaw-a.yaw
   m.yaw=a.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*Math.min(1,u)
   m.pitch=MathUtils.lerp(a.pitch,b.pitch,Math.min(1,u))
+  // The wheel samples bracket the same instant as the body. A forward
+  // wheel may travel more than half a revolution when a packet is lost.
+  if(a.drive&&b.drive){
+    const v=a.drive,w=b.drive,f=Math.min(u,1),s=m.drive??={travel:[]}
+    for(const k of ['pitch','roll','steer','speed','load','slip','wet'])s[k]=MathUtils.lerp(v[k],w[k],f)
+    for(let j=0;j<w.travel.length;j++)s.travel[j]=MathUtils.lerp(v.travel[j],w.travel[j],f)
+    const delta=w.spin-v.spin
+    const expected=(w.speed+v.speed)*.0005*(b.at-a.at)/m.radius
+    s.spin=v.spin+(delta+Math.round((expected-delta)/(2*Math.PI))*2*Math.PI)*f
+    const flags=f<.5?v:w
+    s.contacts=flags.contacts;s.grounded=flags.grounded;s.powder=flags.powder;s.land=flags.land;s.bump=flags.bump
+  }else m.drive=b.drive?{...b.drive,travel:b.drive.travel.slice()}:undefined
   m.lean=MathUtils.damp(m.lean,Math.min(1,Math.hypot(b.pos.x-a.pos.x,b.pos.z-a.pos.z)/Math.max(1,b.at-a.at)*25),6,dt)
 }

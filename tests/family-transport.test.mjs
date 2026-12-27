@@ -71,6 +71,10 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
     s.ws=open(s)
     const [message]=await once(s.ws,'message')
     const initial=JSON.parse(message)
+    assert.equal(initial.map.prospect,undefined)
+    assert.equal(initial.industry.prospect.seed,2841)
+    assert.deepEqual(initial.industry.stock,{})
+    assert.ok(initial.pilots.every(p=>!Object.hasOwn(p,'stock')))
     s.waterUpdate=initial.waterUpdate
     if(i===0){
       assert.ok(initial.flood.cells.includes(nearbyWater))
@@ -153,7 +157,21 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   await expectPatch(distantWater,nearbyWater)
   Object.assign(pilot,priorPosition)
   a.ws.off('message',recordWater)
-  const build=await act(b,1,'build')
+  const builder=server.game.s.players[b.id]
+  Object.assign(builder,{x:360,z:0,y:server.game.world(0).floor(360,0),stock:{stone:1}})
+  const build=await act(b,1,'build',{cmd:'build-slab',planet:0,rev:server.game.frame(b.id).industry.rev})
+  assert.deepEqual(build.industry.stock,{})
+  assert.equal(build.industry.receipt.cmd,'build-slab')
+  const replay=await act(b,2,'build',{cmd:'build-slab',planet:0,rev:build.industry.rev-1})
+  assert.equal(replay.industry.rev,build.industry.rev)
+  assert.equal(replay.industry.prospect,undefined)
+  assert.equal(replay.map,undefined)
+  const survey=await act(b,3,'scanOre',{planet:0})
+  assert.ok(survey.industry.scan.length>0)
+  const repeat=await act(b,4,'hold')
+  assert.equal(repeat.industry.scanTick,survey.industry.scanTick)
+  assert.equal(repeat.industry.scan,undefined)
+  assert.equal(repeat.industry.guide,undefined)
   assert.equal(build.editOffset,1)
   assert.deepEqual(build.map.changes,[])
   await act(c,1,'sync')
@@ -186,19 +204,43 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   await blocked(open(c))
   assert.deepEqual((await post(c,'status')).pilots,[])
   writeFileSync(join(dir,'pending'),'')
+  // A non-driver can lose the socket before the logout POST arrives.
+  // The other pilot stays connected while the departure is committed.
+  await delay(120)
+  const departed=server.game.s.tick
   const end=once(a.ws,'close')
   a.ws.close()
   await end
   for(let i=0;i<50&&server.game.active.size!==1;i++)await delay(40)
   assert.equal(server.game.active.size,1)
+  await post(a,'logout')
+  const disk=store(dir)
+  try{
+    const after=disk.read()
+    assert.ok(after.tick>=departed)
+    assert.equal(after.players[a.id].jet,true)
+  }finally{disk.close()}
   assert.equal((await act(b,115,'sync')).queued,true)
   const last=once(b.ws,'close')
   b.ws.close()
   await last
   const land=server.game.world(0)
-  let pending=4
-  land.solver={get busy(){return pending>0},step(){},async close(){},
-    stats:()=>({pending,completed:4-pending,lastProgress:Date.now()})}
+  // An empty world must keep reporting and serving the pilot chooser even
+  // when a slow surface worker has a full queue. No simulated step is lost.
+  let pending=12
+  land.solver={get busy(){return pending>0},step(){},climate(){},async close(){},
+    stats:()=>({pending,completed:12-pending,lastProgress:Date.now()})}
+  for(let i=0;i<50&&server.game.active.size;i++)await delay(40)
+  assert.equal(server.game.active.size,0)
+  const pausedAt=server.game.s.tick,reported=status().at
+  for(let i=0;i<60&&status().at===reported;i++)await delay(50)
+  assert.ok(status().at>reported)
+  assert.equal(server.game.s.tick,pausedAt)
+  assert.equal((await post({},'status')).maintenance,false)
+  pending=0
+  for(let i=0;i<40&&server.game.s.tick===pausedAt;i++)await delay(50)
+  assert.ok(server.game.s.tick>pausedAt)
+  pending=4
   const closed=join(dir,'closed')
   writeFileSync(closed,'')
   for(let i=0;i<100&&!status().closed;i++)await delay(50)

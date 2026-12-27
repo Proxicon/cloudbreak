@@ -1,0 +1,132 @@
+// Shared, side-effect free catalogue and transactions. No renderer or browser dependencies.
+import type {Module} from './modules'
+export type Stock=Record<string,number>
+export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>}
+export function validSupplies(v:Supplies|undefined){
+  return !!v&&Number.isFinite(v.time)&&v.time>=0&&v.time<1e12&&validStock(v.stock)&&
+    !!v.stores&&typeof v.stores==='object'&&!Array.isArray(v.stores)&&Object.keys(v.stores).length<=30000&&
+    Object.entries(v.stores).every(([id,bag])=>/^(crate-[0-6]-[\da-f-]{36}|locker-[A-Za-z0-9 _-]{1,48})$/.test(id)&&validStock(bag))
+}
+export const MAX_STACK=999999
+export const materials:Record<string,{name:string,color:number,hp:number,armor:number}>={
+  timber:{name:'Timber',color:0xc88948,hp:65,armor:0},
+  hardwood:{name:'Hardwood',color:0x955036,hp:105,armor:0},
+  exotic:{name:'Exotic wood',color:0x934c68,hp:145,armor:0},
+  stone:{name:'Stone',color:0x859098,hp:170,armor:0},
+  granite:{name:'Granite',color:0xbd9d91,hp:215,armor:1},
+  basalt:{name:'Basalt',color:0x545168,hp:260,armor:2},
+  obsidian:{name:'Obsidian',color:0x49375f,hp:315,armor:3},
+  iron:{name:'Iron',color:0x8fa2b5,hp:370,armor:4},
+  steel:{name:'Hardened steel',color:0x486276,hp:490,armor:6},
+  titanium:{name:'Titanium',color:0x9ac1c8,hp:620,armor:8},
+  alloy:{name:'Star alloy',color:0xe2b767,hp:900,armor:12}
+}
+export const items:Record<string,{name:string,color:number}>={
+  ...materials,
+  copper:{name:'Copper',color:0xf8975e},nickel:{name:'Nickel',color:0x9ce0e9},
+  cobalt:{name:'Cobalt',color:0x418bea},manganese:{name:'Manganese',color:0xb39add},
+  tungsten:{name:'Tungsten',color:0xa0bcba},crystal:{name:'Luminous crystal',color:0xcb8cff},
+  vehicleScanner:{name:'Vehicle scanner',color:0x79dca8},
+  orbitalScanner:{name:'Orbital scanner',color:0x9abaeb},
+  deepScanner:{name:'Deep scanner',color:0xe6b964}
+}
+type Recipe={cost:Stock,out:Stock,field?:boolean}
+export const recipes:Record<string,Recipe>={}
+export const worldsOf:Record<string,string>={
+  timber:'Home / Lumina / Ocean',hardwood:'Home / Lumina / Ocean / Verdara',exotic:'Verdara',stone:'Surface or cave',
+  ironOre:'Home',copperOre:'Home rivers and coast',titaniumOre:'Ember',nickelOre:'Frostfall seabed',crystal:'Lumina',
+  tungstenOre:'Inferno',manganeseOre:'Verdara',cobaltOre:'Ocean World seabed'
+}
+for(const metal of ['iron','copper','titanium','nickel','tungsten','manganese','cobalt']){
+  const ore=metal+'Ore', {name,color}=items[metal]
+  items[ore]={name:name+' ore',color}
+  items[metal]={name:name+' ingot',color}
+  worldsOf[metal]=worldsOf[ore]
+  recipes[metal]={cost:{[ore]:2},out:{[metal]:1}}
+}
+recipes.steel={cost:{iron:2,nickel:1,manganese:1},out:{steel:3}}
+recipes.alloy={cost:{titanium:1,tungsten:1,cobalt:1,crystal:1},out:{alloy:2}}
+recipes.vehicleScanner={cost:{iron:1,copper:1},out:{vehicleScanner:1}}
+recipes.orbitalScanner={cost:{titanium:1,copper:2},out:{orbitalScanner:1}}
+recipes.deepScanner={cost:{crystal:1,nickel:1,copper:1},out:{deepScanner:1}}
+export function validStock(s:unknown):s is Stock{
+  return !!s&&typeof s==='object'&&!Array.isArray(s)&&
+    [Object.prototype,null].includes(Object.getPrototypeOf(s))&&
+    Object.entries(s).every(([k,n])=>Object.hasOwn(items,k)&&Number.isSafeInteger(n)&&n>0&&n<=MAX_STACK)
+}
+export function addStock(to:Stock,item:string,n:number){
+  if(!Object.hasOwn(items,item)||!Number.isSafeInteger(n))return false
+  const next=(to[item]??0)+n
+  if(next<0||next>MAX_STACK||!Number.isSafeInteger(next))return false
+  if(next)to[item]=next
+  else delete to[item]
+  return true
+}
+export function total(bags:Stock[],id:string){return [...new Set(bags)].reduce((n,s)=>n+(s[id]??0),0)}
+export function stockText(s:Stock){return Object.entries(s).map(([k,n])=>n+' '+(items[k]?.name??k)).join(' · ')}
+export function missing(bags:Stock[],cost:Stock){
+  const out:Stock={}
+  for(const [k,n] of Object.entries(cost))if(n>total(bags,k))out[k]=n-total(bags,k)
+  return out
+}
+export function spend(bags:Stock[],cost:Stock){
+  if(!validStock(cost)||Object.keys(missing(bags,cost)).length)return false
+  for(const [k,n] of Object.entries(cost)){
+    let left=n
+    for(const s of new Set(bags)){
+      const take=Math.min(left,s[k]??0)
+      if(take)addStock(s,k,-take)
+      left-=take
+      if(!left)break
+    }
+  }
+  return true
+}
+export function transfer(from:Stock,to:Stock,item:string,amount:number){
+  if(from===to||!Object.hasOwn(items,item)||!Number.isSafeInteger(amount)||amount<=0||
+    (from[item]??0)<amount||(to[item]??0)+amount>MAX_STACK)return false
+  return addStock(from,item,-amount)&&addStock(to,item,amount)
+}
+export function craft(bags:Stock[],recipe:string,station:boolean){
+  if(!Object.hasOwn(recipes,recipe)||!bags.length)return false
+  const r=recipes[recipe]
+  if(!station&&!r.field)return false
+  if(Object.entries(r.out).some(([k,n])=>(bags[0][k]??0)+n>MAX_STACK))return false
+  if(!spend(bags,r.cost))return false
+  for(const [k,n] of Object.entries(r.out))addStock(bags[0],k,n)
+  return true
+}
+export const maxHP=(material?:string)=>material&&Object.hasOwn(materials,material)?materials[material].hp:100
+export function hitModule(m:Module,power:number){
+  if(!m.hp||!Number.isFinite(power)||power<=0)return false
+  const armor=m.material?materials[m.material]?.armor??0:0
+  if(power<armor)return false
+  m.hp=Math.max(0,m.hp-Math.max(1,Math.round((power-armor*.6)*9)))
+  return true
+}
+export function buildCost(k:number,material:string,old?:Module):Stock{
+  if(!Object.hasOwn(materials,material)||!Number.isInteger(k)||k<0||k>12)throw Error('Select a valid material and part')
+  const same=old&&(old.material??'stone')===material
+  const base:Stock=k===11?{timber:2,stone:2}:k===12?{timber:2}:k===3?{iron:1}:
+    {[material]:k===0||k===2||k===10?3:2}
+  if(k===4||k===5||k===6||k===9||k===10)base.iron=(base.iron??0)+1
+  if(same&&old.hp>0){
+    const hp=maxHP(old.material)
+    if(old.hp>=hp)throw Error('Already at full strength')
+    for(const id of Object.keys(base))base[id]=Math.max(1,Math.ceil(base[id]*(hp-old.hp)/hp))
+  }
+  return base
+}
+export type Span={x:number,y:number,z:number,k:number,r:number,material?:string,width?:number,length?:number}
+export function spanParts(m:Span):Module[]{
+  const {x,y,z,k,r,width=1,length=1}=m
+  if(![x,y,z,k,r,width,length].every(Number.isSafeInteger)||x%12||z%12||Math.max(Math.abs(x),Math.abs(z),Math.abs(y))>299900||
+    r<0||r>3||k<0||k>12||width<1||width>5||length<1||length>5||
+    width>1&&![0,1,2].includes(k)||length>1&&![0,2].includes(k))throw Error('Select a valid span up to five bays')
+  const material=k===11||k===12?'timber':k===3?'iron':m.material??'stone'
+  if(typeof material!=='string'||!Object.hasOwn(materials,material))throw Error('Unknown building material')
+  const [a,b]=[[0,-1],[-1,0],[0,1],[1,0]][r],list:Module[]=[]
+  for(let i=0;i<width;i++)for(let j=0;j<length;j++)
+    list.push({x:x+12*(-b*i+a*j),y,z:z+12*(a*i+b*j),k,r,material,hp:maxHP(material),open:false})
+  return list
+}
