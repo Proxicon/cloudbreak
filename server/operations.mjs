@@ -67,11 +67,17 @@ export function startBeam(g,p,v,o,load,enter){
         const h=w.floor(q.x+x,q.z+z)
         return wet?h>water-1.5:Math.abs(h-floor)>2.8
       }))continue
+      // A flat pad may be underneath a stone arch. Test the descent
+      // from the actual bay, including the offset of an alternate site.
+      const from={...pose(v),y:Math.max(v.y,q.y+23)}
+      if(w.prospect.blocksHull(o.kind,q.x,q.y,q.z,q.yaw,from))continue
       target=q;break
     }
     check(target,wet?'Hover lower over open water or break through the ice first':'Hover lower over level ground or solid ice')
   }
   const top={...pose(v),y:Math.max(v.y,target.y+23)}
+  check(!w.prospect.blocksHull(v.kind,top.x,top.y,top.z,top.yaw,v)&&
+    (!load||!w.prospect.blocksHull(o.kind,top.x,top.y,top.z,o.yaw,target)),'Move clear of the rock before transfer')
   approach(g,v,top,load?'load':'deploy',3.4,{cargo:o.id,site:target,enter:enter?p.id:null})
   delete o.road
   o.lock=v.id
@@ -88,6 +94,8 @@ export function retrieve(g,p,o){
   const w=g.world(o.planet)
   check(w.floor(o.x,o.z)<=o.y+2,'Move clear of ice or an overhang')
   const q={...pose(o),y:Math.max(o.y,w.water(o.x,o.z))+26}
+  check(!w.prospect.blocksHull(o.kind,q.x,q.y,q.z,o.yaw,o)&&
+    !w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw),'Move clear of the rock before retrieval')
   approach(g,ship,q,'retrieve',3+Math.min(range(ship,o)/110,7),{cargo:o.id,site:pose(o),operator:p.id})
   delete o.road
   o.lock=ship.id

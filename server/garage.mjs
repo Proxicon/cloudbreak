@@ -41,6 +41,7 @@ function parking(g,id,kind,planet){
   const fleet=values(g.s.fleet),people=values(g.s.players)
   function clear(x,y,z,yaw){
     const q={x,y,z,yaw:yaw-Math.PI,planet,kind}
+    if(w.prospect.blocksHull(kind,x,y,z,yaw))return false
     if(!planet&&(gates.some(([a,b])=>Math.abs(x-a)<7&&Math.abs(z-b)<18)||
         track(x,z).d<radius+5||Math.abs(x)<64&&Math.abs(z)<64))return false
     if(w.p.modules?.length&&moduleBlocked(w.p.modules,x,y,z,radius+1,height))return false
