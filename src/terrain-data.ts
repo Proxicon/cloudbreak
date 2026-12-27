@@ -30,6 +30,7 @@ export function noise(x: number, z: number, s: number) {
 export const riverX = (z: number) => 660 + Math.sin(z / 310) * 110;
 export const damZ=-2048, damX=Math.round(riverX(damZ))
 export const shore=(x:number)=>3710+180*Math.sin(x/480)+80*Math.sin(x/127)
+export const oceanAt=(id:number,x:number,z:number)=>id===2||id===6||!id&&(!homeRegion(x,z)||z>shore(x)-26)
 export function lakeWidth(z:number){
  return 84+390*smooth(0,680,damZ-z)*smooth(-4350,-3460,z)
 }

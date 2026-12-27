@@ -536,7 +536,29 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     let ocean=coast>0.;
     let spectral=kind==4.&&textureDimensions(tiles).x>1u;
     if(f.flags.z>0.&&eye.y<0.&&kind!=5.&&abs(n.y)>.55){
-      if(spectral){return vec4f(openSea(p,v.uv.xy,lit),1.);}
+      if(spectral){
+        let sea=openSea(p,v.uv.xy,lit);
+        // The offshore model assumes open sky. Through the refracting
+        // window, a nearby roof or hull obscures that sky and its sun.
+        let extent=vec2i(textureDimensions(background));
+        if(extent.x>1){
+          let pix=vec2i(v.clip.xy);
+          let depth=textureLoad(sceneDepth,pix,0);
+          let gap=dist*(v.clip.z-depth)/max(depth,.0000001);
+          if(depth>0.&&gap>=0.&&gap<120.){
+            let ripple=seaNormal(p.xz,t);
+            let cap=normalize(n+ripple);
+            let window=smoothstep(.54,.74,abs(dot(eye,cap)));
+            let shift=vec2i(ripple.xz*min(gap,16.)*f32(extent.y)*.018);
+            let hit=clamp(pix+shift,vec2i(0),extent-vec2i(1));
+            let z=textureLoad(sceneDepth,hit,0);
+            let uv=select(hit,pix,z>v.clip.z||z<depth*.5);
+            let cover=textureLoad(background,uv,0).rgb;
+            return vec4f(mix(sea,cover,window*(1.-smoothstep(45.,120.,gap))*.91),1.);
+          }
+        }
+        return vec4f(sea,1.);
+      }
       let cap=normalize(vec3f(0.,1.,0.)+.8*seaNormal(p.xz,t));
       let mu=dot(-eye,cap);
       let shine=smoothstep(.6,.74,mu)*vec3f(.14,.86,1.58)*(.2+day);

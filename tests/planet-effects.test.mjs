@@ -9,6 +9,25 @@ import {climate} from '../src/climate.ts'
 import {burner,backpack} from '../src/burner.ts'
 import * as T from 'three'
 
+test('sea columns and thin ice melt leave no runoff tiles, independent pools remain visible',()=>{
+  const scene=new T.Scene(),water=new T.MeshStandardMaterial(),view=phaseView(scene,undefined,water)
+  const cells=[{x:2,z:2,bed:-50,h:50.6,lid:false},{x:6,z:2,bed:2,h:.001,lid:true}]
+  const lookup=(x,z)=>cells.find(c=>c.x===x&&c.z===z)
+  const state={revision:0,water:cells,lookup,rock:{revision:0,stoneRevision:0,layers:[]}}
+  const mesh=scene.getObjectByName('Runoff and trapped pools')
+  try{
+    view.update(state,0,0,null)
+    assert.equal(mesh.visible,false)
+    cells.push({x:2,z:6,bed:5,h:.3,lid:false,foam:0})
+    state.revision++
+    view.update(state,0,0,null)
+    assert.ok(mesh.visible)
+    const {attributes:{position:p},drawRange}=mesh.geometry
+    for(let i=0;i<drawRange.count;i++)assert.ok(Math.abs(p.getY(i)-5.303)<1e-5)
+    assert.equal(cells[1].h,.001)
+  }finally{view.dispose();water.dispose()}
+})
+
 test('the molten sheet stays complete across re-sampling and releases on travel',()=>{
   const scene=new T.Scene(),view=magma(scene)
   const layer=scene.getObjectByName('Inferno • magma channels')

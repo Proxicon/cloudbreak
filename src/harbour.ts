@@ -4,7 +4,7 @@ import {sound} from './audio'
 import * as T from 'three'
 import {plain} from './floodplain'
 import {piece as box,group} from './models'
-import {damX as X,damZ as Z,clamp,riverX,shore,lakeWidth,hash} from './terrain-data'
+import {damX as X,damZ as Z,clamp,riverX,shore,lakeWidth,hash,oceanAt} from './terrain-data'
 import {lake,wave,reservoir,route,reach,breach,type Sea} from './tides'
 import type {createWorld} from './world'
 type World=ReturnType<typeof createWorld>
@@ -51,7 +51,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   }
   wide.draw((u,v)=>{
    const x=cx+span(u),z=cz+span(v)
-   const inland=!place&&Math.abs(x)<=9216&&Math.abs(z)<=8448&&z<shore(x)-26
+   const inland=!oceanAt(place,x,z)
    const bed=inland?0:w.bedAt(x,z)
    return [x,inland?-900:.6,z,clamp(1+bed/31,.05,.97),bed]
   })
@@ -156,47 +156,79 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
      const x=remote?focus(i,cols,cx,46,cx-5200,cx+5200):focus(i,cols,cx,46,-9300,9300)
      const z=remote?focus(j,rowsAtSea,cz,37,cz-5200,cz+5200):place?focus(j,rowsAtSea,cz,37,-8500,8500):
        focus(j+border,rowsAtSea+border,cz,37,shore(x)-26,8500)
-     const dry=remote&&!place&&Math.abs(x)<=9216&&Math.abs(z)<=8448&&z<shore(x)-26
+     const dry=remote&&!oceanAt(place,x,z)
      const offset=cursor*4
      staged[offset]=x;staged[offset+1]=dry?-900:.6
-     staged[offset+2]=z;staged[offset+3]=w.bedAt(x,z)
+     staged[offset+2]=z;staged[offset+3]=w.caves.seaBed(x,z)
     }
     if(cursor<op.count&&performance.now()>=until)return false
    }
    ox=cx;oz=cz
+   // Never carry the previous camera's cut mask into the new normals.
+   if(masked){index.array.set(original);index.needsUpdate=true;masked=false}
+   nearby.length=0
    let k=0
    ocean.draw(()=>{
     const i=k++,at=i*4,x=staged[at],z=staged[at+2],bed=staged[at+3]
     depthAt[i]=.6-bed
     const d=near?Math.hypot(x-ox,z-oz):Infinity
-    envelope[i]=d<91?amplitude(place,x,z)*(1-T.MathUtils.smoothstep(d,50,91)):0
+    envelope[i]=d<91&&staged[at+1]>0?amplitude(place,x,z)*(1-T.MathUtils.smoothstep(d,50,91)):0
     return [x,staged[at+1],z,clamp(1+bed/31,.05,.97),bed]
    })
-   managed=-1
+   owner=undefined
    return true
   }
  }
  const depthAt=new Float32Array(op.count),envelope=new Float32Array(op.count)
- // Cut the sheet by triangle ownership. Sinking a whole triangle to
- // its centre depth leaves upright slivers on a steep excavation wall.
+ // Project finite heads onto the existing sea grid. Wet triangles retain
+ // their actual ocean material, world UVs and shared edges on both sides.
+ // Only a dry excavation or a different vertical pool cuts the sheet.
  const index=ocean.obj.geometry.index!,original=index.array.slice()
- let owner:ReturnType<World['fluids']>|undefined,managed=-1,masked=false,iceRevision=-1
- function cutPools(local:ReturnType<World['fluids']>){
-  if(owner===local&&managed===local.water.size&&iceRevision===local.lidsChanged)return
-  iceRevision=local.lidsChanged
-  owner=local;managed=local.water.size
-  if(!managed&&!masked)return
-  const dst=index.array
-  dst.set(original);masked=false
-  if(managed)for(let i=0;i<original.length;i+=3){
+ const offset=new Float32Array(op.count),weight=new Uint8Array(op.count),faces=new Uint8Array(op.count)
+ const nearby:number[]=[]
+ let masked=false
+ let owner:ReturnType<World['fluids']>|undefined,version=-1,rooms=-1,managed=-1
+ function joinSea(local:ReturnType<World['fluids']>,cuts:number){
+  if(owner===local&&version===local.revision&&rooms===cuts&&managed===local.water.size)return
+  const clear=managed>0||rooms>0
+  owner=local;version=local.revision;rooms=cuts;managed=local.water.size
+  if(!clear&&!managed&&!rooms)return
+  // Only the grid origin changes the set of nearby triangles. Cache their
+  // sample positions across solver ticks and incoming pressure updates.
+  if(!nearby.length&&Number.isFinite(ox))for(let i=0;i<original.length;i+=3){
    const a=original[i],b=original[i+1],c=original[i+2]
    const x=(op.getX(a)+op.getX(b)+op.getX(c))/3,z=(op.getZ(a)+op.getZ(b)+op.getZ(c))/3
-   if(Math.abs(x-ox)>256||Math.abs(z-oz)>256)continue
-   const pool=local.lookup(x,z)
-   if(!pool||pool.lid)continue
-   dst[i+1]=dst[i+2]=a;masked=true
+   if(Math.abs(x-ox)<=256&&Math.abs(z-oz)<=256)nearby.push(i,x,z)
   }
-  index.needsUpdate=true
+  const dst=index.array
+  let changed=false
+  masked=false
+  offset.fill(0);weight.fill(0);faces.fill(0)
+  for(let j=0;j<nearby.length;j+=3){
+   const i=nearby[j],x=nearby[j+1],z=nearby[j+2]
+   const a=original[i],b=original[i+1],c=original[i+2]
+   let head:number|undefined
+   const room=cuts?w.caves.seaCut(x,z):undefined
+   if(room)head=room[3]>0&&room[3]<4?room[3]:-Infinity
+   else if(managed){
+    const pool=local.lookup(x,z)
+    if(pool&&!pool.lid)head=pool.h>1e-7&&pool.bed<.6?pool.bed+pool.h:-Infinity
+   }
+   const dry=head===-Infinity
+   if(dst[i+1]!==(dry?a:b)){
+    dst[i+1]=dry?a:b;dst[i+2]=dry?a:c;changed=true
+   }
+   if(dry){masked=true;continue}
+   faces[a]++;faces[b]++;faces[c]++
+   if(head===undefined)continue
+   weight[a]++;weight[b]++;weight[c]++
+   offset[a]+=head-.6;offset[b]+=head-.6;offset[c]+=head-.6
+  }
+  if(changed)index.needsUpdate=true
+  for(let i=0;i<op.count;i++){
+   if(weight[i])offset[i]/=faces[i]
+   if(!envelope[i]&&op.getY(i)>-900)op.setY(i,.6+offset[i])
+  }
  }
  let ox=Infinity,oz=Infinity,coastRevision=-1
  let pending:{near:boolean,revision:number,advance:ReturnType<typeof seaGrid>}|undefined
@@ -204,13 +236,13 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   if(p.y>=6000){wide.obj.visible=home.visible=ocean.obj.visible=false;return}
   if(place!==0&&place!==6&&place!==2){wide.obj.visible=false;return}
   const offshore=(place===6||place===2)||Math.abs(p.x)>8150||Math.abs(p.z)>7300
-  const local=w.fluids(),inspect=local.water.size>0&&p.y<360
+  const local=w.fluids(),cuts=w.caves.seaRevision(),inspect=(local.water.size>0||cuts>0)&&p.y<360
   wide.obj.visible=offshore&&!inspect&&p.y>(wide.obj.visible?75:98)
   ocean.obj.visible=!wide.obj.visible
   if(wide.obj.visible){distantOcean(p,place);return}
   const focused=Number.isFinite(ox)
   const near=(inspect||p.y<(focused?98:75))&&(offshore||p.z>shore(p.x)-(focused?248:200))
-  const revision=w.coastRevision()
+  const revision=w.coastRevision()+w.caves.seaGeometry()
   const moved=near!==focused||near&&(Math.abs(ox-p.x)>26||Math.abs(oz-p.z)>26)
   if(!moved&&revision===coastRevision)pending=undefined
   else if(!pending||pending.near!==near||pending.revision!==revision){
@@ -222,7 +254,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
     for(let i=0;i<op.count;i++)if(envelope[i]){
      const x=op.getX(i),z=op.getZ(i)
      if(Math.abs(x-p.x)>24||Math.abs(z-p.z)>24)continue
-     const h=w.bedAt(x,z)
+     const h=w.caves.seaBed(x,z)
      depthAt[i]=.6-h;bed.setX(i,h)
     }
     bed.needsUpdate=true
@@ -231,7 +263,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   if(pending?.advance(performance.now()+2.5)){
    coastRevision=pending.revision;pending=undefined
   }
-  cutPools(local)
+  joinSea(local,cuts)
   if(!Number.isFinite(ox))return
   const stride=cols+2*border+1
   for(let i=0;i<op.count;i++)if(envelope[i]){
@@ -239,7 +271,10 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
    const shallow=1-T.MathUtils.smoothstep(depthAt[i],1,8)
    // The crest used for collision is also the vertex height. Breaking
    // detail belongs in foam and normals, never a second displacement.
-   const dy=a*crest(x,z,t,place)+w.motion.waveAt(x,z)
+   // Tracked water already carries wave forcing. At a shared edge blend
+   // its measured level with the open swell once, then add impact pulses.
+   const free=weight[i]?a*(1-weight[i]/faces[i]):a
+   const dy=offset[i]+free*crest(x,z,t,place)+w.motion.waveAt(x,z)
    op.setY(i,.6+dy)
    const surf=1-T.MathUtils.smoothstep(depthAt[i]+dy,.02,.55)
    const breaker=T.MathUtils.smoothstep(dy,.33,.83)*shallow
@@ -307,7 +342,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   clock+=replica?dt:waterDt;if(!replica)route(d,waterDt,w.feed)
   home.visible=!place;ocean.obj.visible=!place||(place===6||place===2)
   if(place!==last){
-   wideRevision=-1;ox=oz=Infinity;coastRevision=w.coastRevision();last=place;render=-1;floodRevision=-1
+   wideRevision=-1;ox=oz=Infinity;coastRevision=w.coastRevision()+w.caves.seaGeometry();last=place;render=-1;floodRevision=-1
    pending=undefined
    if(!place||place===6||place===2)seaGrid(place,false)(Infinity)
   }
