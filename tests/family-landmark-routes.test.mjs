@@ -136,7 +136,9 @@ for(const route of routes)test('two pilots drive the seeded landmark routes on p
       assert.ok(Math.abs(side(arch,v))<1,label+' missed the return')
       return {forward}
     })
-    run(kind,arch,12,pier,'pier',stopAndBack)
+    // On Inferno the left approach now strikes a basalt boulder before
+    // reaching the pier. Drive at the opposite foot to test the arch itself.
+    run(kind,arch,12,id===4&&kind!=='Pilot'?-pier:pier,'pier',stopAndBack)
   }
   function stopAndBack({v,distance,tick,until,label}){
     let stationary=0
@@ -150,6 +152,13 @@ for(const route of routes)test('two pilots drive the seeded landmark routes on p
     assert.ok(stationary===5&&stop>nose&&stop<54,label+' missed collision at '+round(stop))
     const q=pose(v,-1)
     assert.ok(w.prospect.blocksHull(v.kind??'Pilot',q.x,v.y,q.z,v.yaw),label+' no obstruction at '+round(stop))
+    if(id===6&&v.kind==='Kudu'){
+      // A tyre resting on a stone keeps pushing the roof up into the arch.
+      for(let i=0;i<20;i++)tick()
+      assert.equal(distance(),stop)
+      assert.equal(v.road.boulder,1)
+      assert.equal(v.road.bump,1)
+    }
     until(()=>distance()>stop+4,-1)
     return {stop:round(stop),reverse:round(distance()-stop)}
   }
@@ -209,7 +218,9 @@ for(const route of routes)test('two pilots drive the seeded landmark routes on p
   })
   // Surveyed tangents around the actual geology tour sites. These run
   // beside the formation, including the granite tor and the sea arch.
-  const [turn,lane]=[[3,-9],[0,11],[0,-8],[3,9],[2,-10],[0,-8],[1,-11]][id]
+  // The positive tangent at the granite tor and an extra metre at the
+  // organ pipes clear the tall concretions and basalt respectively.
+  const [turn,lane]=[[3,-9],[0,11],[0,8],[3,9],[2,-11],[0,-8],[1,-11]][id]
   const tangent={...landmark,yaw:landmark.yaw+turn*Math.PI/8}
   for(const [kind,profile] of Object.entries(profiles))run(kind,tangent,14,lane,'tour detour',({v,distance,until,label})=>{
     until(()=>distance()<-14,9/profile.speed)
@@ -268,6 +279,27 @@ for(const route of routes)test('two pilots drive the seeded landmark routes on p
   }
   results.push({planet:id,seed:route.seed,log})
   console.log('Planet',id,log.length,'routes,',log.reduce((s,l)=>s+l.steps,0),'server ticks')
+})
+
+test('boulders block the original granite tor, basalt bridge and organ pipe approaches',()=>{
+  for(const [id,kind,bridge] of [[2,'ATV',false],[4,'Kudu',true],[4,'Kudu',false]]){
+    const route=routes[id],{w,run,siteAt}=expedition(route)
+    const site=bridge?route.arch:{...route.landmark,yaw:route.landmark.yaw+(id===2?0:Math.PI/4)}
+    const lane=bridge?side(site,siteAt(site).feet[0]):id===2?-8:-10
+    const profile=profiles[kind]
+    run(kind,site,bridge?12:14,lane,'boulder approach',({v,tick,until,distance,label})=>{
+      const throttle=bridge?1:9/profile.speed
+      tick(throttle)
+      until(()=>v.road.boulder>0&&v.road.speed===0,throttle)
+      const stop=distance(),q=pose(v,-.08)
+      assert.ok(w.rockRise.blocked(q.x,v.y,q.z,v.yaw,profile),label+' missed the boulder')
+      assert.ok(!w.prospect.blocksHull(kind,q.x,v.y,q.z,v.yaw),label+' reached the landmark first')
+      for(let i=0;i<10;i++)tick(throttle)
+      assert.ok(Math.abs(distance()-stop)<.02,label+' pushed through the boulder')
+      until(()=>distance()>stop+3,-1)
+      return {stop,reverse:distance()-stop}
+    })
+  }
 })
 
 test('loaded approaches stop before the wing intersects an arch on an unoccupied planet',()=>{
