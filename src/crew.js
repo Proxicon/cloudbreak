@@ -541,7 +541,7 @@ function bays(){
     if(status==='Stored'||status==='Aboard')cargo.push({kind,id:target})
   }
   return [
-    ...cargo.map(o=>sub(o.kind,isGarage(o.kind)?o.kind:'bays',
+    ...cargo.map(o=>sub(cargo.some(c=>c!==o&&c.kind===o.kind)?(o.owner?'My ':'Shared ')+o.kind:o.kind,isGarage(o.kind)?o.kind:'bays',
       ['Anchor','Bubble'].includes(o.kind)?'Lower onto open water.':'Lower onto level ground or ice.',()=>[
         choose('Deploy','deploy','Lower '+o.kind+' and stay in the Kestrel.','deploy',{target:o.id}),
         choose('Deploy & enter','helm','Take the controls after touchdown.','deploy',{target:o.id,enter:true})])),

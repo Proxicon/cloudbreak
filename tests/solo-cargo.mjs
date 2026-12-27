@@ -97,7 +97,7 @@ function shot(command,id){
   const start=cam.position.clone()
   if(command==='KeyC')tap(command)
   else choose(command)
-  assert.ok(ocean.phase)
+  assert.ok(ocean.phase,command+' '+id+' · '+document.getElementById('notice').textContent)
   frame()
   assert.ok(cam.position.distanceTo(start)<6,'opening eases out from the current seat')
   let outside=0
