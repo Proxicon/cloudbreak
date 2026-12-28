@@ -1,6 +1,7 @@
-import {Vector3,Quaternion,MathUtils} from 'three'
+import {Vector3,Quaternion,MathUtils,Matrix4} from 'three'
 import {surfaceRotation} from './asteroid-contact.js'
 import {drillHit} from './space-mining.js'
+import {constrainCamera} from './crew-camera.js'
 
 const up=new Vector3(0,1,0)
 // Rotate about the centre of the pressure suit on approach, then compress
@@ -33,5 +34,23 @@ export function surfaceCamera(camera,pose,feet,planet,belt,yaw,pitch,inside){
     const hit=drillHit(planet,belt,pivot,camera.position)
     if(hit)camera.position.lerpVectors(pivot,camera.position,Math.max(0,hit.t-.055))
   }
+  camera.updateMatrixWorld()
+}
+
+// Look across the pilot's left shoulder for the tap. From directly
+// behind the backpack both hands are hidden by the pressure suit.
+export function frameWrist(camera,feet,pose,yaw,weight,planet,belt,caves){
+  const turn=new Quaternion().setFromAxisAngle(up,yaw)
+  if(pose)turn.premultiply(pose.rotation)
+  const focus=new Vector3(-.1,1.46,-.39).applyQuaternion(turn).add(feet)
+  const eye=new Vector3(-1.58,2.55,.32).applyQuaternion(turn).add(feet)
+  if(pose){focus.add(pose.offset);eye.add(pose.offset)}
+  const track=new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(eye,focus,up.clone().applyQuaternion(turn)))
+  camera.position.lerp(eye,weight)
+  if(feet.y>=22000&&belt){
+    const hit=drillHit(planet,belt,focus,camera.position)
+    if(hit)camera.position.lerpVectors(focus,camera.position,Math.max(0,hit.t-.08))
+  }else constrainCamera(caves,focus,camera.position)
+  camera.quaternion.slerp(track,weight)
   camera.updateMatrixWorld()
 }

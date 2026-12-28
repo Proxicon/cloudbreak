@@ -29,7 +29,7 @@ import {thrusterLights} from './vehicle-light'
 import {groundFireView} from './ground-fire-view'
 import {bootSurface,createGait,sampleGait,stride,type Stride} from './gait'
 import {soloLamps} from './dive.js'
-import {surfaceView,surfaceCamera} from './surface-view.js'
+import {surfaceView,surfaceCamera,frameWrist} from './surface-view.js'
 import {hailView} from './wrist-call'
 import {thrust} from './thrust'
 import {recovery} from './rescue'
@@ -2122,6 +2122,7 @@ let walkPitch = 0.039;
     }
     // Use the eye actually rendering this frame, including the jetpack chase view.
     const call=hail.draw(camera,now,mode==='explore'&&(walking||jet),walking)
+    if(call&&jet&&!prefs.reducedMotion)frameWrist(camera,player,contact,ocean.aim.yaw,call.lift,trip.planet,trip.state.sky.asteroids,valley.caves)
     scene.userData.swimmer=scout(dt,player,riding,helmetAim?.yaw??walkYaw,mode==='explore'&&(walking||jet),
       jet?THREE.MathUtils.clamp(ocean.speed/30,-1,1):gait.weight,axis('KeyA','KeyD'),water,swim,
       camera.position,lightEffects(),jet,false,undefined,'flame',valley.air().flow.gust,0,nativeWebGPU,helmetOn,helmetPitch,gait,contact,jet?call:undefined)

@@ -4,7 +4,7 @@ import {PerspectiveCamera,Scene,Vector3} from 'three'
 import {asteroidCamera} from '../src/asteroid-camera.js'
 import {planAsteroidLanding,sampleAsteroidLanding} from '../src/asteroid-landing.js'
 import {newBelt,asteroidHit,fields} from '../src/asteroids.js'
-import {surfaceCamera,surfaceView} from '../src/surface-view.js'
+import {frameWrist,surfaceCamera,surfaceView} from '../src/surface-view.js'
 import {rockContact,rockSweep} from '../src/asteroid-contact.js'
 import {dive,soloLamps} from '../src/dive.js'
 
@@ -46,6 +46,18 @@ test('boots settle once and camera stays outside even under the asteroid',()=>{
     if(i===49)assert.ok(new Vector3(0,1,0).applyQuaternion(camera.quaternion).dot(n)>.999)
   }
   assert.equal(stance(null,1050,.02,false),undefined)
+})
+
+test('the call camera looks over the shoulder at the wrist on a shelf and in free space',()=>{
+  const camera=new PerspectiveCamera(56,1.75,.16,4e5),belt=newBelt()
+  for(const y of [26287.75,27600]){
+    const feet=new Vector3(550,y,-3450)
+    camera.position.copy(feet).add(new Vector3(0,1.6,6))
+    frameWrist(camera,feet,undefined,0,1,0,belt)
+    const centre=feet.clone().add(new Vector3(-.1,1.46,-.39)).project(camera)
+    assert.ok(Math.hypot(centre.x,centre.y)<.001&&centre.z<1)
+    assert.ok(camera.position.x<feet.x-1.4&&camera.position.y>feet.y+2)
+  }
 })
 
 for(const native of [true,false])test((native?'Gelatin':'Three')+' uses collimated ship lamps and restores the normal torch profile',()=>{

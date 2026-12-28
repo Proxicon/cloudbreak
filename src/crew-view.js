@@ -20,7 +20,7 @@ import {afloat} from './swell'
 import {motionClock,recordPose,samplePose,viewAngles,deckLinks,sampleDeck} from './crew-motion.js'
 import {fleetCamera,tractorPose,constrainCamera,hoverChase} from './crew-camera.js'
 import {asteroidCamera} from './asteroid-camera.js'
-import {surfaceView,surfaceCamera} from './surface-view.js'
+import {surfaceView,surfaceCamera,frameWrist} from './surface-view.js'
 import {hailView} from './wrist-call'
 import {flightPitch} from './drive.js'
 import {isRoad,profiles} from './driving'
@@ -571,6 +571,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(contact)surfaceCamera(camera,contact,pos,state.planet,state.asteroids,yaw,pitch,inside)
     const approach=ship&&crew.task?.kind==='land'?crew.task:undefined
     const call=hail.draw(camera,now,!crew&&!me.transit,inside,me.color)
+    if(call&&!inside&&!settings.reducedMotion)frameWrist(camera,pos,contact,yaw,call.lift,state.planet,state.asteroids,world.caves)
     shot=call?undefined:landingCamera.draw(camera,state.planet,state.asteroids,ship&&crew.id,pos,approach?.route,
       t-(approach?.start??0)/20,now,settings.reducedMotion)??
       cinema.draw(camera,state.fleet,me,crew,moving,t*20,now,clip,settings.reducedMotion)

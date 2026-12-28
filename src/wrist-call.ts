@@ -70,10 +70,12 @@ function hands(scene:T.Scene){
     const drop=.45*(1-u)
     arm(0,v(-.415,-.26-drop,-.43),v(.014,-.154-drop,-.54))
     arms[0].hand.rotation.set(.17,-.04,1.36)
-    watch.face.position.set(-.079,-.098-drop,-.435)
-    watch.face.rotation.set(-.32,.13,.19)
+    // Seat the display on the camera-facing side of the armoured cuff.
+    // Keep both wingtips above the glove and clear of the boarding hint.
+    watch.face.position.set(-.112,-.046-drop,-.39)
+    watch.face.rotation.set(-.39,.13,.19)
     watch.light(tap,called)
-    const wrist=v(.186-.114*tap,-.225+.108*tap-drop,-.353-.002*tap)
+    const wrist=v(.186-.147*tap,-.225+.149*tap-drop,-.324-.006*tap)
     arm(1,v(.47,-.364-drop,-.285),wrist)
     arms[1].hand.rotation.set(.82,0,-1.64)
   }}

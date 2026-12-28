@@ -170,8 +170,8 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
     if(s>0){
      wristPanel??=communicator(body)
      wristPanel.face.visible=true
-     wristPanel.face.position.copy(wrist).add(bend.set(.017,.065,-.05))
-     wristPanel.face.rotation.set(-2.13,0,.1)
+     wristPanel.face.position.copy(wrist).add(bend.set(.045,.084,-.055))
+     wristPanel.face.rotation.set(-2.08,.44,.1)
      wristPanel.light(tap,!!call?.called)
     }
    }
