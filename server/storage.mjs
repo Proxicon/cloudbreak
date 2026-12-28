@@ -161,7 +161,8 @@ export function store(dir,initial){
       })
     },
     periodic(world,through,beforeWrite){
-      const data=encode(world)
+      // Reuse the exact UTF-8 bytes for both the checksum and compression.
+      const data=Buffer.from(encode(world))
       stage(data,digest(data),through,beforeWrite)
     },
     save(world,profile,periodic=false){
