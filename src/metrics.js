@@ -1,3 +1,25 @@
+// Count actual completions over the last minute, including waits for the
+// worker. The sample and tick share a server clock, so delay is independent
+// of clock skew between the family machine and the player's computer.
+export function waterMeter(){
+  const history=[]
+  let now=0,lastPlanet
+  return (ms,tick,planet,sample)=>{
+    now+=ms
+    const prev=history.at(-1)
+    if(!sample||planet!==lastPlanet||prev&&(sample.steps<prev.steps||tick<prev.tick||ms>60000))
+      history.length=0
+    lastPlanet=planet
+    if(!sample)return ''
+    history.push({now,tick,steps:sample.steps})
+    while(history.length>1&&history[1].now<=now-60000)history.shift()
+    const first=history[0],span=now-first.now
+    const rate=span>=5000?Math.round((sample.steps-first.steps)*60000/span)+'/min':'sampling'
+    const delay=Math.max(0,tick/20-sample.seconds)
+    return 'Water '+rate+' \u00b7 '+delay.toFixed(1)+' s behind'
+  }
+}
+
 // Sample actual render intervals before either client clamps its simulation
 // delta. Family tick rate is the change in authoritative ticks per wall second.
 export function metrics(menu,family){
@@ -23,16 +45,16 @@ export function metrics(menu,family){
       try{localStorage.setItem(key,String(mask))}catch{}
       out.hidden=!mask
       out.textContent=''
-      elapsed=0;count=0
+      elapsed=0;count=0;start=undefined;meter=waterMeter()
     }
     label.append(input,name);panel.append(label)
   }
   menu.append(panel)
   document.body.append(out)
-  let elapsed=0,count=0,start=0
-  return (deltaMs,tick,renderer)=>{
+  let elapsed=0,count=0,start,meter=waterMeter()
+  return (deltaMs,tick,renderer,planet,sample)=>{
     if(!mask||deltaMs<=0)return
-    if(!count)start=tick
+    start??=tick
     elapsed+=deltaMs
     count++
     if(elapsed<750)return
@@ -41,6 +63,9 @@ export function metrics(menu,family){
     const lines=[Math.round(1000*count/elapsed)+' FPS',(elapsed/count).toFixed(1)+' ms/frame',
       backend+' · '+canvas.width+'×'+canvas.height,
       family?'Server '+Math.round(1000*Math.max(0,tick-start)/elapsed)+' Hz / 20 Hz · #'+tick:'Solo step #'+tick]
+    const water=family&&meter(elapsed,tick,planet,sample)
+    if(water)lines[3]+='\n'+water
+    start=tick
     out.textContent=lines.filter((_,i)=>mask&(1<<i)).join('   ')
     elapsed=0;count=0
   }

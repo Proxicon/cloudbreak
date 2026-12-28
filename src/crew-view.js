@@ -488,7 +488,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
     if(!state)return
-    measure(measured*1000,state.tick,renderer)
+    measure(measured*1000,state.tick,renderer,state.planet,state.waterSample)
     display(state,me,map)
     const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
     for(const [id,m] of moving)samplePose(m,time,dt,id===me.id||id===me.seat?world.caves:null)
