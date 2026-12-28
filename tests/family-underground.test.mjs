@@ -143,6 +143,18 @@ test('a failed pivot leaves a way out and the swept tips cannot jump a thin pill
   assert.deepEqual(steerGallery(wall,stuck,{...stuck,x:1.2}).pose,stuck)
 })
 
+test('boosted and rotating wing effects originate on the contacted face',()=>{
+  const from={x:0,y:0,z:0,yaw:0}
+  const wall=wingContact(x=>x>=18.02,from,{...from,x:94})
+  assert.ok(wall.nx<-.99&&wall.x>=18.02&&wall.x<18.045)
+  const roof=wingContact((x,y)=>y>=8.45,from,{...from,y:25})
+  assert.ok(roof.ny<-.99&&roof.y>=8.45&&roof.y<8.475)
+  const pillar=(x,y,z)=>x>=11&&x<=15&&z<=-11&&z>=-15
+  const hit=wingContact(pillar,from,{...from,yaw:Math.PI/2})
+  assert.ok(pillar(hit.x,hit.y,hit.z))
+  assert.ok(!pillar(hit.x+.04*hit.nx,hit.y,hit.z+.04*hit.nz))
+})
+
 test('severed rock falls for both pilots, anchored rock stays, collapse persists once',()=>{
   const rows=gallery().filter(([x,y,z])=>!(x===275&&z===84&&y>=-50&&y<=-42))
   const {game:g,land:w,pilot:p}=scene(rows)

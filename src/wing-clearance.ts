@@ -39,12 +39,27 @@ export function wingContact(solid:Solid,from:Pose,to:Pose):WingContact|undefined
           if((retreat||dy>0&&!dx&&!dz)&&
             (i===1||solid(x-dx/n,y-dy/n,z-dz/n)))continue
         }
-        let nx=+solid(x+.18,y,z)-+solid(x-.18,y,z)
-        let ny=+solid(x,y+.18,z)-+solid(x,y-.18,z)
-        let nz=+solid(x,y,z+.18)-+solid(x,y,z-.18)
-        if(!(nx||ny||nz)){nx=x-ox;ny=y-start;nz=z-oz}
+        // A boosted sweep may sample 1.35 m into the rock. Refine only
+        // the hit, following the wing's arc to within 22 mm of the face.
+        // A saved overlap has no known clear endpoint to bisect from.
+        const at=(t:number)=>{
+          const angle=from.yaw+t*turn,c=Math.cos(angle),s=Math.sin(angle)
+          return {x:from.x+dx*t+side*c+aft*s,y:start+dy*t,z:from.z+dz*t+aft*c-side*s}
+        }
+        let left=(i-1)/n,right=f,hit={x,y,z}
+        const previous=at(left)
+        if(!solid(previous.x,previous.y,previous.z))for(let k=0;k<6;k++){
+          const mid=(left+right)/2,p=at(mid)
+          if(solid(p.x,p.y,p.z)){right=mid;hit=p}
+          else left=mid
+        }
+        const {x:u,y:v,z:w}=hit
+        let nx=+solid(u+.18,v,w)-+solid(u-.18,v,w)
+        let ny=+solid(u,v+.18,w)-+solid(u,v-.18,w)
+        let nz=+solid(u,v,w+.18)-+solid(u,v,w-.18)
+        if(!(nx||ny||nz)){nx=x-previous.x;ny=y-previous.y;nz=z-previous.z}
         const k=-1/(Math.hypot(nx,ny,nz)||1)
-        return {x,y,z,nx:nx*k,ny:ny*k,nz:nz*k}
+        return {...hit,nx:nx*k,ny:ny*k,nz:nz*k}
       }
     }
   }
