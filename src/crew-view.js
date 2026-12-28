@@ -1,4 +1,5 @@
 import {lunarView} from './lunar-view.ts'
+import {warmLunarFlight} from './lunar-warmup'
 import {lunarHud} from './lunar-hud.js'
 import {lunarAudio} from './lunar-audio.js'
 import {eyes,head,cutterPose} from './cutter'
@@ -35,7 +36,7 @@ import {slipstream,bayLighting} from './crew-air.js'
 import {hourAt,windTime} from './sky-clock.js'
 import {unpackCaves} from '../server/cave-runs.mjs'
 import {receiveNearby} from './fluid-link.js'
-import {expandColumns} from './crew-caves.js'
+import {caveReplay,expandColumns} from './crew-caves.js'
 import {rockfall} from './rockfall.js'
 import {stations,pod as railPod} from './skyrail.js'
 import {dive} from './dive.js'
@@ -115,7 +116,16 @@ export async function createView(settings={},send,notify,replaceCanvas){
   let subView=dive(scene,world,renderer)
   let roadLights=createRoadLights(scene,!!renderer.engine,true)
   const wind=slipstream(scene),lights=bayLighting(scene)
-  let cells=[],waterRuns=[],hour
+  let cells=[],waterRuns=[],hour,replay
+  // Finish before the first low-altitude terrain request, including a
+  // transfer or a large correction that skips the usual descent.
+  const caveCeiling=8000
+  function restoreCaves(until=Infinity){
+    while(replay){
+      if(replay.step(cells,world)){replay=undefined;break}
+      if(performance.now()>=until)break
+    }
+  }
   const explosions=createEffects(scene,()=>{},world.bedAt)
   const scrapes=wingSparks(scene,sound)
   const bolts=projectiles(scene,world,camera,explosions.burst,()=>{})
@@ -296,10 +306,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(f.map){
       const m=f.map
       const append=f.editOffset!==undefined
-      if(!append){waterRuns=[];previews.clear();nextPreview=0}
-      const changedWorld=!map||map.seed!==m.seed||m.generator!==undefined&&map.generator!==m.generator||!state||f.tick<state.tick||cells.length>f.offset
+      const previous=replay?.length??cells.length
+      if(!append){waterRuns=[];previews.clear();nextPreview=0;replay=undefined}
+      const changedWorld=!map||map.seed!==m.seed||m.generator!==undefined&&map.generator!==m.generator||!state||f.tick<state.tick||previous>f.offset
       if(append){
-        if(changedWorld||map.changes.length!==f.editOffset||cells.length!==f.offset){
+        if(changedWorld||map.changes.length!==f.editOffset||previous!==f.offset){
           return false
         }
         if(!f.caveOnly){
@@ -309,11 +320,18 @@ export async function createView(settings={},send,notify,replaceCanvas){
         }
         m.changes=f.caveOnly?map.changes:map.changes.concat(m.changes)
       }
-      cells.length=f.offset||0
-      const runs=f.caveColumns?expandColumns(f.caveColumns):f.caveRuns
-      const batch=runs?unpackCaves(runs):f.excavations||[]
-      for(const c of batch)cells.push(c)
-      const orbitalArrival=changedWorld&&player.y>=6000&&(f.planet===7||state?.planet===7)
+      const highHome=f.planet===0&&player.y>caveCeiling
+      const orbitalArrival=changedWorld&&player.y>=6000&&(highHome||f.planet===7||state?.planet===7)
+      if(!append){
+        cells.length=f.offset||0
+        if(orbitalArrival&&highHome)replay=caveReplay(f)
+      }
+      let batch=[]
+      if(!replay||append){
+        const runs=f.caveColumns?expandColumns(f.caveColumns):f.caveRuns
+        batch=runs?unpackCaves(runs):f.excavations||[]
+        if(!replay)for(const c of batch)cells.push(c)
+      }
       if(changedWorld){
         cinema.clear();landingCamera.clear();shot=undefined
         scrapes.clear()
@@ -352,9 +370,13 @@ export async function createView(settings={},send,notify,replaceCanvas){
         // Reserve its half-diagonal until an undo or dig removes the panel.
         world.reserveTrees(m.buildings.map(({x,z})=>({x,z,r:3})))
       }
-      if(append&&(batch.length||m.ramps?.length))world.extendCaves(batch,m.ramps)
+      if(append&&(batch.length||m.ramps?.length)){
+        if(replay)replay.append(batch,m.ramps)
+        else world.extendCaves(batch,m.ramps)
+      }
       if(!f.caveOnly)map=m
     }
+    if(replay&&(player.y<=caveCeiling||f.waterHeads||f.fluids||f.flood||f.tributaries))restoreCaves()
     if(f.fluids){
       if(f.fluids.revision!==(f.map?.revision??map?.revision))return false
       receiveNearby(world.fluids(),f.fluids)
@@ -389,6 +411,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(f.industry?.prospect)world.prospect.sync(f.industry.prospect)
     world.industryTime(f.tick/20)
     if(state?.planet!==f.planet)orbit.reset()
+    // The owner hears the command even if the empty ship is on the
+    // other side of the Moon and outside this client's visible fleet.
+    if(state&&me?.id===player.id&&f.lunarRecall?.some(r=>!state.lunarRecall?.some(old=>old.id===r.id))){
+      sound.play('lunarRecall','interface',.5)
+    }
     if(f.orbital?.note&&f.orbital.note.tick!==state?.orbital?.note?.tick)notify(f.orbital.note.message)
     state=f;me=player
     const present=new Set()
@@ -472,6 +499,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
+    if(replay)restoreCaves(pos.y<=caveCeiling?Infinity:performance.now()+(pos.y>44000?1.5:3))
     const contact=boots(!crew&&me.bootSurface,now,dt,settings.reducedMotion)
     let {yaw,pitch}=angles.sample(now),inside=firstPerson
     const road=crew&&isRoad(crew.kind)?profiles[crew.kind]:null
@@ -614,10 +642,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
     scrapes.step(dt,settings.flashes)
     rubble.draw(t)
     if(runoffSound){sound.erosion(runoffSound.bank,runoffSound.bar,runoffSound.volume);runoffSound=undefined}
-    world.tick(pos.x,pos.z);world.lightFocus(pos)
+    world.tick(pos.x,pos.z,pos.y);world.lightFocus(pos)
     // Submit the same ocean meshes as solo play. Only the server routes water.
     dock.step(sea,state.planet,dt,0,true)
-    trackRoot.visible=!state.planet
+    trackRoot.visible=!state.planet&&pos.y<6000
     if(trackRoot.visible)tracks(pos,map.seed)
     sea.pilot=crew?.kind==='Bubble'?1:-1
     diver.copy(pos)
@@ -889,7 +917,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       const a=get('beacon',()=>{const root=group(scene);panel(root,Ti,0,1,0,.3,2,.3);panel(root,0x60fff4,0,2,0,.7,.34,.7);return {root}})
       a.root.position.copy(me.beacon);tag(a,point(me.beacon).add(new T.Vector3(0,2.6,0)),'Beacon',me.color)
     }
-    const gallery=me.planet?[]:state.gallery.map((id,i)=>({id,index:i%3,x:150+i*2,y:16,z:53,shown:true}))
+    const gallery=trackRoot.visible?state.gallery.map((id,i)=>({id,index:i%3,x:150+i*2,y:16,z:53,shown:true})):[]
     for(const q of state.items.concat(gallery)){
       if(!q.shown&&pos.distanceToSquared(q)>1000*1000)continue
       const a=get('item'+q.id,()=>{const root=group(scene);relic(root,q.index);return {root}})
@@ -948,7 +976,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(Math.abs(a[i+12]-x)<.002&&Math.abs(a[i+14]-z)<.002)return a[i+13]
       return null
     }
-    window.crewField=()=>({scene,quality,render:renderer.info.render,memory:renderer.info.memory})
+    window.crewField=()=>({scene,world,quality,render:renderer.info.render,memory:renderer.info.memory,
+      planet:state?.planet,tick:state?.tick,at:moving.get(me?.seat)?.pos,
+      cells:cells.length,pendingCaves:replay?replay.length-cells.length:0,
+      route:state?.fleet.find(v=>v.id===me?.seat)?.lunar})
     function shotReport(){
       if(!shot)return
       const {kind,phase,weight,ship,cargo}=shot
@@ -971,6 +1002,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     // Prepare their shared programs and the fleet reflection map before
     // joining. These meshes use the game caches and are never drawn.
     lights(null,camera.position)
+    await warmLunarFlight(renderer,scene,camera)
     const samples=new T.Group()
     samples.add(new T.Mesh(softCube,world.caves.stone))
     for(const c of [Ti,windowBlue])piece(samples,c,0,0,0,1,1,1)

@@ -86,6 +86,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
   }
   const sections=new Map<number,{list:VoidCell[],shell:T.Mesh}>()
+  let restoring=false
   function put(c:VoidCell,dirty?:Set<number>){
     const [x,y,z]=c,k=key(x,z)
     if(cells.has(cell(x,y,z)))return
@@ -107,6 +108,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(!chunk){
       const shell=new T.Mesh(new T.BufferGeometry(),stone)
       shell.castShadow=shell.receiveShadow=true
+      if(restoring){shell.visible=false;pending.add(id)}
       scene.add(shell)
       chunk={list:[],shell}
       sections.set(id,chunk)
@@ -222,13 +224,14 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     pool.draw(faces,cells,inlets&&!planet(get().seed)?inlets:undefined)
   }
+  function drawPatch(p:Patch){
+    p.pool??=poolSurface(scene,skin,p.id,p.tx,p.tz)
+    drawPool(p.pool,p.rows)
+  }
   function waterMesh(){
     if(seaCuts.size)seaRevision++
     if(solo)return drawPool(solo,cells.values())
-    for(const p of dirtyPools){
-      p.pool??=poolSurface(scene,skin,p.id,p.tx,p.tz)
-      drawPool(p.pool,p.rows)
-    }
+    for(const p of dirtyPools)drawPatch(p)
     dirtyPools.clear()
   }
   // Warm a large graph between simulation ticks. Collision and water queries
@@ -305,6 +308,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     waterDirty=true
   }
   function stream(x:number,z:number){
+    if(restoring)return
     if(waterDirty){waterDirty=false;waterMesh()}
     if(relight.size){
       const until=performance.now()+2
@@ -671,7 +675,26 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(graph&&!warming&&list.length===cells.size&&last===signature(parts()))
         stored.set(list,{graph,key:last,elapsed,count:list.length})
     },
+    // Family orbital arrivals have no nearby contact or pressure patches.
+    // Keep shells hidden until all columns and profiles are in place, then
+    // use the ordinary nearest-first mesh stream when terrain comes into view.
+    restoreSlice(rows:VoidCell[],first:number){
+      restoring=true
+      for(let i=first;i<rows.length;i++)put(rows[i])
+    },
+    finishSlice(){
+      const patch=dirtyPools.values().next().value
+      if(patch){
+        drawPatch(patch)
+        dirtyPools.delete(patch)
+        return false
+      }
+      if(seaCuts.size)seaRevision++
+      waterDirty=restoring=false
+      return true
+    },
     restore(list:VoidCell[]=[],profiles:Grade[]=[]){
+      restoring=false
       daylight.reset();relight.clear()
       for(const geometry of staged.values())geometry.dispose()
       staged.clear();stagedFrames=0
