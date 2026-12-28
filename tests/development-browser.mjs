@@ -101,6 +101,8 @@ try{
     if(family)assert.throws(()=>server.game.action(p.id,{op:'development',seq:999999,seat:null,planet:0,line:'give ironOre 50'}),/disabled/)
   }else{
     await field.waitFor({timeout:6000})
+    const title=await page.locator(panel+' .console-title').boundingBox()
+    assert.ok(title.y+title.height<=(await field.boundingBox()).y,'console heading covers the command')
     await page.keyboard.type('ironOre')
     await page.keyboard.press('ArrowRight')
     assert.equal(await field.inputValue(),'give ironOre ')

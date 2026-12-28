@@ -16,7 +16,8 @@ export function developmentConsole(o:Options){
     <style>
       #development-console{margin:auto;width:min(92vw,590px);max-height:90vh;color:#e8f5f7;border:1px solid #8ac7d450;border-radius:18px;background:#082131fa;padding:20px;box-shadow:0 18px 52px #0006}
       #development-console::backdrop{background:#03152298}
-      #development-console header,#development-console form{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      #development-console .console-title,#development-console form{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      #development-console .console-title{margin-bottom:10px}
       #development-console input{font:16px Consolas,monospace;background:#041927;color:#dff9f6;min-width:0;flex:1;border:1px solid #71c5c5;border-radius:8px;padding:12px}
       #development-console small,#development-console p{color:#a6c6d4;font-size:13px}
       #development-console button{font-size:14px;border-radius:8px;padding:9px 12px;border:1px solid #408489;background:#143a49;color:#baf7ef}
@@ -25,7 +26,7 @@ export function developmentConsole(o:Options){
       #development-console section button:hover,#development-console section button[aria-selected=true]{background:#135455}
       #development-console output{display:block;border-top:1px solid #40848967;padding-top:10px;font-size:14px;color:#9cf8df}
     </style>
-    <header><strong>Development console</strong><button type="button" aria-label="Close console">Esc ×</button></header>
+    <div class="console-title"><strong>Development console</strong><button type="button" aria-label="Close console">Esc ×</button></div>
     <p>Search names or variants. ↑ ↓ select · → complete · Enter run</p>
     <form><input aria-label="Development command" maxlength="96" placeholder="give ironOre 50" autocomplete="off" spellcheck="false"><button type="submit">Run</button></form>
     <section aria-label="Matching commands"></section>
