@@ -847,14 +847,14 @@ export class Game {
       const cruise=v.cruise&&this.s.tick<=a.cruiseUntil
       const turn=Math.atan2(Math.sin(yaw-v.yaw),Math.cos(yaw-v.yaw))/dt
       v.bank=clamp(turn*.3-(cruise?0:drive.strafe*.16),-.41,.41)
-      v.pitch=cruise?(drive.pitch??0):0
       if(drive===neutral){
         // An expired input lease is a safety stop, not a pilot easing off.
         v.vertical=v.side=0
         if(!cruise)v.velocity=0
       }
       const ark=this.s.fleet.meridian
-      const flight=flightMotion(v,drive,cruise,ark.planet===v.planet?ark.y+20:18000)
+      const cutting=drive.cut||a?.lockInput||a?.press?.tick===this.s.tick||this.extractors.pulling(v.driver)
+      const flight=flightMotion(v,drive,cruise,ark.planet===v.planet?ark.y+20:18000,cutting)
       climb=flight.climb
       const side=v.side,forward=flight.forward
       dx=dt*(c*side-sn*forward);dz=-dt*(sn*side+c*forward)

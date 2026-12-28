@@ -18,7 +18,8 @@ import {weather} from './weather'
 import {exhaustColour} from './ignition.js'
 import {afloat} from './swell'
 import {motionClock,recordPose,samplePose,viewAngles,deckLinks,sampleDeck} from './crew-motion.js'
-import {fleetCamera,tractorPose,constrainCamera} from './crew-camera.js'
+import {fleetCamera,tractorPose,constrainCamera,hoverChase} from './crew-camera.js'
+import {flightPitch} from './drive.js'
 import {isRoad,profiles} from './driving'
 import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
 import {createRoadLights} from './road-lights'
@@ -468,6 +469,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     // the model's actual dashboard, suspension and steering column.
     let dashboard=inside&&road&&chair<2&&!(crew.kind==='ATV'&&chair)
     const ship=crew?.kind==='Kestrel'
+    const hover=ship&&crew.driver===me.id&&crew.air&&!crew.cruise&&!crew.task&&!crew.docked
     if(me.transit)yaw=me.yaw
     const suit=crew?.kind==='Sol'||crew?.kind==='Nova'
     const look=pos.clone();look.y+=ship?7:suit?5.6:crew?range*.105:1.55
@@ -495,7 +497,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
       return muzzle.clone().addScaledVector(direction,aimRange)
     }
     const height=ship?14:suit?8:crew?.kind==='Anchor'?8:crew?.kind==='Rail'?10:road?road.height*.84:0
-    if(!inside&&height){
+    if(!inside&&hover){
+      hoverChase(camera.position,pos,direction,heading,tilt,world.caves)
+    }else if(!inside&&height){
       const pivot=pos.clone()
       pivot.y+=ship?2.18:suit?6.2:crew.kind==='Rail'?7:crew.kind==='Anchor'?3.19:road.height*.67
       camera.position.copy(pivot).addScaledVector(direction,-range).addScaledVector(up,height)
@@ -548,14 +552,15 @@ export async function createView(settings={},send,notify,replaceCanvas){
       pivot.y+=ship?5:suit?5:crew?3:1.55
       const hit=pivot.y>=fieldAltitude&&asteroidHit(state.planet,pivot,camera.position,.4,state.asteroids)
       if(hit)camera.position.lerpVectors(pivot,camera.position,Math.max(0,hit.t-.02))
-      const clear=!hit&&constrainCamera(world.caves,pivot,camera.position)
+      const clear=!hit&&(hover&&!inside||constrainCamera(world.caves,pivot,camera.position))
       if(!clear&&inside)look.copy(camera.position).add(direction)
     }
     if(ship){
       const mount=kestrelMount(crew,state.tick)
       aimOrigin=pos.clone().add(point(mount).sub(point(crew)))
     }
-    camera.lookAt(look)
+    if(hover)camera.rotation.set(tilt,heading,0,'YXZ')
+    else camera.lookAt(look)
     shot=cinema.draw(camera,state.fleet,me,crew,moving,t*20,now,clip,settings.reducedMotion)
     if(shot){inside=false;dashboard=false}
     hud.classList.toggle('cinematic',!!shot)
@@ -694,7 +699,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
         // The sight can turn independently while the hull is up against
         // rock. Draw the accepted heading and keep the tips level here.
         const covered=Number.isFinite(world.caves.roof(m.pos.x,m.pos.y,m.pos.z))
-        a.root.rotation.set(v.cruise&&!covered?(local?pitch:m.pitch):0,local&&!covered?yaw:m.yaw,0,'YXZ')
+        const airborne=(v.air||v.cruise)&&!v.task&&!covered&&!m.moored&&!v.docked
+        const cutting=local&&(beamsNow.some(c=>c.id===v.id)||state.orbital?.pulls.some(p=>p.source===v.id))
+        a.root.rotation.set(0,local&&!covered?yaw:m.yaw,0,'YXZ')
+        a.lift.rotation.x=airborne?(local?flightPitch(pitch,v.cruise,cutting):m.pitch):0
         a.bank=covered?0:T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
         const spin=v.rollStart==null?0:T.MathUtils.smoothstep(t-v.rollStart*.05,0,1.05)
         a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
@@ -915,7 +923,13 @@ export async function createView(settings={},send,notify,replaceCanvas){
         cargo:load?.root.visible&&load.root.position.toArray(),scale:load?.root.scale.x,
         beam:!!pool.get('beam'+ship)?.root.visible,ramp:craft?.ramp.rotation.x}
     }
-    window.crewReport=(x,z)=>({fires:fires.stats,impacts:state?.fires,industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+    function hoverReport(){
+      const ship=pool.get(me?.seat)
+      if(!ship?.lift)return
+      return {pitch:ship.lift.rotation.x,yaw:ship.root.rotation.y,bank:ship.lift.rotation.z,at:ship.root.position.toArray(),
+        up:new T.Vector3(0,1,0).applyQuaternion(camera.quaternion).toArray()}
+    }
+    window.crewReport=(x,z)=>({hover:hoverReport(),fires:fires.stats,impacts:state?.fires,industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       shot:shotReport(),wingContact:scrapes.stats,dust:scene.userData.dustStats,frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   }
   if(renderer.isWebGLRenderer){

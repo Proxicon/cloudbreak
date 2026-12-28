@@ -63,6 +63,47 @@ test('twin Kestrel impacts open one face, detached pieces and the vein share one
   assert.equal(resume.s.asteroids.sites[b.id].mask,1)
   assert.equal(resume.extractors.locks.size,0)
 })
+test('ship beams can reach distant faces, never through another body or beyond the installed range',()=>{
+  for(const miner of [false,true])for(const reach of [1,1.5]){
+    const state=newBelt(),b=spawnRock(state,0,centre,'small')
+    fracture(state,b,v(24),true,[])
+    // Isolate the vein so a drifting fragment cannot intercept the ray.
+    const m=state.sites[b.id]
+    m.mask=30
+    const user=z=>operator('A',0,{...v(24+z),y:centre.y-2.18},'ship',1,miner,{reach,speed:1},()=>false)
+    const limit=(miner?300:200)*reach
+    const actor=user(limit-1),cut=new Extractors()
+    assert.equal(actor.range,limit)
+    assert.equal(operator('A',0,v(0),undefined,0,false,{reach,speed:1},()=>false).range,24*reach)
+    cut.toggle(state,user(limit+12),0,0)
+    assert.equal(cut.locks.size,0)
+    cut.cancel('A')
+    cut.toggle(state,actor,0,0)
+    assert.equal(cut.locks.get(b.id+':0')?.target.kind,'vein')
+    cut.step(state,()=>user(limit+12),assert.fail,assert.fail)
+    assert.equal(cut.locks.size,0)
+    cut.cancel('A')
+    spawnRock(state,0,v(120),'small')
+    cut.toggle(state,actor,0,0,b.id+':0')
+    assert.equal(cut.locks.size,0)
+    assert.equal(m.mask,30)
+  }
+})
+test('the server grants a Kestrel vein from 195 m and automatically pulls loose ore at 270 m for the miner',()=>{
+  for(const miner of [false,true]){
+    const {g,ship,b,act,tick,p}=setup(miner)
+    const s=g.s.asteroids
+    fracture(s,b,v(24),true,[])
+    if(miner)fracture(s,b,v(24),true,[])
+    Object.assign(ship,v(24+(miner?270:195)))
+    tick(2)
+    act('orbitCut');tick(2)
+    assert.equal(g.frame(p.id).orbital.pulls.length,miner?4:1)
+    tick(72)
+    assert.equal(g.frame(p.id).industry.hold.ironOre,miner?10:4)
+    assert.equal(p.stock.ironOre,undefined)
+  }
+})
 test('one pilot reserves an ore piece, interruptions release it, failed grants keep it',()=>{
   const s=newBelt(),b=spawnRock(s,0,centre,'small')
   fracture(s,b,v(24),true,[])

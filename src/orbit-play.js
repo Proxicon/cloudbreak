@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {aimOre,Extractors,fracture,nearBody,operator,recoverSites} from './space-mining.js'
+import {aimOre,emitter,Extractors,fracture,nearBody,operator,recoverSites,surveyRange} from './space-mining.js'
 import {newBelt,asteroidHit,lerpPoint} from './asteroids.js'
 import {miningModifiers} from './shipyard.ts'
 import {addStock,items,MAX_STACK} from './industry.ts'
@@ -16,11 +16,10 @@ export function rockAim(planet,belt,camera,range){
 // the physical emitter, never trusting a client target or camera position.
 export function sight(planet,belt,camera,pos,hand){
   const dir=camera.getWorldDirection(new T.Vector3()),from=camera.position
-  const end=from.clone().addScaledVector(dir,320)
-  const piece=aimOre(planet,belt,from,end,320,hand)
-  const target=piece||rockAim(planet,belt,camera,320)||end
-  const d=new T.Vector3().copy(target).sub(pos)
-  d.y-=hand?1.55:2.18
+  const end=from.clone().addScaledVector(dir,surveyRange)
+  const piece=aimOre(planet,belt,from,end,surveyRange,hand)
+  const target=piece||rockAim(planet,belt,camera,surveyRange)||end
+  const d=new T.Vector3().copy(target).sub(emitter(pos,hand))
   return {yaw:Math.atan2(-d.x,-d.z),pitch:Math.atan2(d.y,Math.hypot(d.x,d.z)),prefer:piece?.id}
 }
 export function localOrbit(scene,camera,trip,industry,player,rig,cutting,notify,fortress){
@@ -53,6 +52,7 @@ export function localOrbit(scene,camera,trip,industry,player,rig,cutting,notify,
   }
   const cancel=()=>extract?.cancel('solo')
   return {cancel,scan:view.scan,
+    get collecting(){return !!extract?.pulling('solo')},
     click(){
       sync()
       const a=pilot()

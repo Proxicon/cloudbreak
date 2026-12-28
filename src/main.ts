@@ -1926,7 +1926,7 @@ let walkPitch = 0.039;
       navigation.setAway(trip.away);
       const job=trip.state.rescue
       rescue.step(trip.state,dt,job?vehicles[job.slot].root:undefined)
-      standBy();trip.step(dt,pressed,ocean.holding);syncBay();ocean.step(dt,pressed,waterDt)
+      standBy();trip.step(dt,pressed,ocean.holding,!!cutSeat||orbit.collecting);syncBay();ocean.step(dt,pressed,waterDt)
       if(!wheeled()&&waterDt>0)roads.advance(waterDt,0,0,true)
       if(trip.wild.held){speed=0}
       else if(trip.state.sky.piloting||trip.state.ride||trip.menu||trip.state.sea.pilot>=0||ocean.busy){

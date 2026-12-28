@@ -3,8 +3,8 @@ const dt=1/20
 import {transit} from '../src/orbital-flight.js'
 import {thrust} from '../src/drive.js'
 
-export function flightMotion(v,drive,cruise,deck){
-  let climb=thrust(v,drive,cruise)
+export function flightMotion(v,drive,cruise,deck,excavating=false){
+  let climb=thrust(v,drive,cruise,excavating)
   let speed=v.velocity
   if(cruise&&!drive.lift&&v.y>1000){
     const travel=transit(v.planet,v,dt,speed,v.pitch,v.orbit,deck,drive.boost,drive.move<0)

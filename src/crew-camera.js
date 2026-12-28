@@ -3,6 +3,24 @@ import {MathUtils,Vector3} from 'three'
 const point=q=>new Vector3(q.x,q.y,q.z)
 const ease=MathUtils.smoothstep
 
+// Offset along camera up, not world up. The ship stays below the reticle
+// on steep climbs and dives. Only the hull rolls during a strafe.
+export function hoverChase(eye,ship,direction,yaw,pitch,caves,reveal=0){
+  const up=new Vector3(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))
+  eye.copy(ship)
+  eye.y+=4
+  eye.addScaledVector(direction,-46-20*reveal).addScaledVector(up,12+4*reveal)
+  // Shorten the chase arm near dry slopes and water. In orbit the rock
+  // sweep replaces terrain sampling, including when the nose points up.
+  if(ship.y<1200){
+    const pivot=point(ship)
+    pivot.y+=4
+    const water=caves.level(eye.x,ship.y,eye.z)
+    if(water<pivot.y-1&&eye.y<water+1)eye.lerp(pivot,(water+1-eye.y)/(pivot.y-eye.y))
+    constrainCamera(caves,pivot,eye)
+  }
+}
+
 const clearance=[[0,0,0],[.38,0,0],[-.38,0,0],[0,.38,0],[0,-.38,0],[0,0,.38],[0,0,-.38]]
 export function constrainCamera(caves,pivot,eye){
   const delta=eye.clone().sub(pivot),steps=Math.ceil(delta.length()/.5)

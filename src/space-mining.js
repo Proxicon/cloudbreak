@@ -9,12 +9,18 @@ export const scanFields=(planet,origin)=>fields(planet).map(f=>({
   id:f.id,x:f.x,y:f.y,z:f.z,r:f.r,range:distance(origin,f)
 })).sort((a,b)=>a.range-b.range)
 export const amount=(b,n)=>n===5?3:n===0?(b.size==='giant'?9:b.size==='medium'?6:4):n<=2?2:1
+export const veinRadius=b=>Math.min(b.r*.23,8)
+export const beamRange=(hand,miner,mods)=>(hand?24:miner?300:200)*mods.reach
+export const emitter=(pos,hand)=>({x:pos.x,y:pos.y+(hand?1.55:2.18),z:pos.z})
+// The chase camera can be behind a fully upgraded collector. Its sight line
+// only nominates a piece. The emitter still enforces reach and line of sight.
+export const surveyRange=650
 export function rarePosition(b){
   return {x:b.x+b.r*(slot.back+.017),y:b.y+b.r*slot.bed+2.25,z:b.z}
 }
 const free=(b,n,m)=>n===5?!m?.rare:!!m?.face&&!(m.mask&(1<<n))
 function piece(b,m,n,point,kind,item=b.item){
-  return {id:b.id+':'+n,host:b.id,n,...point,kind,item,amount:amount(b,n),r:kind==='vein'?Math.min(b.r*.23,8):kind==='rare'?2.5:n===0?2.5:1.7}
+  return {id:b.id+':'+n,host:b.id,n,...point,kind,item,amount:amount(b,n),r:kind==='vein'?veinRadius(b):kind==='rare'?2.5:n===0?2.5:1.7}
 }
 export function deposits(b,m,time){
   const list=[]
@@ -79,7 +85,7 @@ export function nearBody(b,actors,clearance){
 export function operator(owner,planet,pos,ship,epoch,miner,mods,occupied){
   const hand=!ship
   return {owner,key:[owner,planet,ship,epoch].join('/'),source:ship||owner,planet,hand,miner,occupied,
-    origin:{x:pos.x,y:pos.y+(hand?1.55:2.18),z:pos.z},range:(hand?24:miner?100:65)*mods.reach,speed:mods.speed}
+    origin:emitter(pos,hand),range:beamRange(hand,miner,mods),speed:mods.speed}
 }
 export function fracture(state,b,at,heavy,actors){
   if(!present(b,state))return
@@ -118,13 +124,17 @@ export class Extractors{
   locks=new Map()
   auto=new Map()
   serial=0
+  pulling(owner){
+    for(const pull of this.locks.values())if(pull.owner===owner)return true
+    return false
+  }
   cancel(owner){
     this.auto.delete(owner)
     for(const [id,v] of this.locks)if(v.owner===owner)this.locks.delete(id)
   }
   toggle(state,actor,yaw,pitch,preferred){
     const {owner,origin,planet,miner,range,hand}=actor
-    if(this.auto.has(owner)||[...this.locks.values()].some(v=>v.owner===owner)){
+    if(this.auto.has(owner)||this.pulling(owner)){
       this.cancel(owner);return 'Extraction off'
     }
     const to=endpoint(origin,yaw,pitch,range+10)

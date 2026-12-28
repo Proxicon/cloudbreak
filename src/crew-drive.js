@@ -6,12 +6,11 @@ const motion=d=>d&&(d.move||d.strafe||d.lift)
 // A single checked step gives immediate feedback when leaving rest. During
 // sustained movement the camera, rider and hull follow the same clock. Do
 // not replace a sampled pose with the latest 20 Hz packet on every draw.
-function firstStep(t,kind,sample){
+function firstStep(t,kind,sample,excavating){
   const target={...t}
   const {c,sn,...d}=displacement(target,sample)
   if(kind==='Kestrel'){
-    target.pitch=target.cruise?sample.pitch:0
-    d.climb=thrust(target,sample,target.cruise)
+    d.climb=thrust(target,sample,target.cruise,excavating)
     const forward=target.velocity*Math.cos(target.pitch)
     d.dx=.05*(c*target.side-sn*forward);d.dz=-.05*(sn*target.side+c*forward)
   }else if(kind==='Pilot')d.climb=t.jet?sample.lift*.05*(sample.boost?43:20):0
@@ -63,7 +62,8 @@ export function localDrive(){
       !start.track&&active.speed>.1||v&&!['Kestrel','Bubble','Sol','Nova','Anchor'].includes(kind)))start=undefined
     if(start){
       start.track=active
-      const delta=start.step??=firstStep(t,kind,start.drive)
+      const cutting=start.drive.cut||list.some(c=>c.id===id)||f.orbital?.pulls.some(p=>p.source===id)
+      const delta=start.step??=firstStep(t,kind,start.drive,cutting)
       const age=now-start.now
       const amount=Math.min(1,age/65)*(1-MathUtils.smoothstep(age,65,210))
       const position=active.pos

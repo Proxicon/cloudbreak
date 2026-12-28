@@ -873,7 +873,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   outside=clamp(outside+dt*(watching?1/.5:-1/.65),0,1)
   const blend=T.MathUtils.smoothstep(outside,0,1),inside=seatView&&blend<.035
   if(!active)dock.step(a,trip.planet,0)
-  trip.model.visible=ark.local()&&!(shipRide&&inside)&&!(trip.state.dock>=0&&!fort.root.visible)
+  const closeChase=shipRide&&!inside&&!watching&&trip.state.flight==='hover'&&cam.position.distanceTo(ship)<24
+  trip.model.visible=ark.local()&&!(shipRide&&inside)&&!closeChase&&!(trip.state.dock>=0&&!fort.root.visible)
   for(const [i,g] of pontoons.entries()){
    g.visible=a.afloat||Math.abs(g.rotation.z)<1.39
    g.rotation.z=T.MathUtils.damp(g.rotation.z,(i?1:-1)*(a.afloat?0:1.43),6,dt)
@@ -932,7 +933,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
      cam.position.y+=motion.position.y*.22
      cam.rotateX(motion.rotation.x*.18)
      cam.rotateZ(motion.rotation.z*.19)
-    }else if(shipRide&&a.cockpit)cam.rotateZ(trip.bank*.16)
+    }else if(shipRide&&a.cockpit&&trip.state.flight==='cruise')cam.rotateZ(trip.bank*.16)
    }
    if(blend>0){
     if(watching)tractorView()
