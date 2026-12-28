@@ -118,6 +118,35 @@ test('bundled swash matches JS through dry sills, donor limiting, blocked faces 
   }
 })
 
+test('shore limiter accounts for earlier faces, reversed donors and unusual junctions',()=>{
+  const wasm=new Swash(),js=new Swash()
+  wasm.kernel=new Game(firstWorld()).world(2).local.solver.kernel
+  // At dt=.1 the common path covers speeds up to 8 m/s after drag.
+  // The last outlet alone can push an otherwise safe group over budget.
+  // A six-way junction can exhaust its donor even with six slow outlets.
+  for(const [speeds,emptied] of [
+    [[8.15,8.15,8.15,8.15],false],
+    [[8.15,8.15,8.15,50],true],
+    [[8,8,8,8,8,8],true],
+    [[.02,.03,.04,.05],false]
+  ]){
+    const cells=Array.from({length:speeds.length+1},(_,i)=>({
+      h:8,bed:-8,foam:i?.05:.4,wet:1,sea:i===2
+    }))
+    const edges=speeds.map((speed,i)=>({
+      a:cells[i%2?i+1:0],b:cells[i%2?0:i+1],east:i<2,pole:i===3,speed:i%2?-speed:speed
+    }))
+    const expected={cells,edges,budget:{input:1,output:2}},actual=structuredClone(expected)
+    for(const passes of [1,5,2]){
+      for(const [solver,state] of [[js,expected],[wasm,actual]]){
+        solver.step(state.cells,state.edges,.1/passes,4,.92,null,passes,state.budget)
+      }
+      assert.deepEqual(actual,expected)
+      if(passes===1)assert.equal(actual.cells[0].h<1e-12,emptied)
+    }
+  }
+})
+
 test('bundled swash preserves the last units of ageing foam and slow transfers exactly',()=>{
   const fast=new Game(firstWorld()).world(2).local.solver.kernel
   for(const dt of [.01,.02,.0201,.1,.15]){

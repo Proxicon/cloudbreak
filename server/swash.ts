@@ -28,9 +28,26 @@ export function advance(n:i32,m:i32,passes:i32,dt:f64,friction:f64,decay:f64,
   let input=at(budget,0),output=at(budget,1)
   const ratio=dt/4.,cap=.45/ratio,drag=1.+dt*friction
   clear(u,n);clear(v,n)
+  // Verify the four-face bound once per tick, including any polar or
+  // custom links. Use the dormant limiter scratch for these byte counts.
+  memory.fill(scale,0,<usize>n)
+  let simple=dt>=.0001 && dt<=.1
+  for(let i=0;i<m;i++){
+    const p=scale+<usize>cell(a,i),r=scale+<usize>cell(b,i)
+    const lsum=<u32>load<u8>(p)+1
+    store<u8>(p,<u8>lsum)
+    const rsum=<u32>load<u8>(r)+1
+    store<u8>(r,<u8>rsum)
+    if(lsum>4||rsum>4){simple=false;break}
+  }
+  // With available <= h and |velocity| <= .8/dt, four faces can
+  // discharge at most 3.2*h against supply 4*h. This leaves 20% for
+  // rounding. Keep tiny donors on the full path so even an underflow
+  // in a face product cannot affect this bound. Recheck every pass.
+  const safeSpeed=.8/dt
   for(let pass=0;pass<passes;pass++){
     const last=pass+1==passes
-    clear(scale,n);clear(delta,n);clear(transport,n);clear(div,n)
+    let limited=!simple
     for(let i=0;i<m;i++){
       const l=cell(a,i),r=cell(b,i),bl=at(bed,l),br=at(bed,r)
       const hl=at(h,l),hr=at(h,r),left=bl+hl,right=br+hr
@@ -43,27 +60,44 @@ export function advance(n:i32,m:i32,passes:i32,dt:f64,friction:f64,decay:f64,
       const drop=left-br-hr
       const current=at(speed,i)+9.81*drop*dt/4.
       const velocity=current/(1.+dt*(.0042*Math.abs(current)/depth+.000006/(depth*depth)))/drag
-      const forward=velocity>0,from=select<i32>(l,r,forward)
+      const forward=velocity>0
       const water=select<f64>(hl,hr,forward),above=select<f64>(left,right,forward)-sill
       const available=select<f64>(water,above,water<above)
       if(available<=0){put(speed,i,0.);put(q,i,0.);continue}
-      const sp=select<f64>(cap,select<f64>(-cap,velocity,velocity< -cap),velocity>cap)
+      let sp=velocity
+      if(Math.abs(velocity)>safeSpeed || water<1e-250){
+        limited=true
+        sp=select<f64>(cap,select<f64>(-cap,velocity,velocity< -cap),velocity>cap)
+      }
       const volume=sp*available
       put(speed,i,sp);put(q,i,volume)
-      add(scale,from,Math.abs(volume))
     }
-    // Limit all outgoing faces together by the donor cell depth.
-    for(let i=0;i<n;i++){
-      const discharge=dt*at(scale,i),supply=at(h,i)*4.
-      put(scale,i,discharge>supply?supply/discharge:1.)
+    if(limited){
+      // Replay every outgoing amount in the original order, including
+      // those before the first face that could exhaust its donor.
+      clear(scale,n)
+      for(let i=0;i<m;i++){
+        const amount=at(q,i)
+        const from=select<i32>(cell(a,i),cell(b,i),amount>0)
+        add(scale,from,Math.abs(amount))
+      }
+      for(let i=0;i<n;i++){
+        const discharge=dt*at(scale,i),supply=at(h,i)*4.
+        put(scale,i,discharge>supply?supply/discharge:1.)
+      }
     }
+    clear(delta,n);clear(transport,n);clear(div,n)
     for(let i=0;i<m;i++){
       const amount=at(q,i)
       if(!amount)continue
       const l=cell(a,i),r=cell(b,i),from=select<i32>(l,r,amount>0)
-      const gain=at(scale,from),velocity=at(speed,i)*gain
-      if(gain<1.)put(speed,i,velocity)
-      const volume=amount*gain*ratio,froth=at(foam,from)
+      let velocity=at(speed,i),volume=amount
+      if(limited){
+        const gain=at(scale,from)
+        if(gain<1.){velocity*=gain;volume*=gain;put(speed,i,velocity)}
+      }
+      volume*=ratio
+      const froth=at(foam,from)
       sub(delta,l,volume);add(delta,r,volume)
       if(carriesFoam(froth,velocity,dt)){
         const carried=froth*velocity*ratio
