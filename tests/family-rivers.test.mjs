@@ -53,6 +53,35 @@ test('a compact wet chamber releases across pumps, new openings and overlapping 
  close(waterVolume(rows),512*32-1)
 })
 
+test('changing a graded chamber invalidates its area profile without changing debit or publication order',()=>{
+ const rows=Array.from({length:24},(_,i)=>[i,0,0,2])
+ const ramps=new Map(rows.map(([x])=>[cellId(x,0,0),[x,0,0,(x%12)/64,0,0]]))
+ const changes=[],bed={height:x=>x===2||x===94?0.4:8}
+ const graph=network(rows,bed,[],i=>changes.push(i),ramps)
+ for(let step=0;step<14;step++){
+  if(step===4||step===7){
+   // The same number of unique elevations, but a different count at two
+   // of them. Later substitute a new elevation without changing the count.
+   const x=step===4?5:17,key=cellId(x,0,0)
+   ramps.set(key,[x,0,0,(step===4?6:13)/64,0,0])
+   graph.regrade(key)
+  }
+  if(step===9)graph.append([24,0,0,rows[23][3]])
+  if(step===11)graph.transfer(42,1,2,.25)
+  const reference=structuredClone(rows),dirty=[]
+  const cold=network(reference,bed,[],i=>dirty.push(i),ramps)
+  changes.length=0
+  const solve=g=>{
+   const debits=[]
+   const moved=g.tick(x=>1.5+((step+x)%7)*.25,(...args)=>{debits.push(args);return args[2]*.75})
+   return {moved,debits}
+  }
+  assert.deepEqual(solve(graph),solve(cold))
+  assert.deepEqual(rows,reference)
+  assert.deepEqual(changes,dirty)
+ }
+})
+
 test('stacked mouths sample once per column and wake when outside levels fall',()=>{
  const cells=[]
  for(let x=0;x<100;x++)for(let y=-3;y<0;y++)cells.push([x,y,0,.6])

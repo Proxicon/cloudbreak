@@ -326,6 +326,24 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   // Both passes share the allowance at narrow lips. Check lateral
   // clearance before carrying extra flow into a wider channel.
   const spent=new Map<number,number>()
+  // A drainage front can change the head over a large graded chamber
+  // without changing its area at any height. Keep just the last pass,
+  // indexed by a member, and verify the entire histogram before reuse.
+  type Profile={levels:Map<number,number>,edges:[number,number][]}
+  let profiles=new Map<number,Profile>()
+  function profile(levels:Map<number,number>,previous?:Profile){
+    if(previous&&previous.levels.size===levels.size){
+      let same=true
+      for(const [h,n] of levels)if(previous.levels.get(h)!==n){same=false;break}
+      if(same)return previous
+    }
+    const edges=new Map<number,number>()
+    for(const [floor,n] of levels){
+      edges.set(floor,(edges.get(floor)??0)+n)
+      edges.set(floor+4,(edges.get(floor+4)??0)-n)
+    }
+    return {levels,edges:[...edges].sort(([a],[b])=>a-b)}
+  }
   function advance(exchange:Exchange|undefined,supply:boolean){
     // Only flooded cells, submerged mouths and their immediate frontier
     // participate. Dry rock galleries must not allocate one basin per cell.
@@ -336,7 +354,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     let count=0
     for(let word=0;word<candidates.length;word++)for(let bits=candidates[word];bits;bits&=bits-1){
       const i=word*32+31-Math.clz32(bits&-bits)
-      const cached=basins.get(i)
+      const cached=owners[i]?basins.get(i):undefined
       if(cached?.rest&&!cached.rim.length)continue
       const h=list[i][3]
       const empty=h<=bases[i]
@@ -366,7 +384,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     // Join the whole drop to its landing including empty shafts.
     if(exchange)for(let n=0;n<count;n++){
       const i=active[n]
-      if(basins.has(i))continue // wet volumes already visited their entire rim
+      if(owners[i])continue // wet volumes already visited their entire rim
       for(let k=0,end=degree(i);k<end;k++){
         const j=faceAt(i,k)
         if(list[j][1]>=list[i][1]||trapped(j))continue
@@ -380,8 +398,9 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     const groups=new Map<number,number[]>()
     for(let n=0;n<count;n++){
       const i=active[n],r=root(i)
-      if(!groups.has(r))groups.set(r,[])
-      groups.get(r)!.push(i)
+      const group=groups.get(r)
+      if(group)group.push(i)
+      else groups.set(r,[i])
     }
     const spill=new Map<number,number>()
     // The fraction per face must leave enough water for the other three
@@ -390,8 +409,10 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       if(h<=bases[j]||list[j][1]!==list[i][1])return
       const to=owner(j)
       if(parent[to]<0)return
-      const b=root(to),other=Math.max(bases[i],bases[j],list[to][3])
-      if(a===b||other>=h||other>=bases[j]+4)return
+      const b=root(to)
+      if(a===b)return
+      const other=Math.max(bases[i],bases[j],list[to][3])
+      if(other>=h||other>=bases[j]+4)return
       const face=Math.min(i,j)*list.length+Math.max(i,j)
       const used=supply?0:spent.get(face)??0
       const drained=used>0&&list[to][3]<=bases[j]
@@ -418,7 +439,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     if(exchange)for(let n=0;n<count;n++){
       const i=active[n],h=list[i][3]
       if(h<=bases[i])continue
-      const a=root(i),basin=basins.get(i)
+      const a=root(i),basin=owners[i]?basins.get(i):undefined
       if(basin){
         const edges=faces(i,basin)
         for(let k=0;k<edges.length;k+=2)flow(a,h,edges[k],edges[k+1])
@@ -429,7 +450,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     const mouths=new Map<number,number[]>()
     const balanced=new Map<number,number>()
     for(let n=0;n<count;n++){
-      const i=active[n],basin=basins.get(i)
+      const i=active[n],basin=owners[i]?basins.get(i):undefined
       if(basin?!basin.mouths.length:!outlets.has(i))continue
       const id=root(i)
       if(basin){
@@ -444,6 +465,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
           balanced.set(id,Math.max(h,balanced.get(id)??dry))
           continue
         }
+        if(groups.get(id)!.length===1){mouths.set(id,basin.mouths);continue}
       }
       let rows=mouths.get(id)
       if(!rows)mouths.set(id,rows=[])
@@ -451,11 +473,14 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       else rows.push(i)
     }
     settled=true
+    const nextProfiles=new Map<number,Profile>()
+    // Bound retained memory even if a dig separates thousands of pockets.
+    let remainingFloors=16384
     for(const [id,ids] of groups){
       let volume=0,head=balanced.get(id)??dry,inlets=head>dry?1:0,drain=Infinity,vents=0
       const levels=new Map<number,number>()
       for(const i of ids){
-        const h=list[i][3],basin=basins.get(i)
+        const h=list[i][3],basin=owners[i]?basins.get(i):undefined
         if(basin)for(const [floor,n] of basin.levels){
           volume+=n*Math.max(0,Math.min(4,h-floor))
           levels.set(floor,(levels.get(floor)??0)+n)
@@ -478,13 +503,14 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       }
       // A submerged opening admits up to 28.8 m³ per tick. Exposed
       // openings drain down to their sill. A sealed pocket retains its water.
+      const ceiling=inlets?capacity(head):0
       if(exchange&&(inlets||vents)){
         // Use each sill's own head. Alternating a full 1.8 m debit and
         // credit through a shallow mouth made whole pools flash dry.
         // A surface cell and a cave column each have 16 m² of storage.
-        const ceiling=inlets?capacity(head):0,minimum=vents?capacity(drain):Infinity
+        const minimum=vents?capacity(drain):Infinity
         if(supply)for(const i of mouths.get(id)??[]){
-          const [x,y,z]=list[i],sill=Math.max(beds[i],bases[i])
+          const sill=Math.max(beds[i],bases[i])
           const inside=Math.max(list[owner(i)][3],bases[i])
           const diff=Math.max(sill,source[i])-Math.max(sill,inside)
           const q=source[i]>sill&&diff>eps&&volume<ceiling?
@@ -493,26 +519,26 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
           // Stacked openings sample the same surface before any debit.
           // Bound repeated exchanges against the live column, including
           // its actual vertex height on a steep cut.
-          if(q)volume+=exchange(x*4+2,z*4+2,q*16,q>0?source[i]-q:inside)/16
+          if(q)volume+=exchange(list[i][0]*4+2,list[i][2]*4+2,q*16,q>0?source[i]-q:inside)/16
         }
       }else if(!exchange){
-        if(inlets)volume=Math.max(volume,Math.min(volume+1.8*inlets,capacity(head)))
+        if(inlets)volume=Math.max(volume,Math.min(volume+1.8*inlets,ceiling))
         if(vents)volume=Math.min(volume,Math.max(volume-1.8*vents,capacity(drain)))
       }
-      const pressurized=inlets&&volume>=capacity(head)-eps
+      const pressurized=inlets&&volume>=ceiling-eps
       let surface=dry
       // Graded floors can overlap in height. Integrate the open area
       // between consecutive floors and ceilings, not one layer at a time.
       if(volume>eps&&levels.size===1){
         for(const [floor,n] of levels)surface=floor+Math.min(4,volume/n)
       }else if(volume>eps){
-        const edges=new Map<number,number>()
-        for(const [floor,n] of levels){
-          edges.set(floor,(edges.get(floor)??0)+n)
-          edges.set(floor+4,(edges.get(floor+4)??0)-n)
+        const key=ids[0],shape=profile(levels,profiles.get(key))
+        if(levels.size>=8&&levels.size<=remainingFloors){
+          nextProfiles.set(key,shape)
+          remainingFloors-=levels.size
         }
         let area=0
-        for(const [h,d] of [...edges].sort(([a],[b])=>a-b)){
+        for(const [h,d] of shape.edges){
           if(area&&volume<=(h-surface)*area){surface+=volume/area;break}
           volume-=(h-surface)*area
           area+=d;surface=h
@@ -520,7 +546,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       }
       if(surface!==dry&&head>surface&&pressurized)surface=Math.max(surface,Math.min(head,drain))
       for(const i of ids){
-        const basin=basins.get(i)
+        const basin=owners[i]?basins.get(i):undefined
         if(!basin){publish(i,surface);continue}
         basin.rest=supply&&!basin.rim.length&&Math.abs(list[i][3]-surface)<=eps
         if(surface<=basin.high+eps){
@@ -533,6 +559,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         }
       }
     }
+    profiles=nextProfiles
     function publish(i:number,surface:number){
       const c=list[i],next=surface>bases[i]+eps?surface:c[3]===trappedAir?trappedAir:dry
       if(Math.abs(next-c[3])>eps){
