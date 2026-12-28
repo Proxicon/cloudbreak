@@ -1087,7 +1087,7 @@ export function expedition(
     const {rocks,blocked}=awayRocks(g,id,store)
     const e=rainfall(land,time,[],rocks,blocked)
     if(!e)return
-    const publish=!id&&homeRegion(e.x,e.z)?world.awayRunoff(e.x,e.z,land):undefined
+    const publish=!id&&homeRegion(e.x,e.z)?world.awayRunoff(e.x,e.z,land,e.radius):undefined
     const tiles=land.deform(e.x,e.z,e.radius,0,e.drift)
     settle(land,e)
     if(store.owns(e.x,e.z))store.patch(e.x,e.z,e.radius)
@@ -1165,7 +1165,12 @@ export function expedition(
           fracture(record.ice??=freshIce(),x,z,145)
         }else if(record&&data&&(!wet||c.deep)&&awayRocks(record,c.place,remoteFlow(record,c.place)).rocks.safeErosion(x,z,145,160)){
           const impact=wet?undefined:remoteFires(record,c.place).prepare(point,145)
-          if(!data.deform(x,z,145,160,undefined,impact?.changed).size){save();continue}
+          // A charge dropped from the belt can hit after departure. Capture the
+          // held Home river's depth before changing its shared terrain tiles.
+          const publish=!c.place&&homeRegion(x,z)?world.awayRunoff(x,z,data,145):undefined
+          const tiles=data.deform(x,z,145,160,undefined,impact?.changed)
+          if(!tiles.size){save();continue}
+          publish?.(tiles)
           const {rocks}=awayRocks(record,c.place,remoteFlow(record,c.place))
           if(rocks.recheck(x,z,145).length)record.prospect=rocks.save()
           if(c.deep&&wet&&(c.place===2||!c.place&&Math.abs(z)>1.28*radii[0]))(record.ice??=freshIce()).waves.push([x,z,Math.max(.18,(lake-bed)/112)])

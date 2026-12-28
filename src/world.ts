@@ -657,11 +657,11 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       rubble?.draw(weatherTime)
       if(runSound){sound.erosion(runSound.bank,runSound.bar,runSound.volume);runSound=undefined}
     },
-    awayRunoff(x:number,z:number,land:TerrainData){
-      const before=flow.before(x,z,12)
+    awayRunoff(x:number,z:number,land:TerrainData,radius:number){
+      const before=flow.before(x,z,radius)
       return (tiles:Set<string>)=>{
-        flow.edit(x,z,12,Object.fromEntries([...tiles].map(k=>[k,land.edits[k]])),before)
-        streams.edit(x,z,12)
+        flow.edit(x,z,radius,Object.fromEntries([...tiles].map(k=>[k,land.edits[k]])),before)
+        streams.edit(x,z,radius)
       }
     },
     rockRise,tracks:field.tracks,industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
