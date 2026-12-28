@@ -1,4 +1,5 @@
 import {moduleBlocked} from './modules'
+import {steerGallery,type WingContact} from './wing-clearance'
 import {PlanetFluids} from './planet-fluids.js'
 import {amplitude,crest} from './swell'
 import {advanceIce,freshIce,iceTop,fracture} from './pack'
@@ -106,6 +107,7 @@ export function expedition(
     beamAge = 0,
     scanTime = 0;
   let lift = 0;
+  let wingBump:(WingContact&{id:number})|undefined,wingSerial=0,lastBump=-Infinity
   const ark=carrier(scene,world,fortress,()=>s,()=>place,p,ship,move,notify,save,()=>{
     if(!s.sky.route&&!s.sky.portal&&!recall){menu='space';selection=0;sound.play('menu','interface',.41)}
   },q=>groundBusy(q)||world.treeOccupied(q.x,q.z,10)||!!place&&(props.userData.footprints??[]).some((o:{x:number,z:number,r:number})=>Math.hypot(o.x-q.x,o.z-q.z)<o.r+10))
@@ -1120,7 +1122,12 @@ export function expedition(
       s.yaw=pad.yaw
       if(recall)recall.copy(pad.point)
       else if(landing)landing.copy(pad.point)
-      else if(s.flight==='park')ship.copy(pad.point)
+      else if(s.flight==='park'){
+        s.sea.afloat=false
+        ship.copy(pad.point)
+        m.ship.rotation.set(0,pad.yaw,0,'YXZ')
+        m.lift.rotation.z=0
+      }
     }
     // If a parked ship loses the shelf under its feet, settle onto a
     // clear pool or lift clear of the remaining edge and colliding floes.
@@ -1269,21 +1276,28 @@ export function expedition(
         const climb=(cruise?s.velocity*Math.sin(s.pitch):0)+(down('Space')-Math.max(down('ControlLeft'),down('KeyQ')))*(boost?260:112)*orbitalGain
         const room=world.caves.roof(ship.x,ship.y,ship.z)
         const floor=world.caves.floor(ship.x,ship.z,ship.y)
-        const buried=Number.isFinite(room)||Number.isFinite(world.caves.roof(before.x,before.y,before.z))
+        const buried=Number.isFinite(room)||Number.isFinite(world.caves.roof(before.x,before.y,before.z))||
+          before.y<h(before.x,before.z)-.1
         const bed=Math.max(world.caves.level(ship.x,ship.y,ship.z)+5,floor+5,
           overFort(ship,12)&&(!s.sky.fortBay||before.y>=FLOOR)?fortress.root.position.y+fortress.deck+5:-Infinity,
-          !place && track(ship.x, ship.z).d < 60 ? 67 : -Infinity)
+          !buried&&!place && track(ship.x, ship.z).d < 60 ? 67 : -Infinity)
         ship.y=clamp(ship.y+dt*clamp(climb,-world.cutSpeed,world.cutSpeed),bed,Math.min(CEILING,room-9))
         if(buried){
-          let blocked=room<bed+9||floor>before.y+3
-          for(let u=-18;u<=18&&!blocked;u+=3){
-            const l=Math.abs(u)<=6?9:3
-            for(let d=-l;d<=l;d+=3){
-              const x=ship.x+u*Math.cos(s.yaw)+d*Math.sin(s.yaw),z=ship.z-u*Math.sin(s.yaw)+d*Math.cos(s.yaw)
-              if(world.caves.floor(x,z,ship.y)>ship.y+1.8||world.caves.roof(x,ship.y,z)<ship.y+8){blocked=true;break}
-            }
+          // A proposed centre outside the gallery sees the mountaintop as
+          // its floor. Resolve at the current height, never lift through it.
+          if(room<bed+9||floor>before.y+3)ship.y=before.y
+          const response=steerGallery(world.rock,{x:before.x,y:before.y,z:before.z,yaw:heading},
+            {x:ship.x,y:ship.y,z:ship.z,yaw:s.yaw})
+          bank=0
+          if(response){
+            const {pose,hit}=response
+            if(age-lastBump>.35)wingBump={...hit,id:++wingSerial}
+            lastBump=age
+            if(ship.x!==pose.x||ship.z!==pose.z)
+              s.velocity=-((pose.x-before.x)*Math.sin(heading)+(pose.z-before.z)*Math.cos(heading))/Math.max(dt,.001)
+            ship.set(pose.x,pose.y,pose.z)
+            s.yaw=pose.yaw
           }
-          if(blocked){ship.copy(before);s.velocity=0}
         }
         if(world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,
           {x:before.x,y:before.y,z:before.z,yaw:heading})){
@@ -1305,7 +1319,9 @@ export function expedition(
       }
     }
     // Bank the visible aircraft around the wing roots. Docking stays in the level frame.
-    m.ship.rotation.set(s.flight==='cruise'&&s.ride==='ship'?s.pitch:0,s.yaw,0,'YXZ');
+    const covered=s.ride==='ship'&&Number.isFinite(world.caves.roof(ship.x,ship.y,ship.z))
+    m.ship.rotation.set(s.flight==='cruise'&&s.ride==='ship'&&!covered?s.pitch:0,s.yaw,0,'YXZ');
+    if(covered)m.lift.rotation.z=0
     if(!menu) m.lift.rotation.z=s.flight==='park'?0:T.MathUtils.damp(m.lift.rotation.z,bank,6.8,dt);
     m.jets.forEach(o=>o.visible=false);
     m.legs.forEach((o) => (o.visible = s.flight === 'park' || !!landing));
@@ -1592,6 +1608,7 @@ export function expedition(
   }
   restore();
   const api = {
+    get wingBump(){return wingBump},
     construction:(_x:number,_z:number,_r:number)=>false,
     groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},

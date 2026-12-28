@@ -1,6 +1,7 @@
 import {local,relative,fort,mech,hangar,approach,openPad} from './operations.mjs'
 import {profiles,isRoad} from '../src/driving.ts'
 import {deckFloor,rampFit} from '../src/deck.ts'
+import {berth} from '../src/deck-berths.js'
 import {motion,snap,nodes,freshRail} from '../src/tracks.ts'
 import {track,damX,damZ,shore} from '../src/terrain-data.ts'
 import {breach,reach,reservoir,wave} from '../src/tides.ts'
@@ -57,8 +58,10 @@ export function moveDeck(g,before,after,carried){
   for(const o of [...all(g.s.fleet),...all(g.s.players)]){
     if(carried?.includes(o)||o===after||o.id===after.id||o.planet!==before.planet||o.seat||o.carrier||o.task||o.lock||
       o.kind&&!isRoad(o.kind)&&!['Kestrel','Sol','Nova','Anchor','Bubble'].includes(o.kind))continue
-    const {x,z}=local(before,o),y=o.y-before.y
-    if(Math.abs(deckAt(before,o,w)-y)>.85)continue
+    const ship=o.kind==='Kestrel',pad=ship?berth(before,o):undefined
+    if(ship&&!pad)continue
+    const {x,z}=pad??local(before,o),y=pad?.y??o.y-before.y
+    if(!ship&&Math.abs(deckAt(before,o,w)-y)>.85)continue
     Object.assign(o,relative(after,x,y,z),{yaw:o.yaw+after.yaw-before.yaw})
     if(o.kind)g.carry(o)
     else if(!o.visits.includes(o.planet))o.visits.push(o.planet)

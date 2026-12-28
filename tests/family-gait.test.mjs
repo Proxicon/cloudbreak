@@ -17,6 +17,32 @@ function crew(){
   return {game,a,b,act,input,seen}
 }
 
+test('local and remote jetpack samples keep the sign of accepted forward and reverse motion',()=>{
+  const {game,a,act,input,seen}=crew()
+  act('jet')
+  let local,remote
+  function advance(fields){
+    input(fields);game.step()
+    const tick=game.s.tick
+    local=recordPose(local,game.frame(a.id).pilots.find(p=>p.id===a.id),null,tick)
+    remote=recordPose(remote,seen(),null,tick)
+    for(const m of [local,remote])samplePose(m,tick*50,.05)
+    assert.ok(Math.abs(local.lean-remote.lean)<1e-5)
+    return local.lean
+  }
+  assert.equal(advance({lift:1}),0)
+  for(const yaw of [0,1.32,Math.PI,-1.75]){
+    assert.ok(advance({move:1,yaw})>.6)
+    assert.ok(advance({move:-1,yaw})<-.6)
+    assert.ok(Math.abs(advance({strafe:1,yaw}))<.001)
+    assert.equal(advance({lift:1,yaw}),0)
+  }
+  assert.equal(advance({move:-1,boost:true}),-1)
+  samplePose(remote,game.s.tick*50+550,.05)
+  assert.equal(remote.lean,0)
+  assert.equal(game.snapshot().players[a.id].lean,undefined)
+})
+
 test('helmet aim and step progress are transient and respect seat and planet changes',()=>{
   const {game,a,act,input,seen}=crew()
   assert.throws(()=>input({torch:1}),/Invalid torch/)

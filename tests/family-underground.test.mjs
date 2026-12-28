@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
+import {steerGallery,wingContact} from '../src/wing-clearance.ts'
 
 function scene(caves=[],frost=false){
   const state=firstWorld()
@@ -92,6 +93,54 @@ test('a stranded wing can lift straight out but cannot fly through a wall',()=>{
     g.step()
   }
   assert(v.z>=321&&v.z<350)
+})
+
+test('hovering Kestrel slides, reverses and reports one harmless scrape per contact',()=>{
+  const {game:g,pilot:p,ship:v,land:w,act}=scene(gallery())
+  const observer=g.create('Observer','#cc5588',1)
+  g.connect(observer.id)
+  Object.assign(v,{x:1129.99,y:-200,z:354,yaw:0,air:true})
+  Object.assign(p,{x:v.x,y:v.y,z:v.z})
+  act('board',{target:v.id});act('resume')
+  const step=(strafe,move=0,yaw=0)=>{
+    act('input',{move,lift:0,strafe,yaw,pitch:0})
+    g.step()
+  }
+  const bumps=()=>g.frame(observer.id).events.filter(e=>e.type==='wingBump')
+  const start=w.cells.size,damage=v.damage
+  for(let i=0;i<9;i++)step(1,1)
+  assert.equal(bumps().length,1)
+  const [hit]=bumps()
+  assert.equal(hit.ship,v.id)
+  assert.ok(hit.nx<-.9&&hit.x>=1148&&hit.x<1148.3)
+  assert.ok(v.z<350&&v.x<1130,'reject only lateral thrust')
+  assert.equal(v.side,0)
+  assert.equal(v.bank,0)
+  assert.equal(v.damage,damage)
+  assert.equal(start,w.cells.size)
+  assert.equal(g.s.bombs.length,0)
+  const x=v.x
+  step(-1)
+  assert.ok(v.x<x,'reverse on the first step')
+  // Restore a legacy pose with an outboard tip already inside rock.
+  Object.assign(v,{x:1131,side:0,velocity:0})
+  for(let i=0;i<7;i++)step(-1)
+  assert.ok(v.x<1130)
+  assert.ok(!wingContact(w.solid.bind(w),v,v))
+})
+
+test('a failed pivot leaves a way out and the swept tips cannot jump a thin pillar',()=>{
+  const from={x:0,y:0,z:0,yaw:0},to={...from,yaw:Math.PI/2}
+  const pillar=(x,y,z)=>x>=11&&x<=15&&z<=-11&&z>=-15
+  assert.ok(!wingContact(pillar,from,from)&&!wingContact(pillar,to,to))
+  assert.ok(wingContact(pillar,from,to))
+  const slide=steerGallery(pillar,from,{...to,z:1})
+  assert.deepEqual(slide.pose,{...from,z:1})
+  assert.ok(wingContact((x,y,z)=>x>=23&&x<=27,from,{...from,x:55}))
+  const stuck={...from,x:1}
+  const wall=x=>x>=18
+  assert.equal(steerGallery(wall,stuck,{...stuck,x:.8}),undefined)
+  assert.deepEqual(steerGallery(wall,stuck,{...stuck,x:1.2}).pose,stuck)
 })
 
 test('severed rock falls for both pilots, anchored rock stays, collapse persists once',()=>{

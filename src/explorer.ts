@@ -59,7 +59,7 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   new T.MeshBasicMaterial({transparent:true,opacity:.42,depthWrite:false}),96)
  sheen.frustumCulled=false;sheen.visible=false;sheen.renderOrder=2;scene.add(sheen)
  const strip=new T.Object3D(),axis=new V(),bend=new V(),bodyColour=new T.Color()
- let clock=0,tilt=0,spread=0,current=''
+ let clock=0,tilt=0,spread=0,lean=0,current=''
  function pose(dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0,flare=0,native=false,lit=false,pitch=0,gait?:Gait){
   body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot||flight;sheen.visible=false
   if(!body.visible){exhaust(accent,0);return}
@@ -90,10 +90,12 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   const compression=gait?.compression??0
   const airborne=gait?.last==='air'&&!fall&&!swim&&!flight&&!atv
   const load=Math.cos(phase*Math.PI)*weight
-  const lean=flight&&!flare?walk:0
+  // Flight uses signed longitudinal speed. Ease the arms and legs through
+  // the hover stance with the shell instead of snapping at a reversal.
+  lean=flight&&!flare?damp(lean,clamp(walk,-1,1),10,dt):0
   const lift=.033*weight*(1-Math.cos(phase*2*Math.PI))*.5
   suit.position.set(load*.023,atv?1.94:swim?1.06:.924+lift-compression*.127,atv?-.42:0)
-  tilt=damp(tilt,flare?-.11:fall?1.31+.045*Math.sin(clock*3):atv?.25:flight?.25+lean*.52:swim?1.12:
+  tilt=damp(tilt,flare?-.11:fall?1.31+.045*Math.sin(clock*3):atv?.25:flight?.055+lean*.715:swim?1.12:
    .035+.12*weight+.13*compression+.15*Math.min(gust,1),flare?7:13,dt)
   suit.rotation.set(tilt,-.095*load,atv?-turn*.13:load*.026)
   head.rotation.set(atv?-.18:-tilt-clamp(pitch,-.56,.62),turn*.19+.095*load,0)
@@ -139,7 +141,8 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
     elbow.set(.47*s,1.02+sway,-.07+.27*lean)
     wrist.set(.52*s,.84+sway,.23+.27*lean)
     knee.set(.21*s,.56,.13-.25*lean)
-    ankle.set(.24*s,.22+.16*lean,-.115-.38*lean+sway)
+    const reverse=Math.max(0,-lean)
+    ankle.set(.24*s,.22+.16*Math.max(0,lean)+.065*reverse,-.115-.38*lean+.13*reverse+sway)
    }
    if(flare){
     const extend=T.MathUtils.smoothstep(flare,1,9)

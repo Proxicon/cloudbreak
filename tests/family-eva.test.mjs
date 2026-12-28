@@ -26,6 +26,30 @@ function suit(pilot){
 }
 const atlas={color:'#ca6140',suit:0,mark:2},lyra={color:'#10cdff',suit:1,mark:4}
 
+test('jetpack reversals ease through hover and keep the visor level for both suits and solo',()=>{
+  for(const pilot of [atlas,lyra,undefined]){
+    const a=suit(pilot),body=a.get('EVA • pressure shell'),helmet=a.get('Helmet')
+    const step=move=>{
+      a.pose(1/60,new T.Vector3(),undefined,.38,true,move,0,-4,false,new T.Vector3(0,0,5),false,true)
+      assert.ok(Math.abs(body.rotation.x+helmet.rotation.x)<1e-6)
+      return body.rotation.x
+    }
+    for(let i=0;i<60;i++)step(1)
+    let before=step(1),crossed=false
+    assert.ok(before>.7)
+    for(let i=0;i<60;i++){
+      const after=step(-1)
+      assert.ok(after<before&&before-after<.13)
+      if(Math.abs(after)<.06)crossed=true
+      before=after
+    }
+    assert.ok(crossed&&before<-.58)
+    assert.ok(a.get('Boot 1').position.z>.29)
+    for(let i=0;i<60;i++)step(0)
+    assert.ok(Math.abs(step(0))<.07)
+  }
+})
+
 test('the pack lights the posed suit and mirrors both jets only above water',()=>{
   const {scene,pose}=suit(lyra),lights=packLights(scene)
   const at=new T.Vector3(8,1,9),eye=new T.Vector3(8,4,14)

@@ -1,11 +1,33 @@
 import {profiles} from './driving.ts'
 import {createGait,sampleGait,unpackStride} from './gait.ts'
 import {Vector3,MathUtils} from 'three'
+import {findBerth} from './deck-berths.js'
 
 // One timeline for the pilot, camera and every moving object. Packets can
 // arrive in pairs or repeat a tick when an action is acknowledged. Neither
 // event restarts the motion. Times below are milliseconds of server time.
 const step=50,delay=65
+
+// A ship at rest cannot bridge a missing packet like a moving fortress.
+// Sample the parent only, then carry the hull and seats rigidly with it.
+export function deckLinks({fleet,pilots},moving){
+  const links=[]
+  for(const v of fleet)if(v.kind==='Kestrel'){
+    const ship=moving.get(v.id),pad=findBerth(fleet,v)
+    ship.moored=!!pad
+    if(pad)links.push({ship,pad,deck:moving.get(pad.deck),
+      riders:pilots.filter(p=>p.seat===v.id).map(p=>moving.get(p.id))})
+  }
+  return links
+}
+export function sampleDeck(links){
+  for(const {ship,pad,deck,riders} of links){
+    const c=Math.cos(deck.yaw),s=Math.sin(deck.yaw)
+    ship.pos.set(c*pad.x+s*pad.z,pad.y,c*pad.z-s*pad.x).add(deck.pos)
+    ship.yaw=deck.yaw+pad.yaw
+    for(const rider of riders)rider.pos.copy(ship.pos)
+  }
+}
 
 // Keyboard turns are sampled once per input tick. Spread each increment
 // across display frames without delaying pointer input or seat changes.
@@ -149,5 +171,10 @@ export function samplePose(m,time,dt,caves){
     s.rock=flags.rock??0
     s.boulder=flags.boulder??0;s.trunk=flags.trunk??0;s.sapling=flags.sapling??0
   }else m.drive=b.drive?{...b.drive,travel:b.drive.travel.slice()}:undefined
-  m.lean=MathUtils.damp(m.lean,Math.min(1,Math.hypot(b.pos.x-a.pos.x,b.pos.z-a.pos.z)/Math.max(1,b.at-a.at)*25),6,dt)
+  // Project accepted motion onto the heading that produced this step.
+  // Climbing, strafing and waiting for a new packet are neutral. A seat
+  // change or reconnect starts with a single sample and no stored lean.
+  const forward=-(b.pos.x-a.pos.x)*Math.sin(b.yaw)-(b.pos.z-a.pos.z)*Math.cos(b.yaw)
+  m.lean=b.at>a.at&&time<=b.at+m.bridge&&Math.abs(forward)>.001?
+    MathUtils.clamp(forward*1000/(b.at-a.at)/30,-1,1):0
 }
