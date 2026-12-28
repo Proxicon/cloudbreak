@@ -215,15 +215,15 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.computeVertexNormals()
   const mesh=new T.InstancedMesh(g,frost,72)
-  mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true
+  mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true
   return mesh
  })
  const wake=new T.Mesh(new T.RingGeometry(.94,1,80),new T.MeshBasicMaterial({color:0xc7f6ff,transparent:true,depthWrite:false,side:T.DoubleSide}))
  wake.rotation.x=-Math.PI/2;wake.visible=false
  const shards=new T.InstancedMesh(chunk,frost,352)
- shards.count=0;shards.frustumCulled=false;shards.castShadow=true
+ shards.count=0;shards.visible=false;shards.frustumCulled=false;shards.castShadow=true
  const spray=new T.InstancedMesh(new T.IcosahedronGeometry(1),new T.MeshBasicMaterial({color:0xe9fcff,transparent:true,opacity:.57,depthWrite:false}),384)
- spray.material.userData.surface=19; spray.count=0;spray.frustumCulled=false;spray.renderOrder=4
+ spray.material.userData.surface=19; spray.count=0;spray.visible=false;spray.frustumCulled=false;spray.renderOrder=4
  scene.add(ice,shards,spray,...columns,wake)
  const pose=new T.Object3D()
  const surge=new Float32Array(4)
@@ -236,7 +236,8 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
  function clear(){
   for(const k of cache.keys())forget(k)
   surge.fill(0);slabs.length=0;wake.visible=false
-  for(const mesh of columns)mesh.count=0
+  for(const mesh of columns){mesh.count=0;mesh.visible=false}
+  shards.visible=spray.visible=false
   shards.count=spray.count=0;cx=cz=Infinity
  }
  function stream(x:number,z:number){
@@ -345,7 +346,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
     }
    }
    for(const mesh of columns){
-     mesh.count=pillars
+     mesh.count=pillars;mesh.visible=pillars>0
      if(pillars)mesh.instanceMatrix.needsUpdate=true
    }
    wake.visible=surge[3]>0
@@ -354,7 +355,8 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
      wake.scale.setScalar(1+15*surge[2])
      wake.material.opacity=.55*(1-surge[2]/7)
    }
-   spray.count=mist;if(mist)spray.instanceMatrix.needsUpdate=true
+   spray.count=mist;spray.visible=mist>0
+   if(mist)spray.instanceMatrix.needsUpdate=true
    for(const [x,z,r,t,a] of state.floes){
      if(Math.abs(x-cx*tile)>1100||Math.abs(z-cz*tile)>1100||count===352)continue
      const response=edgeResponse(t+1.1,{force:1.5})
@@ -362,7 +364,8 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
      pose.rotation.set(.09*Math.sin(t+a),a,response.pitch*3+.07*Math.sin(t))
      pose.scale.set(r,1.98,r*.94);pose.updateMatrix();shards.setMatrixAt(count++,pose.matrix)
    }
-   shards.count=count;if(count)shards.instanceMatrix.needsUpdate=true
+   shards.count=count;shards.visible=count>0
+   if(count)shards.instanceMatrix.needsUpdate=true
  }
  function cut(x:number,z:number,r:number){
    if(!packZone(planet(get().seed),z))return false

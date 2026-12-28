@@ -11,12 +11,12 @@ export function rockfall(scene,world,sound){
   const rock=new T.MeshStandardMaterial({color:0x756c60,roughness:.91,flatShading:true})
   rock.userData.surface=1
   const pieces=new T.InstancedMesh(new T.DodecahedronGeometry(1),rock,limit)
-  pieces.count=0;pieces.castShadow=pieces.receiveShadow=true;pieces.frustumCulled=false
+  pieces.count=0;pieces.visible=false;pieces.castShadow=pieces.receiveShadow=true;pieces.frustumCulled=false
   const stone=new T.MeshStandardMaterial({roughness:.87,vertexColors:true})
   stone.userData.surface=25
   const encoded=outcropArt[lithicForms.findIndex(f=>f.name==='boulder')][1]
   const slabs=new T.InstancedMesh(rockMesh(encoded),stone,limit)
-  slabs.count=0;slabs.castShadow=slabs.receiveShadow=true;slabs.frustumCulled=false
+  slabs.count=0;slabs.visible=false;slabs.castShadow=slabs.receiveShadow=true;slabs.frustumCulled=false
   scene.add(pieces,slabs)
   function add(e){
     const frozen=e.planet===2
@@ -99,10 +99,10 @@ export function rockfall(scene,world,sound){
       else pose.scale.set(2.53*k,Math.max(.42,b.h*.63)*k,2.22*k)
       pose.updateMatrix();pieces.setMatrixAt(count++,pose.matrix)
     }
-    pieces.count=count
+    pieces.count=count;pieces.visible=count>0
     if(count)pieces.instanceMatrix.needsUpdate=true
-    slabs.count=inFlight
+    slabs.count=inFlight;slabs.visible=inFlight>0
     if(inFlight)slabs.instanceMatrix.needsUpdate=true
   }
-  return {add,draw,clear(){falling.length=0;slides.clear();slabs.count=pieces.count=0}}
+  return {add,draw,clear(){falling.length=0;slides.clear();slabs.count=pieces.count=0;slabs.visible=pieces.visible=false}}
 }

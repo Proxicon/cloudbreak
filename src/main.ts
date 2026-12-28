@@ -1,4 +1,5 @@
 import {lunarView} from './lunar-view'
+import {warmLunarFlight} from './lunar-warmup'
 import {lunarHud} from './lunar-hud.js'
 import {cutAim} from './cutter-sight'
 import {metrics} from './metrics.js'
@@ -2184,6 +2185,7 @@ let walkPitch = 0.039;
     play.textContent=`Preparing landscape · ${valley.stats().tiles} chunks`;
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   }
+  if(renderer instanceof THREE.WebGLRenderer)await warmLunarFlight(renderer,scene,camera,trip.model,homeObjects)
   // Prepare every weapon variant before play so its first use does not compile new pipelines.
   orbs.prepare();
   try { await effects.prepare(async () => { await renderer.compileAsync(scene, camera); renderer.render(scene,camera); }); }
