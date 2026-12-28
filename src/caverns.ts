@@ -145,8 +145,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         relight.add(id)
     }
   }
-  function lightShell({list,shell}:{list:VoidCell[],shell:T.Mesh}){
-    const geo=shell.geometry,{position:p,color}=geo.attributes
+  function lightShell({list,shell}:{list:VoidCell[],shell:T.Mesh},geo=shell.geometry){
+    const {position:p,color}=geo.attributes
     if(!p.count)return
     const [x,,z]=list[0]
     const lit=daylight.prepare(x>>4,z>>4)
@@ -280,6 +280,20 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     return null
   }
   const pending=new Set<number>()
+  // A single replicated cut can cross dozens of shells. Keep the old
+  // enclosure until the new end wall and side walls have streamed in.
+  // Initial loads have no old walls, so still publish progressively.
+  const staged=new Map<number,T.BufferGeometry>()
+  let stagedFrames=0
+  function publish(){
+    for(const [id,geometry] of staged){
+      const {shell}=sections.get(id)!
+      shell.geometry.dispose()
+      shell.geometry=geometry
+      shell.visible=geometry.attributes.position.count>0
+    }
+    staged.clear();stagedFrames=0
+  }
   let waterDirty=false
   function invalidate(x:number,z:number,r:number){
     changedLight(x-r,x+r,z-r,z+r)
@@ -296,7 +310,11 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const until=performance.now()+2
       for(const id of relight){
         relight.delete(id)
-        if(!pending.has(id))lightShell(sections.get(id)!)
+        if(!pending.has(id)){
+          const chunk=sections.get(id)!
+          lightShell(chunk)
+          if(staged.has(id))lightShell(chunk,staged.get(id))
+        }
         if(performance.now()>=until)break
       }
     }
@@ -308,11 +326,16 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         const [i,,j]=sections.get(id)!.list[0],d=(i*4-x)**2+(j*4-z)**2
         if(d<1800**2)near.push([d,id])
       }
+      near.sort((a,b)=>a[0]-b[0])
       const until=performance.now()+4
-      for(const [,id] of near.sort((a,b)=>a[0]-b[0])){
-        rebuildSection(id)
+      let i=0
+      while(i<near.length){
+        rebuildSection(near[i++][1],true)
         if(performance.now()>=until)break
       }
+      // Don't let a distant transfer or a sustained stream of edits
+      // delay the local swap indefinitely. One pod stroke spans 136 m.
+      if(staged.size&&(i===near.length||near[i][0]>320**2||staged.size>=64||++stagedFrames>=64))publish()
       return
     }
     if(warming)prepareGraph(performance.now()+4)
@@ -332,7 +355,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       for(const id of sections.keys())pending.add(id)
     }else for(const id of sections.keys())rebuildSection(id)
   }
-  function rebuildSection(id:number){
+  function rebuildSection(id:number,streamed=false){
     pending.delete(id)
     relight.delete(id)
     const chunk=sections.get(id)
@@ -405,7 +428,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         }
       }
     }
-    shell.geometry.dispose()
+    const old=streamed&&shell.visible&&shell.geometry.hasAttribute('position')?shell.geometry:null
+    if(!old)shell.geometry.dispose()
     shell.geometry=new T.BufferGeometry()
     const seed=get().seed??0
     const mineral=caveRock(seed)
@@ -474,6 +498,12 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     shell.visible=!!points.length
     lightShell(chunk)
+    if(old){
+      staged.get(id)?.dispose()
+      staged.set(id,shell.geometry)
+      shell.geometry=old
+      shell.visible=true
+    }
   }
   function carve(origin:T.Vector3,dir:T.Vector3,titan:boolean,opened?:(row:VoidCell)=>void,safe?:(rows:VoidCell[])=>boolean){
     const plan=new Map<number,VoidCell>()
@@ -643,6 +673,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     },
     restore(list:VoidCell[]=[],profiles:Grade[]=[]){
       daylight.reset();relight.clear()
+      for(const geometry of staged.values())geometry.dispose()
+      staged.clear();stagedFrames=0
       ramps.clear()
       for(const g of profiles)ramps.set(gradeKey(g),g)
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}

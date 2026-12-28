@@ -169,6 +169,34 @@ test('four soil traverses and planet mineral caps reach the actual exposed wall 
   assert.ok(cave.solid(641,7.9,1025)&&!cave.solid(641,8.1,1025))
 })
 
+test('a large streamed cut keeps rock behind the wall while sections rebuild',()=>{
+  const scene=new T.Scene()
+  const cave=caverns(scene,()=>({height:()=>40,seed:2841}),()=>-10000,()=>[],true)
+  function gallery(first,last){
+    const rows=[]
+    for(let x=first;x<last;x++)for(let z=-15;z<=15;z++)
+      for(let y=-52;y<-39;y++)rows.push([x,y,z,-10000])
+    return rows
+  }
+  cave.restore(gallery(-12,12))
+  for(let n=0;n<40;n++)cave.stream(0,0)
+  const eye=new T.Vector3(2,-182,2)
+  const ray=new T.Raycaster(eye,new T.Vector3(1,0,0))
+  function depth(){
+    const shells=scene.children.filter(o=>o.material===cave.stone&&o.visible&&o.geometry.attributes.position)
+    return ray.intersectObjects(shells,false)[0]?.point.x
+  }
+  assert.equal(depth(),48)
+  cave.receive(gallery(12,46))
+  for(let n=0;n<40;n++){
+    cave.stream(0,0)
+    const x=depth()
+    assert.ok(x===48||x===184,'exposed sky on frame '+n)
+    if(x===184)break
+  }
+  assert.equal(depth(),184)
+})
+
 test('the basement is continuous across section coordinates with broad beds on all seven worlds',()=>{
   const palettes=new Set()
   for(let id=0;id<7;id++){
