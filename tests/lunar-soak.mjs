@@ -17,7 +17,11 @@ const round=x=>Math.round(x*10)/10
 // for normal timing runs. No shader sources leave the disposable page.
 function watchPrograms(family){
   const gl=WebGL2RenderingContext.prototype
-  const original=gl.getProgramInfoLog
+  // Three's node renderer checks LINK_STATUS directly on successful
+  // first draws. Only the classic renderer queries the info log first.
+  const modern=!family&&window.cloudbreakQA.state().backend==='WebGLBackend'
+  const method=modern?'getProgramParameter':'getProgramInfoLog'
+  const original=gl[method]
   const scene=family?window.crewField().scene:window.cloudbreakQA.scene
   const objects=Object.getPrototypeOf(Object.getPrototypeOf(scene))
   const beforeDraw=objects.onBeforeRender
@@ -40,9 +44,10 @@ function watchPrograms(family){
     lights.push(row)
     return lights.length-1
   }
-  gl.getProgramInfoLog=function(program){
+  gl[method]=function(program,parameter){
+    if(modern&&parameter!==this.LINK_STATUS)return original.apply(this,arguments)
     const before=performance.now()
-    const result=original.call(this,program)
+    const result=original.apply(this,arguments)
     const elapsed=performance.now()-before
     if(elapsed>=50){
       const shaders=this.getAttachedShaders(program)??[]
@@ -62,7 +67,7 @@ function watchPrograms(family){
     return result
   }
   window.lunarGL={snapshot,programs,lights,stop(){
-    gl.getProgramInfoLog=original
+    gl[method]=original
     objects.onBeforeRender=beforeDraw
     delete window.lunarGL
   }}
