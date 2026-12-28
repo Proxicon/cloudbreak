@@ -1,5 +1,5 @@
 import {validProspect} from '../src/prospect-save.ts'
-import {validStock,materials,maxHP} from '../src/industry.ts'
+import {validLights,validStock,materials,maxHP} from '../src/industry.ts'
 import {members} from './bases.mjs'
 
 const validId=(s,prefix)=>typeof s==='string'&&new RegExp('^'+prefix+'-[1-9][0-9]{0,15}$').test(s)
@@ -12,7 +12,7 @@ export const validCommand=cmd=>typeof cmd==='string'&&/^[a-zA-Z0-9_-]{8,64}$/.te
 export function industrySchema(s){
   if(s.industry===undefined){
     check(s.schema<5&&!Object.values(s.players).some(p=>p.stock!==undefined)&&
-      !Object.values(s.planets).some(w=>w.prospect!==undefined||members(w).some(m=>m.base||m.uid||m.material)))
+      !Object.values(s.planets).some(w=>w.prospect!==undefined||w.lights!==undefined||members(w).some(m=>m.base||m.uid||m.material)))
     return 1
   }
   const i=s.industry
@@ -24,6 +24,7 @@ export function industrySchema(s){
     Number.isInteger(b.planet)&&s.planets[b.planet]&&Number(id.slice(5))<s.nextId)
   const seen=new Set(),crates=new Set(),assigned=new Set()
   for(const w of Object.values(s.planets)){
+    check(validLights(w.lights,w.id,pilot))
     check(validProspect(w.prospect)&&w.prospect.seed===w.seed)
     // Old quick foundations were uncapped. Limit new placements in buildAction.
     check(Array.isArray(w.buildings)&&

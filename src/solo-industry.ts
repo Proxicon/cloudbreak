@@ -6,13 +6,16 @@ import {harvestPulse} from './harvest'
 import type {Manifest} from './industry-ui'
 import {industrySound} from './industry-audio'
 import {control,moduleBlocked,type Module,type Position} from './modules'
-import {addStock,craft,items,recipes,stockText,transfer,MAX_STACK,type Stock,type Supplies} from './industry'
+import {addStock,craft,items,recipes,stockText,transfer,MAX_STACK,manufactured,placeLight,type Stock,type Supplies} from './industry'
+import {lightTarget,supported,type Helios,type LightOp} from './helios'
 
 export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   planet:()=>number,vehicle:()=>string,station:()=>boolean,selected:()=>string,notice:(s:string)=>void,save:()=>void
 }){
   let stock:Stock={},stores:Record<string,Stock>={},time=0,active=false,planet=-1,nextScan=0,nextStone=0
   let scan:Reading[]|undefined,guide:Reading[]|undefined
+  let lights:Helios[]=[],checked=-1
+  const syncLights=()=>world.helios.sync(lights.filter(l=>l.planet===o.planet()))
   const editor=world.baseworks
   const crate=(uid:string)=>'crate-'+o.planet()+'-'+uid
   function visible(m:Module,to:Position){
@@ -70,7 +73,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       if(!state.station)return deny('Move closer to a forge')
       if(!craft(box?[stock,box.stock]:[stock],id,true))return deny('Check supplies and pack space')
       message='Made '+stockText(recipes[id].out)
-      editor.press();industrySound(id.endsWith('Scanner')?'craft':'smelt',p)
+      editor.press();industrySound(manufactured(id)?'craft':'smelt',p)
     }else if(op==='transferStock'&&box){
       const item=String(d.item),n=Number(d.amount)
       if(!transfer(d.take?box.stock:stock,d.take?stock:box.stock,item,n))return deny('Check the quantity')
@@ -119,6 +122,25 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   editor.charge(bags,(action,m)=>{active=true;industrySound(action,m,true,m.material)},
     m=>!m.uid||!Object.keys(stores[crate(m.uid)]??{}).length)
   return {read,execute,cut,nearby,
+    get lightCount(){return stock.helios??0},
+    light({op,yaw,pitch}:{op:LightOp,yaw:number,pitch:number}){
+      const target=lightTarget(p,o.planet(),yaw,pitch,lights,world.caves.solid,world.rock)
+      if(target?.op!==op)return o.notice('Aim at exposed rock or a light within 24 m')
+      const {light:l,eye}=target
+      if(op==='mountLight'&&world.protectedSite(l.x,l.z))return o.notice('Protected landing area or rail line')
+      const n=Math.ceil(Math.hypot(l.x-eye.x,l.y-eye.y,l.z-eye.z)*8)
+      for(let i=1;i<n;i++){
+        const t=i/n
+        if(editor.blocked(eye.x+(l.x-eye.x)*t,eye.y+(l.y-eye.y)*t,eye.z+(l.z-eye.z)*t,.03,.06))
+          return o.notice('Clear the line of sight')
+      }
+      let message
+      try{message=placeLight(stock,lights,op,l)}
+      catch(e){industrySound('deny');return o.notice((e as Error).message)}
+      syncLights()
+      industrySound(op,l)
+      active=true;o.notice(message);o.save()
+    },
     roadTrees:(x:number,z:number,r:number)=>world.prospect.roadTrees(x,z,r,time),
     flatten(tree:RoadTree,angle:number){
       if(!world.prospect.flattenTree(tree,angle,time))return false
@@ -133,7 +155,21 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       addStock(stock,'stone',-1);active=true;industrySound('place',p);o.save();return true
     },
     step(dt:number){
-      if(planet!==o.planet()){planet=o.planet();scan=guide=undefined}
+      if(planet!==o.planet()){
+        planet=o.planet();scan=guide=undefined;checked=-1
+        world.helios.arm(false);syncLights()
+      }
+      if(lights.length&&checked!==world.terrainVersion()){
+        checked=world.terrainVersion()
+        let removed=false
+        for(let i=lights.length-1;i>=0;i--){
+          const l=lights[i]
+          if(l.planet!==planet||supported(l,world.rock)||!addStock(stock,'helios',1))continue
+          lights.splice(i,1)
+          industrySound('recoverLight',l);removed=true
+        }
+        if(removed){syncLights();o.notice('Detached Helios returned to pack')}
+      }
       time+=dt;world.industryTime(time)
       if(world.prospect.step(time)||world.prospect.movingOre)active=true
     },
@@ -141,11 +177,12 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       if(!active)return
       // A recipe or building can spend the last stack before the crate is dismantled.
       const filled=Object.entries(stores).filter(([,bag])=>Object.keys(bag).length>0)
-      return structuredClone({time,stock,stores:Object.fromEntries(filled)})
+      return structuredClone({time,stock,stores:Object.fromEntries(filled),lights:lights.length?lights:undefined})
     },
     restore(value?:Supplies){
       const state=value&&structuredClone(value)
       stock=state?.stock??{};stores=state?.stores??{};time=state?.time??0;active=!!state
+      lights=state?.lights??[]
       nextStone=nextScan=0;scan=guide=undefined;planet=-1;world.industryTime(time)
     }}
 }

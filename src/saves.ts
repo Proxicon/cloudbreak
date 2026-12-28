@@ -154,6 +154,8 @@ export function valid(s: unknown): s is Playground {
         }
         for(const id of Object.keys(a.industry!.stores))
           if(id.startsWith('crate-')&&!crates.has(id))return rejectField('missing storage crate')
+        if(a.industry!.lights?.some(l=>l.planet!==0&&l.planet!==place&&!m.worlds[l.planet]))
+          return rejectField('floodlight on unvisited planet')
       }
       if(a.version>=6){
         const sky=e.sky

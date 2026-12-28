@@ -31,6 +31,12 @@
 #industry .kitLine{padding:11px 0;border-bottom:1px solid var(--line);width:100%;text-align:left}
 #industry button.kitLine{padding:12px;margin:5px 0}
 #industry .kitLine svg{display:block;flex:none;width:32px;height:27px}
+#industry .kitLamp{width:46px;margin-inline:-7px}
+#industry .kitLampGuide{background:radial-gradient(ellipse at 50% 20%,#48808555,#12314044 70%);border:1px solid var(--line);border-radius:13px;padding:4px 14px 14px;margin-bottom:16px}
+#industry .kitLampGuide img{width:155px;display:block;margin:auto}
+#industry .kitLampGuide small{margin-top:4px}
+#heliosHint{position:fixed;z-index:8;bottom:23%;left:50%;transform:translateX(-50%);padding:7px 14px;
+  background:#071f2aee;border:1px solid #92e0cf61;border-radius:20px;pointer-events:none;color:#aeffe7;font:600 14px system-ui}
 #industry .kitLine>:is(div,strong){flex:1;min-width:84px}
 #industry .kitLine b{font-variant-numeric:tabular-nums;color:var(--sea)}
 #industry .kitLine button{font-size:13px;padding:7px 9px}

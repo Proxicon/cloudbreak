@@ -1,5 +1,6 @@
 import {parts} from './modules'
-import {buildCost,items,materials,recipes,worldsOf,total,type Stock} from './industry'
+import {buildCost,items,materials,recipes,worldsOf,total,manufactured,type Stock} from './industry'
+import {heliosPreview} from './helios-view'
 import {industrySound,industryWarm} from './industry-audio'
 import type {habitat} from './habitat'
 import type {Reading} from './prospect'
@@ -13,11 +14,12 @@ export type Manifest={
 type Options={
   read:()=>Manifest,position:()=>Point,planet:()=>number,
   editor:ReturnType<typeof habitat>,command:(op:string,data:Record<string,unknown>)=>void,
-  enter:()=>void,leave:()=>void,canBuild:()=>boolean
+  enter:()=>void,leave:()=>void,canBuild:()=>boolean,canLight:()=>boolean,equipLight:()=>void
 }
 const esc=(s:string)=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
 const name=(id:string)=>items[id]?.name??'Unknown'
 const icon=(id:string)=>{
+  if(id==='helios')return '<img class="kitLamp" alt="" src="'+heliosPreview()+'">'
   const color='#'+(items[id]?.color??0x89dacc).toString(16).padStart(6,'0')
   const path=/timber|hardwood|exotic/.test(id)?'M2 20 20 9 29 13 11 25Z M2 17V10L20 1 29 5 11 15V22L29 12V5':
     /Ore|stone|granite|basalt|obsidian|crystal/.test(id)?'M2 15 8 5 19 2 29 13 22 24 9 24Z M8 5 14 15 19 2 M2 15H14L22 24 M14 15 29 13':
@@ -56,6 +58,7 @@ export function industryUI(o:Options){
     }).join('  /  ')
     function stacks(stock:Stock,take:boolean){
       return Object.entries(stock).map(([id,n])=>'<div class="kitLine">'+icon(id)+'<strong>'+name(id)+'</strong><b>'+n+'</b>'+
+        (id==='helios'&&!take?'<button data-light '+(o.canLight()?'':'disabled')+'>Equip · 6</button>':'')+
         (c?[1,...n>1?[n]:[]].map(v=>'<button data-move="'+id+'" data-n="'+v+'" data-take="'+Number(take)+'">'+(take?'Take':'Store')+' '+(v===1?1:'all')+'</button>').join(''):'')+'</div>').join('')||'<p>Empty</p>'
     }
     const base=s.base
@@ -73,9 +76,10 @@ export function industryUI(o:Options){
       !local(12)?'Build a storage crate in the next bay.':'Use Survey to track a new discovery.'
     const kitAction=total(supply,'timber')>=2&&total(supply,'stone')>=2&&!s.station?'<button data-station>Set up workbench</button>':'<button data-tab="scan">Find supplies</button>'
     const station=s.station?'Forge in reach':'No forge nearby'
+    const lightGuide='<small>On foot or by jetpack, press 6 and click rock within 24 m. Aim at your light and click to recover it.</small>'
     let left='',right=''
     if(tab==='pack'){
-      left='<h3>Personal pack</h3>'+stacks(s.stock,false)
+      left='<h3>Personal pack</h3>'+stacks(s.stock,false)+(s.stock.helios?lightGuide:'')
       right=c?'<h3>'+esc(c.name)+'</h3>'+stacks(c.stock,true)+(c.canShare?'<button data-share="store">'+(c.shared?'Make private':'Share locker with crew')+'</button>':''):
         '<h3>First shelter</h3><p>'+next+'</p>'+kitAction+'<p>Press 4 to mine. Use 5 for construction. Open this kit with I to check materials or track a signal.</p>'
       if(base)right+='<h3>Fortress '+esc(base.id.replace('base-','#'))+'</h3>'+(base.owner?'Raids only while the primary owner is online. Protection extends 12 m beyond the base.':'Protected until a parent assigns an owner.')+(base.canShare?
@@ -83,9 +87,10 @@ export function industryUI(o:Options){
     }else if(tab==='craft'){
       left=Object.entries(recipes).map(([id,r])=>{
         const ok=s.station&&Object.entries(r.cost).every(([a,n])=>total(supply,a)>=n)
-        return '<div class="kitLine">'+icon(id)+'<div><strong>'+name(id)+' × '+r.out[id]+'</strong><small>'+supplies(r.cost)+'</small></div><button data-recipe="'+id+'" '+(ok?'':'disabled')+'>'+(id.endsWith('Scanner')?'Craft':'Smelt')+'</button></div>'
+        return '<div class="kitLine">'+icon(id)+'<div><strong>'+name(id)+' × '+r.out[id]+'</strong><small>'+supplies(r.cost)+'</small></div><button data-recipe="'+id+'" '+(ok?'':'disabled')+'>'+(manufactured(id)?'Craft':'Smelt')+'</button></div>'
       }).join('')
       right='<h3>'+station+'</h3><p>Use a workbench or board a fortress or mothership. Keep the scanner in your pack to use it.</p><p>'+supplies(buildCost(11,'timber'))+'</p><button data-station>Set up workbench</button><h3>Available</h3>'+Object.keys(items).filter(i=>total(supply,i)).map(i=>'<div>'+total(supply,i)+' × '+name(i)+'</div>').join('')
+      right='<div class="kitLampGuide"><img src="'+heliosPreview()+'" alt="Helios triple lens and swivel mount"><strong>Helios floodlight</strong>'+lightGuide+'</div>'+right
     }else if(tab==='build'){
       const fixed=k===11||k===12?'timber':k===3?'iron':''
       const id=fixed||mat,m=materials[id]
@@ -130,6 +135,7 @@ export function industryUI(o:Options){
     msg=''
     if(btn.id==='kitClose')return dialog.close()
     if(d.tab){tab=d.tab as keyof typeof tabs;render(true);return}
+    if(d.light!==undefined&&o.canLight()){o.equipLight();dialog.close();return}
     if(d.recipe)o.command('craft',{recipe:d.recipe,container:selected})
     if(d.move)o.command('transferStock',{item:d.move,amount:Number(d.n),take:d.take==='1',container:selected})
     if(d.share==='store')o.command('shareStore',{container:selected,shared:!container(s)?.shared})

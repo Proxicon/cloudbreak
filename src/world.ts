@@ -1,4 +1,5 @@
 import {homeStones,frontierChunk} from './stone-sites'
+import {recheckRadius} from './bore-stations.js'
 import {createImpactStore} from './fire-impacts'
 import {wheelRocks} from './wheel-rocks'
 import {PlanetFluids} from './planet-fluids.js'
@@ -25,6 +26,7 @@ import {rainfall,routeGuard,settle,runoffSound,type Wash} from './runoff'
 import {upgradeGround} from './geology.js'
 import {Prospect,type Hit,type ProspectState} from './prospect'
 import {prospectView} from './prospect-view'
+import {heliosView} from './helios-view'
 import {islandGroves} from './coast'
 import {mountainFlow,type TributaryPatch} from './headwaters'
 import {ravine} from './ravine'
@@ -100,6 +102,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       sound.play('oreland','environment',.42+.48*weight,1.24-.34*weight,{x,y,z},135,.14)
     }
     const mining=prospectView(scene,prospect,oreLanding)
+    const helios=heliosView(scene)
     const rubble=authoritative?null:rockfall(scene,{caves:bare,water,get motion(){return motion}},sound)
     let runSound:ReturnType<typeof runoffSound>|undefined
     const fell=(blocks:unknown[])=>{
@@ -530,6 +533,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const fieldView=new THREE.Frustum(),projection=new THREE.Matrix4()
   function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false,flying=false,urgent=false){
    const eye=camera.position
+   if(helios.update(eye)&&!low)original.refreshShadows()
    camera.updateMatrixWorld()
    fieldView.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),camera.coordinateSystem)
    decks=surfaces
@@ -593,7 +597,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     return {planet:id,body,level,bed,swell,height:Math.min(ceiling,level+swell),current:motion.current(x,y,z),ceiling,lid,
       support,grip:local.grip(x,y,z),snow:id===2?local.snowDepth(x,z):0,wetness:c?.wet??(level>bed?1:0)}
   }
-  return {prospect,runoff,fires,
+  return {prospect,runoff,fires,helios,terrainVersion:()=>edits,
+    rock:(x:number,y:number,z:number)=>bare.solid(x,y,z)||!!local.rock.solid(x,y,z),
     geologySound(){
       rubble?.draw(weatherTime)
       if(runSound){sound.erosion(runSound.bank,runSound.bar,runSound.volume);runSound=undefined}
@@ -707,7 +712,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       const openings=new Set<string>()
       rebuild(bare.receive(rows,profiles,openings),undefined,-1,openings)
       if(planet(data.seed)===4)local.rock.cut(rows,profiles)
-      if(pose.strike)fell(prospect.recheck(pose.strike[0],pose.strike[2],pose.width*1.6+10))
+      if(pose.strike)fell(prospect.recheck(pose.strike[0],pose.strike[2],recheckRadius(pose)))
       return 'cut'
     },
     extendCaves(rows:VoidCell[],profiles:import("./cutter").Grade[]=[]){

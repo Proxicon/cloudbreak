@@ -1,9 +1,26 @@
 // Shared, side-effect free catalogue and transactions. No renderer or browser dependencies.
 import type {Module} from './modules'
+import type {Helios,LightOp} from './helios'
 export type Stock=Record<string,number>
-export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>}
+export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>,lights?:Helios[]}
+export const lightLimit=256
+export function validLights(lights:Helios[]|undefined,planet?:number,pilot?:(id:string)=>boolean){
+  if(lights===undefined)return true
+  if(!Array.isArray(lights)||lights.length>lightLimit*(planet===undefined?7:1))return false
+  const counts=Array(7).fill(0),seen=new Set<string>()
+  return lights.every(l=>{
+    if(!l||!Number.isInteger(l.planet)||l.planet<0||l.planet>6||++counts[l.planet]>lightLimit||
+      (planet!==undefined&&l.planet!==planet)||(pilot?!l.owner||!pilot(l.owner):l.owner!==undefined)||
+      ![l.x,l.y,l.z,l.nx,l.ny,l.nz].every(Number.isFinite)||Math.max(Math.abs(l.x),Math.abs(l.y),Math.abs(l.z))>300000||
+      Math.abs(Math.hypot(l.nx,l.ny,l.nz)-1)>.0001)return false
+    const id=[l.planet,l.x,l.y,l.z].join()
+    if(seen.has(id))return false
+    seen.add(id)
+    return true
+  })
+}
 export function validSupplies(v:Supplies|undefined){
-  return !!v&&Number.isFinite(v.time)&&v.time>=0&&v.time<1e12&&validStock(v.stock)&&
+  return !!v&&Number.isFinite(v.time)&&v.time>=0&&v.time<1e12&&validStock(v.stock)&&validLights(v.lights)&&
     !!v.stores&&typeof v.stores==='object'&&!Array.isArray(v.stores)&&Object.keys(v.stores).length<=30000&&
     Object.entries(v.stores).every(([id,bag])=>/^(crate-[0-6]-[\da-f-]{36}|locker-[A-Za-z0-9 _-]{1,48})$/.test(id)&&validStock(bag))
 }
@@ -26,12 +43,14 @@ export const items:Record<string,{name:string,color:number}>={
   copper:{name:'Copper',color:0xf8975e},nickel:{name:'Nickel',color:0x9ce0e9},
   cobalt:{name:'Cobalt',color:0x418bea},manganese:{name:'Manganese',color:0xb39add},
   tungsten:{name:'Tungsten',color:0xa0bcba},crystal:{name:'Luminous crystal',color:0xcb8cff},
+  helios:{name:'Helios floodlight',color:0xffda92},
   vehicleScanner:{name:'Vehicle scanner',color:0x79dca8},
   orbitalScanner:{name:'Orbital scanner',color:0x9abaeb},
   deepScanner:{name:'Deep scanner',color:0xe6b964}
 }
 type Recipe={cost:Stock,out:Stock,field?:boolean}
-export const recipes:Record<string,Recipe>={}
+export const recipes:Record<string,Recipe>={helios:{cost:{iron:2,copper:1},out:{helios:5}}}
+export const manufactured=(id:string)=>id==='helios'||id.endsWith('Scanner')
 export const worldsOf:Record<string,string>={
   timber:'Home / Lumina / Ocean',hardwood:'Home / Lumina / Ocean / Verdara',exotic:'Verdara',stone:'Surface or cave',
   ironOre:'Home',copperOre:'Home rivers and coast',titaniumOre:'Ember',nickelOre:'Frostfall seabed',crystal:'Lumina',
@@ -61,6 +80,26 @@ export function addStock(to:Stock,item:string,n:number){
   if(next)to[item]=next
   else delete to[item]
   return true
+}
+// Only mutate personal stock after validating the entire operation. A
+// stale preview can never turn a recovery request into a paid placement.
+export function placeLight(stock:Stock,lights:Helios[],op:LightOp,l:Helios,owner?:string){
+  if(op==='recoverLight'){
+    const index=lights.indexOf(l)
+    if(index<0||l.owner!==owner)throw Error('Only the installer can recover this light')
+    if(!addStock(stock,'helios',1))throw Error('Pack full')
+    lights.splice(index,1)
+  }else{
+    let count=0
+    for(const other of lights)if(l.planet===other.planet){
+      if(Math.hypot(other.x-l.x,other.y-l.y,other.z-l.z)<2)throw Error('Leave 2 m between lights')
+      count++
+    }
+    if(count>=lightLimit)throw Error('Recover a light on this planet first')
+    if(!addStock(stock,'helios',-1))throw Error('Craft Helios floodlights at a forge')
+    lights.push(owner?{...l,owner}:l)
+  }
+  return (op==='mountLight'?'Mounted':'Recovered')+' Helios · '+(stock.helios??0)+' in pack'
 }
 export function total(bags:Stock[],id:string){return [...new Set(bags)].reduce((n,s)=>n+(s[id]??0),0)}
 export function stockText(s:Stock){return Object.entries(s).map(([k,n])=>n+' '+(items[k]?.name??k)).join(' · ')}

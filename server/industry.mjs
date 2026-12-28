@@ -1,4 +1,5 @@
-import {MAX_STACK,addStock,craft,hitModule,transfer,recipes,missing,stockText} from '../src/industry.ts'
+import {MAX_STACK,addStock,craft,hitModule,transfer,recipes,missing,stockText,manufactured,placeLight} from '../src/industry.ts'
+import {lightTarget,lens,supported} from '../src/helios.ts'
 import {gate,parts} from '../src/modules.ts'
 import {buildAction,useModule,visibleControl} from './building.mjs'
 import {bounds,distance,online,canBuild,shield,trace} from './bases.mjs'
@@ -9,7 +10,7 @@ import {harvestPulse} from '../src/harvest.ts'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const large=kind=>['Alpha','Bravo','Delta','Meridian'].includes(kind)
-const commands=new Set(['placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore'])
+const commands=new Set(['placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore','mountLight','recoverLight'])
 
 function aboard(w,v,p){
   if(p.seat)return p.planet===v.planet&&p.seat===v.id
@@ -141,8 +142,23 @@ export function industryAction(g,w,p,m,a){
     const recipe=recipes[m.recipe]
     check(recipe.field||stationId&&stationId===m.stationId,'Station unavailable · move closer or board the ship')
     check(craft(bags,m.recipe,!!stationId),'Need '+(stockText(missing(bags,recipe.cost))||'space in inventory'))
-    action=m.recipe.endsWith('Scanner')?'craft':'smelt'
+    action=manufactured(m.recipe)?'craft':'smelt'
     message='Made '+stockText(recipe.out)
+  }else if(m.op==='mountLight'||m.op==='recoverLight'){
+    check(!p.seat&&!p.transit&&!a.held&&!store,'Use your pack on foot or by jetpack')
+    const lights=w.p.lights??[]
+    const target=lightTarget(p,p.planet,m.yaw,m.pitch,lights,w.solid.bind(w),w.rock.bind(w))
+    check(target?.op===m.op,'Aim at exposed rock or a light within 24 m')
+    at=target.light
+    check(!trace(w.p,target.eye,m.op==='mountLight'?at:lens(at)),'Clear the line of sight')
+    if(m.op==='mountLight'){
+      check(!w.terrain.protected(at.x,at.z),'Protected landing area or rail line')
+      check(!shield(g,w.p,at,.8,true),'Base protected')
+    }
+    message=placeLight(p.stock,lights,m.op,at,p.id)
+    w.p.lights=lights
+    w.p.revision++
+    action=m.op
   }else{
     ;({action,message,at}=buildAction(g,w,p,m,bags))
     w.graph=undefined;w.p.revision++
@@ -157,6 +173,24 @@ export function industryAction(g,w,p,m,a){
   state.rev++
   a.industryTimes.push(g.s.tick)
   return true
+}
+
+// Refund the installer even if disconnected when a cut removes the wall.
+// Advancing the map revision publishes the changed list with that same cut.
+export function recoverLooseLights(g){
+  for(const w of g.land.values()){
+    const {lights,revision}=w.p
+    if(!lights?.length||w.lightsChecked===revision)continue
+    const rock=w.rock.bind(w)
+    for(let i=lights.length-1;i>=0;i--){
+      const lamp=lights[i]
+      if(supported(lamp,rock)||!addStock(g.s.players[lamp.owner].stock,'helios',1))continue
+      lights.splice(i,1)
+      sound(g,w.p.id,lamp.owner,'recoverLight',lamp)
+      w.p.revision++;g.s.industry.rev++;g.industryDirty=true
+    }
+    w.lightsChecked=w.p.revision
+  }
 }
 
 export function cutResource(g,w,p,pose,a,press){

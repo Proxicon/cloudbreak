@@ -3,6 +3,20 @@ import {MathUtils,Vector3} from 'three'
 const point=q=>new Vector3(q.x,q.y,q.z)
 const ease=MathUtils.smoothstep
 
+const clearance=[[0,0,0],[.38,0,0],[-.38,0,0],[0,.38,0],[0,-.38,0],[0,0,.38],[0,0,-.38]]
+export function constrainCamera(caves,pivot,eye){
+  const delta=eye.clone().sub(pivot),steps=Math.ceil(delta.length()/.5)
+  const p=pivot.clone()
+  for(let j=1;j<=steps;j++){
+    p.copy(pivot).addScaledVector(delta,j/steps)
+    for(const [a,b,c] of clearance)if(caves.solid(p.x+a,p.y+b,p.z+c)){
+      eye.copy(pivot).addScaledVector(delta,Math.max(0,j-2)/steps)
+      return false
+    }
+  }
+  return true
+}
+
 // Match the two gates in server/operations.mjs. Only fold the model at the
 // bay door. Keep it full size over the rest of the visible beam.
 export function tractorPose(task,top,tick){

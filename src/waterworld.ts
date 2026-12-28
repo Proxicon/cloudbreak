@@ -2,7 +2,7 @@ import {visibility} from './dive.js'
 import {approachShip,counts,distanceXZ,loadCount,manifest,names as heavyNames,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
 import {garageKinds,heavyBays,type GarageKind} from './garage'
 import type {soloRoads} from './solo-roads'
-import {blendShot} from './crew-camera.js'
+import {blendShot,constrainCamera} from './crew-camera.js'
 import {outline,sweep,afloat,trail} from './swell'
 import {dryLedge,liftOpening} from './bubble'
 import {Ti,Au,carbon} from './forge'
@@ -564,8 +564,10 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    return false
   }
   if(id===-1){
-   if(water(p.x,p.z)<p.y+.65&&(code==='KeyJ'||code==='Space'&&time-lastJump<.36)){
-    a.pilot=4;state.laser=false;yaw=angle;pitch=-.17;p.y+=1.9;sound.play('boost','vehicles',.37,1.5);return true
+   if(waterAt(p.x,p.y,p.z)<p.y+.65&&(code==='KeyJ'||code==='Space'&&time-lastJump<.36)){
+    const lift=Math.min(1.9,w.caves.roof(p.x,p.y,p.z)-p.y-1.8)
+    if(lift<=0){notice('Not enough jetpack clearance');return true}
+    a.pilot=4;drive=0;state.laser=false;yaw=angle;pitch=-.17;p.y+=lift;sound.play('boost','vehicles',.37,1.5);return true
    }
    if(code==='Space')lastJump=time
    if(code==='KeyH'&&ark.here()&&fort.aboard(p)){launch();return true}
@@ -737,7 +739,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   const drift=id<2&&!job&&!auto?w.motion.current(p.x,p.y,p.z):{u:0,v:0}
   const x=p.x+dt*(drift.u+side*16*Math.cos(yaw)-drive*Math.sin(yaw))
   const z=p.z+dt*drift.v-dt*(side*16*Math.sin(yaw)+drive*Math.cos(yaw))
-  const bed=floor(x,z,p.y),wet=id===1?waterAt(x,p.y,z):water(x,z)
+  const bed=floor(x,z,p.y),wet=id===1||id===4?waterAt(x,p.y,z):water(x,z)
   let y=p.y
   if(id===0)y=wet
   if(id===1&&rise<0&&surface-ground<3.2)notice('Too shallow to dive')
@@ -747,12 +749,11 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    if(rise||air)y+=dt*rise*(id===4?24:29)
    else y=groundLevel
    y=clamp(y,groundLevel,315)
-   if(id===4&&rise<0&&y<=groundLevel+.04){move(new V(x,y,z));a.pilot=-1;save();return}
    if(id<4&&rise>0&&p.y-ground<6&&ground===h(p.x,p.z))ignite(p.x,p.z)
   }
   // Don't climb the overburden when the next column is solid. The
   // stationary vertical fallback below still lets the pilot dive.
-  const blockedRise=id===1&&y>p.y+Math.max(.55,dt*34+.01)
+  const blockedRise=(id===1||id===4)&&y>p.y+Math.max(.55,dt*34+.01)
   let fail=blockedRise||w.baseworks.blocked(x,y,z,2,3)||id===0&&wet-bed<.75||id===1&&wet-bed<3.2||id>1&&bed>p.y+1.25&&rise<=0
   if(id<2){
    const clear=sweep(id,p,v.yaw,x,z,yaw,(xx,zz,u,v)=>{
@@ -780,6 +781,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    fail=true
   }
   if(!fail&&!obstacle(x,y,z,id)){
+   if(id===4&&rise<0&&y<=Math.max(bed,wet)+.04){move(new V(x,y,z));a.pilot=-1;save();return}
    if(id<2&&Math.abs(drive)>.02&&p.y>=surface-3){
     const travel=Math.abs(drive)*dt
     if(w.fluids().owns(p.x,p.z))w.fluids().disturb(p.x,p.z,travel)
@@ -814,6 +816,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(book||trip.menu)waterDt=dt=0
   time=w.weatherTime()
   dock.step(a,trip.planet,dt,waterDt)
+  if(state.dock>=0)a.afloat=false
   if(a.afloat&&ark.local()){
    const q=ship.clone()
    if(state.flight!=='park'||!validDrop(4,q,false)){a.afloat=false;state.flight='hover';ship.y=Math.max(ship.y,h(ship.x,ship.z)+9)}
@@ -823,7 +826,6 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    }
    if(state.ride==='ship')p.copy(ship)
   }
-  if(state.dock>=0)a.afloat=false
   if(!trip.away&&d.repair>0&&shield!==Math.ceil(d.repair/10)){shield=Math.ceil(d.repair/10);sound.play('scan','interface',.47,.63,{x:damX,z:damZ},800,1,true);notice('Flood warning • repairs '+Math.ceil(d.repair)+' s')}
   pilot(dt,keys)
   rendezvous(dt)
@@ -902,7 +904,15 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     const focus=p.clone();focus.y+=id===4?1.4:id===0?3:6.6
     const dir=new V(0,0,-1).applyEuler(new T.Euler(pitch,yaw,0,'YXZ'))
     cam.position.copy(focus).addScaledVector(dir,id===4?-5:id===0?-26:-23)
-    cam.position.y=Math.max(cam.position.y+(id===4?1.12:3.8),h(cam.position.x,cam.position.z)+1.4,water(cam.position.x,cam.position.z)+1.65)
+    if(id===4){
+     // The lake and terrain above a tunnel must not pull the camera out
+     // through the roof. Clip the chase arm against this gallery instead.
+     cam.position.y+=1.12
+     const {x,z}=cam.position
+     const level=Math.max(w.caves.floor(x,z,p.y)+1.4,waterAt(x,p.y,z)+1.65)
+     if(level<=focus.y+1.65)cam.position.y=Math.max(cam.position.y,level)
+     constrainCamera(w.caves,focus,cam.position)
+    }else cam.position.y=Math.max(cam.position.y+3.8,h(cam.position.x,cam.position.z)+1.4,water(cam.position.x,cam.position.z)+1.65)
     cam.lookAt(focus.addScaledVector(dir,8))
    }
    if(!steady&&!watching){

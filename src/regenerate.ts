@@ -1,5 +1,6 @@
 import type {Playground} from './saves'
 import {checkpointIssue} from './saves'
+import {addStock} from './industry'
 import {CX,CZ,FLOOR} from './orbital'
 import {TerrainData} from './terrain-data'
 import type {createWorld} from './world'
@@ -114,6 +115,13 @@ export function evacuate(input:Playground,id:number,heights:Float32Array){
     if(!key.startsWith('crate-'+id+'-'))continue
     if(Object.keys(bag).length)throw Error('Empty the storage crates on this planet first')
     delete candidate.industry.stores[key]
+  }
+  if(candidate.industry?.lights){
+    const kit=candidate.industry
+    const remaining=kit.lights!.filter(l=>l.planet!==id)
+    const returned=kit.lights!.length-remaining.length
+    if(returned&&!addStock(kit.stock,'helios',returned))throw Error('Make room for the retrieved lights first')
+    kit.lights=remaining
   }
   delete sea.worlds[id]
   candidate.savedAt=Date.now()
