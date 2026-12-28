@@ -124,7 +124,10 @@ try{
   await until(()=>ship.lunar?.leg==='cross','F to start the flight')
   const departure=game.s.tick
   await until(()=>ship.lunar?.meters>6000,'afterburner')
-  if(LUNAR_AUDIO)await stopIndustryTap(page,prefix+'-departure',['lunarLock','lunarIgnite'])
+  if(LUNAR_AUDIO){
+    const mix=await stopIndustryTap(page,prefix+'-departure',['lunarLock','lunarIgnite','lunarBurn'])
+    assert(!mix.events.some(e=>['boost','starignite','cruiserush'].includes(e.key)))
+  }
   await until(()=>ship.lunar?.meters>CROSSING/2,'halfway',55000)
   const middle=await capture('halfway')
   assert.match(middle.range,/m\/s/)

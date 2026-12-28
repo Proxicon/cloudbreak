@@ -88,7 +88,7 @@ export function crewSound(){
       if(v.tool!==q.tool)play('servo','vehicles',.38,1.24,pos,90)
       if(v.air!==q.air&&q.air!=null)
         play(v.air?(v.kind==='Kestrel'?'lift':v.kind==='Sol'||v.kind==='Nova'?'boost':'ignite'):v.afloat?'skywash':v.kind==='Kestrel'?'landing':'mech','vehicles',.72,.86,pos,180)
-      if(q.boost!==v.boost&&v.boost)play('boost','vehicles',.6,1,pos,220)
+      if(!v.lunar&&q.boost!==v.boost&&v.boost)play('boost','vehicles',.6,1,pos,220)
       if(q.ramp!==v.ramp)play('gate','vehicles',.65,.85,pos,165)
       if(!v.driver&&!v.route?.calling||v.air||distance>10||distance<.015)continue
       const d=(strides.get(v.id)||0)+distance
