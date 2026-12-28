@@ -7,7 +7,9 @@ import {roadLamps} from './road-lamps.mjs'
 import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.mjs'
 import {sweep} from '../src/swell.ts'
 import {dryLedge} from '../src/bubble.ts'
-import {thrust,ascent,flare} from './flight.mjs'
+import {flightMotion,flare} from './flight.mjs'
+import {asteroidFloor,asteroidRoof} from '../src/asteroids.js'
+import {orbitCeiling,fieldAltitude,hullBlocked,landingDeck,walkerBlocked,manualScale} from '../src/orbital-flight.js'
 import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
@@ -24,6 +26,7 @@ import {bootSurface,packStride,stride} from '../src/gait.ts'
 import {dives} from '../src/tides.ts'
 import {voidKey} from '../src/excavation.ts'
 import {volley} from './weapons.mjs'
+import {initOrbit,orbitCut,orbitFrame,stepOrbit,strike} from './orbital-mining.mjs'
 import {advance,approach,cancel,dock,hangar,heavy,local,mech,openPad,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
 import {patrol,hitGuard,guarded} from './patrol.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
@@ -39,7 +42,8 @@ const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 const point=(x,z,planet=0,y=0)=>({x,z,planet,y,yaw:0})
 const maxSeats={Kestrel:5,Bubble:5,Sol:2,ATV:2,Meridian:5,Alpha:5,Bravo:5,Rail:5,Delta:5,Base:1,Anchor:5,Nova:2}
 import {cutterPose,head} from '../src/cutter.ts'
-import {harvestTicks} from '../src/harvest.ts'
+import {followHarvest,harvestTicks,miningTicks} from '../src/harvest.ts'
+import {miningModifiers} from '../src/shipyard.ts'
 import {displacement} from '../src/drive.js'
 for(const kind of garageKinds)maxSeats[kind]=profiles[kind].seats
 const aircraft=v=>v.kind==='Kestrel'||v.kind==='Meridian'
@@ -68,6 +72,7 @@ export class Game {
     industrySchema(state)
     migrate(state)
     this.s=state
+    initOrbit(this)
     this.active=new Map()
     this.roadLamps=roadLamps(this)
     this.gaitEpoch=0
@@ -91,7 +96,8 @@ export class Game {
       // Old builds raised a field on every parked ship. Only explicitly
       // switched fields survive a reload.
       if(v.kind==='Kestrel'&&!v.manualShield)v.shield=false
-      if(v.kind==='Kestrel'&&v.owner)this.equipBoat(v)
+      if(v.kind==='Kestrel'&&v.owner&&!v.miner)this.equipBoat(v)
+      if(v.kind==='Kestrel'&&v.docked==='meridian'&&!v.dockPilot)v.dockPilot=v.driver??v.owner
       if(v.driver){v.driver=null;v.claimAt=state.tick+300;v.epoch++}
     }
     for(const p of values(state.players)){
@@ -194,7 +200,8 @@ export class Game {
     if(!q.planet)y=Math.max(y,deckFloor(q.x,q.z,q.y+16)-16)
     for(const b of this.s.planets[q.planet].buildings)if(b.hp&&Math.abs(b.x-q.x)<2&&Math.abs(b.z-q.z)<2)y=Math.max(y,b.y+.6)
     if(ramps)y=Math.max(y,rampHeight(this,q,context?.ships))
-    const natural=aboard?-Infinity:land.prospect.floor(q.x,q.z,q.y)
+    const natural=q.y>=fieldAltitude?asteroidFloor(q.planet,q.x,q.y+.65,q.z,this.s.asteroids):
+      aboard?-Infinity:land.prospect.floor(q.x,q.z,q.y)
     const base=land.p.modules?.length?moduleFloor(land.p.modules,q.x,q.z,q.y):-Infinity
     if(support){
       support.deck=aboard||Math.max(y,base)>Math.max(terrain,natural)
@@ -233,6 +240,7 @@ export class Game {
   disconnect(id){
     const p=this.s.players[id],v=this.s.fleet[p?.seat]
     if(!this.active.delete(id))return
+    this.extractors.cancel(id)
     if(v&&isGarage(v.kind))p.seatUntil=this.s.tick+300
     if(v?.driver===id){
       hover(v)
@@ -351,10 +359,14 @@ export class Game {
       if(!p.visits.includes(v.planet))p.visits.push(v.planet)
     }
     if(isRoad(v.kind))return
-    for(const c of values(this.s.fleet))if(c.carrier===v.id){delete c.road;Object.assign(c,pos(v))}
+    for(const c of values(this.s.fleet))if(c.carrier===v.id){
+      delete c.road;Object.assign(c,pos(v))
+      if(v.kind==='Meridian'&&c.kind==='Kestrel')this.carry(c)
+    }
   }
   recall(p,ship,w){
-    check(this.parked(ship)&&(!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick),'Ship occupied or reserved')
+    const stowed=ship.carrier===this.s.fleet.meridian.id&&!ship.task&&!ship.lock&&!ship.driver&&!this.occupants(ship).length
+    check((this.parked(ship)||stowed)&&(!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick),'Ship occupied or reserved')
     // Try the marked aft pad first, then open ground around the caller.
     const ark=this.s.fleet.meridian,aboard=hangar(ark,p)
     const candidates=[]
@@ -414,6 +426,7 @@ export class Game {
         extra.crossAt=this.s.tick+14
         this.events.push({...pos(ship),type:'recallRift',entering:false,ship:ship.id,id:this.s.nextId++,tick:this.s.tick})
       }
+      if(stowed)ship.carrier=null
       approach(this,ship,q,'recall',jump?(rise<100?4:8):4+Math.min(6,distance(ship,q)/190),extra)
       this.carry(ship)
       return
@@ -440,9 +453,12 @@ export class Game {
     a.charge=null
     const start=this.s.bombs.length
     volley(this.s,p,v,yaw,pitch,held,m.focus)
+    if(!v?.miner)this.extractors.cancel(p.id)
+    if(v?.miner)this.events.push({...pos(v),id:this.s.nextId++,planet:v.planet,type:'fractureCannon',tick:this.s.tick})
     for(let i=start;i<this.s.bombs.length;i++){
       const b=this.s.bombs[i]
       b.shooter=p.id;b.input=m.seq
+      if(v?.miner)b.heavy=true
     }
   }
   action(id,m){
@@ -455,6 +471,7 @@ export class Game {
     // Discard them without moving the new vehicle or interrupting the HUD.
     if(!sameSeat&&m.op==='input')return false
     check(sameSeat,'Seat changed')
+    if(m.op==='orbitCut')return orbitCut(this,p,m)
     if(m.op==='roadLights')return this.roadLamps.toggle(a,v,m.planet)
     if(m.op==='input'){
       check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
@@ -466,12 +483,20 @@ export class Game {
       // release or a changed driver context can rearm a mined face.
       const expired=a.until<s.tick
       if(expired)a.contact=undefined
+      if(a.lockInput&&(expired||m.cancelHarvest===true||p.transit||v?.task||v?.carrier||v?.docked||v?.lock||v?.inLock)){
+        a.lockInput=a.press=a.lastCutter=a.contact=a.harvest=undefined
+      }
       const pressed=cut&&(!a.input?.cut||(expired&&a.miningPress!==a.input.press)||a.input.seat!==p.seat||
         a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
       a.until=s.tick+7
       a.cruiseUntil=s.tick+25
       if(cut)a.charge=null
       a.input={seq:m.seq,press:cut?(pressed?m.seq:a.input.press):undefined,cut,brake:m.brake===true||m.lift>0,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      // A pole crossing reverses the north axis. Inputs already in
+      // flight still use the previous chart until the new pose arrives.
+      if(v?.kind==='Kestrel'&&v.y>=fieldAltitude&&typeof m.pole==='boolean'&&m.pole!==!!v.pole){
+        a.input.yaw=Math.PI-a.input.yaw
+      }
       if(!v&&!p.transit){
         a.torch=m.torch===true
         a.pitch=Math.round(a.input.pitch*10000)/10000
@@ -484,15 +509,24 @@ export class Game {
       // A sighted resource might already be gone when the server steps.
       // The client can inhibit a terrain cut, never nominate a hit.
       if(cut&&m.harvestOnly===true)a.miningPress=a.input.press
+      // The ID only vetoes a stale sight. Verify the original ray on the
+      // next tick and retain it separately from subsequent steering input.
+      if(pressed&&m.harvestOnly===true&&typeof m.lockHarvest==='string'&&m.lockHarvest.length<=128){
+        a.input.expected={id:m.lockHarvest,kind:m.lockKind}
+        a.lockInput=a.input
+        a.contact=a.harvest=undefined
+      }else if(pressed)a.lockInput=undefined
       // A full click can arrive between consecutive 20 Hz steps. Keep
       // exactly its leading edge for the next step, never a queued hold.
       if(pressed)a.press={input:a.input,tick:s.tick+1}
       return false
     }
-    if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0;a.press=undefined;a.applied=undefined;a.lastCutter=undefined}
+    if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0;a.press=undefined;a.applied=undefined;a.lastCutter=undefined;a.lockInput=undefined}
+    if(m.op==='tool')a.lockInput=undefined
     if(m.op==='hold'||m.op==='resume'){
       a.charge=null
       a.held=m.op==='hold'
+      if(a.held)this.extractors.cancel(id)
       if(a.held&&v?.driver===id)hover(v)
       return false
     }
@@ -574,7 +608,9 @@ export class Game {
       if(v)this.exit(p,v,true)
       this.rescue(p)
     }else if(m.op==='recall'&&!v){
-      this.recall(p,s.fleet[id+'-Kestrel'],w)
+      check(!m.target||at?.miner&&at.owner===id,'Select your own miner')
+      const ship=m.target?at:s.fleet[id+'-Kestrel']
+      this.recall(p,ship,w)
     }else if(m.op==='beacon'&&!v){
       check(this.safe(p,p),'Choose dry ground')
       p.beacon=p.beacon&&distance(p,p.beacon)<3?null:pos(p)
@@ -614,6 +650,7 @@ export class Game {
         check(this.parked(ark)&&!values(s.fleet).some(o=>o.docked===ark.id||o.task?.dock===ark.id)&&
           !values(s.players).some(q=>!q.seat&&hangar(ark,q)),'Meridian in use')
         Object.assign(ark,point(42,-1780,v.planet,17980))
+        this.carry(ark)
       }else if(m.op==='warp'){
         check((aircraft(v)||v.docked)&&v.y>=1500&&p.planet!==m.planet,'Climb to 1,500 m and select another world')
         check(Number.isInteger(m.planet)&&m.planet>=0&&m.planet<worlds.length,'Unknown planet')
@@ -634,7 +671,13 @@ export class Game {
         check(!v.docked,'Already in the hangar')
         const q=pos(v)
         q.y=Math.max(w.passage(v.x,v.y,v.z)?.water??w.water(v.x,v.z),v.kind==='Kestrel'||mech(v.kind)?this.ground(v):w.floor(v.x,v.z))
-        if(v.kind==='Kestrel'&&w.passage(v.x,v.y,v.z)){
+        if(v.kind==='Kestrel'&&v.y>=fieldAltitude){
+          q.y=landingDeck(v.planet,v,s.asteroids)
+          check(Number.isFinite(q.y),'Move above a clear, level shelf on a giant asteroid')
+          check(!hullBlocked(v.planet,v,q,v.yaw,v.yaw,s.asteroids),'Clear the approach before landing')
+          check(!values(s.fleet).some(o=>o!==v&&!o.carrier&&
+            [o,o.task?.to].some(b=>b&&distance(b,q)<43&&Math.abs(b.y-q.y)<12)),'Landing shelf occupied')
+        }else if(v.kind==='Kestrel'&&w.passage(v.x,v.y,v.z)){
           q.y=landingFloor(w,v,q.y)
           check(q.y<=v.y+.1&&clearPath(w,v,q,0,0),'Clear both wings before landing')
         }
@@ -642,7 +685,7 @@ export class Game {
         check(!values(s.fleet).some(o=>o!==v&&!o.carrier&&!fortress(o)&&distance(v,o)<12&&Math.abs(o.y-q.y)<10),'Landing area occupied')
         check(!mech(v.kind)||this.ground(q)>=q.y-1,'Land on solid ground')
         approach(this,v,q,'land',1.6+Math.min(6,Math.abs(v.y-q.y)/85))
-      }else if((m.op==='load'||m.op==='deploy')&&v.kind==='Kestrel'){
+      }else if((m.op==='load'||m.op==='deploy')&&v.kind==='Kestrel'&&!v.miner){
         // A never-used personal vehicle has a dedicated slot but no world
         // entity. Materialise it only if the first drop can actually start.
         const kind=!at&&m.op==='deploy'&&v.owner===id&&garageKinds.find(k=>m.target===garageId(id,k))
@@ -681,18 +724,32 @@ export class Game {
     if(!a)return
     const tap=a.press?.tick===this.s.tick?a.press.input:undefined
     a.press=undefined
-    const input=a.input?.cut?a.input:tap
+    const lock=a.lockInput
+    const input=lock??(a.input?.cut?a.input:tap)
     if(!input?.cut||a.held||a.until<this.s.tick||t.planet!==input.planet||
-      (t.kind?(input.seat!==t.id||t.epoch!==input.epoch):input.seat!==null))return
+      (t.kind?(input.seat!==t.id||t.epoch!==input.epoch):input.seat!==null)){
+      a.lockInput=undefined
+      return
+    }
+    if(input.expected&&!lock)return
     const kind=t.kind||'Pilot',w=this.world(t.planet)
     const pose=cutterPose(kind,t,input.cutYaw??input.yaw,input.cutPitch??input.pitch)
+    const actor=this.s.players[t.kind?t.driver:t.id]
+    const kit=miningModifiers(kind==='Pilot'?actor.handGear:kind==='Kestrel'?t.gear:undefined)
+    if(lock)pose.reach*=kit.reach
     // The first eligible step cuts immediately. Tapping, releasing or
     // switching seats cannot bypass the tool's repeat interval.
     if(tap){a.contact=undefined;a.harvest=undefined}
-    if(this.s.tick>=(a.nextCut??0)){
-      const result=cutResource(this,w,this.s.players[t.kind?t.driver:t.id],pose,a,input.press)
+    const tracking=lock&&a.harvest?followHarvest(pose,a.harvest,this.s.tick/20):'ready'
+    if(lock&&(tracking==='lost'||a.harvest?.finished&&this.s.tick>=a.lastCut+harvestTicks)){
+      a.lockInput=a.lastCutter=a.contact=a.harvest=undefined
+      return
+    }
+    if((!a.harvest?.finished||!lock)&&tracking==='ready'&&this.s.tick>=(a.nextCut??0)){
+      const interval=miningTicks(kit.speed)
+      const result=cutResource(this,w,actor,pose,a,input.press,lock?.expected,interval/20)
       a.harvest=pose.harvest
-      a.nextCut=this.s.tick+(a.harvest?harvestTicks:3)
+      a.nextCut=this.s.tick+(a.harvest?interval:3)
       if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike;a.strikeRevision=w.p.revision}
       a.contact=result
     }
@@ -706,7 +763,10 @@ export class Game {
       if(a.lastCut===this.s.tick)a.lastCutter=cutter
     }
     this.cutters.push(cutter)
-    if(blocked)return 0
+    if(blocked){
+      if(lock){a.lockInput=a.lastCutter=undefined;return}
+      return 0
+    }
     const ahead=w.terrain.height(t.x+pose.dx*pose.reach,t.z+pose.dz*pose.reach)
     if(ahead>t.y-pose.below||this.s.tick-a.lastCut<8||w.passage(t.x,t.y,t.z))return ready?pose.speed:0
   }
@@ -749,9 +809,15 @@ export class Game {
         v.vertical=v.side=0
         if(!cruise)v.velocity=0
       }
-      climb=thrust(v,drive,cruise)
-      const side=v.side,forward=v.velocity*Math.cos(v.pitch)
+      const ark=this.s.fleet.meridian
+      const flight=flightMotion(v,drive,cruise,ark.planet===v.planet?ark.y+20:18000)
+      climb=flight.climb
+      const side=v.side,forward=flight.forward
       dx=dt*(c*side-sn*forward);dz=-dt*(sn*side+c*forward)
+      if(!cruise||drive.lift){
+        const scale=manualScale(v.planet,v,Math.hypot(dx,dz,climb)/dt)
+        dx*=scale;dz*=scale;climb*=scale
+      }
       if(v.air&&a&&!a.held&&!v.task&&a.until>=this.s.tick){
         const cross=drift(w.terrain.seed,radii[t.planet],t.x,t.z,this.s.tick*.05,w.p.sky.wind,
           t.y-Math.max(w.terrain.height(t.x,t.z),w.water(t.x,t.z)),t.y)
@@ -773,12 +839,17 @@ export class Game {
       if(v?.kind==='Kestrel'){v.velocity*=f;v.side*=f;v.vertical*=f}
     }
     const q={...pos(t),...canonical(t.x+dx,t.z+dz,radii[t.planet]),yaw}
+    if(v?.kind==='Kestrel'&&t.y>=fieldAltitude&&Math.abs(t.z+dz)>radii[t.planet]*Math.PI/2){
+      q.yaw=Math.PI-yaw
+      q.pole=!v.pole
+    }
     const tunnel=w.passage(q.x,q.y,q.z)
     const support=v?undefined:{}
     const floor=!v||mech(v.kind)?this.ground(q,true,{support},tunnel?.bottom):tunnel?.bottom??w.floor(q.x,q.z),water=w.roomWater(q.x,q.y,q.z,tunnel?.water??w.water(q.x,q.z))
     // A low arch above open ground blocks the hull. Treating its underside
     // as a tunnel ceiling would push a tall vehicle below the terrain.
-    const roof=tunnel?.top??(v?Infinity:w.prospect.roof(q.x,q.y,q.z))
+    const roof=tunnel?.top??(v?Infinity:q.y>=fieldAltitude?
+      asteroidRoof(q.planet,q.x,q.y+.65,q.z,this.s.asteroids):w.prospect.roof(q.x,q.y,q.z))
     if(!v&&roof<floor+2)return
     const underground=tunnel||t.y<w.terrain.height(t.x,t.z)||w.passage(t.x,t.y,t.z)||
       (v?.kind==='Kestrel'&&t.y<w.terrain.height(q.x,q.z)-5)
@@ -802,9 +873,8 @@ export class Game {
           if(base>t.y+.1||roof<base+clearance+9)return
         }
       }
-      const ark=this.s.fleet.meridian
-      climb+=ascent(v,drive,base,ark.planet===v.planet?ark.y+20:18000,underground)
-      q.y=clamp(t.y+climb,base+clearance,Math.min(22000,roof-9))
+      q.y=clamp(t.y+climb,base+clearance,Math.min(orbitCeiling,roof-9))
+      if(t.y>=fieldAltitude&&t.air&&base>=fieldAltitude)q.y=Math.max(q.y,base+3)
       if(underground&&(dx||dz||q.y!==t.y||yaw!==t.yaw)&&!clearPath(w,v,q,dx,dz)){
         if(dx||dz||climb<=0||q.yaw===t.yaw)return
         q.yaw=t.yaw
@@ -854,7 +924,7 @@ export class Game {
       }else if(flare(p,q,drive,floor,water)){
         // The pack owns the vertical axis through the short hover and drop.
       }else if(p.jet){
-        q.y=clamp(t.y+drive.lift*dt*(drive.boost?43:20),floor,21500)
+        q.y=clamp(t.y+drive.lift*dt*(drive.boost?43:20),floor,orbitCeiling)
         if(q.y<=floor+.01&&drive.lift<=0)p.jet=false
       }else{
         if(floor>t.y+1.6)return
@@ -905,8 +975,10 @@ export class Game {
       if(!sweep(0,t,t.yaw,q.x,q.z,q.yaw,(x,z)=>w.water(x,z)-w.floor(x,z)>=.77))return
       q.y=w.surface(q.x,q.z,this.s.tick)
     }
-    if(w.prospect.blocksHull(v?.kind??'Pilot',q.x,q.y,q.z,q.yaw,t)){
-      if(v?.kind==='Kestrel')v.velocity=v.side=v.vertical=0
+    if(!v&&walkerBlocked(q.planet,q.x,q.y,q.z,.4,1.75,this.s.asteroids))return
+    if(v?.kind==='Kestrel'&&hullBlocked(t.planet,t,q,t.yaw,q.yaw,this.s.asteroids)||
+        w.prospect.blocksHull(v?.kind??'Pilot',q.x,q.y,q.z,q.yaw,t)){
+      if(v?.kind==='Kestrel')v.velocity=v.side=v.vertical=v.orbit=0
       return
     }
     if(boat&&!tunnel&&t.y>=water-3&&(dx||dz)){
@@ -941,6 +1013,7 @@ export class Game {
       a.stride=foot
       a.bootPlanet=p.planet
     }
+    if(q.pole!==undefined&&drive!==neutral)drive.yaw=q.yaw
     Object.assign(t,q)
     if(v)this.carry(v)
   }
@@ -954,6 +1027,7 @@ export class Game {
         const r=length/n,previous=voidKey(b.x,b.y,b.z),from={x:b.x,y:b.y,z:b.z}
         b.x-=r*Math.cos(b.pitch)*Math.sin(b.yaw);b.z-=r*Math.cos(b.pitch)*Math.cos(b.yaw)
         b.y+=r*Math.sin(b.pitch);b.remaining-=r
+        if(b.y>21700&&b.source==='Kestrel'&&strike(this,b,from))return true
         if(intercept(this,w,b,from,b))return true
         if(hitGuard(this,b,2.55)){
           this.events.push({...b,type:'impact',tick:this.s.tick})
@@ -997,7 +1071,7 @@ export class Game {
           })
           return true
         }
-        if(i===n-1)return b.remaining<.001||b.y>22500
+        if(i===n-1)return b.remaining<.001||b.y>orbitCeiling+500
       }
       if(!b.planet&&distance(b,point(15,33))<=b.power+15)return true
     }else{
@@ -1089,6 +1163,7 @@ export class Game {
     this.scars??=new Set()
     this.s.bombs=this.s.bombs.filter(b=>!this.impact(b))
     for(const contact of this.contacts)contact()
+    stepOrbit(this)
     for(const w of this.land.values())if(w.falls.length){
       const falls=w.falls.splice(0)
       const stride=Math.max(1,Math.ceil(falls.length/48))
@@ -1108,6 +1183,7 @@ export class Game {
       hit.epoch===this.s.fleet[p.seat]?.epoch?hit:undefined
     return {tick:this.s.tick,applied:a.applied,confirmed,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:a.seq,
       garage:garageList(this,id),industry:industryFrame(this,p,a),
+      ...orbitFrame(this,p,a),
       pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>{
         const pilot=q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}
         if(!q.seat&&!q.transit){
@@ -1123,7 +1199,7 @@ export class Game {
         return pilot
       }),
       guards:this.guards.filter(q=>here(q)&&q.hits<2),
-      pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
+      pickups:p.seat&&this.s.fleet[p.seat]?.kind==='Kestrel'&&!this.s.fleet[p.seat].miner?values(this.s.fleet).filter(o=>pickup(this,this.s.fleet[p.seat],o,id)).map(o=>o.id):[],
       meridian:this.s.fleet.meridian.planet,
       pickup:this.active.get(id).pickup,boardable:p.seat?[]:this.boarding(p),fleet:sharedFleet??values(this.s.fleet).filter(here).map(v=>{
         const pilot=this.s.players[v.driver]??this.s.players[v.owner]
