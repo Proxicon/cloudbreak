@@ -2,6 +2,20 @@
 
 Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
 
+## Asteroid flight, extraction and shipbuilding
+
+The orbital bank uses local Stable Audio 3 Small SFX renders. The edited Ogg files and playback settings live in `public/audio/phase-7`. The orbital cue names are unique and independent of the original engine recordings.
+
+| Mixer | Event | Cues |
+| --- | --- | --- |
+| Vehicles | Afterburner crosses ignition, thrust rises, then approach braking | `starignite`, `starburn` (loop), `starbrake` |
+| Vehicles | Powered mining hull, scaled with thrust | `starengine` (loop) |
+| Combat | Miner volley and physical asteroid contact | `starcannon`, `starcrack` |
+| Combat | Beam attaches, pulls and ends on arrival or cancellation | `starlock`, `startractor` (loop per emitter), `starrelease` |
+| Interface | Pilot scans, delivers material or finishes a hull | `starsonar`, `stardock`, `starforge` |
+
+Field markers, distant regrowth and unpowered berths are silent. Slots use the ship ID or the active extraction number. Closing the session retires transient pulls. Use `tests/orbital-mining-browser.mjs` and `tests/shipyard-browser.mjs` to record the game after the compressor. Check the approaches with the view inside and outside the ship. Listen through the change to hover and confirm there is no continuing thrust or tractor loop.
+
 ## Ground fires and driving lights
 
 Five new mono clips come from local Stable Audio 3 Small SFX recordings. Listen in solo and family play.
