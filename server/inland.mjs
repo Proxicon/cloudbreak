@@ -12,7 +12,7 @@ export function inlandKernel(){
   let keys,spills,limit,memory,parallel=false,helper,order,planned=0,localCount=0,otherCount=0
   const events=new Float64Array(new SharedArrayBuffer(320*5*8))
   const rows=[],localDrops=[]
-  let linear=0
+  let linear=0,coastPlan,coastCount=0,onCoast
   const done=new Int32Array(new SharedArrayBuffer(4))
   // A receiver can move off the coordinator only if all four donors
   // already have permanent, fully linked rows. Sources, dry fringes and
@@ -117,7 +117,7 @@ export function inlandKernel(){
   }
   function resize(size){
     memory??=new WebAssembly.Memory({initial:1,maximum:32768,shared:true})
-    core??=new WebAssembly.Instance(compiled,{env:{memory,edge,spill}}).exports
+    core??=new WebAssembly.Instance(compiled,{env:{memory,edge,spill,coastEdge:i=>onCoast(i)}}).exports
     capacity=Math.max(128,Math.ceil(size*1.25/8)*8)
     const start=Math.ceil(core.base()/8)*8
     // Five indices, four f64 fields, and space for two work lists if
@@ -127,12 +127,12 @@ export function inlandKernel(){
     plan=new Int32Array(memory.buffer,start,capacity*5)
     const field=n=>new Float64Array(memory.buffer,start+capacity*(20+8*n),capacity)
     bed=field(0);d=field(1);h=field(2);q=field(3)
-    linear=count=planned=otherCount=0
+    coastCount=linear=count=planned=otherCount=0;coastPlan=undefined
   }
   return {
     parallel(){if(core)throw Error('Enable parallel flow before binding');parallel=true},
     async close(){if(helper)await helper.terminate()},
-    reset(){linear=count=planned=otherCount=0},
+    reset(){coastCount=linear=count=planned=otherCount=0;coastPlan=undefined},
     bind(target,used,depth,floor,change){
       // Before memory.grow detaches any view, preserve the entire live
       // prefix, including pending source and spill credits for this pass.
@@ -144,6 +144,33 @@ export function inlandKernel(){
       }
       d.set(depth);bed.set(floor);q.set(change)
       return {depth:d,floor:bed,change:q}
+    },
+    coast(wet,neighbors,coastal,fringe){
+      if(!core||!wet.length)return 0
+      if(!coastPlan||wet.length*5>coastPlan.length){
+        const offset=q.byteOffset+q.byteLength+(parallel?capacity*8:0)
+        const length=Math.ceil(wet.length*1.25)*5
+        const pages=Math.ceil((offset+length*4-memory.buffer.byteLength)/65536)
+        if(pages>0)memory.grow(pages)
+        coastPlan=new Int32Array(memory.buffer,offset,length)
+        coastCount=0
+      }
+      // No callback may link new neighbours while WASM owns its views.
+      // Keep open faces in JS even if they become fully wet later.
+      while(coastCount<wet.length){
+        const i=wet[coastCount]
+        if(neighbors[4*i]===-1)break
+        const p=5*coastCount++
+        coastPlan[p]=i
+        for(let k=0;k<4;k++){
+          const j=neighbors[4*i+k]
+          coastPlan[p+k+1]=coastal[j]?j:-1
+          if(coastal[j]&&d[j]<0)coastPlan[p]=~i
+        }
+      }
+      onCoast=fringe
+      core.coast(coastPlan.byteOffset,coastCount,bed.byteOffset,d.byteOffset,q.byteOffset)
+      return coastCount
     },
     commit(end){
       const args=[linear,plan.byteOffset,d.byteOffset,q.byteOffset]

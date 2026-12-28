@@ -128,3 +128,32 @@ export function commit(start:i32,end:i32,linear:i32,plan:usize,d:usize,q:usize):
   }
   return moved
 }
+
+// Eight additional passes use the coastal weir only, with no splash
+// output. Open sea and newly wetted boundaries retain JS accounting.
+@external("env","coastEdge")
+declare function coastEdge(i:i32):void
+export function coast(plan:usize,end:i32,bed:usize,d:usize,q:usize):void{
+  for(let n=0;n<end;n++){
+    const p=plan+<usize>n*20,i=load<i32>(p)
+    if(i<0){coastEdge(~i);continue}
+    const depth=value(d,i),cap=depth*.249
+    if(cap<.000001)continue
+    const floor=value(bed,i),surface=floor+depth
+    let delta=value(q,i)
+    for(let k:u32=1;k<=4;k++){
+      const j=load<i32>(p+(k<<2))
+      if(j<0)continue
+      const bottom=value(bed,j),head=surface-(bottom+value(d,j))
+      if(head<=.00005)continue
+      const aperture=surface-max(floor,bottom)
+      if(aperture<=0)continue
+      const flux=.41*aperture*Math.sqrt(19.62*min(aperture,head))*.05/4
+      const moved=min(min(flux,head*.225),cap)
+      if(moved<.000001)continue
+      delta-=moved
+      put(q,j,value(q,j)+moved)
+    }
+    put(q,i,delta)
+  }
+}

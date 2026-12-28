@@ -14,7 +14,7 @@ function spill(n,i,j,head,amount){
   events[used++]=amount
   return +(used<budget)
 }
-const core=new WebAssembly.Instance(compiled,{env:{memory,edge:invalid,spill}}).exports
+const core=new WebAssembly.Instance(compiled,{env:{memory,edge:invalid,coastEdge:invalid,spill}}).exports
 parentPort.on('message',([op,max,...args])=>{
   try{
     used=0;budget=max

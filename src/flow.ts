@@ -46,6 +46,7 @@ type InlandKernel={
   bind(size:number,used:number,depth:Field,floor:Field,change:Field):{
     depth:Float64Array,floor:Float64Array,change:Float64Array
   }
+  coast?(wet:number[],neighbors:number[],coastal:boolean[],fringe:(i:number)=>void):number
   commit(end:number):number
   run(wet:number[],interior:number[],
     neighbors:number[],fringe:(i:number,spills?:number[])=>void,
@@ -183,6 +184,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     return boundary[i]
   }
   function fringe(i:number,spills?:number[]){offer(i,false,spills)}
+  function coastEdge(i:number){offer(i,false,undefined,true)}
   function offer(i:number,feed:boolean,spills?:number[],extra=false) {
     if(extra&&!coastalCell[i])return
     const d=feed?1:depth[i],surface=feed ? seaLevel(i) : floor[i]+d
@@ -258,8 +260,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     }
     const wet=extra?coastWater:water
     let end=0
-    if(extra)for(let n=0;n<wet.length;n++)offer(wet[n],false,spills,true)
-    else{
+    if(extra){
+      const start=native?kernel?.coast?.(wet,neighbors,coastalCell,coastEdge)??0:0
+      for(let n=start;n<wet.length;n++)offer(wet[n],false,spills,true)
+    }else{
       if(kernel&&(native||wet.length>=4096&&neighbors[4*wet[0]]!==-1)){
         // Each unlinked wet slot can discover at most four new fringe
         // slots. Reserve before either sweep so its views stay valid.
