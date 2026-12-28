@@ -169,15 +169,17 @@ function assemble(s:Site,seed:number):Deposit{
 }
 
 export const stem=(t:ForestTree)=>Math.min(.052*t.height,Math.max(.21,t.trunk*.71))
-export type RoadTree=Point & {tree:ForestTree,r:number,height:number,small:boolean}
+export type RoadStump=Point & {tree:ForestTree,r:number,height:number}
+export type RoadTree=RoadStump & {small:boolean}
 const noClearings=new Set<string>()
 export const stumpHeight=.72
+const stumpRadius=(t:ForestTree)=>stem(t)*1.1
 const range=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
 const tile=(v:number)=>Math.floor(v/pitch)
 const near=(p:Point,x:number,z:number,r:number)=>(p.x-x)**2+(p.z-z)**2<=r*r
 type Contact={epoch:number,pose:Pose,tree?:ForestTree,body?:Deposit,patch?:number,rock?:Formation}
 function trunkHit(t:ForestTree,p:Pose,stump:boolean){
-  const radius=stem(t)*(stump?1.1:1),top=stump?stumpHeight:t.height*.56
+  const radius=stump?stumpRadius(t):stem(t),top=stump?stumpHeight:t.height*.56
   const x=p.x-t.x,y=p.y+p.eye-t.y,z=p.z-t.z
   const a=p.flat**2,b=(x*p.dx+z*p.dz)*p.flat,c=x*x+z*z-radius*radius
   const d=b*b-a*c
@@ -393,7 +395,9 @@ export class Prospect{
   }
   solid(x:number,y:number,z:number){return this.surface(x,y,z,'solid')===1}
   obstructs(x:number,y:number,z:number,r:number,h:number){
-    if(this.rocks.obstructs(x,y,z,r,h))return true
+    return this.rocks.obstructs(x,y,z,r,h)||this.depositObstructs(x,y,z,r,h)
+  }
+  depositObstructs(x:number,y:number,z:number,r:number,h:number){
     // Expand the same rock planes by the actor's horizontal footprint.
     // A small ankle clearance lets the pilot step onto a low facet.
     for(let i=tile(x-r-halo);i<=tile(x+r+halo);i++)for(let k=tile(z-r-halo);k<=tile(z+r+halo);k++){
@@ -432,6 +436,26 @@ export class Prospect{
     return acceptsGround(this.env.data(),t.x,t.z,t.y,t.trunk,t.crown,this.excluded)
   }
   invalidateTrees(){this.roadGroves.clear()}
+  roadStumps(x:number,z:number,r:number,now=this.seconds):RoadStump[]{
+    const result:RoadStump[]=[]
+    if(!this.trees.size)return result
+    const span=r+3,cleared=this.env.cleared()
+    // Search the same cached plantings as the bumper, including debug
+    // trees. The stump is fixed from the first frame of the falling crown
+    // until uprooting or sprouting. A flattened sapling leaves no stump.
+    for(let i=Math.floor((x-span)/128);i<=Math.floor((x+span)/128);i++)
+      for(let k=Math.floor((z-span)/128);k<=Math.floor((z+span)/128);k++){
+        for(const t of this.plantings(i,k)){
+          if(!near(t,x,z,span))continue
+          const m=this.trees.get(t.key)
+          if(m?.cut===undefined||m.removed||m.crushed||now>=m.cut+sprout)continue
+          const radius=stumpRadius(t)
+          if(!near(t,x,z,r+radius)||!this.rooted(t,cleared))continue
+          result.push({x:t.x,y:t.y,z:t.z,tree:t,r:radius,height:stumpHeight})
+        }
+      }
+    return result
+  }
   roadTrees(x:number,z:number,r:number,now:number):RoadTree[]{
     const result:RoadTree[]=[],e=this.env,cleared=e.cleared()
     // Include roots across a section edge. Even the widest landmark stem

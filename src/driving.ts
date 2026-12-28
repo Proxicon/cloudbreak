@@ -44,7 +44,7 @@ export type Drive = DrivePose & {
   ax:number, az:number, flight:number, quiet:number, rockMask?:number, rockQuiet?:number
 }
 type RockRise={
-  (x:number,z:number,floor:number,radius:number,contact?:{large:boolean},previousHubBottomY?:number):number
+  (x:number,z:number,floor:number,radius:number,contact?:{large:boolean,wood?:boolean},previousHubBottomY?:number):number
   plate?:(x:number,z:number,radius:number,rolling?:boolean,undersideY?:number)=>number
   blocked?:(x:number,y:number,z:number,yaw:number,p:RoadProfile,previous?:Drive)=>boolean
 }
@@ -188,7 +188,7 @@ export function springImpulse(error:number,velocity:number,previous:number,inver
 export const axleForce=(left:number,right:number,bar:number,both:boolean)=>both?(right-left)*bar:0
 export const stopCorrection=(penetration:number)=>Math.max(0,penetration)*.2
 
-type Foot = {x:number,z:number,gap:number,y:number,bottom:number,vertical:number,grip:number,touch:boolean,large:boolean,
+type Foot = {x:number,z:number,gap:number,y:number,bottom:number,vertical:number,grip:number,touch:boolean,large:boolean,wood?:boolean,
   bias:number,push:number,stop:number,weight:number}
 const feet:Foot[]=Array.from({length:6},()=>({x:0,z:0,gap:0,y:0,bottom:0,vertical:0,grip:0,touch:false,large:false,
   bias:0,push:0,stop:0,weight:0}))
@@ -264,7 +264,7 @@ function driveOne(driver:Driver,planet:number){
   const depth=mid.deck||mid.ice?0:Math.max(0,(mid.water??-Infinity)-mid.floor)
   b.wet=clamp(depth,0,1)
   b.powder=!mid.deck&&(mid.grip??1)<.99
-  let contacts=0,touches=0,stones=0,large=0,ceiling=mid.roof??Infinity
+  let contacts=0,touches=0,stones=0,large=0,wood=0,ceiling=mid.roof??Infinity
   let terrain=!mid.deck&&!mid.ice&&!Number.isFinite(mid.roof)
   let highest=mid.floor-.28,groundVX=0,groundVZ=0
   for(let i=0;i<count;i++){
@@ -277,7 +277,7 @@ function driveOne(driver:Driver,planet:number){
     terrain&&=bare
     // Keep the physical bed for water, headroom and grade. A boulder
     // changes the individual hub loads, not the slope of the whole road.
-    f.large=false
+    f.large=f.wood=false
     const hub=p.radius+b.travel[i]
     f.bottom=b.y+h+hub*cr*cp-p.radius
     let stone=bare&&driver.rockRise?driver.rockRise(wx,wz,s.floor,p.radius,f,f.bottom):0
@@ -305,7 +305,8 @@ function driveOne(driver:Driver,planet:number){
     b.travel[i]=f.touch?clamp(f.gap,-p.travel,p.travel):-p.travel
     if(!f.touch)continue
     if(stone>.075)stones|=1<<i
-    if(f.large&&stone>.075)large|=1<<i
+    if(f.wood&&stone>.075)wood|=1<<i
+    else if(f.large&&stone>.075)large|=1<<i
     ceiling=Math.min(ceiling,s.roof??Infinity)
     groundVX+=s.vx??0;groundVZ+=s.vz??0
     contacts|=1<<i
@@ -334,7 +335,8 @@ function driveOne(driver:Driver,planet:number){
   const lateral=(b.vx-groundVX)*cy-(b.vz-groundVZ)*sy
   b.rockQuiet=Math.max(0,(b.rockQuiet??0)-dt)
   if((stones&~(b.rockMask??0))&&!b.rockQuiet&&Math.hypot(forward,lateral)>.55&&!driver.parked){
-    if(large&~(b.rockMask??0))b.boulder=(b.boulder??0)+1
+    if(wood&~(b.rockMask??0))b.trunk=(b.trunk??0)+1
+    else if(large&~(b.rockMask??0))b.boulder=(b.boulder??0)+1
     else b.rock=(b.rock??0)+1
     b.rockQuiet=.18
   }

@@ -6,6 +6,7 @@ import {frontierSites,ridgeShapes} from './frontier'
 import {frontierChunk,homeStones} from './stone-sites'
 import {boulder,stoneBlocks,stoneSupport,type TyreStone} from './stone-contact'
 import type {Drive,RoadProfile} from './driving'
+import type {Prospect,RoadStump} from './prospect'
 
 type Model=Parameters<typeof specimen>[0]|'coast'|{feature:boolean,id:number,roll:number}
 type Stone=TyreStone & {id:string,model:Model}
@@ -45,7 +46,7 @@ function contact(ray:T.Ray,q:Stone,reach:number){
 // camera culling and GPU instance capacity must never change the wheel path.
 export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
   water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,exterior:Exterior,
-  seconds:()=>number,spent:(id:string)=>boolean=()=>false){
+  seconds:()=>number,spent:(id:string)=>boolean=()=>false,forest?:Pick<Prospect,'roadStumps'|'revision'>){
   const seed=fieldTiles(water,opened,true)
   const tiles=new Map<number,{rocks:Stone[],period:number}>()
   const chunks=new Map<number,Stone[]>()
@@ -98,9 +99,10 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
     chunks.set(id,rocks)
     return rocks
   }
-  const cells=new Map<number,{tick:number,rocks:Stone[]}>()
+  type Cell={tick:number,rocks:Stone[],stumps?:RoadStump[],revision?:number}
+  const cells=new Map<number,Cell>()
   function invalidate(){tiles.clear();chunks.clear();cells.clear()}
-  function nearby(x:number,z:number){
+  function nearby(x:number,z:number):Cell{
     const current=get(),cuts=clearings()
     if(current!==data||cleared!==cuts||removed!==cuts.size){
       invalidate()
@@ -110,7 +112,7 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
     // within one 8 m cell. Four metres covers the largest half-diagonal.
     const i=Math.floor(x/8),j=Math.floor(z/8),id=i*200001+j
     const tick=Math.floor(seconds()*20),cached=cells.get(id)
-    if(cached?.tick===tick)return cached.rocks
+    if(cached?.tick===tick)return cached
     const rocks:Stone[]=[]
     const cx=i*8+4,cz=j*8+4
     function keep(list:Stone[]){
@@ -124,26 +126,54 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
     for(let a=Math.floor((cx-38)/128);a<=Math.floor((cx+38)/128);a++)
       for(let b=Math.floor((cz-38)/128);b<=Math.floor((cz+38)/128);b++)keep(chunk(a,b))
     if(!cached&&cells.size>=128)cells.delete(cells.keys().next().value!)
-    cells.set(id,{tick,rocks})
-    return rocks
+    const entry={tick,rocks}
+    cells.set(id,entry)
+    return entry
+  }
+  // One live query per occupied cell, shared by all axles and the skid
+  // plate. A cut or uproot can invalidate contacts inside the same tick.
+  // Keep timber out of the stone targeting and inventory paths.
+  function stumpTop(cell:Cell,x:number,z:number,radius:number){
+    if(!forest)return -Infinity
+    if(!cell.stumps||cell.revision!==forest.revision){
+      cell.stumps=forest.roadStumps(Math.floor(x/8)*8+4,Math.floor(z/8)*8+4,8)
+      cell.revision=forest.revision
+    }
+    let top=-Infinity
+    for(const q of cell.stumps){
+      const d=Math.hypot(x-q.x,z-q.z)-q.r
+      // Same rounded tread as a stone edge, zero radius under the belly.
+      if(d>radius*1.5)continue
+      const shoulder=d>0?d*d/(1.5*radius):0
+      top=Math.max(top,q.y+q.height-shoulder)
+    }
+    return top
   }
   const removedStone=(q:Stone)=>spent(q.id)||!!q.shoulder&&q.top<q.base+.04
-  function rise(x:number,z:number,floor:number,radius:number,contact?:{large:boolean},previousHubBottomY?:number){
+  function rise(x:number,z:number,floor:number,radius:number,contact?:{large:boolean,wood?:boolean},previousHubBottomY?:number){
+    const cell=nearby(x,z)
     let lift=0,large=false
-    for(const q of nearby(x,z)){
+    for(const q of cell.rocks){
       if(removedStone(q))continue
       const h=stoneSupport(q,x,z,floor,radius,false,previousHubBottomY)
       if(h>lift){lift=h;large=q.top-q.base>radius}
     }
-    // Never support a wheel on a rock overhead in a shaft or on a deck.
+    const stump=stumpTop(cell,x,z,radius)-floor,wood=stump>lift
+    if(wood){lift=stump;large=true}
+    // Never support a wheel on an object overhead in a shaft or on a deck.
     if(lift&&(Math.abs(data.height(x,z)-floor)>=.03||opened(x,z)))lift=0
-    if(contact)contact.large=large&&lift>0
+    if(contact){contact.large=large&&lift>0;contact.wood=wood&&lift>0}
     return lift
   }
   rise.plate=(x:number,z:number,radius:number,rolling=false,undersideY?:number)=>{
     const pad=rolling?2*radius:0
-    let top=-Infinity,bed:number|undefined
-    for(const q of nearby(x,z)){
+    const cell=nearby(x,z)
+    let top=stumpTop(cell,x,z,rolling?radius:0),bed:number|undefined
+    if(top>-Infinity){
+      bed=data.height(x,z)
+      if(top<=bed)top=-Infinity
+    }
+    for(const q of cell.rocks){
       if(removedStone(q))continue
       const {min,max}=q.box
       if(q.top-q.base<=radius||x+pad<min.x||x-pad>max.x||z+pad<min.z||z-pad>max.z)continue
@@ -153,7 +183,7 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
     return top>-Infinity&&!opened(x,z)?top:-Infinity
   }
   rise.blocked=(x:number,y:number,z:number,yaw:number,p:RoadProfile,previous?:Drive)=>{
-    for(const q of nearby(x,z))if(!removedStone(q)&&stoneBlocks(q,x,y,z,yaw,p,previous))return true
+    for(const q of nearby(x,z).rocks)if(!removedStone(q)&&stoneBlocks(q,x,y,z,yaw,p,previous))return true
     return false
   }
   const ray=new T.Ray(),seen=new Set<Stone>()
@@ -164,7 +194,7 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
     // Each cell has a 4 m margin. Include the end of a short or vertical ray.
     let picked:Stone|undefined
     for(let t=0;;t=Math.min(t+8,reach)){
-      for(const q of nearby(x+t*dx,z+t*dz)){
+      for(const q of nearby(x+t*dx,z+t*dz).rocks){
         if(seen.has(q)||spent(q.id))continue
         seen.add(q)
         const d=contact(ray,q,reach)
