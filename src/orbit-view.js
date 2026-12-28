@@ -2,7 +2,7 @@ import * as T from 'three'
 import {fitMiner,mounts} from './miner-model.js'
 import {orbitalArt} from './asteroid-art.js'
 import {scanFields,pieces,aimOre,beamRange,emitter,surveyRange} from './space-mining.js'
-import {distance,nearby,asteroidHit} from './asteroids.js'
+import {distance,nearby,asteroidHit,present} from './asteroids.js'
 import {miningModifiers} from './shipyard.ts'
 import {items,MAX_STACK} from './industry.ts'
 import {sound} from './audio.ts'
@@ -108,13 +108,14 @@ function navigation(camera){
         else if(q&&d>range+q.r)line+=' · Move within '+label(range)
         else if(ship)line+=q?' · 4  Extract':' · 1  Fracture'
         else if(q)line+=' · 4  Cut'
-      }else if(cutting)line=hand?'Aim at cavern crystals':auto?'Click to stop':'Click exposed ore to extract'
+        else if(hand)line+=cutting?' · Hold to drill':' · 4  Drill'
+      }else if(cutting)line=hand?'Aim at rock or cavern crystals':auto?'Click to stop':'Click exposed ore to extract'
       const activePulls=pulls.filter(p=>p.owner===local)
       if(auto)line+='\nAuto collection · '+activePulls.length+'/4 beams'
       else if(activePulls.length){
         const p=activePulls[0]
         const progress=Math.min(100,Math.floor((belt.time-p.start)*100/p.seconds))
-        line+='\nExtracting   '+progress+'%'
+        line+='\n'+(p.target.kind==='bore'?'Drilling':'Extracting')+'   '+progress+'%'
       }
       if(ship){
         const total=Object.values(hold||{}).reduce((a,b)=>a+b,0)
@@ -127,8 +128,9 @@ function navigation(camera){
 export function orbitView(scene,camera){
   const art=orbitalArt(scene),nav=navigation(camera)
   let last=new Map(),engines=new Map(),warmed=false
+  const splits=new Map()
   function reset(){
-    nav.reset();art.reset();last.clear();engines.clear()
+    nav.reset();art.reset();last.clear();engines.clear();splits.clear()
   }
   function strike(at,heavy){
     art.hit(at,performance.now(),heavy)
@@ -139,7 +141,7 @@ export function orbitView(scene,camera){
     const now=performance.now(),next=new Map()
     if(!warmed&&(info.ship||at.y>22000)){
       warmed=true
-      sound.warm('starburn starignite starbrake starcannon startractor starengine starlock starrelease starcrack starsonar'.split(' '))
+      sound.warm('starburn starignite starbrake starcannon startractor starengine starlock starrelease starcrack starsplit starboots starsonar'.split(' '))
     }
     for(const v of ships){
       const d=distance(v.pos,at)
@@ -157,8 +159,20 @@ export function orbitView(scene,camera){
     nav.draw(info)
     if(!belt||at.y<15500){if(last.size)last.clear();art.reset();return}
     art.begin()
-    for(const b of nearby(planet,at,11000,belt)){
+    for(const [id,start] of splits)if(belt.time-start>4)splits.delete(id)
+    for(const b of nearby(planet,at,11000,belt,true)){
       const m=belt.sites[b.id]
+      if(!present(b,belt)){
+        const age=belt.time-m.split
+        if(age>=0&&age<3.3&&distance(at,b)<2400){
+          art.split(b,age,reduced)
+          if(age<.55&&splits.get(b.id)!==m.split){
+            sound.play('starsplit','combat',.93,b.size==='giant'?.86:1.16,b,1700)
+            splits.set(b.id,m.split)
+          }
+        }
+        continue
+      }
       art.body(b,distance(at,b),m,oreColor(b.item))
     }
     const pending=new Map()
@@ -166,7 +180,7 @@ export function orbitView(scene,camera){
       const from=resolve(pull.source)
       if(!from||distance(at,from)>1500)continue
       const ship=ships.find(s=>s.id===pull.source)
-      const a=ship?.hull?ship.hull.localToWorld(new V(...(ship.miner?mounts[pull.slot]:[0,4,-16.5]))):
+      const a=pull.origin?new V().copy(pull.origin):ship?.hull?ship.hull.localToWorld(new V(...(ship.miner?mounts[pull.slot]:[0,4,-16.5]))):
         new V().copy(from).add(new V(0,1.25,0))
       const p=pull.target
       const t=Math.max(0,Math.min(1,(belt.time-pull.start)/pull.seconds))

@@ -1,4 +1,5 @@
-import {fields,asteroidHit,asteroidFloor,asteroidRoof,asteroidSolid} from './asteroids.js'
+import {fields,asteroidHit,asteroidRoof,asteroidSolid,nearby,slot,distance} from './asteroids.js'
+import {cellSize} from './asteroid-cuts.js'
 
 export const orbitCeiling=45000
 export const fieldAltitude=22000
@@ -41,18 +42,30 @@ export function transit(planet,p,dt,speed,pitch,previous,deck,boost,brake){
   return {amount,speed:Math.min(limit,speed+Math.max(0,target-speed)*amount)}
 }
 
-// Sample the landing skids, both wing tips, ramp and dismount point on
-// one level surface. Reject a position over the lip of an open fissure.
+// A circular footprint protects the skids, wing tips, ramp and dismount.
+// A tunnel below intact support can pass underneath the landing area.
+export function cutsPad(b,cell,p){
+  if(b.size!=='giant'||p.planet!==undefined&&p.planet!==b.planet)return false
+  const top=b.y+b.r*slot.top,low=b.y+cell[1]*cellSize
+  if(Math.abs(p.y-top)>.2||low>=top||low+cellSize<top)return false
+  const gap=(x,i)=>Math.max(0,Math.abs(x-(i+.5)*cellSize)-cellSize*.5)
+  return Math.hypot(gap(p.x-b.x,cell[0]),gap(p.z-b.z,cell[2]))<=22
+}
 export function landingDeck(planet,p,state){
   if(p.y<fieldAltitude)return -Infinity
-  const top=asteroidFloor(planet,p.x,p.y+.1,p.z,state)
-  if(!Number.isFinite(top)||p.y-top>800)return -Infinity
-  for(let i=0;i<16;i++){
-    const x=p.x+22*Math.cos(i*Math.PI/8),z=p.z+22*Math.sin(i*Math.PI/8)
-    if(Math.abs(asteroidFloor(planet,x,top+.1,z,state)-top)>.1||
-        asteroidRoof(planet,x,top+.2,z,state)<top+12)return -Infinity
+  for(const b of nearby(planet,p,800,state)){
+    if(b.size!=='giant')continue
+    const x=p.x-b.x,z=p.z-b.z,top=b.y+b.r*slot.top
+    if(p.y<top-.1||p.y-top>800||Math.hypot(x,z)+22>.699*b.r)continue
+    // Distance to the rectangular ramp opening, including its corners.
+    if(Math.hypot(Math.max(0,slot.lip*b.r-x,x-slot.entry*b.r),Math.max(0,Math.abs(z)-slot.half*b.r))<=22)continue
+    const pad={x:p.x,y:top,z:p.z}
+    if(state?.sites?.[b.id]?.cuts?.some(cell=>cutsPad(b,cell,pad)))continue
+    const centre={...pad,y:top+6}
+    if(nearby(planet,centre,24,state).some(o=>o.id!==b.id&&distance(o,centre)<24+o.r*1.2))continue
+    return top
   }
-  return top
+  return -Infinity
 }
 
 // Hull points are in the unbanked flight frame. Sweep overlapping volumes

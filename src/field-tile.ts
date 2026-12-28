@@ -12,7 +12,7 @@ const species={...specimens,...rockDetails.clasts,...rockDetails.ember}
 type Species=keyof typeof species
 export type Blade='meadow'|'painterly'|'lawn'
 export type Kind=Species|Blade|'stubble'|'fringe'
-type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color,seat?:RockSeat}
+type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color,seat?:RockSeat,stoneId?:string}
 export type Tile={x:number,z:number,bounds:T.Sphere,stems:Stem[],a:number,b:number}
 const outcrops=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] as const
 const swatch=[0xddd7af,0xffb387,0xbad9ee,0xcab6ff,0xc28e75,0xc1cd96,0x98cfc1]
@@ -118,8 +118,12 @@ export function fieldTiles(water:(x:number,z:number)=>number,opened:(x:number,z:
    const top=water(x,z),depth=top-y
    const {wet,patch,dry,shade,style}=habitatAt(x,z,seed,y,area)
    const yaw=rand(4)*6.283,amount=rand(8)
-   const add=(kind:Kind,size:number,tint=white,Y=y,ox=0,oz=0)=>{
-    stems.push({x:x+ox,y:Y,z:z+oz,kind,size,yaw,dx,dz,tint})
+   const add=(kind:Kind,size:number,tint=white,Y=y,ox=0,oz=0,slot=0)=>{
+    // Slot zero is the primary root. Gravel can share that root or lose
+    // individual companions to water without renumbering the surviving stones.
+    const p:Stem={x:x+ox,y:Y,z:z+oz,kind,size,yaw,dx,dz,tint}
+    if(stone(kind))p.stoneId='f:'+a+','+b+':'+((4*j+i)*4+slot)
+    stems.push(p)
    }
    // Keep companion roots inside the same 4 m clearing and on the
    // supporting triangle. Reserve channels through the denser banks.
@@ -131,7 +135,7 @@ export function fieldTiles(water:(x:number,z:number)=>number,opened:(x:number,z:
      const floor=y+dx*ox+dz*oz
      if(afloat&&top-floor<.085)continue
      if(!afloat&&depth<=0&&floor<top-.03)continue
-     add(kind,scale*(.78+.43*rand(198+k)),tint,afloat?top+.073:floor,ox,oz)
+     add(kind,scale*(.78+.43*rand(198+k)),tint,afloat?top+.073:floor,ox,oz,k+1)
      stems.at(-1)!.yaw+=k*2.4
     }
    }

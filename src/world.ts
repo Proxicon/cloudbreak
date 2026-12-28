@@ -2,6 +2,8 @@ import {homeStones,frontierChunk} from './stone-sites'
 import {recheckRadius} from './bore-stations.js'
 import {createImpactStore} from './fire-impacts'
 import {wheelRocks} from './wheel-rocks'
+import {drawChunkStones} from './stone-draw'
+import type {Pull} from './harvest'
 import {PlanetFluids} from './planet-fluids.js'
 import {phaseView,snowTint,coastTint} from './phase-view'
 import {magma} from './magma'
@@ -154,8 +156,9 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   bendSurface(terrainMat)
   const rockGeo=specimen('stone')
   const rockMat=new THREE.MeshStandardMaterial({color:'#ded4c7',roughness:1,vertexColors:true})
-  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior,()=>weatherTime)
-  const field=livingField(scene,water,bare.opened,modern,bare.exterior)
+  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior,()=>weatherTime,prospect.stoneGone)
+  prospect.bindStones(rockRise)
+  const field=livingField(scene,water,bare.opened,modern,bare.exterior,prospect.stoneGone)
   rockMat.userData.surface=25
   const dummy=new THREE.Object3D();
   const horizonGeometry=new THREE.PlaneGeometry(6144,6144,192,192);horizonGeometry.rotateX(-Math.PI/2);
@@ -264,18 +267,22 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function treeOccupied(x:number,z:number,r:number){
     return trees.nearby(x,z,r+18,data,cleared,t=>(x-t.x)**2+(z-t.z)**2<(r+t.crown)**2)
   }
-  const grove=islandGroves(),wilds=frontier()
+  const grove=islandGroves(),wilds=frontier(prospect.stoneGone)
   function vegetation(chunk:Chunk) {
+    fillVegetation(chunk)
+    drawChunkStones(chunk.group,prospect.stoneGone,scene.userData.harvestPulls)
+  }
+  function fillVegetation(chunk:Chunk){
     if(frontierChunk(chunk.cx,chunk.cz,data.seed)){
       wilds.populate(chunk.group,chunk.cx,chunk.cz,chunk.step===4,data,cleared,bare.opened);return
     }
     if(!planet(data.seed)&&grove(chunk.group,chunk.cx,chunk.cz,chunk.step===4,(x,z)=>data.height(x,z),cleared,bare.opened))return
     if(planet(data.seed)||chunk.step!==4)return;
     const rocks=new THREE.InstancedMesh(rockGeo,rockMat,15)
-    const positions:{x:number,z:number,visible:boolean}[]=[]
-    const r=homeStones(chunk.cx,chunk.cz,data,cleared,bare.opened,(matrix,visible,index)=>{
+    const positions:{x:number,z:number,visible:boolean,stoneId:string}[]=[]
+    const r=homeStones(chunk.cx,chunk.cz,data,cleared,bare.opened,(matrix,visible,index,stoneId)=>{
       const e=matrix.elements
-      positions.push({x:e[12],z:e[14],visible})
+      positions.push({x:e[12],z:e[14],visible,stoneId})
       rocks.setMatrixAt(index,matrix)
     })
     if(!r){rocks.dispose();return}
@@ -531,6 +538,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
   }
   const fieldView=new THREE.Frustum(),projection=new THREE.Matrix4()
+  let stoneRevision=-1,movingStone=false
   function landscapes(camera:THREE.Camera,dt:number,low:boolean,light:boolean,people:Parameters<typeof field.draw>[7],surfaces:Deck[]=[],inside=false,flying=false,urgent=false){
    const eye=camera.position
    if(helios.update(eye)&&!low)original.refreshShadows()
@@ -539,6 +547,12 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
    decks=surfaces
    branches.length=0
    mining.begin(eye,low)
+   const pulls:Map<string,Pull>|undefined=scene.userData.harvestPulls
+   const moving=!!pulls?.size&&[...pulls.values()].some(p=>p.hit.shape.type==='stone'&&p.hit.id[0]!=='f')
+   if(moving||movingStone||stoneRevision!==prospect.revision){
+    for(const c of chunks.values())drawChunkStones(c.group,prospect.stoneGone,pulls)
+    stoneRevision=prospect.revision;movingStone=moving
+   }
    trees.draw(camera,fieldView,cleared,windTime,low,light,branches,scene.userData.atmosphere?.rain>0&&eye.y<230)
    if(mining.end()&&!low)original.refreshShadows()
    shower.draw(eye,dt,scene.userData.atmosphere,low||light,inside)
@@ -568,7 +582,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     previousScars=patches.length
     trees.scorch(patches)
     for(const chunk of chunks.values())for(const obj of chunk.group.children){
-      if(!(obj instanceof THREE.InstancedMesh)||obj.geometry===rockGeo||!obj.userData.positions)continue
+      if(!(obj instanceof THREE.InstancedMesh)||obj.geometry===rockGeo||!obj.userData.positions||obj.userData.positions[0]?.stoneId)continue
       const info=obj.userData
       if(!info.scars&&!patches.some(q=>Math.abs(q.x-chunk.cx*128-64)<83&&Math.abs(q.z-chunk.cz*128-64)<83))continue
       const saved:Map<number,number[]>=info.scars??=new Map()

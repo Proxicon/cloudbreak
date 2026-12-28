@@ -437,7 +437,7 @@ export async function createCinema(){
     frame.set([air?.rain??0,air?.snow??0,air?.flash??0,air?.wetness??0],168)
     const beam=scene.userData.subBeam
     if(beam?.on){
-      beam.origin.toArray(frame,132);frame[135]=beam.narrow?2:1
+      beam.origin.toArray(frame,132);frame[135]=beam.orbital?3:beam.narrow?2:1
       beam.direction.toArray(frame,136)
       beam.offset.toArray(frame,208)
     }

@@ -23,10 +23,13 @@ The orbital bank uses local Stable Audio 3 Small SFX renders. The edited Ogg fil
 | Vehicles | Afterburner crosses ignition, thrust rises, then approach braking | `starignite`, `starburn` (loop), `starbrake` |
 | Vehicles | Powered mining hull, scaled with thrust | `starengine` (loop) |
 | Combat | Miner volley and physical asteroid contact | `starcannon`, `starcrack` |
+| Combat | Giant or medium rock splits, pitched by parent size | `starsplit` |
+| Vehicles | Suit boots seat on an asteroid face | `starboots` |
+| Interface | Glove communicator button press | `wristcall` |
 | Combat | Beam attaches, pulls and ends on arrival or cancellation | `starlock`, `startractor` (loop per emitter), `starrelease` |
 | Interface | Pilot scans, delivers material or finishes a hull | `starsonar`, `stardock`, `starforge` |
 
-Field markers, distant regrowth and unpowered berths are silent. Slots use the ship ID or the active extraction number. Closing the session retires transient pulls. Use `tests/orbital-mining-browser.mjs` and `tests/shipyard-browser.mjs` to record the game after the compressor. Check the approaches with the view inside and outside the ship. Listen through the change to hover and confirm there is no continuing thrust or tractor loop.
+The three local one-shots use Stable Audio 3 Small SFX. A split adds a rolling rock tail to the existing plasma contact. The boot cue plays once per attachment, including nearby pilots. The wrist response is local to the caller. Hand drilling uses the extraction beam and stops on release. Landing and searchlights use the same ship and switch sounds as their existing controls. Camera movement, field markers, distant regrowth and unpowered berths are silent. Slots use the ship ID or the active extraction number. Closing the session retires transient pulls. Use `tests/orbital-mining-browser.mjs` and `tests/shipyard-browser.mjs` to record the game after the compressor. Check the approaches with the view inside and outside the ship. Listen through the change to hover and confirm there is no continuing thrust or tractor loop.
 
 ## Ground fires and driving lights
 

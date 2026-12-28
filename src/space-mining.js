@@ -1,4 +1,6 @@
-import {asteroidHit,distance,findRock,fields,lifetime,lerpPoint,nearby,present,rocks,slot,sphereHit} from './asteroids.js'
+import {asteroidHit,distance,faceAt,findRock,fields,lifetime,nearby,present,slot,sphereHit} from './asteroids.js'
+import {rockSweep} from './asteroid-contact.js'
+import {cellSize} from './asteroid-cuts.js'
 
 // Fragments and veins are pieces of a fixed ore budget. A set bit means the
 // piece has been collected. A destroyed host can still have drifting pieces.
@@ -8,10 +10,19 @@ export const endpoint=(p,yaw,pitch,len)=>({x:p.x-Math.sin(yaw)*Math.cos(pitch)*l
 export const scanFields=(planet,origin)=>fields(planet).map(f=>({
   id:f.id,x:f.x,y:f.y,z:f.z,r:f.r,range:distance(origin,f)
 })).sort((a,b)=>a.range-b.range)
-export const amount=(b,n)=>n===5?3:n===0?(b.size==='giant'?9:b.size==='medium'?6:4):n<=2?2:1
+// Splitting keeps the original vein and loose ore. A daughter adds one
+// unit in its vein and only a medium daughter adds a second loose unit.
+// Even breaking every piece of a giant can therefore add at most 30.
+export const amount=(b,n)=>b.parent?Number(n===0||n===1&&b.size==='medium'):
+  n===5?3:n===0?(b.size==='giant'?9:b.size==='medium'?6:4):n<=2?2:1
+const fullMask=b=>b.parent?(b.size==='medium'?3:1):31
 export const veinRadius=b=>Math.min(b.r*.23,8)
 export const beamRange=(hand,miner,mods)=>(hand?24:miner?300:200)*mods.reach
-export const emitter=(pos,hand)=>({x:pos.x,y:pos.y+(hand?1.55:2.18),z:pos.z})
+export function emitter(pos,hand){
+  const n=hand&&pos.bootSurface
+  return n?{x:pos.x+n.x*1.55,y:pos.y+n.y*1.55,z:pos.z+n.z*1.55}:
+    {x:pos.x,y:pos.y+(hand?1.55:2.18),z:pos.z}
+}
 // The chase camera can be behind a fully upgraded collector. Its sight line
 // only nominates a piece. The emitter still enforces reach and line of sight.
 export const surveyRange=650
@@ -27,11 +38,11 @@ export function deposits(b,m,time){
   if(b.size==='giant'&&!m?.until&&free(b,5,m))
     list.push(piece(b,m,5,rarePosition(b),'rare',b.seed%2?'iridium':'vanadium'))
   if(!m?.face)return list
-  const face=m.face,dx=face.x-b.x,dy=face.y-b.y,dz=face.z-b.z
+  const face=faceAt(b,m),dx=face.x-b.x,dy=face.y-b.y,dz=face.z-b.z
   const yaw=Math.atan2(dz,dx),pitch=Math.atan2(dy,Math.hypot(dx,dz))
   const age=Math.max(0,time-m.open)
   for(let n=0;n<5;n++){
-    if(!free(b,n,m))continue
+    if(!free(b,n,m)||!amount(b,n))continue
     if(n===0&&!m.until){
       list.push(piece(b,m,n,face,'vein'));continue
     }
@@ -47,11 +58,7 @@ export function deposits(b,m,time){
 }
 export function pieces(planet,origin,range,state){
   const out=[]
-  for(const f of fields(planet)){
-    if(distance(f,origin)>f.r+range+60)continue
-    for(const b of f.rocks)if(distance(b,origin)<range+1.2*b.r+40)out.push(...deposits(b,state.sites[b.id],state.time))
-  }
-  for(const b of state.extra)if(b.planet===planet&&distance(b,origin)<range+1.2*b.r+40)out.push(...deposits(b,state.sites[b.id],state.time))
+  for(const b of nearby(planet,origin,range+40,state,true))out.push(...deposits(b,state.sites[b.id],state.time))
   return out
 }
 export function aimOre(planet,state,origin,to,range,hand,preferred){
@@ -79,16 +86,33 @@ function clear(planet,state,from,p){
   return !hit||distance(from,p)*(1-hit.t)<=p.r+.25
 }
 const emptySite=()=>({hits:0,mask:0,open:0,until:0,rare:0})
+export function drillHit(planet,state,from,to){
+  let best
+  for(const rock of nearby(planet,from,distance(from,to),state)){
+    if(!sphereHit(from,to,rock,rock.r*1.16))continue
+    const hit=rockSweep(rock,from,to,state)
+    if(hit&&(!best||hit.t<best.t))best={...hit,rock}
+  }
+  return best
+}
+const drillTarget=(s,a,yaw,pitch)=>{
+  const hit=drillHit(a.planet,s,a.origin,endpoint(a.origin,yaw,pitch,a.range))
+  if(!hit)return
+  const {rock:b,x,y,z,normal}=hit
+  const cell=['x','y','z'].map(k=>Math.floor((hit[k]-b[k]-.025*normal[k])/cellSize))
+  return {id:b.id+'@'+cell,host:b.id,kind:'bore',x,y,z,cell,item:b.item,amount:1}
+}
 export function nearBody(b,actors,clearance){
   return actors.some(o=>o.planet===b.planet&&distance(o,b)<b.r*1.19+clearance)
 }
 export function operator(owner,planet,pos,ship,epoch,miner,mods,occupied){
   const hand=!ship
-  return {owner,key:[owner,planet,ship,epoch].join('/'),source:ship||owner,planet,hand,miner,occupied,
+  return {owner,key:[owner,planet,ship,epoch].join('/'),source:ship||owner,planet,hand,miner,occupied,pos,
     origin:emitter(pos,hand),range:beamRange(hand,miner,mods),speed:mods.speed}
 }
 export function fracture(state,b,at,heavy,actors){
-  if(!present(b,state))return
+  if(b.parent)b=findRock(b.planet,b.id,state)
+  if(!b||!present(b,state))return
   const m=state.sites[b.id]??=emptySite()
   const threshold=b.size==='giant'?7:b.size==='medium'?4:2
   if(m.hits>=threshold&&nearBody(b,actors,22)){
@@ -97,31 +121,52 @@ export function fracture(state,b,at,heavy,actors){
   m.hits+=heavy?3:1
   if(!m.face&&m.hits>=threshold){
     m.face={x:at.x,y:at.y,z:at.z};m.open=state.time
+    if(b.parent)m.offset={x:at.x-b.x,y:at.y-b.y,z:at.z-b.z}
     return 'Fractured · 4 to extract ore'
   }
   if(m.hits>=threshold*2){
     m.until=state.time+lifetime[b.size]
-    return 'Shattered · collect drifting ore'
+    if(b.size!=='small')m.split=state.time
+    return b.size==='giant'?'Shattered · 5 medium asteroids exposed':
+      b.size==='medium'?'Shattered · 4 small asteroids exposed':'Shattered · collect drifting ore'
   }
   return m.face?'Vein exposed · 4 to extract':'Fracturing · '+Math.round(100*m.hits/threshold)+'%'
 }
 export function recoverSites(s,actors){
   for(const [id,m] of Object.entries(s.sites)){
+    // Descendants share the root's recovery. They cannot refill on their
+    // own shorter timers or survive as duplicate ore inside a new host.
+    if(id.includes('/'))continue
     if(!(m.until&&m.until<=s.time||m.refill&&m.refill<=s.time||m.rare&&m.rare<=s.time))continue
     const b=id.startsWith('test')?s.extra.find(v=>v.id===id):findRock(+id[0],id)
     if(!b||nearBody(b,actors,2600))continue
     if(m.until?m.until<=s.time:m.refill&&m.refill<=s.time){
+      if(m.split!==undefined){
+        for(const key of Object.keys(s.sites))if(key.startsWith(id+'/'))delete s.sites[key]
+        delete m.split
+      }
       Object.assign(m,emptySite(),{rare:m.rare})
-      delete m.face;delete m.refill
+      delete m.face;delete m.refill;delete m.cuts;delete m.offset
     }
     if(!m.until&&m.rare<=s.time)m.rare=0
-    if(!m.rare&&!m.hits)delete s.sites[id]
+    if(!m.rare&&!m.hits&&!m.cuts?.length)delete s.sites[id]
   }
 }
 // Active pulls are session-only, never persisted. An interrupted beam leaves
 // its piece in the world. Only arrival consumes a piece and adds to the hold.
 export class Extractors{
   locks=new Map()
+  drills=new Map()
+  drilling(owner){return this.drills.has(owner)}
+  stopDrilling(owner){
+    const d=this.drills.get(owner)
+    if(d?.completed)this.drills.delete(owner)
+    else if(d)d.held=false
+  }
+  aimDrill(owner,yaw,pitch){
+    const d=this.drills.get(owner)
+    if(d?.held&&Number.isFinite(yaw)&&Number.isFinite(pitch)){d.yaw=yaw;d.pitch=pitch}
+  }
   auto=new Map()
   serial=0
   pulling(owner){
@@ -129,16 +174,26 @@ export class Extractors{
     return false
   }
   cancel(owner){
+    this.drills.delete(owner)
     this.auto.delete(owner)
     for(const [id,v] of this.locks)if(v.owner===owner)this.locks.delete(id)
   }
-  toggle(state,actor,yaw,pitch,preferred){
+  toggle(state,actor,yaw,pitch,preferred,held=false){
     const {owner,origin,planet,miner,range,hand}=actor
     if(this.auto.has(owner)||this.pulling(owner)){
       this.cancel(owner);return 'Extraction off'
     }
     const to=endpoint(origin,yaw,pitch,range+10)
     const p=aimOre(planet,state,origin,to,range,hand,preferred)
+    if(this.drilling(owner))return 'Drilling'
+    if(hand&&!p){
+      const target=drillTarget(state,actor,yaw,pitch)
+      if(!target)return 'Aim at rock within '+Math.round(range)+' m'
+      if(actor.full?.(target))return 'Storage full'
+      this.drills.set(owner,{owner,key:actor.key,source:actor.source,planet,slot:0,seq:++this.serial,
+        target,origin,yaw,pitch,held,start:state.time,seconds:cellSize/(6*actor.speed)})
+      return 'Drilling · hold to tunnel'
+    }
     if(p&&actor.full?.(p))return 'Storage full'
     if(miner){
       this.auto.set(owner,{key:actor.key,start:{...origin},planet})
@@ -158,6 +213,42 @@ export class Extractors{
       target:p,start:time,seconds:seconds/a.speed})
   }
   step(s,getActor,credit,notice){
+    for(const [owner,d] of this.drills){
+      const a=getActor(owner)
+      if(!a?.hand||a.key!==d.key){this.drills.delete(owner);continue}
+      d.origin=a.origin
+      const target=drillTarget(s,a,d.yaw,d.pitch)
+      if(!target||target.host!==d.target.host){this.drills.delete(owner);continue}
+      // A new face (including a competing pilot's breakthrough) must
+      // receive a full cut of its own. Never pay twice for the same cell.
+      if(d.target.id!==target.id){
+        if(!d.held){this.drills.delete(owner);continue}
+        d.start=s.time
+      }
+      d.target=target
+      if(s.time-d.start<d.seconds)continue
+      const m=s.sites[target.host]??=emptySite()
+      const cuts=m.cuts??[]
+      const rock=findRock(d.planet,target.host,s)
+      if(a.blockDrill?.(target,rock)){
+        this.drills.delete(owner);notice(owner,'Clear the landing area before drilling');continue
+      }
+      if(cuts.length>=512||cuts.some(c=>String(c)===String(target.cell))){
+        this.drills.delete(owner)
+        notice(owner,cuts.length>=512?'Tunnel limit reached':'Aim deeper into rock')
+        continue
+      }
+      if(!credit(a,target)){
+        this.drills.delete(owner);notice(owner,'Storage full');continue
+      }
+      cuts.push(target.cell)
+      d.completed=true
+      m.cuts=cuts
+      m.refill=s.time+lifetime[rock.size]
+      const next=d.held&&drillTarget(s,a,d.yaw,d.pitch)
+      if(next&&next.host===target.host){d.target=next;d.start=s.time}
+      else this.drills.delete(owner)
+    }
     for(const [id,pull] of this.locks){
       const a=getActor(pull.owner),p=pull.target,b=findRock(pull.planet,p.host,s),m=s.sites[p.host]
       const current=b&&deposits(b,m,s.time).find(q=>q.id===id)
@@ -177,7 +268,7 @@ export class Extractors{
         site.mask|=1<<p.n
         if(!site.until){
           site.refill=s.time+lifetime[b.size]
-          if(site.mask===31&&!a.occupied(b)&&b.size!=='giant')site.until=site.refill
+          if(site.mask===fullMask(b)&&!a.occupied(b)&&b.size!=='giant')site.until=site.refill
         }
       }
     }
@@ -194,7 +285,7 @@ export class Extractors{
     }
   }
   frame(planet){
-    return [...this.locks.values()].filter(v=>v.planet===planet)
+    return [...this.locks.values(),...this.drills.values()].filter(v=>v.planet===planet)
   }
 }
 export function spawnRock(state,planet,at,size,item='ironOre'){

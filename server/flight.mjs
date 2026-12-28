@@ -17,10 +17,10 @@ export function flightMotion(v,drive,cruise,deck,excavating=false){
 
 // Brake at a height determined by closing speed. Lift cancels the landing.
 // A step or ordinary jump must never start the automatic pack.
-export function flare(p,q,drive,floor,water){
+export function flare(p,q,drive,floor,water,vertical=drive.lift*(drive.boost?43:20)){
   const wet=water>floor+1.1,base=wet?water:floor,h=p.y-base
-  const speed=p.jet?(drive.lift<0?(drive.boost?43:20):0):-(p.vy||0)
-  if(drive.lift>0&&p.flare){p.jet=true;p.flare=0;p.vy=0;return false}
+  const speed=p.jet?-vertical:-(p.vy||0)
+  if(vertical>0&&p.flare){p.jet=true;p.flare=0;p.vy=0;return false}
   if(!p.flare){
     if(speed<9||h>1.5+speed*speed/150)return false
     p.flare=1

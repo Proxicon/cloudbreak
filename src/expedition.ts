@@ -10,6 +10,7 @@ import {flightStep,canonical,radii,rangeBearing,homeRegion} from './globe'
 import {flightPitch} from './drive.js'
 import {hoverChase} from './crew-camera.js'
 import {asteroidFloor,asteroidHit} from './asteroids.js'
+import {canBoardInOrbit,orbitalPickupAltitude,planAsteroidLanding,planAsteroidRecall,sampleAsteroidLanding} from './asteroid-landing.js'
 import {fieldAltitude,hullBlocked,landingDeck,transit,manualScale} from './orbital-flight.js'
 import {arrivalAltitude,arrivalPitch,brakingHeight,descentHeight} from './orbit-approach'
 import {ORBIT,CX,CZ,CEILING,FLOOR,orbitMix,inBay,newSky,worlds,liftX,liftZ} from './orbital'
@@ -112,6 +113,53 @@ export function expedition(
     beamAge = 0,
     scanTime = 0;
   let lift = 0,flightSpeed=0,followHorizon=false;
+  // Like the other solo assists, a save during an approach reloads safely
+  // in hover. Keep elapsed time and the route out of the persisted sky.
+  type Approach=Extract<ReturnType<typeof planAsteroidLanding>,{legs:unknown[]}>
+  type Pickup=Extract<ReturnType<typeof planAsteroidRecall>,{legs:unknown[]}>
+  let orbitalPickup:Pickup|undefined
+  let asteroidRoute:Approach|undefined,asteroidElapsed=0
+  function clearLanding(){
+    landing=null
+    orbitalPickup=undefined
+    asteroidRoute=undefined
+    asteroidElapsed=0
+  }
+  const probe=new V()
+  function shelfBusy(at:{x:number,y:number,z:number}){
+    probe.set(at.x,at.y,at.z)
+    return padBusy(probe)||ark.busy(probe,22)
+  }
+  function pickupBlocked(at:{x:number,y:number,z:number}){
+    return p.distanceTo(at)<17||ark.nearHull(at)||shelfBusy(at)
+  }
+  function inPickupZone(){
+    return p.y>=orbitalPickupAltitude&&!ark.inHall()&&!(ark.here()&&fortress.aboard(p))
+  }
+  function boardingRange(){
+    return inPickupZone()&&ship.y>=orbitalPickupAltitude&&ark.local()&&!recall&&!orbitalPickup&&
+      !s.sky.shipBay&&!s.sky.route&&!s.sky.portal&&!s.rescue&&s.flight!=='cruise'&&!ark.nearHull(ship)&&
+      canBoardInOrbit(place,{...p,bootSurface:s.sea.bootSurface},ship,s.sky.asteroids)
+  }
+  function hail(yaw:number){
+    if(!inPickupZone()||s.ride||s.sky.piloting||![-1,4].includes(s.sea.pilot))return
+    if(recall||orbitalPickup||s.sky.route||s.sky.portal||s.sky.dispatch||s.rescue||jumping!==-1||menu){
+      notify('Wait for the ship to finish its approach');return
+    }
+    if(boardingRange()){notify('Starship in reach • E Board');return}
+    const caller={...p,yaw,jet:s.sea.pilot===4,bootSurface:s.sea.bootSurface}
+    const route=planAsteroidRecall(place,caller,s.sky.asteroids,pickupBlocked)
+    if(!route||!('legs' in route)){notify(route?.reason||'Move clear and hail again');return}
+    // As in a deck call, jump to the clear approach first. Never save this
+    // as a terrestrial summon, which would seek a ground site on reload.
+    clearLanding()
+    orbitalPickup=route
+    ship.copy(route.from);s.yaw=route.from.yaw
+    s.sky.shipPlace=place;s.sky.shipBay=false;s.sky.afterburner=0;s.sea.afloat=false
+    s.summon=null;s.dock=-1;s.flight='hover';s.velocity=flightSpeed=lift=0
+    sound.play('rift','vehicles',.64,1,ship,220)
+    notify(route.hover?'Ship approaching • X Cancel':'Ship landing nearby • X Cancel')
+  }
   let wingBump:(WingContact&{id:number})|undefined,wingSerial=0,lastBump=-Infinity
   const ark=carrier(scene,world,fortress,()=>s,()=>place,p,ship,move,notify,save,()=>{
     if(!s.sky.route&&!s.sky.portal&&!recall){menu='space';selection=0;sound.play('menu','interface',.41)}
@@ -152,7 +200,7 @@ export function expedition(
       ship.copy(target);ship.y+=s.sky.fortBay?42:148;sound.play('rift','vehicles',.64)
     }
     s.sky.shipPlace=place;s.sky.shipBay=false;s.sea.afloat=false
-    recall=target;landing=null;s.flight='hover';s.velocity=0
+    recall=target;clearLanding();s.flight='hover';s.velocity=0
     notify('Ship incoming • rear deck   X Cancel')
   }
   function deck(v: T.Vector3) {
@@ -369,7 +417,7 @@ export function expedition(
     s.carrier ??= start().carrier;
     lift = 0;
     base = null;
-    recall = landing = null;
+    recall=null;clearLanding()
     menu = s.orbit && (s.ride === 'ship'||s.sky.level===2) ? 'space' : '';
     selection = 0;
     last = '';
@@ -450,7 +498,7 @@ export function expedition(
       s.damage = memory?.damage??{};
       world.prepare(42, 62);
       sites();
-      landing = recall = null;
+      recall=null;clearLanding()
       wild.reset();
       const a=s.sky
       if(crew){menu='';return}
@@ -606,6 +654,9 @@ export function expedition(
     );
   }
   function board() {
+    orbitalPickup=undefined
+    s.sea.pilot=-1
+    s.sea.bootSurface=undefined
     if(ark.rescue())return
     if(s.sky.portal||s.sky.route==='return'){notify('Wait for docking');return}
     s.sky.level=0
@@ -629,6 +680,8 @@ export function expedition(
     followGrade(r,m.coachBody,m.axles);
   }
   function interaction() {
+    if(!menu&&!s.ride&&!s.sky.piloting&&[-1,4].includes(s.sea.pilot)&&boardingRange())
+      return {label:'Board starship',act:board}
     if (menu || lift > 0||s.sea.afloat&&s.ride==='ship'||s.sea.pilot>=0) return null;
     const act = (label: string, fn: () => void) => ({
       label,
@@ -712,6 +765,9 @@ export function expedition(
     }
   }
   function key(code: string, animate=false) {
+    if(code==='KeyX'&&orbitalPickup){
+      clearLanding();notify('Pickup cancelled • ship hovering');return true
+    }
     if(code==='KeyX'&&s.sky.dispatch){cancelDispatch();return true}
     if(jumping!==-1){
       if(code==='KeyM'&&s.ride==='ship'){s.sky.queued=true;landAfter=false}
@@ -781,7 +837,7 @@ export function expedition(
       }
       return true;
     }
-    if(code==='KeyM'&&s.ride==='ship'&&ship.y>=ORBIT)landing=null
+    if(code==='KeyM'&&s.ride==='ship'&&ship.y>=ORBIT)clearLanding()
     if(ark.key(code))return true
     if (code === 'KeyE') {
       const a = interaction();
@@ -813,25 +869,28 @@ export function expedition(
       if (lift > 0) return true;
       if(code==='KeyB'){s.deep=!s.deep;notify(s.deep?'Heavy • seabed detonation':'Heavy • surface detonation');save();return true}
       if (code === 'KeyF' && s.flight !== 'park') {
-        landing = null;s.dock=-1;
+        clearLanding();s.dock=-1;
         s.flight = s.flight === 'cruise' ? 'hover' : 'cruise';if(s.flight==='hover')s.velocity=0;sound.play('servo','vehicles',.4,s.flight==='hover'?.79:1.22)
       }
-      if (code === 'KeyV' && landing) {
-        landing=null;s.dock=-1;s.flight='hover';s.velocity=s.sky.afterburner=0
+      if ((code==='KeyV'||code==='KeyL'&&asteroidRoute) && landing) {
+        clearLanding();s.dock=-1;s.flight='hover';s.velocity=s.sky.afterburner=0
         sound.play('servo','vehicles',.4,.79);notify('Landing cancelled • hovering')
         return true
       }
       if ((code === 'KeyL' || code === 'KeyV') && s.flight !== 'park') {
-        if(code==='KeyL'&&ship.y>=fieldAltitude){
-          const top=landingDeck(place,ship,s.sky.asteroids)
-          if(!Number.isFinite(top)){notify('Move above a clear, level shelf on a giant asteroid');return true}
-          const spot=new V(ship.x,top,ship.z)
-          if(padBusy(spot)||hullBlocked(place,ship,spot,s.yaw,s.yaw,s.sky.asteroids)){
-            notify('Approach blocked • move clear of the rim');return true
+        if(ship.y>=fieldAltitude){
+          const from={x:ship.x,y:ship.y,z:ship.z,yaw:s.yaw}
+          const route=planAsteroidLanding(place,from,s.sky.asteroids,shelfBusy)
+          if(route){
+            clearLanding();s.dock=-1;s.flight='hover';s.velocity=s.sky.afterburner=0
+            s.sky.queued=followHorizon=false
+            if(!('legs' in route)){notify(route.reason??'Approach unavailable • hovering');return true}
+            asteroidRoute=route
+            landing=new V().copy(route.to)
+            sound.play('servo','interface',.49);notify('Asteroid landing • V Cancel')
+            return true
           }
-          landing=spot;s.dock=-1;s.flight='hover';s.velocity=s.sky.afterburner=0;followHorizon=false
-          sound.play('servo','interface',.49);notify('Asteroid landing • V Cancel')
-          return true
+          if(code==='KeyL'){notify('Move within 900 m of a giant asteroid');return true}
         }
         if(ark.aboveHull(ship)){notify('Move clear of Meridian first');return true}
         const above=overFort(ship,4)
@@ -885,7 +944,7 @@ export function expedition(
       refresh();
       save();
     } else if (code === 'KeyC') {
-      if(p.y>=fieldAltitude){notify('J Jetpack • Y Rescue to return to your ship');return true}
+      if(inPickupZone()){hail(s.view);return true}
       if(ark.here()&&fortress.aboard(p)){requestDeck();return true}
       if(!ark.local()||ark.inHall()||s.sky.shipBay){notify('Use C on the fortress deck • Y Rescue');return true}
       const swimming=world.baseworks.waterLevel(p.x,p.y,p.z,world.caves.level(p.x,p.y,p.z))>p.y+.7
@@ -893,10 +952,11 @@ export function expedition(
       if (recall) {
         s.sea.afloat=false;s.dock=-1;
         s.flight = 'hover';
-        landing = null;
+        clearLanding()
       }
       sound.play(recall?'scan':'menu','interface',.49,recall?1:.58);notify(recall ? swimming?'Follow Pickup • ship landing on floats':'Ship on the way' : swimming?'No open water nearby • Y Rescue':'No landing site • press Y for rescue');
     } else if (code === 'KeyY') {
+      s.sea.bootSurface=undefined
       if(ark.rescue())return true
       if(s.sky.portal||s.sky.route==='return')return true
       world.prepare(ship.x, ship.z);
@@ -1192,6 +1252,25 @@ export function expedition(
       m.jets.forEach(o=>o.visible=false)
       return}
     if(s.rescue){if(s.ride)p.copy(ship);return}
+    if(orbitalPickup&&!menu){
+      const route=orbitalPickup
+      asteroidElapsed=Math.min(route.seconds,asteroidElapsed+dt)
+      const next=sampleAsteroidLanding(route,asteroidElapsed)
+      if(pickupBlocked(next)||pickupBlocked(route.to)||
+         !route.hover&&landingDeck(place,route.to,s.sky.asteroids)!==route.to.y||
+         hullBlocked(place,ship,next,s.yaw,next.yaw,s.sky.asteroids)){
+        clearLanding();notify('Pickup blocked • ship hovering')
+      }else{
+        ship.copy(next);s.yaw=next.yaw
+        if(asteroidElapsed>=route.seconds){
+          clearLanding()
+          s.flight=route.hover?'hover':'park'
+          if(!route.hover)sound.play('landing','vehicles',.7,1,ship,220)
+          notify(boardingRange()?'Ship ready • E Board':'Ship ready • approach to board')
+          save()
+        }
+      }
+    }
     if (recall) {
       const d = Math.hypot(ship.x - recall.x, ship.z - recall.z);
       if (d > 1) {
@@ -1254,7 +1333,29 @@ export function expedition(
 
       const cruise = s.flight === 'cruise',
         boost = down('ShiftLeft') || down('ShiftRight');
-      if (landing) {
+      if(landing&&asteroidRoute){
+        const route=asteroidRoute,elapsed=Math.min(route.seconds,asteroidElapsed+dt)
+        const next=sampleAsteroidLanding(route,elapsed)
+        if(landingDeck(place,landing,s.sky.asteroids)!==landing.y||shelfBusy(landing)||shelfBusy(next)||
+          hullBlocked(place,ship,next,s.yaw,next.yaw,s.sky.asteroids)){
+          clearLanding()
+          notify('Asteroid approach blocked • hovering')
+        }else{
+          if(dt)flightSpeed=ship.distanceTo(next)/dt
+          ship.copy(next)
+          s.yaw=next.yaw
+          const flare=route.legs.at(-2)?.end
+          if(asteroidElapsed<flare&&elapsed>=flare)sound.play('skyflare','vehicles',.46,1)
+          asteroidElapsed=elapsed
+          if(elapsed>=route.seconds){
+            s.flight='park';s.sea.afloat=false;s.velocity=flightSpeed=0
+            clearLanding()
+            sound.play('landing','vehicles',.74);notify('Landed • E to explore')
+            p.copy(ship)
+            save()
+          }
+        }
+      }else if (landing) {
         const before=ship.clone()
         const climb=s.dock>=0&&Math.hypot(landing.x-ship.x,landing.z-ship.z)>16&&ship.y<landing.y+39
         if(climb)ship.y=Math.min(landing.y+40,ship.y+dt*70)
@@ -1263,15 +1364,13 @@ export function expedition(
           ship.z += (landing.z - ship.z) * Math.min(1, dt * 4);
         }
         const d = Math.hypot(ship.x - landing.x, ship.z - landing.z);
-        const asteroid=landing.y>=fieldAltitude
         if(!climb){
-          // Only a shelf approach uses asteroid support. A planetary
-          // approach must stop at an intervening rock, never land on it.
-          const surface=asteroid||s.dock>=0?support(ship.x,ship.z):h(ship.x,ship.z)
+          // A planetary approach must stop at any intervening rock.
+          const surface=s.dock>=0?support(ship.x,ship.z):h(ship.x,ship.z)
           const clearance=s.dock>=0&&d>14?landing.y+40:d>.4?Math.max(landing.y,surface)+10:landing.y
           ship.y=Math.max(clearance,landing.y+descentHeight(before.y-landing.y,dt))
         }
-        if(!asteroid&&ark.aboveHull(ship)||hullBlocked(place,before,ship,s.yaw,s.yaw,s.sky.asteroids)||
+        if(ark.aboveHull(ship)||hullBlocked(place,before,ship,s.yaw,s.yaw,s.sky.asteroids)||
            world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,before)){
           ship.copy(before)
           s.dock=-1
@@ -1280,9 +1379,8 @@ export function expedition(
         }else if(before.y-landing.y>brakingHeight&&ship.y-landing.y<=brakingHeight){
           sound.play('skyflare','vehicles',.46,1)
         }else if (d < 0.4 && ship.y <= landing.y) {
-          const afloat=!asteroid&&s.dock<0&&!!waterPad(landing.x,landing.z)&&Math.abs(world.water(landing.x,landing.z)-landing.y)<1
-          if (asteroid?landingDeck(place,landing,s.sky.asteroids)===landing.y&&!padBusy(landing):
-            afloat||(s.dock>=0?!padBusy(landing):clear(landing.x, landing.z) && Math.abs(h(landing.x, landing.z) - landing.y) < 0.8)) {
+          const afloat=s.dock<0&&!!waterPad(landing.x,landing.z)&&Math.abs(world.water(landing.x,landing.z)-landing.y)<1
+          if (afloat||(s.dock>=0?!padBusy(landing):clear(landing.x, landing.z) && Math.abs(h(landing.x, landing.z) - landing.y) < 0.8)) {
             s.sea.afloat=afloat
             ship.copy(landing);
             s.flight = 'park';
@@ -1384,7 +1482,7 @@ export function expedition(
     if(covered)m.lift.rotation.z=0
     if(!menu) m.lift.rotation.z=s.flight==='park'?0:T.MathUtils.damp(m.lift.rotation.z,bank,6.8,dt);
     m.jets.forEach(o=>o.visible=false);
-    m.legs.forEach((o) => (o.visible = s.flight === 'park' || !!landing));
+    m.legs.forEach((o) => (o.visible = s.flight === 'park' || !!landing || !!orbitalPickup&&!orbitalPickup.hover));
   }
   function look(x: number, y: number) {
     if (menu) return;
@@ -1618,7 +1716,8 @@ export function expedition(
           (place ? ' • ' + scan : Number.isFinite(railDistance) ? ' • Rail ' + Math.round(railDistance) + ' m' : '');
     el('mode-title').textContent =
       s.ride==='ship'&&landing
-        ? worlds[place]+' / Landing • '+Math.round(ship.y)+' m • V Cancel'
+        ? asteroidRoute?'Asteroid landing • '+Math.ceil(asteroidRoute.seconds-asteroidElapsed)+' s • V Cancel':
+          worlds[place]+' / Landing • '+Math.round(ship.y)+' m • V Cancel'
         : s.ride==='ship'&&ship.y>=ORBIT
         ? worlds[place]+' / '+(s.sky.afterburner>.09?'Boost':s.flight)+
           ' • '+Math.round(ship.y)+' m • '+Math.round(flightSpeed)+' m/s'
@@ -1649,9 +1748,10 @@ export function expedition(
             '/18';
     el('key-guide').textContent =
       s.ride === 'ship'
-        ? landing?'Soft landing   V Cancel':'WASD Fly   F Cruise / Hover   Space ↑   Q ↓   Shift Boost   V Soft landing   Left Fire   Right Drop   B Mode   T Warp (1,500 m+)'
+        ? asteroidRoute?'Asteroid landing   V Cancel':landing?'Soft landing   V Cancel':'WASD Fly   F Cruise / Hover   Space ↑   Q ↓   Shift Boost   V Soft landing   Left Fire   Right Drop   B Mode   T Warp (1,500 m+)'
         : s.ride
           ? 'W / S Drive   A / D Turn   M Auto   K View   L Lights   Space Brake   H Horn   R Tool   Hold left to fire   E Exit'
+          : inPickupZone()?'WASD Walk   J Jetpack   '+(p.y>=fieldAltitude?'4 Drill   ':'')+(orbitalPickup?'X Cancel pickup':boardingRange()?'E Board':'C Call ship')+'   Y Rescue'
           : 'WASD Walk   Shift Run   E Use   1 Laser   2 Pad   X Pack   C Call ship   Y Rescue' +
             (place ? '' : '   B Build');
     if (menu) {
@@ -1690,11 +1790,11 @@ export function expedition(
     parkedRelics(check:(index:number)=>boolean){storedRelic=check},
     construction:(_x:number,_z:number,_r:number)=>false,
     groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
-    regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},
+    regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;clearLanding();recall=null;lift=0;s.summon=null;s.dock=-1},
     preparePlanet:space.prepare,wild,model:m.ship,coach:m.coachBody,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
     get warping(){return jumping>=0},
     requestDeck,
-    rescue(slot:number){s.dock=-1;recall=landing=null;s.rescue={slot,stage:0};s.flight='hover';s.velocity=0},
+    rescue(slot:number){s.dock=-1;recall=null;clearLanding();s.rescue={slot,stage:0};s.flight='hover';s.velocity=0},
     encounters(dt: number, atv: boolean, reduced: boolean) {
       if (!menu) wild.step(dt, world.seed(), p, ship, ark.local()&&s.flight === 'park'&&!s.sky.shipBay&&p.y<ORBIT, p.y>=ORBIT||s.sky.piloting||!!s.ride||s.sea.pilot!==-1, atv, finds, reduced, s.damage);
     },
@@ -1703,6 +1803,10 @@ export function expedition(
     deck,
     obstructed: () => false,blocker:()=>0,
     get descending(){return !!landing},
+    get asteroidRoute(){return asteroidRoute},
+    get orbitalPad(){return asteroidRoute?.to??(!orbitalPickup?.hover?orbitalPickup?.to:undefined)},
+    hail,inPickupZone,boardingRange,get orbitalPickup(){return orbitalPickup},
+    get asteroidElapsed(){return asteroidElapsed},
     get closing() {
       return lift > 0;
     },
@@ -1730,7 +1834,7 @@ export function expedition(
       }
       s.dock=-1;recall = target;
       s.flight = 'hover';
-      landing = null;
+      clearLanding()
       notify('Pickup ahead • follow the beacon');
       return true
     },

@@ -2,14 +2,17 @@ import {isRoad,profiles,drivePose} from '../src/driving.ts'
 import {createImpactStore} from '../src/fire-impacts.ts'
 import {isGarage,garageKinds,heavyBays} from '../src/garage.ts'
 import {garageId,groundSchema} from './ground-save.mjs'
-import {roadStep,roadExit,bayBlocked,syncRoad,tracks} from './roads.mjs'
+import {roadStep,roadExit,bayBlocked,syncRoad,tracks,attachStones} from './roads.mjs'
 import {roadLamps} from './road-lamps.mjs'
 import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.mjs'
 import {sweep} from '../src/swell.ts'
 import {dryLedge} from '../src/bubble.ts'
 import {flightMotion,flare} from './flight.mjs'
 import {asteroidFloor,asteroidRoof} from '../src/asteroids.js'
-import {orbitCeiling,fieldAltitude,hullBlocked,landingDeck,walkerBlocked,manualScale} from '../src/orbital-flight.js'
+import {bootStep,releaseBoot} from '../src/asteroid-boots.js'
+import {canBoardInOrbit,orbitalPickupAltitude} from '../src/asteroid-landing.js'
+import {meridianCeiling,meridianRoof,onMeridianRoof} from '../src/meridian-roof.js'
+import {orbitCeiling,fieldAltitude,hullBlocked,walkerBlocked,manualScale} from '../src/orbital-flight.js'
 import {arrivalAltitude,descentDuration} from '../src/orbit-approach.ts'
 import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
@@ -29,7 +32,7 @@ import {dives} from '../src/tides.ts'
 import {voidKey} from '../src/excavation.ts'
 import {volley} from './weapons.mjs'
 import {initOrbit,orbitCut,orbitFrame,stepOrbit,strike} from './orbital-mining.mjs'
-import {advance,approach,cancel,dock,hangar,heavy,landingBusy,local,mech,openPad,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
+import {advance,approach,approachShelf,cancel,dock,hangar,heavy,landingBusy,local,mech,openPad,pickup,recallInOrbit,relative,retrieve,startBeam,transport} from './operations.mjs'
 import {patrol,hitGuard,guarded} from './patrol.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
 import {Land,planet} from './land.mjs'
@@ -115,6 +118,7 @@ export class Game {
   }
   addLand(p){
     const w=new Land(p,{game:this})
+    attachStones(this,w)
     // Keep visual state out of p, the save, and the hydrology worker.
     w.fires=createImpactStore({
       terrain:()=>w.terrain,cleared:()=>w.cleared,opened:w.opened,wind:()=>w.p.sky.wind,
@@ -188,6 +192,7 @@ export class Game {
     const aboard=hangar(ark,q)
     const support=context?.support
     if(support)support.deck=aboard
+    const exterior=support||q.seat===null?meridianRoof(ark,context?.from??q,q):-Infinity
     if(aboard){
       const {x,z}=local(ark,q)
       const deck=q.y-ark.y
@@ -208,10 +213,10 @@ export class Game {
       aboard?-Infinity:land.prospect.floor(q.x,q.z,q.y)
     const base=land.p.modules?.length?moduleFloor(land.p.modules,q.x,q.z,q.y):-Infinity
     if(support){
-      support.deck=aboard||Math.max(y,base)>Math.max(terrain,natural)
+      support.deck=aboard||Math.max(y,base,exterior)>Math.max(terrain,natural)
       support.rock=natural>=terrain
     }
-    return Math.max(y,natural,base)
+    return Math.max(y,natural,base,exterior)
   }
   bayBlocked(ship,atv){return bayBlocked(this,ship,atv)}
   riders(v){
@@ -222,6 +227,7 @@ export class Game {
     if(active)active.boots=undefined
     delete p.chair;delete p.seatUntil
     p.seat=null;p.flare=0;p.jet=false;p.swim=false;p.vy=0
+    delete p.bootSurface
     Object.assign(p,this.safe(p.beacon,p)?pos(p.beacon):this.home(p))
   }
   connect(id){
@@ -236,7 +242,7 @@ export class Game {
       p.seat=null;delete p.chair
       // Resume swimming, jet flight or a high-altitude exit locally.
       const floor=this.ground(p)
-      if(p.y<floor&&!(p.swim&&this.world(p.planet).terrain.height(p.x,p.z)<p.y))p.y=floor
+      if(!p.bootSurface&&p.y<floor&&!(p.swim&&this.world(p.planet).terrain.height(p.x,p.z)<p.y))p.y=floor
     }
     this.active.set(id,{seq:0,until:0,held:true,input:neutral})
     return p
@@ -264,6 +270,8 @@ export class Game {
   inReach(p,v){
     if(p.seat||!v||v.carrier||v.planet!==p.planet)return false
     if(v.task||v.lock||reserved(this,v))return false
+    if(p.y>=orbitalPickupAltitude&&v.kind==='Kestrel'&&!hangar(this.s.fleet.meridian,p))
+      return canBoardInOrbit(p.planet,p,v,this.s.asteroids)
     if(v.kind==='Base')return Math.hypot(p.x-26.4,p.z+6.15,p.y-10)<6
     if(v.kind==='Meridian')return hangar(v,p)
     if(fortress(v)){
@@ -299,6 +307,7 @@ export class Game {
       p.entry={x,z,y:p.y-v.y}
     }
     p.flare=0;p.jet=false;p.swim=false;p.vy=0
+    delete p.bootSurface
     p.seat=v.id;Object.assign(p,pos(v))
     const active=this.active.get(p.id)
     if(active){active.boots=undefined;active.torch=false;active.pitch=0}
@@ -373,6 +382,7 @@ export class Game {
     check((this.parked(ship)||stowed)&&(!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick),'Ship occupied or reserved')
     // Try the marked aft pad first, then open ground around the caller.
     const ark=this.s.fleet.meridian,aboard=hangar(ark,p)
+    if(!aboard&&p.y>=orbitalPickupAltitude)return recallInOrbit(this,p,ship)
     const candidates=[]
     for(const fort of values(this.s.fleet)){
       if(!fortress(fort)||distance(p,fort)>55||Math.abs(p.y-fort.y-16)>11)continue
@@ -451,7 +461,7 @@ export class Game {
     check(!v||v.driver===p.id,'Driver only')
     check(this.s.tick>=p.cooldown,'Weapon cooling')
     const t=v||p,yaw=m.yaw??t.yaw,pitch=m.pitch??0
-    check(Number.isFinite(yaw)&&Number.isFinite(pitch)&&Math.abs(pitch)<=1.5,'Invalid aim')
+    check(Number.isFinite(yaw)&&Number.isFinite(pitch)&&Math.abs(pitch)<=(!v&&p.bootSurface?Math.PI/2:1.5),'Invalid aim')
     const a=this.active.get(p.id)
     const held=a.charge?.epoch===v?.epoch&&a.charge?clamp((this.s.tick-a.charge.tick)/40,0,1):0
     a.charge=null
@@ -481,17 +491,24 @@ export class Game {
       check([m.move,m.strafe,m.lift,m.yaw,m.pitch??0].every(Number.isFinite),'Invalid controls')
       check(m.torch===undefined||typeof m.torch==='boolean','Invalid torch')
       if(a.held||v&&v.driver!==id||m.planet!==undefined&&m.planet!==p.planet)return false
+      if(m.drillAim!==undefined){
+        const ray=m.drillAim
+        check(ray&&Number.isFinite(ray.yaw)&&Number.isFinite(ray.pitch)&&Math.abs(ray.pitch)<=Math.PI/2,'Invalid drill direction')
+        if(!v&&!p.transit&&m.planet===p.planet&&p.y>=fieldAltitude&&a.until>=s.tick)
+          this.extractors.aimDrill(id,ray.yaw,ray.pitch)
+        else this.extractors.stopDrilling(id)
+      }else if(this.extractors.drilling(id))this.extractors.stopDrilling(id)
       const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
       if(m.station!==undefined)check(v&&fortress(v)&&Number.isInteger(m.station)&&m.station>=0&&m.station<stations.length,'Invalid excavator station')
       // An older client can only use the bow. Neither client supplies an
       // origin or a reach, and a station change never resets nextCut.
       const station=v&&fortress(v)?m.station??(cut?0:undefined):undefined
       if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
-      // Expiry stops the beam and clears stale contacts. Only an actual
-      // release or a changed driver context can rearm a mined face.
+      // The steering lease also stops a held terrain cutter. A click on a
+      // resource is a finite order, independent of subsequent steering.
       const expired=a.until<s.tick
-      if(expired)a.contact=undefined
-      if(a.lockInput&&(expired||m.cancelHarvest===true||p.transit||v?.task||v?.carrier||v?.docked||v?.lock||v?.inLock)){
+      if(expired&&!a.lockInput)a.contact=undefined
+      if(a.lockInput&&(m.cancelHarvest===true||p.transit||v?.task||v?.carrier||v?.docked||v?.lock||v?.inLock)){
         a.lockInput=a.press=a.lastCutter=a.contact=a.harvest=undefined
       }
       const pressed=cut&&(!a.input?.cut||(expired&&a.miningPress!==a.input.press)||a.input.seat!==p.seat||
@@ -603,12 +620,14 @@ export class Game {
     }else if(m.op==='jet'&&!v){
       check(!p.swim,'Surface before using the jetpack')
       p.flare=0;p.jet=!p.jet;p.vy=0
-      if(p.jet)p.y+=.45
+      if(p.bootSurface)Object.assign(p,releaseBoot(p,p.bootSurface))
+      else if(p.jet)p.y+=.45
     }else if(m.op==='portal'&&!v){
       const slot=p.points?.findIndex(q=>q&&distance(q,p)<4&&Math.abs(p.y-q.y)<4)??-1
       const to=p.points?.[1-slot]
       check(slot>=0&&to?.planet===p.planet&&this.safe(to,p),'Stand beside a linked portal')
       Object.assign(p,pos(to),{jet:false,flare:0,swim:false,vy:0})
+      delete p.bootSurface
       a.boots=undefined
     }else if(m.op==='savePoint'&&!v){
       check([0,1].includes(m.slot)&&this.safe(p,p),'Choose a safe warp point')
@@ -617,6 +636,7 @@ export class Game {
       const q=p.points?.[m.slot]
       check([0,1].includes(m.slot)&&q?.planet===p.planet&&this.safe(q,p),'Warp point unavailable')
       Object.assign(p,q,{vy:0,jet:false,flare:0,swim:false})
+      delete p.bootSurface
       a.boots=undefined
     }else if(m.op==='fire'){if(!a.input?.cut||a.until<s.tick)this.fire(p,v,m)}
     else if(m.op==='board')this.board(p,at)
@@ -669,7 +689,7 @@ export class Game {
         const ark=s.fleet.meridian
         check(v.y>=1500&&ark.planet!==v.planet,'Climb to orbit first')
         check(this.parked(ark)&&!values(s.fleet).some(o=>o.docked===ark.id||o.task?.dock===ark.id)&&
-          !values(s.players).some(q=>!q.seat&&hangar(ark,q)),'Meridian in use')
+          !values(s.players).some(q=>!q.seat&&(hangar(ark,q)||onMeridianRoof(ark,q))),'Meridian in use')
         Object.assign(ark,point(42,-1780,v.planet,17980))
         this.carry(ark)
       }else if(m.op==='warp'){
@@ -693,18 +713,16 @@ export class Game {
         carrier.transfer=s.nextId++;carrier.epoch++;this.carry(carrier)
       }else if(m.op==='land'&&(v.kind==='Kestrel'||mech(v.kind)||fortress(v))){
         check(!v.docked,'Already in the hangar')
-        // Only a nearby level shelf is a berth. An empty vertical lane
-        // through the belt may continue all the way to the planet.
         const q=pos(v),ship=v.kind==='Kestrel',belt=ship&&v.y>=fieldAltitude
-        const deck=belt?landingDeck(v.planet,v,s.asteroids):-Infinity
+        // A client can nominate a shelf, never a pad, flight path or duration.
+        // Unqualified commands from older pilots still prefer local shelves.
+        if(m.asteroid!==undefined)check(belt&&typeof m.asteroid==='string'&&
+          (m.planet===undefined||m.planet===v.planet),'Selected landing shelf unavailable')
+        if(belt&&approachShelf(this,v,m.asteroid))return true
         const room=w.passage(v.x,v.y,v.z)
-        q.y=Number.isFinite(deck)?deck:Math.max(room?.water??w.water(v.x,v.z),
+        q.y=Math.max(room?.water??w.water(v.x,v.z),
           ship||mech(v.kind)?this.ground(belt?{...q,y:fieldAltitude-1}:v):w.floor(v.x,v.z))
-        if(belt){
-          check(!hullBlocked(v.planet,v,q,v.yaw,v.yaw,s.asteroids),'Clear the approach before landing')
-          if(Number.isFinite(deck))check(!values(s.fleet).some(o=>o!==v&&!o.carrier&&
-            [o,o.task?.to].some(b=>b&&distance(b,q)<43&&Math.abs(b.y-q.y)<12)),'Landing shelf occupied')
-        }
+        if(belt)check(!hullBlocked(v.planet,v,q,v.yaw,v.yaw,s.asteroids),'Clear the approach before landing')
         if(ship&&q.y<fieldAltitude&&room){
           q.y=landingFloor(w,v,q.y)
           check(q.y<=v.y+.1&&clearPath(w,v,q,0,0),'Clear both wings before landing')
@@ -757,7 +775,7 @@ export class Game {
     a.press=undefined
     const lock=a.lockInput
     const input=lock??(a.input?.cut?a.input:tap)
-    if(!input?.cut||a.held||a.until<this.s.tick||t.planet!==input.planet||
+    if(!input?.cut||a.held||(!lock&&a.until<this.s.tick)||t.planet!==input.planet||
       (t.kind?(input.seat!==t.id||t.epoch!==input.epoch):input.seat!==null)){
       a.lockInput=undefined
       return
@@ -778,7 +796,8 @@ export class Game {
     }
     if((!a.harvest?.finished||!lock)&&tracking==='ready'&&this.s.tick>=(a.nextCut??0)){
       const interval=miningTicks(kit.speed)
-      const result=cutResource(this,w,actor,pose,a,input.press,lock?.expected,interval/20)
+      const expected=lock&&(a.harvest?.next??a.harvest??lock.expected)
+      const result=cutResource(this,w,actor,pose,a,input.press,expected,interval/20)
       a.harvest=pose.harvest
       a.nextCut=this.s.tick+(a.harvest?interval:3)
       if(result==='cut'){a.lastCut=this.s.tick;a.strike=pose.strike;a.strikeRevision=w.p.revision}
@@ -887,13 +906,34 @@ export class Game {
       q.yaw=Math.PI-yaw
       q.pole=!v.pole
     }
+    if(!v&&p.y>=fieldAltitude){
+      // Test the intended step against the actual mesh before the ordinary
+      // vertical floor and ceiling can clamp it to the hull approximation.
+      const speed=p.vy||0
+      const vy=p.jet?climb/dt:
+        Math.max(-191,speed-dt*(speed< -7?21*(1-(speed/191)**2):18))
+      const to={...q,y:Math.min(orbitCeiling,p.y+dt*vy)}
+      const boots=bootStep(t.planet,this.s.asteroids,p,to,p.bootSurface,{...drive,yaw,vy,jet:p.jet},dt)
+      if(boots){
+        const same=a.boots&&a.bootPlanet===p.planet
+        const material=boots.bootSurface?'step':boots.jet?'jet':'air'
+        const walking=p.bootSurface&&boots.bootSurface
+        const foot=stride(same?a.stride:undefined,material,walking?dx:0,walking?dz:0,yaw,dt)
+        if(!same)a.bootEpoch=++this.gaitEpoch
+        a.boots=packStride(a.bootEpoch,foot)
+        a.bootPlanet=p.planet;a.bootFloor=undefined;a.bootDrop=0;a.stride=foot
+        Object.assign(p,boots,{yaw,swim:false,flare:0})
+        return
+      }
+    }
     const tunnel=w.passage(q.x,q.y,q.z)
     const support=v?undefined:{}
-    const floor=!v||mech(v.kind)?this.ground(q,true,{support},tunnel?.bottom):tunnel?.bottom??w.floor(q.x,q.z),water=w.roomWater(q.x,q.y,q.z,tunnel?.water??w.water(q.x,q.z))
+    const floor=!v||mech(v.kind)?this.ground(q,true,{support,from:t},tunnel?.bottom):tunnel?.bottom??w.floor(q.x,q.z),water=w.roomWater(q.x,q.y,q.z,tunnel?.water??w.water(q.x,q.z))
     // A low arch above open ground blocks the hull. Treating its underside
     // as a tunnel ceiling would push a tall vehicle below the terrain.
     const roof=tunnel?.top??(v?Infinity:q.y>=fieldAltitude?
-      asteroidRoof(q.planet,q.x,q.y+.65,q.z,this.s.asteroids):w.prospect.roof(q.x,q.y,q.z))
+      asteroidRoof(q.planet,q.x,q.y+.65,q.z,this.s.asteroids):
+      Math.min(meridianCeiling(this.s.fleet.meridian,t,q),w.prospect.roof(q.x,q.y,q.z)))
     if(!v&&roof<floor+2)return
     const underground=tunnel||t.y<w.terrain.height(t.x,t.z)||w.passage(t.x,t.y,t.z)||
       (v?.kind==='Kestrel'&&t.y<w.terrain.height(q.x,q.z)-5)
@@ -954,7 +994,7 @@ export class Game {
         v.vertical=v.spool=v.velocity=v.side=0
         v.boost=false
       }
-      q.afloat=!q.air&&water>floor+.35
+      q.afloat=!q.air&&q.y<fieldAltitude&&water>floor+.35
     }else if(v?.kind==='Bubble'){
       v.lightPitch=drive.pitch??v.lightPitch
       // Test the hull after applying the surface current below.
@@ -988,11 +1028,11 @@ export class Game {
         const rise=drive.lift*6+(drive.pitch||0)*drive.move*3
         q.y=clamp(t.y+rise*dt,bed,under?water-2.5:water-.85)
         if(drive.lift>0&&!under&&q.y>=water-.86){q.y=water+.4;p.jet=true;p.swim=false}
-      }else if(flare(p,q,drive,floor,water)){
+      }else if(flare(p,q,drive,floor,water,climb/dt)){
         // The pack owns the vertical axis through the short hover and drop.
       }else if(p.jet){
-        q.y=clamp(t.y+drive.lift*dt*(drive.boost?43:20),floor,orbitCeiling)
-        if(q.y<=floor+.01&&drive.lift<=0)p.jet=false
+        q.y=clamp(t.y+climb,floor,orbitCeiling)
+        if(q.y<=floor+.01&&climb<=0)p.jet=false
       }else{
         if(floor>t.y+1.6)return
         const jump=t.y<=floor+.01&&drive.lift>0
@@ -1261,6 +1301,7 @@ export class Game {
         const pilot=q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}
         if(!q.seat&&!q.transit){
           const active=this.active.get(q.id)
+          if(q.bootSurface)pilot.bootSurface=q.bootSurface
           pilot.pitch=active.pitch??0
           pilot.torch=!!active.torch
           // A wall can reject translation and the new body yaw together.

@@ -2,6 +2,8 @@
 // until the final tick. Cargo stays attached until touchdown.
 import {isRoad} from '../src/driving.ts'
 import {hullBlocked,landingDeck,fieldAltitude} from '../src/orbital-flight.js'
+import {planAsteroidLanding,planAsteroidRecall,sampleAsteroidLanding} from '../src/asteroid-landing.js'
+import {nearMeridianHull,onMeridianRoof} from '../src/meridian-roof.js'
 import {descentHeight} from '../src/orbit-approach.ts'
 import {liftOpening} from '../src/bubble.ts'
 import {moduleBlocked} from '../src/modules.ts'
@@ -130,6 +132,42 @@ export function landingBusy(g,v,to){
   return values(g.s.fleet).some(o=>o!==v&&!o.carrier&&!fort(o.kind)&&
     range(o,to)<12&&Math.abs(o.y-to.y)<10)
 }
+// Reserve a full wingspan on the shelf from the first tick. Also check
+// parked craft, traffic along the approach and pilots walking on the rock.
+function shelfBusy(g,v,q,caller){
+  if(nearMeridianHull(g.s.fleet.meridian,q))return true
+  const near=(o,r)=>o&&Math.abs(o.y-q.y)<12&&range(o,q)<r
+  for(const o of values(g.s.fleet)){
+    if(o!==v&&!o.carrier&&(near(o,43)||near(o.task?.to,43)))return true
+  }
+  for(const id of g.active.keys()){
+    const p=g.s.players[id]
+    if(!p.seat&&near(p,id===caller?14:24))return true
+  }
+  return false
+}
+export function approachShelf(g,v,id){
+  const route=planAsteroidLanding(v.planet,v,g.s.asteroids,q=>shelfBusy(g,v,q),id)
+  if(!route)return false
+  check(!route.reason,route.reason)
+  approach(g,v,route.to,'land',route.seconds,{soft:true,route})
+  return true
+}
+export function recallInOrbit(g,p,v){
+  const route=planAsteroidRecall(p.planet,p,g.s.asteroids,q=>shelfBusy(g,v,q,p.id))
+  check(!route.reason,route.reason)
+  v.last=null;v.claimAt=0;v.carrier=null
+  g.events.push({...pose(v),type:'recallRift',entering:false,ship:v.id,id:g.s.nextId++,tick:g.s.tick})
+  approach(g,v,route.to,'recall',.7+route.seconds,{jump:route.from,crossAt:g.s.tick+14,route,caller:p.id})
+  g.carry(v)
+}
+function abortApproach(g,v,message){
+  const p=g.s.players[v.driver??v.task.caller]
+  if(p&&v.task.route)p.groundNotice={id:g.s.nextId++,message}
+  delete v.task
+  v.air=true
+  return true
+}
 // Manual approaches, recalls and automatic docking reserve the same space
 // from the first tick of a manoeuvre until departure.
 export function openPad(g,v,q){
@@ -163,7 +201,7 @@ export function dock(g,v){
 }
 export function transport(g,a,before){
   // Include walking pilots and all the passengers and cargo of berthed craft.
-  const objects=[...values(g.s.players).filter(p=>!p.seat&&hangar(before,p)),...values(g.s.fleet).filter(o=>o.docked===a.id||isRoad(o.kind)&&!o.carrier&&hangar(before,o))]
+  const objects=[...values(g.s.players).filter(p=>!p.seat&&(hangar(before,p)||onMeridianRoof(before,p))),...values(g.s.fleet).filter(o=>o.docked===a.id||isRoad(o.kind)&&!o.carrier&&hangar(before,o))]
   for(const o of objects){
     const {x,z}=local(before,o),yaw=o.yaw+a.yaw-before.yaw
     const prior={...pose(o),kind:o.kind}
@@ -235,16 +273,16 @@ export function advance(g,v){
     // ticks and settle vertically. A low cave or hangar can cap the rise.
     const hover=Math.round(t.duration*.65),elapsed=g.s.tick-t.start
     const height=to.y+Math.min(15,t.jump?t.jump.y-to.y:15)
-    if(kind==='land'&&t.soft){
+    if(t.route){
+      Object.assign(next,sampleAsteroidLanding(t.route,(g.s.tick-(t.crossAt??t.start))/20))
+      if(shelfBusy(g,v,next,t.caller)||shelfBusy(g,v,to,t.caller))
+        return abortApproach(g,v,'Approach occupied · hovering')
+    }else if(kind==='land'&&t.soft){
       // One fixed clock for pilot, observers and a resumed checkpoint.
       // Landings saved before this profile keep their original timeline.
       next.y=to.y+descentHeight(from.y-to.y,elapsed/20)
       // Traffic can arrive in the time it takes to descend from orbit.
-      if(next.y<to.y+25&&landingBusy(g,v,to)){
-        delete v.task
-        v.air=true
-        return true
-      }
+      if(next.y<to.y+25&&landingBusy(g,v,to))return abortApproach(g,v,'Landing area occupied')
     }else if(t.jump&&kind==='dock'){
       const blend=ease((g.s.tick-t.crossAt)/(t.start+t.duration-t.crossAt))
       for(const axis of ['x','y','z','yaw'])next[axis]=lerp(t.entry[axis],to[axis],blend)
@@ -266,16 +304,14 @@ export function advance(g,v){
         next.y=Math.max(next.y,Math.max(w.floor(next.x,next.z),w.water(next.x,next.z))+12*Math.sin(Math.PI*arrival))
       }
     }
-    if(recall&&elapsed>=hover)Object.assign(next,to,{y:lerp(height,to.y,ease((elapsed-hover-8)/(t.duration-hover-8)))})
+    if(recall&&!t.route&&elapsed>=hover)Object.assign(next,to,{y:lerp(height,to.y,ease((elapsed-hover-8)/(t.duration-hover-8)))})
     if(u===1)Object.assign(next,to)
     // Check the actual changing yaw and altitude, including approaches
     // restored from a checkpoint. A rift only touches its destination.
-    if(v.kind==='Kestrel'&&!crossing&&(
-      hullBlocked(next.planet,v,next,v.yaw,next.yaw,g.s.asteroids)||
-      kind==='land'&&to.y>=fieldAltitude&&landingDeck(to.planet,to,g.s.asteroids)!==to.y)){
-      delete v.task
-      v.air=true
-      return true
+    if(v.kind==='Kestrel'&&(!crossing||t.route)&&(
+      hullBlocked(next.planet,crossing?next:v,next,crossing?next.yaw:v.yaw,next.yaw,g.s.asteroids)||
+      (kind==='land'||recall&&t.route&&!t.route.hover)&&to.y>=fieldAltitude&&landingDeck(to.planet,to,g.s.asteroids)!==to.y)){
+      return abortApproach(g,v,'Shelf approach blocked · hovering')
     }
     if((kind==='land'||kind==='recall')&&g.world(next.planet).prospect.blocksHull(
       v.kind,next.x,next.y,next.z,next.yaw,crossing?undefined:v)){
@@ -289,7 +325,7 @@ export function advance(g,v){
       g.events.push({...t.jump,type:'recallRift',entering:true,ship:v.id,id:g.s.nextId++,tick:g.s.tick})
     }
     if(u===1){
-      Object.assign(v,{air:kind==='depart',lifting:false,shield:false,afloat:false})
+      Object.assign(v,{air:kind==='depart'||!!t.route?.hover,lifting:false,shield:false,afloat:false})
       if(kind==='recall')v.recalled=g.s.nextId++
       if(t.dock){
         v.docked=t.dock

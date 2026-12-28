@@ -4,6 +4,8 @@ import {isFortress,stations as mounts,nextStation,limitPan} from './bore-station
 import {yardCommands} from './shipyard'
 import {radii} from './globe'
 import {arrivalPitch} from './orbit-approach'
+import {asteroidApproach} from './asteroid-landing.js'
+import {fieldAltitude} from './orbital-flight.js'
 import {items} from './industry'
 import './tools.css'
 import {toolBar,cycle} from './tool-view.js'
@@ -219,7 +221,7 @@ $('entry').onsubmit=async e=>{
 }
 let retry=0,yaw=0,pitch=-.24,callTimer,callStart
 const equipment=toolBar($('hud'))
-let digging=false,chosen=0
+let digging=false,drillHeld=false,chosen=0
 let station,bridgeView
 let followHorizon=false
 let harvestPress=0
@@ -292,7 +294,7 @@ function connect(id){
     }
     if(change){
       $('port').hidden=true;$('hud').hidden=false
-      digging=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
+      digging=drillHeld=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
       station=bridgeView=undefined
       const gun=vehicle()
       // A reconnect to a hovering ship is not a planetary transfer. With
@@ -332,7 +334,7 @@ function connect(id){
     const swift=settings.alwaysRun?'Shift Slow':'Shift Boost'
     const lights=canDriveLights(v)
     $('torch').hidden=!lights&&!canIlluminate(v)
-    text('torch',lights?(v.signals&manual?'Lights · L':'Auto lights · L'):'Torch · L')
+    text('torch',lights?(v.signals&manual?'Lights · L':'Auto lights · L'):searchlights(v)?'Searchlights · L':'Torch · L')
     $('torch').setAttribute('aria-pressed',String(lights?!!(v.signals&headlights):!!settings.torch))
     $('field-switch').hidden=v?.kind!=='Kestrel'||v.driver!==id||!!(v.task||v.docked||v.air||v.spool)
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
@@ -342,17 +344,20 @@ function connect(id){
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V '+(landing(v)?'Cancel':'Land')+' · E Exit':
       (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
     const ark=f.fleet.find(o=>o.kind==='Meridian')
+    const approach=v?.driver===id&&shelfFor(v,f)
+    const orbitalHint=approach?.rock?(v.air?'V Land on asteroid · '+Math.round(approach.distance)+' m':'Space Lift off · E Exit '+(v.miner?'miner':'Kestrel')):
+      approach?.reason?'No shelf within 900 m':undefined
     const atLift=ark&&!v&&Math.hypot(p.x-ark.x-116,p.z-ark.z-233)<12&&p.y>ark.y&&p.y<ark.y+150
     const job=v?.task||frame.fleet.find(o=>o.id===v?.lock)?.task, cargo=f.pickups.map(id=>f.fleet.find(o=>o.id===id)?.kind)
     const atPortal=p.points?.some(q=>q&&q.planet===p.planet&&dist(q)<4&&Math.abs(p.y-q.y)<4)
-    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?'Landing · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
+    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?(job.route?'Asteroid landing · ':'Landing · ')+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
       v?.docked?'M Launch · T Jump with Meridian · E Hangar':
-      ['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(v.kind==='Kestrel'&&v.driver===id?'V Land · ':'')+(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
+      orbitalHint||(['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(v.kind==='Kestrel'&&v.driver===id?'V Land · ':'')+(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
       cargo.length?'X Pick up '+cargo[0]:!v&&atPortal?'V Use linked portal':
       !v&&personal?.task?.kind==='recall'?'Approaching · '+Math.round(Math.hypot(dist(personal),personal.y-p.y))+' m':
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · V Land':
-      !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.miner?'H Shipyard':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':''
-    text('contextHint',!use||arrival||p.transit?status:!v||!status||use.salvage?'E '+use.label:
+      !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.miner?'H Shipyard':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':'')
+    text('contextHint',!use||arrival||p.transit||landing(v)?status:!v||!status||use.salvage?'E '+use.label:
       status.includes('E ')?status:status+' · E '+use.label)
     const checkpoint=!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago'
     text('checkpoint',f.excavationFull?checkpoint+' · Drilling paused to protect saves':checkpoint)
@@ -363,8 +368,8 @@ function connect(id){
     if(cut?.contact)contactUntil=f.tick+(v?7:14)
     const enabled=!p.transit&&!view.editor.enabled&&!view.helios.active&&(!v||v.driver===p.id)
     equipment(enabled?v?.miner?['Fracture cannon']:arsenal(v)||['Plasma']:[],digging?3:chosen,!!head(v?.kind||'Pilot'),
-      digging&&p.y>=22000?'Click to lock':
-      digging?(cut?.blocked||(cut?.ready?(f.tick<=contactUntil?'Cutting':'Seeking rock'):shooting?'Charging':'Click or hold')):'Tab · Actions')
+      digging&&p.y>=22000?v?'Click to lock':'Click to cut · Hold to drill':
+      digging?(cut?.blocked||(cut?.ready?(f.tick<=contactUntil?'Cutting':'Seeking rock'):shooting?'Charging':'Click to lock · Hold to dig')):'Tab · Actions')
     text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
@@ -387,7 +392,7 @@ const paid=new Set([...yardCommands,'craft','transferStock','placeModule','remov
 function equipLight(){
   if(vehicle()||me.transit)return
   if(view.editor.enabled)view.editor.key('Digit5')
-  shooting=digging=false
+  shooting=digging=drillHeld=false
   if(frame?.asteroids)send('orbitCut',{cancel:true})
   controls(true,!!harvestPress)
   industryWarm()
@@ -462,7 +467,7 @@ function send(op,data={},edge=false){
   }else if(op==='scanOre'||op==='useModule')data={...data,planet:frame.planet}
   if(op==='input'){
     // A delayed acknowledgement must never swallow a key press or release.
-    if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<(data.cut?120:250))return
+    if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<(data.cut||data.drillAim||harvestPress?120:250))return
     if(outstanding.length===5)outstanding.shift()
     outstanding.push(seq+1)
     lastInput=now
@@ -473,13 +478,16 @@ function send(op,data={},edge=false){
     lastSync=now
   }
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
+  if(op==='recall'&&!me.seat)view.hail()
   if(op==='development')return data.cmd
   if(op==='input'){
     view.driver.input(seq,data,now)
     if(data.cancelHarvest)harvestPress=0
     else if(data.lockHarvest){harvestPress=seq;shooting=false}
   }
-  if(op==='hold'||op==='sync'||op==='resume'){harvestPress=0;view.driver.clear()}
+  // A map resync does not cancel an accepted cut on the server. Keep
+  // the press so the next click still means cancel after a snapshot gap.
+  if(op==='hold'||op==='resume'){harvestPress=0;view.driver.clear()}
   if(op==='fire'||op==='drop')view.predict(op,seq,vehicle(),data.yaw??yaw,data.pitch??pitch,data.focus)
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
@@ -489,7 +497,7 @@ function selectTool(i){
   const v=vehicle()
   if(me.transit||view.editor.enabled||v&&v.driver!==me.id)return
   if(i===3?!head(v?.kind||'Pilot'):i>=(arsenal(v)?.length||1))return
-  shooting=false
+  shooting=drillHeld=false
   digging=i===3
   if(digging&&isFortress(v?.kind)){
     bridgeView??={yaw,pitch,cabin}
@@ -507,11 +515,11 @@ function selectTool(i){
     if(arsenal(v))send('tool',{tool:i})
   }else sound.warm(['cuton','cutbeam','cutoff','cutload','cutstone','cutfall'])
   controls(true,!!harvestPress)
-  equipment(v?.miner?['Fracture cannon']:arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?(me.y>=22000?'Click to lock':'Click or hold'):'Tab · Actions')
+  equipment(v?.miner?['Fracture cannon']:arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?(me.y>=22000?v?'Click to lock':'Click to cut · Hold to drill':'Click to lock · Hold to dig'):'Tab · Actions')
 }
 function shoot(){
   if(digging||view.helios.active)return
-  send('fire',vehicle()?view.aim(yaw,pitch):{yaw,pitch})
+  send('fire',vehicle()||me.bootSurface?view.aim(yaw,pitch):{yaw,pitch})
   const v=vehicle()
   nextShot=performance.now()+(arsenal(v)===mechWeapons&&v.tool===2?485:v?845:385)
 }
@@ -522,7 +530,7 @@ addEventListener('mouseup',e=>{
   }
   if(e.button===0||digging&&e.button===2){
     if(shooting&&!digging&&charging(vehicle())&&locked()&&!suspended)shoot()
-    shooting=false
+    shooting=drillHeld=false
     if(digging)controls(true)
   }})
 $('upgradeExit').onclick=$('leave').onclick=async()=>{leaving=true;releaseMouse();ws?.close();try{await api('logout')}finally{location.reload()}}
@@ -530,7 +538,7 @@ const clampPitch=p=>Math.max(-1.5,Math.min(1.5,p))
 let suspended=false,restoreMouse=false
 const locked=()=>view&&document.pointerLockElement===view.canvas
 function releaseMouse(){if(locked())document.exitPointerLock()}
-function suspend(){view?.editor.cancel();shooting=false;clearTimeout(callTimer);suspended=true;keys.clear();send('hold')}
+function suspend(){view?.editor.cancel();shooting=drillHeld=false;clearTimeout(callTimer);suspended=true;keys.clear();send('hold')}
 function resume(){if(consoleUI?.open)return;suspended=false;send('resume')}
 function captureMouse(){
   if(settings.drag||logbook.open||kit?.isOpen||consoleUI?.open)return
@@ -551,7 +559,8 @@ function pressCutter(){
   if((v??me).y>=22000&&(!v||v.kind==='Kestrel'&&v.driver===me.id)&&frame.asteroids){
     shooting=false
     const aim=view.orbitAim()
-    if(aim)send('orbitCut',{...aim,planet:frame.planet})
+    drillHeld=!v&&!!aim
+    if(aim)send('orbitCut',{...aim,planet:frame.planet,held:drillHeld})
     return
   }
   shooting=!harvestPress
@@ -604,6 +613,8 @@ function bindMouse(canvas,replacing=false){
 }
 const movement=/^(Key[WASDQ]|Space|ShiftLeft|ShiftRight)$/
 const landing=v=>v?.kind==='Kestrel'&&v.task?.kind==='land'&&!v.task.dock
+const searchlights=v=>v?.kind==='Kestrel'&&v.y>=fieldAltitude
+const shelfFor=(v,f=frame)=>searchlights(v)&&!v.docked&&!v.task&&f.asteroids?asteroidApproach(f.planet,v,f.asteroids):undefined
 function controls(edge=false,cancelHarvest=false,press=false){
   const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
   if(!frame||!$('wheel').hidden||document.hidden||logbook.open||suspended)return
@@ -620,7 +631,8 @@ function controls(edge=false,cancelHarvest=false,press=false){
   const cut=digging&&shooting&&!view.editor.enabled
   if(station!==undefined)yaw=limitPan(yaw)
   const hit=station!==undefined&&cut?view.stationTarget(v,station,yaw,pitch):undefined
-  const aim=station!==undefined?{station,harvestOnly:!!hit,lockHarvest:hit?.id,lockKind:hit?.kind}:
+  const aim=drillHeld&&digging&&!v?{drillAim:view.orbitAim()}:
+    station!==undefined?{station,harvestOnly:!!hit,lockHarvest:hit?.id,lockKind:hit?.kind}:
     cut?view.cutDirection(v?.kind||'Pilot'):undefined
   if(aim&&!press){delete aim.lockHarvest;delete aim.lockKind}
   if(!v||v.driver===me.id&&!v.inLock)send('input',{cut,...aim,cancelHarvest:cancelHarvest||undefined,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,pole:v?.kind==='Kestrel'?!!v.pole:undefined,torch:v?undefined:!!settings.torch},edge)
@@ -742,7 +754,7 @@ function toggleTorch(){
   if(!vehicle())controls(true)
   $('torch').setAttribute('aria-pressed',String(settings.torch))
   sound.play('lampswitch','interface',.68,settings.torch?1.12:.85)
-  notify('Torch '+(settings.torch?'on':'off'))
+  notify((searchlights(vehicle())?'Searchlights ':'Torch ')+(settings.torch?'on':'off'))
 }
 $('torch').onclick=toggleTorch
 $('field-switch').onclick=()=>send('shield')
@@ -751,7 +763,7 @@ function menu(){
   const plasma=choose('Plasma','plasma','Aim with the mouse. Left click to fire.','armPlasma',{},v?'Line of sight':'300 m range')
   const utilities=sub('Utilities','beacon','Inventory, lights and protection.',()=>[
     choose('Inventory','build','Check supplies, scan or craft.','fieldKit',{},'I · Field kit'),
-    choose('Torch','beacon','Switch the forward beam '+(settings.torch?'off':'on')+'.',toggleTorch,{},'L · '+(settings.torch?'On':'Off')),
+    choose(searchlights(v)?'Searchlights':'Torch','beacon','Switch the forward beam '+(settings.torch?'off':'on')+'.',toggleTorch,{},'L · '+(settings.torch?'On':'Off')),
     ...(v?.kind==='Kestrel'?[choose('Shield','surface','Switch the parked Kestrel field '+(v.shield?'off':'on')+'.','shield',{},'Y · '+(v.shield?'On':'Off'))]:[])])
   if(!v)return [
     sub('Board','board','Choose a craft or join another pilot.',boardList),
@@ -780,10 +792,13 @@ function menu(){
       ['Hold fire to build power.','A much wider blast. Keep your distance.','Fire both emitters at once.'])[tool],
     'tool',{tool},(tool+1)+' · '+((v.tool||0)===tool?'Equipped':'Select'))):[plasma]
   if(canIlluminate(v))list.push(utilities)
+  const shelf=shelfFor(v)
   if(v.kind==='Kestrel')list.push(
     choose('Surface','surface','Right click to drop. Explodes on first contact.','arm',{mode:'surface'},'Contact fuse · 70 m'),
     choose('Seabed','depth','Right click to drop. Breaks through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
     landing(v)?choose('Cancel landing','land','Stop the approach and hover here.','cancel',{},'V · Cancel'):
+      shelf?.rock?choose(v.air?'Land on asteroid':'On asteroid','land',v.air?'Fly around the rim and touch down on the shelf.':'Press Space to lift off.',v.air?'land':()=>notify('Space to lift off'),{asteroid:shelf.rock.id},v.air?'V · '+Math.round(shelf.distance)+' m':'Space · Lift off'):
+      shelf?.reason?choose('Shelf unavailable','land',shelf.reason,()=>notify(shelf.reason)):
       choose('Land','land','Descend to a clear shelf, ground or water. Brake over the last 1,500 m.','land',{},'V · Land'),
     ...(v.miner?[]:[sub('Bays','bays','Deploy, enter or pick up a vehicle.',bays)]),meridian())
   if(['Alpha','Bravo','Delta','Sol','Nova'].includes(v.kind)&&!canDriveLights(v))list.push(choose('Land','land','Descend to the surface.','land',{},canIlluminate(v)?'V · Land':'L · Land'))
@@ -935,6 +950,9 @@ addEventListener('keydown',e=>{
     if(v.kind==='Kestrel'&&e.code==='KeyY')send('shield')
     if(!isRoad(v.kind)&&v.kind!=='Rail'&&e.code===(canIlluminate(v)?'KeyV':'KeyL')){
       if(landing(v))return send('cancel')
+      const shelf=shelfFor(v)
+      if(shelf?.reason)return notify(shelf.reason)
+      if(shelf?.rock)return v.air?send('land',{asteroid:shelf.rock.id}):notify('Space to lift off')
       const ark=frame.fleet.find(o=>o.kind==='Meridian')
       send(v.kind==='Bubble'?'lights':v.docked?'dock':ark&&['Alpha','Bravo','Delta','Kestrel'].includes(v.kind)&&padded(v,ark)?'berth':'land')
     }

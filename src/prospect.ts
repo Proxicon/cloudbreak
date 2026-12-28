@@ -6,7 +6,8 @@ import {acceptsGround,forestTile,plant,type ForestTree} from './forest'
 import {Outcrops,type Formation,type Fall} from './outcrops'
 import type {Pose,Grade} from './cutter'
 import type {VoidCell} from './caverns'
-import {validTime,validProspect,type ProspectState,type Mark,type Cut,type Drop,type Specimen} from './prospect-save'
+import {validTime,validProspect,stoneLimit,type ProspectState,type Mark,type Cut,type Drop,type Specimen} from './prospect-save'
+import type {StoneShape,wheelRocks} from './wheel-rocks'
 import {validSpecimens} from './test-sites.js'
 export {validProspect,type ProspectState} from './prospect-save'
 
@@ -18,6 +19,7 @@ type Env={
   blocked:(x:number,y:number,z:number,r:number)=>boolean
   opened:(x:number,z:number)=>boolean
   cleared:()=>ReadonlySet<string>
+  stone?:ReturnType<typeof wheelRocks>['target']
   wet?:(x:number,z:number)=>number
   occupied?:(x:number,y:number,z:number,r:number)=>boolean
   hazard?:(x:number,y:number,z:number,r:number)=>boolean
@@ -43,10 +45,10 @@ export const replacementDelay=1200
 const sizes=['hand','small','medium','large','giant'] as const
 const reach=[32,240,820,5200]
 export type Reading=Point & {distance:number,depth:number,item?:string,size?:string}
-type Shape=({type:'shard'} & Patch) |
+type Shape=StoneShape|({type:'shard'} & Patch) |
   ({type:'rock'} & Pick<Formation,'x'|'y'|'z'|'form'|'yaw'|'height'|'scale'>) |
   ({type:'stem',radius:number} & Pick<ForestTree,'x'|'y'|'z'|'yaw'|'species'|'height'|'seed'>)
-export type Hit=Point & {id:string,item:string,kind:'ore'|'tree'|'stump',rock?:'formation'|'slab',r:number,
+export type Hit=Point & {id:string,item:string,kind:'ore'|'tree'|'stump',rock?:'formation'|'slab'|'pebble'|'boulder',r:number,
   health:number,max:number,amount:number,shape:Shape}
 type Result={item:string,amount:number,finished:boolean,rows:VoidCell[],falls?:Fall[]}
 
@@ -193,6 +195,16 @@ function trunkHit(t:ForestTree,p:Pose,stump:boolean){
 export class Prospect{
   private env:Env
   private marks=new Map<string,Mark>()
+  private stones=new Map<string,{wear:number,x:number,z:number,radius:number}>()
+  stoneGone=(id:string)=>this.stones.get(id)?.wear===0
+  private wearStone(id:string,wear:number){
+    const previous=this.stones.get(id)
+    if(previous){previous.wear=wear;return}
+    // Resolve the parent tile once, not for every pilot's nearby snapshot.
+    const [a,b]=id.slice(2,id.lastIndexOf(':')).split(',').map(Number)
+    const size=id[0]==='f'?8:128
+    this.stones.set(id,{wear,x:(a+.5)*size,z:(b+.5)*size,radius:size===8?480:1900})
+  }
   private trees=new Map<string,Cut>()
   private roadGroves=new Map<string,ForestTree[]>()
   private cache=new Map<string,Deposit|null>()
@@ -206,6 +218,7 @@ export class Prospect{
   private plantedOre=new Map<string,Site>()
   private rocks:Outcrops
   constructor(env:Env){this.env=env;this.rocks=new Outcrops(env)}
+  bindStones(sample:ReturnType<typeof wheelRocks>){this.env.stone=sample.target}
   private installOre(t:Specimen){
     const {x,y,z,name:item}=t,i=tile(x),k=tile(z),id=key(i,k)
     this.plantedOre.set(id,{x,y,z,i,k,id,item,depth:0,size:'medium'})
@@ -504,6 +517,13 @@ export class Prospect{
         shape:{type:'stem',x:t.x,y:t.y,z:t.z,species:t.species,yaw:t.yaw,height:t.height,seed:t.seed,radius:stem(t)}}
       contact.tree=t
     })
+    const stone=this.env.stone?.(x,y,z,dx,dy,dz,distance)
+    if(stone){
+      const {id,item,rock,d,max,amount,shape}=stone
+      distance=d
+      found={id,item,kind:'ore',rock,x:x+d*dx,y:y+d*dy,z:z+d*dz,r:shape.extent,
+        health:Math.max(1,max-(this.stones.get(id)?.wear??0)),max,amount,shape}
+    }
     if(!found)return
     // Terrain, ramp faces, ice and closed building panels shield resources.
     // This is the centre ray, never a swept vehicle-width brush.
@@ -528,7 +548,10 @@ export class Prospect{
     const finished=current.health===1
     let rows:VoidCell[]=[]
     let falls:Fall[]|undefined
-    if(c.tree){
+    if(current.shape.type==='stone'){
+      if(this.stoneGone(current.id)||!this.stones.has(current.id)&&this.stones.size>=stoneLimit)return
+      this.wearStone(current.id,finished?0:current.max-current.health+1)
+    }else if(c.tree){
       const t=c.tree
       if(!this.trees.has(t.key)&&this.trees.size>=100000)return
       const m=this.trees.get(t.key)??{id:t.key,x:t.x,y:t.y,z:t.z,wear:0,when:now,angle:0}
@@ -776,6 +799,11 @@ export class Prospect{
     }
     for(const t of this.trees.values())if(!origin||near(origin,t.x,t.z,1900))trees.push({...t})
     const state:ProspectState={seed:this.env.data().seed,ore,trees}
+    for(const [id,m] of this.stones){
+      if(origin&&!near(origin,m.x,m.z,m.radius))continue
+      state.stones??=[]
+      state.stones.push([id,m.wear])
+    }
     if(this.specimens.length)state.specimens=this.specimens.map(s=>({...s}))
     const fractures=this.rocks.save(origin)
     if(fractures.length)state.fractures=fractures
@@ -785,6 +813,8 @@ export class Prospect{
   nearby(origin:Point,_now:number){return this.state(origin)}
   private load(s:ProspectState){
     this.invalidateTrees()
+    this.stones.clear()
+    for(const [id,wear] of s.stones??[])this.wearStone(id,wear)
     this.trees.clear();this.marks.clear();this.falling.clear();this.settling.clear();this.next=Infinity
     for(const id of this.plantedOre.keys())this.cache.delete(id)
     this.plantedOre.clear()

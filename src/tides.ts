@@ -7,6 +7,7 @@ export const fleetNames=['Anchor • cutter','Bubble • submarine','Sol • bas
 export const dives=[[42,306],[82,853],[-42,1710]]
 export function newSea(){
  return {version:1,generator:6,water:2, views:0,pilot:-1, cockpit:false,afloat:false, journal:[] as number[],mode:0,
+  bootSurface:undefined as {id:string,x:number,y:number,z:number,spin?:number,up?:boolean,centre?:{x:number,y:number,z:number}}|undefined,
   craft:[-2,0,0,-2].map((place,i)=>({place,x:i===1?riverX(-2750):65,z:i===1?-2750:58,y:i===1?22:0,yaw:i===1?Math.PI:0})),
   atvs:[0,0,0,0,0,0], worlds:{} as Record<number,Memory>,
   burns:[] as {place:number,x:number,z:number,t:number,origin:number[]}[],

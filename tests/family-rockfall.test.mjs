@@ -110,7 +110,7 @@ test('a Kestrel can reach a distant face with its own upgrades and loses the loc
   assert.equal(w.cells.size,0)
 })
 
-test('one click on ore handles cancellation before confirmation, loss of range and fresh input expiry',()=>{
+test('one click on ore handles cancellation and range loss, but outlives the movement lease',()=>{
   const {g,w,p,start,input,step}=handCutter(),x=-38,z=-102
   const place=()=>Object.assign(p,{x,y:w.floor(x,z)+3,z,vy:0})
   place()
@@ -128,9 +128,15 @@ test('one click on ore handles cancellation before confirmation, loss of range a
   for(let i=0;i<harvestTicks;i++)assert.equal(step(),undefined)
   assert.equal(target().health,hit.health-1)
   start(hit,0,-Math.PI/2);step()
-  for(let i=0;i<10;i++)g.step()
+  for(let i=0;i<10;i++){
+    g.step()
+    assert.equal(g.cutters[0]?.harvest?.id,hit.id)
+  }
+  assert.equal(step().harvest.id,hit.id)
+  assert.equal(target().health,hit.health-3)
+  input({cancelHarvest:true})
   assert.equal(step(),undefined)
-  assert.equal(target().health,hit.health-2)
+  for(let i=0;i<harvestTicks;i++)assert.equal(step(),undefined)
   p.handGear={speed:true}
   start(hit,0,-Math.PI/2)
   assert.equal(step().harvest.interval,miningTicks(1.5)/20)
@@ -177,6 +183,44 @@ function soloBag(q){
     excavate:()=>assert.fail('should not cut through a rock'),baseworks:{charge(){}},industryTime(){}}
   return soloIndustry(world,{}, {planet:()=>0,notice:()=>{}})
 }
+
+test('one solo lock follows visible granite faces only, or a single tree without its stump',()=>{
+  const d=home(),q=fixture(d),bag=soloBag(q)
+  let now=0
+  for(const [x,z,pitch,item,expected] of [
+    [-1454,-114,-.15,'granite',[17,14,14,14,14,14]],
+    [-384.171665,279.978258,-.082973,'timber',[null]]
+  ]){
+    const pos={x,z,y:d.height(x,z)}
+    const first=q.target(cutterPose('Pilot',pos,0,pitch),now)
+    assert.equal(first.item,item)
+    const credits=new Map()
+    let last
+    for(let i=0;i<60&&!last?.finished;i++){
+      // Only the initial trigger faces the target. Follow-up strokes come
+      // from the previous confirmed contact even when the view turns away.
+      const pose=cutterPose('Pilot',pos,i?2:0,i?.35:pitch)
+      if(last)assert.equal(followHarvest(pose,last,now),'ready')
+      const lock=last?.next??last??first
+      assert.equal(bag.cut(pose,!i,true,lock),'cut')
+      const hit=pose.harvest
+      assert.equal(hit.id,lock.id)
+      assert.equal(hit.id.split('#')[0],first.id.split('#')[0])
+      if(hit.health===1){
+        assert.ok(!credits.has(hit.id))
+        credits.set(hit.id,hit.amount)
+        assert.equal(hit.finished,!hit.next)
+      }else assert.ok(!hit.finished&&!hit.next)
+      assert.equal(bag.stock[item]??0,[...credits.values()].reduce((a,b)=>a+b,0))
+      last=hit
+      now+=harvestTicks/20
+      bag.step(harvestTicks/20)
+    }
+    assert.ok(last.finished&&!last.next)
+    assert.deepEqual([...credits.values()],expected.map(n=>n??first.amount))
+    if(item==='timber')assert.ok(!q.save().trees.find(t=>t.id===first.id).removed)
+  }
+})
 
 test('solo beam keeps its target during the slide and resumes on the landed slab',()=>{
   const d=home(),q=fixture(d),f=q.formations(-554,486,0)[0],aim=player(f)

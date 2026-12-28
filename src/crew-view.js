@@ -19,6 +19,9 @@ import {exhaustColour} from './ignition.js'
 import {afloat} from './swell'
 import {motionClock,recordPose,samplePose,viewAngles,deckLinks,sampleDeck} from './crew-motion.js'
 import {fleetCamera,tractorPose,constrainCamera,hoverChase} from './crew-camera.js'
+import {asteroidCamera} from './asteroid-camera.js'
+import {surfaceView,surfaceCamera} from './surface-view.js'
+import {hailView} from './wrist-call'
 import {flightPitch} from './drive.js'
 import {isRoad,profiles} from './driving'
 import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
@@ -185,6 +188,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
   let firstPerson=true,shot,excavator=false,station
   const hud=document.getElementById('hud')
   const cinema=fleetCamera(),clip=(pivot,eye)=>constrainCamera(world.caves,pivot,eye)
+  const landingCamera=asteroidCamera()
+  const boots=surfaceView()
+  const hail=hailView(scene,sound)
   const sea=newSea(),dock=harbour(scene,world,()=>{})
   const tags=document.getElementById('tags'),pool=new Map(),moving=new Map(),seen=new Set(),effects=[]
   const clock=motionClock(),angles=viewAngles(),treads=tyreWake(scene)
@@ -305,7 +311,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       const batch=runs?unpackCaves(runs):f.excavations||[]
       for(const c of batch)cells.push(c)
       if(changedWorld){
-        cinema.clear();shot=undefined
+        cinema.clear();landingCamera.clear();shot=undefined
         scrapes.clear()
         hour=hourAt(f.sky,f.tick)
         runoffSound=undefined;rubble.clear();treads.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
@@ -461,6 +467,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
+    const contact=boots(!crew&&me.bootSurface,now,dt,settings.reducedMotion)
     let {yaw,pitch}=angles.sample(now),inside=firstPerson
     const road=crew&&isRoad(crew.kind)?profiles[crew.kind]:null
     const range=road?Math.max(9,road.halfLength*4.04):({Kestrel:46,Alpha:150,Bravo:150,Delta:150,Base:82,Rail:32,Meridian:1150,ATV:9,Anchor:26,Bubble:24,Sol:26,Nova:26})[crew?.kind]||5.8
@@ -561,7 +568,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     if(hover)camera.rotation.set(tilt,heading,0,'YXZ')
     else camera.lookAt(look)
-    shot=cinema.draw(camera,state.fleet,me,crew,moving,t*20,now,clip,settings.reducedMotion)
+    if(contact)surfaceCamera(camera,contact,pos,state.planet,state.asteroids,yaw,pitch,inside)
+    const approach=ship&&crew.task?.kind==='land'?crew.task:undefined
+    const call=hail.draw(camera,now,!crew&&!me.transit,inside,me.color)
+    shot=call?undefined:landingCamera.draw(camera,state.planet,state.asteroids,ship&&crew.id,pos,approach?.route,
+      t-(approach?.start??0)/20,now,settings.reducedMotion)??
+      cinema.draw(camera,state.fleet,me,crew,moving,t*20,now,clip,settings.reducedMotion)
     if(shot){inside=false;dashboard=false}
     hud.classList.toggle('cinematic',!!shot)
     hud.classList.toggle('inbound',shot?.kind==='recall')
@@ -579,6 +591,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
     const listener=shot?camera.rotation.y:pod?Math.atan2(-pod.dx,-pod.dz):heading
     sound.begin(state.planet,camera.position,Math.cos(listener),-Math.sin(listener),wet?1:0)
+    if(contact?.touch)sound.play('starboots','vehicles',.84,1)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
     const kind=crew?.kind||'Pilot'
     focus.aim(pod&&!shot?world.prospect.target(pod):excavator&&!shot&&!me.transit&&!world.baseworks.enabled&&(!crew||crew.driver===me.id)&&head(kind)?
@@ -633,7 +646,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const covered=Number.isFinite(pos.y>=fieldAltitude?
       asteroidRoof(state.planet,pos.x,pos.y+1,pos.z,state.asteroids):world.caves.roof(pos.x,pos.y+1,pos.z))
     shower(world.air(),camera.position,wet||covered||!!(inside&&crew)||world.baseworks.dry(pos.x,pos.y,pos.z))
-    const headlamp=settings.torch&&(ship||suit)?{local:true,height:ship?5:6}:null
+    const headlamp=settings.torch&&(ship||suit)?{local:true,height:ship?5:6,orbital:ship&&pos.y>=fieldAltitude}:null
     subView.start(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
@@ -701,7 +714,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         const covered=Number.isFinite(world.caves.roof(m.pos.x,m.pos.y,m.pos.z))
         const airborne=(v.air||v.cruise)&&!v.task&&!covered&&!m.moored&&!v.docked
         const cutting=local&&(beamsNow.some(c=>c.id===v.id)||state.orbital?.pulls.some(p=>p.source===v.id))
-        a.root.rotation.set(0,local&&!covered?yaw:m.yaw,0,'YXZ')
+        a.root.rotation.set(0,local&&!covered&&!v.task?.route?yaw:m.yaw,0,'YXZ')
         a.lift.rotation.x=airborne?(local?flightPitch(pitch,v.cruise,cutting):m.pitch):0
         a.bank=covered?0:T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
         const spin=v.rollStart==null?0:T.MathUtils.smoothstep(t-v.rollStart*.05,0,1.05)
@@ -791,13 +804,18 @@ export async function createView(settings={},send,notify,replaceCanvas){
       // both renderers only after obtaining this frame's attachment points.
       if(hidden&&!lit&&!p.jet)continue
       if(d>480)continue
-      const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p)}})
+      const a=get(p.id,()=>{const root=group(scene);return {root,pose:explorer(root,p),boots:surfaceView()}})
+      const stance=local?contact:a.boots(p.bootSurface,now,dt,settings.reducedMotion)
+      if(!local&&stance?.touch)sound.play('starboots','vehicles',.73,1,m.pos,65)
       const y=world.caves.level(m.pos.x,m.pos.y,m.pos.z)
       const facing=local?yaw:m.yaw,lookPitch=local?pitch:m.pitch
       const jet=m.gait?m.gait.last==='jet':p.jet,swim=m.gait?.swim??p.swim
-      const reflection=a.pose(dt,m.pos,undefined,facing,true,jet?m.lean:m.walk,0,y,!jet&&swim,camera.position,d>35,jet,!jet&&!swim&&(m.gait?m.vy:p.vy)< -7,p.color,exhaustColour(p.color,p.flame),world.air().flow.gust,m.gait?m.flare:p.flare,!!renderer.engine,lit,lookPitch,m.gait)
+      const reflection=a.pose(dt,m.pos,undefined,facing,true,jet?m.lean:m.walk,0,y,!jet&&swim,camera.position,d>35,jet,!jet&&!swim&&(m.gait?m.vy:p.vy)< -7,p.color,exhaustColour(p.color,p.flame),world.air().flow.gust,m.gait?m.flare:p.flare,!!renderer.engine,lit,lookPitch,m.gait,stance,local?call:undefined)
       if(lit){
-        if(local)subView.helmet(a.pose.lamps,facing,lookPitch)
+        if(local){
+          const ray=contact&&camera.getWorldDirection(new T.Vector3())
+          subView.helmet(a.pose.lamps,ray?Math.atan2(-ray.x,-ray.z):facing,ray?Math.asin(T.MathUtils.clamp(ray.y,-1,1)):lookPitch)
+        }
         else subView.remote(p.id,a.pose.lamps,facing,lookPitch,d)
       }
       if(jet)jetLamps.add(a.pose.exhaust,d)
@@ -997,7 +1015,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     })
   }else watchContext(renderer.domElement)
   renderer.setAnimationLoop(draw)
-  return {driver,helios:world.helios,finishHarvest(e,local){
+  return {driver,hail:hail.begin,helios:world.helios,finishHarvest(e,local){
     pullAudio.finish(e,local)
     focus.finish(e)
   },stationTarget(v,index,pan,pitch){
@@ -1010,8 +1028,13 @@ export async function createView(settings={},send,notify,replaceCanvas){
     return {cutYaw,cutPitch,harvestOnly,lockHarvest:hit?.id,lockKind:hit?.kind}
   },scanFields:orbit.scan,orbitAim(){
     const pos=moving.get(me.seat||me.id)?.pos
-    if(pos&&state.asteroids)return sight(state.planet,state.asteroids,camera,pos,!me.seat)
+    if(pos&&state.asteroids)return sight(state.planet,state.asteroids,camera,!me.seat&&me.bootSurface?
+      {...pos,bootSurface:me.bootSurface}:pos,!me.seat)
   },aim(yaw,pitch){
+    if(!me.seat&&me.bootSurface){
+      const ray=camera.getWorldDirection(new T.Vector3())
+      return {yaw:Math.atan2(-ray.x,-ray.z),pitch:Math.atan2(ray.y,Math.hypot(ray.x,ray.z))}
+    }
     if(shot||!aimOrigin||aimSeat!==me.seat)return {yaw,pitch,focus:26000}
     const ray=camera.getWorldDirection(new T.Vector3())
     const target=rockAim(state.planet,state.asteroids,camera,26000)??world.rayHit(camera.position,ray,26000)

@@ -88,20 +88,21 @@ export function frontierSites(cx:number,cz:number,data:TerrainData,cleared:Set<s
   return {id,random,feature,roll,count,instances}
 }
 
-export function frontier(){
+export function frontier(spent?:(id:string)=>boolean){
  const shapes=ridgeShapes(),fern=rosette()
  const mineral=new T.MeshStandardMaterial({roughness:.83,vertexColors:true})
  mineral.userData.surface=25
  const leaf=new T.MeshStandardMaterial({roughness:.88,vertexColors:true,side:T.DoubleSide})
  const color=new T.Color()
- type Rock={x:number,y:number,z:number,r:number,h:number,visible:boolean}
+ type Rock={x:number,y:number,z:number,r:number,h:number,visible:boolean,stoneId?:string}
  const ridges=new Map<string,Rock[]>()
  function obstructs(x:number,y:number,z:number,r:number,h:number){
    if(!ridges.size)return false
    for(let a=Math.floor((x-r-10)/128);a<=Math.floor((x+r+10)/128);a++)
     for(let b=Math.floor((z-r-10)/128);b<=Math.floor((z+r+10)/128);b++){
      const rocks=ridges.get(key(a,b))
-     if(rocks?.some(p=>p.visible&&y<p.y+p.h&&y+h>p.y-.35&&(x-p.x)**2+(z-p.z)**2<(p.r+r)**2))return true
+     if(rocks?.some(p=>p.visible&&y<p.y+p.h&&y+h>p.y-.35&&(x-p.x)**2+(z-p.z)**2<(p.r+r)**2&&
+       !(p.stoneId&&spent?.(p.stoneId))))return true
     }
    return false
  }
@@ -121,7 +122,7 @@ export function frontier(){
     if(detailed||id===1)color.fromArray(rockTint[id])
     color.multiplyScalar((detailed?.92:.77)+random(i,43)*.59)
     mesh.setColorAt(positions.length,color)
-    positions.push({x,y,z,r,h,visible:true})
+    positions.push({x,y,z,r,h,visible:true,stoneId:kind?undefined:'r:'+cx+','+cz+':'+i})
    })
    if(!positions.length){mesh.dispose();continue}
    if(!kind)ridges.set(key(cx,cz),positions)

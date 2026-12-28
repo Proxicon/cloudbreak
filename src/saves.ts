@@ -5,6 +5,8 @@ import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
+import {findRock,present,distance} from './asteroids.js'
+import {fieldAltitude} from './orbital-flight.js'
 import {validSupplies,validPlacement,validStock,maxHP,materials,type Supplies} from './industry'
 import {validYard} from './shipyard'
 import {validGeology} from './geology.js'
@@ -123,6 +125,17 @@ export function valid(s: unknown): s is Playground {
       const idx=(n:number,min:number,max:number)=>Number.isInteger(n)&&range(n,min,max)
       const place=e.visit?-e.visit.seed%10:0
       if(a.version>=6&&!validateSky(e.sky,place,e.dock,e.ride,point))return rejectField('orbital state')
+      if(m?.bootSurface!==undefined){
+        const n=m.bootSurface,[x,y,z]=a.player
+        if(!n||typeof n.id!=='string'||n.id.length>64||!point([n.x,n.y,n.z])||
+           Math.abs(Math.hypot(n.x,n.y,n.z)-1)>.001||m.pilot!==-1||e.ride||e.carrier.rider>=0||
+           y<fieldAltitude||e.sky?.piloting)return rejectField('asteroid footing')
+        const rock=findRock(place,n.id,e.sky?.asteroids)
+        if(!rock||!present(rock,e.sky?.asteroids)||distance({x,y,z},rock)>rock.r*1.5+2||
+           n.spin!==undefined&&!Number.isFinite(n.spin)||
+           n.up!==undefined&&typeof n.up!=='boolean'||n.centre!==undefined&&(!n.centre||
+           !point([n.centre.x,n.centre.y,n.centre.z])||distance(n.centre,rock)>rock.r+1))return rejectField('asteroid footing')
+      }
       if(!m||m.version!==1||m.generator!==6||m.water!==2||!idx(m.pilot,-1,4)||!idx(m.mode,0,2)||
          typeof m.afloat!=='boolean'||typeof m.cockpit!=='boolean'||(m.views!==undefined&&!idx(m.views,0,15))||m.afloat&&(e.flight!=='park'||e.dock!==-1)||
          m.pilot>=0&&(e.ride||e.carrier.rider>=0)||!Array.isArray(m.craft)||m.craft.length!==4||

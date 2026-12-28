@@ -76,6 +76,9 @@ export function createNavigation(
   let awaySurface=(x:number,y:number,z:number)=>-Infinity
   let awaySolid=(x:number,y:number,z:number,width:number,height:number)=>false
   let verticalVelocity = 0;
+  type SpaceWalk=(x:number,z:number,vy:number,yaw:number,forward:number,right:number,fast:boolean,dt:number,jump:boolean)=>
+    {x:number,y:number,z:number,vy:number,bootSurface?:unknown}|undefined
+  let spaceWalk:SpaceWalk|undefined
   let grounded = true;
   let support = -Infinity;
   const radius = 0.34;
@@ -111,6 +114,16 @@ export function createNavigation(
     footX+=settle*(step*(right*Math.cos(yaw)-forward*Math.sin(yaw))-footX)
     footZ+=settle*(-step*(right*Math.sin(yaw)+forward*Math.cos(yaw))-footZ)
     const x=player.x+dt*footX,z=player.z+dt*footZ
+    // A magnetic step follows the local surface normal, so neither the
+    // world-up floor snap nor the independent X/Z wall tests apply to it.
+    const orbital=spaceWalk?.(x,z,verticalVelocity-21*dt,yaw,forward,right,fast,dt,verticalVelocity>0)
+    if(orbital){
+      player.set(orbital.x,orbital.y,orbital.z)
+      grounded=!!orbital.bootSurface
+      verticalVelocity=orbital.vy
+      support=grounded?player.y:-Infinity
+      return
+    }
     if (!blocked(x, player.y, player.z, radius, 1.7) && surface(x, player.z, player.y) <= player.y + 0.7) player.x = x;
     if (!blocked(player.x, player.y, z, radius, 1.7) && surface(player.x, z, player.y) <= player.y + 0.7) player.z = z;
     const floor = surface(player.x, player.z, player.y);
@@ -144,6 +157,7 @@ export function createNavigation(
     // another jump is allowed. Show and sound that first point of contact.
     get touching(){return grounded||verticalVelocity<0&&player.y<=support},
     get verticalSpeed(){return verticalVelocity},
+    setSpaceWalk(fn:SpaceWalk){spaceWalk=fn},
     roaming(surface:typeof awaySurface,solid:typeof awaySolid){awaySurface=surface;awaySolid=solid},
     setModular(fn:typeof modular){modular=fn},setCeiling(fn:typeof ceiling){ceiling=fn},setAway(v:boolean){away=v},player, surface, blocked, walk, moveTo,
     jump(onDeck=false) {

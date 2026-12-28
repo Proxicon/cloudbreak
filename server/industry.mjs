@@ -10,7 +10,7 @@ import {bounds,distance,online,canBuild,shield,trace} from './bases.mjs'
 import {deckAt} from './stations.mjs'
 import {hangar,local} from './fleet-pose.mjs'
 import {validCommand} from './industry-save.mjs'
-import {harvestPulse} from '../src/harvest.ts'
+import {continueDeposit,harvestPulse} from '../src/harvest.ts'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 // The compiler eliminates the grant path from production. A development
@@ -235,6 +235,7 @@ export function cutResource(g,w,p,pose,a,press,expected,interval){
       w.prospect.releaseOre(hit.x,hit.z,hit.r)
     }
     if(result.falls?.length)w.falls.push(...result.falls)
+    if(expected)continueDeposit(w.prospect,pose,pose.harvest,now)
     const {amount,finished,item}=result
     if(amount)check(addStock(p.stock,item,amount),'Invalid material yield')
     const action=hit.rock?amount?'breakRock':'chipRock':hit.kind==='ore'?finished?'fracture':'mine':finished?'fell':'chop'

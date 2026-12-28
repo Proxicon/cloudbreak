@@ -2,7 +2,7 @@ import type {Vector3} from 'three'
 import type {createWorld} from './world'
 import type {Pose} from './cutter'
 import type {Hit,Reading,RoadTree} from './prospect'
-import {harvestPulse} from './harvest'
+import {continueDeposit,harvestPulse} from './harvest'
 import type {Manifest} from './industry-ui'
 import {industrySound} from './industry-audio'
 import {control,moduleBlocked,type Module,type Position} from './modules'
@@ -172,6 +172,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       const result=world.strikeResource(hit,time)
       if(!result)return hit.rock?'Clear the fall zone':'Move closer'
       pose.harvest=harvestPulse(hit,result.falls?.[0],world.weatherTime?.()??time,interval)
+      if(expected)continueDeposit(world.prospect,pose,pose.harvest,time)
       active=true
       scan=guide=undefined
       const tree=hit.kind!=='ore'

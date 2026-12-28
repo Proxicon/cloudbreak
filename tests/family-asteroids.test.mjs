@@ -1,18 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
-import {fields,newBelt,asteroidHit,validBelt,nearby,lifetime,distance} from '../src/asteroids.js'
-import {spawnRock,Extractors,operator,fracture,deposits,recoverSites,scanFields,rarePosition} from '../src/space-mining.js'
+import {fields,newBelt,asteroidHit,validBelt,nearby,lifetime,distance,children,findRock,splitSeconds} from '../src/asteroids.js'
+import {spawnRock,Extractors,operator,fracture,deposits,pieces,recoverSites,scanFields,rarePosition} from '../src/space-mining.js'
+import {hullBlocked} from '../src/orbital-flight.js'
+import {planAsteroidLanding} from '../src/asteroid-landing.js'
 
 const centre={x:5100,y:30000,z:0}
 const v=(z,x=0)=>({x:centre.x+x,y:centre.y,z})
-function setup(heavy=false){
+function setup(heavy=false,size='small'){
   const g=new Game(firstWorld()),p=g.create('Test','#aabb88',0)
-  const b=spawnRock(g.s.asteroids,0,centre,'small')
+  const b=spawnRock(g.s.asteroids,0,centre,size)
   const ship=g.s.fleet[p.id+'-Kestrel']
-  Object.assign(ship,v(75),{air:true,yaw:0})
+  Object.assign(ship,v(b.r+51),{air:true,yaw:0})
   if(heavy)ship.miner=true
-  g.connect(p.id);Object.assign(p,v(75));g.board(p,ship)
+  g.connect(p.id);Object.assign(p,v(ship.z));g.board(p,ship)
   let seq=0
   const act=(op,d={})=>g.action(p.id,{seq:++seq,seat:p.seat,epoch:ship.epoch,planet:0,op,yaw:0,pitch:0,...d})
   const feed=()=>act('input',{move:0,strafe:0,lift:0})
@@ -194,4 +196,133 @@ test('a partially harvested vein regrows when the pilot has left the site',()=>{
   assert.equal(s.sites[b.id].mask,1)
   recoverSites(s,[])
   assert.equal(s.sites[b.id],undefined)
+})
+
+function shatter(s,b){
+  const face={x:b.x,y:b.y,z:b.z+b.r}
+  for(let i=0;i<6&&!s.sites[b.id]?.until;i++)fracture(s,b,face,true,[])
+  assert.ok(s.sites[b.id].until)
+}
+
+test('giant debris moves with its vein, remains solid, and regenerates as one safe shelf',()=>{
+  const s=newBelt(),root=fields(0)[0].rocks[0]
+  shatter(s,root)
+  const initial=children(root,s)
+  assert.equal(initial.length,5)
+  assert.ok(initial.every(b=>b.size==='medium'&&b.r>55&&b.progress===0))
+  assert.equal(s.sites[root.id].split,0)
+  const first=initial[0],face={x:first.x,y:first.y,z:first.z+first.r}
+  fracture(s,first,face,true,[])
+  fracture(s,first,face,true,[])
+  const site=s.sites[first.id]
+  s.time=splitSeconds/2
+  const middle=findRock(0,first.id,s)
+  assert.equal(middle.progress,.5)
+  assert.deepEqual(deposits(middle,site,s.time)[0].z,middle.z+middle.r)
+  const loaded=JSON.parse(JSON.stringify(s))
+  assert.ok(validBelt(loaded))
+  assert.deepEqual(children(root,loaded),children(root,s))
+  s.time=splitSeconds
+  const grown=findRock(0,first.id,s)
+  assert.ok(distance(first,middle)>10&&distance(middle,grown)>10)
+  assert.equal(grown.progress,1)
+  const edge={...grown,y:grown.y+grown.r+30}
+  assert.equal(asteroidHit(0,edge,grown,0,s)?.rock.id,grown.id)
+  assert.ok(hullBlocked(0,edge,grown,0,0,s))
+  assert.ok(planAsteroidLanding(0,root,s).reason)
+  shatter(s,grown)
+  s.time+=splitSeconds
+  const small=children(grown,s)
+  assert.equal(small.length,4)
+  assert.ok(small.every(b=>b.size==='small'))
+  shatter(s,small[0])
+  assert.ok(validBelt(s))
+  s.time=lifetime.giant+1
+  recoverSites(s,[small[1]])
+  assert.ok(s.sites[small[0].id])
+  recoverSites(s,[])
+  assert.deepEqual(s.sites,{})
+  assert.equal(findRock(0,grown.id,s),undefined)
+  assert.equal(nearby(0,root,1,s)[0].id,root.id)
+  assert.equal(planAsteroidLanding(0,{...root,y:root.y+400},s).id,root.id)
+})
+
+test('all descendants share one bounded payout and old shattered saves stay spent',()=>{
+  const s=newBelt(),root=spawnRock(s,0,centre,'giant')
+  shatter(s,root)
+  const legacy=structuredClone(s)
+  delete legacy.sites[root.id].split
+  assert.ok(validBelt(legacy))
+  assert.equal(nearby(0,root,300,legacy).length,0)
+  assert.equal(pieces(0,root,300,legacy).length,5)
+  s.sites[root.id].mask=1 // this vein has already paid
+  s.time=3
+  const medium=children(root,s)
+  for(const b of medium)shatter(s,b)
+  s.time=6
+  for(const b of medium)for(const c of children(b,s))shatter(s,c)
+  s.time=10
+  assert.ok(validBelt(s))
+  const loose=pieces(0,root,300,s)
+  assert.equal(new Set(loose.map(p=>p.id)).size,loose.length)
+  assert.equal(loose.reduce((sum,p)=>sum+p.amount,0),6+30)
+  s.time=700
+  recoverSites(s,[])
+  assert.equal(nearby(0,root,300,s).length,0)
+  assert.equal(pieces(0,root,300,s).length,loose.length)
+  const orphan=structuredClone(s)
+  delete orphan.sites[root.id]
+  assert.equal(validBelt(orphan),false)
+  s.sites[root.id].split=s.time+1
+  assert.equal(validBelt(s),false)
+})
+
+test('an incoming Kestrel reserves its landing surface against a last shattering shot',()=>{
+  const {g,ship,act}=setup(),s=g.s.asteroids,b=fields(0)[0].rocks[0]
+  Object.assign(ship,{x:b.x,z:b.z,y:25852})
+  g.carry(ship)
+  const face={x:b.x,y:b.y,z:b.z+b.r}
+  for(let i=0;i<4;i++)fracture(s,b,face,true,[])
+  act('land',{asteroid:b.id})
+  const shot=()=>g.impact({...face,z:face.z+16,planet:0,mode:'plasma',source:'Kestrel',
+    velocity:930,yaw:0,pitch:0,remaining:40,heavy:true})
+  assert.ok(shot())
+  assert.equal(s.sites[b.id].hits,12)
+  assert.equal(s.sites[b.id].until,0)
+  act('cancel')
+  assert.ok(shot())
+  assert.ok(s.sites[b.id].until)
+  assert.throws(()=>act('land'),/giant shelf/)
+})
+
+test('family pilots see the same shootable daughters and one saved extraction',()=>{
+  const {g,p,ship,act,tick,b}=setup(false,'medium'),s=g.s.asteroids
+  const guest=g.create('Observer','#ffaa55',1)
+  g.connect(guest.id)
+  Object.assign(guest,{x:ship.x,y:ship.y,z:ship.z})
+  g.board(guest,ship)
+  for(let i=0;i<2;i++)fracture(s,b,v(b.r),true,[])
+  act('fire',{focus:ship.z})
+  tick(60)
+  const group=children(b,s)
+  assert.equal(group.length,4)
+  assert.deepEqual(children(b,g.frame(guest.id).asteroids),group)
+  const child=group.sort((a,b)=>b.z-a.z)[0]
+  Object.assign(ship,{x:child.x,y:child.y-2.18,z:child.z+child.r+75})
+  g.carry(ship)
+  act('fire',{focus:child.r+75})
+  tick(5)
+  assert.ok(s.sites[child.id]?.face)
+  act('orbitCut',{prefer:child.id+':0'})
+  tick(2)
+  assert.equal(g.frame(guest.id).orbital.pulls[0]?.target.host,child.id)
+  tick(70)
+  assert.equal(g.frame(p.id).industry.hold.ironOre,1)
+  const remote=g.frame(guest.id).asteroids
+  assert.equal(remote.sites[child.id].mask,1)
+  assert.ok(validBelt(remote))
+  const resumed=new Game(structuredClone(g.snapshot()))
+  resumed.connect(p.id)
+  assert.equal(resumed.frame(p.id).industry.hold.ironOre,1)
+  assert.ok(!pieces(0,child,200,resumed.s.asteroids).some(q=>q.host===child.id))
 })

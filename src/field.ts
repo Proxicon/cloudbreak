@@ -7,6 +7,7 @@ import {fieldRockY,fieldTiles,specimen,stone,type Blade,type Kind,type Tile,type
 export {fieldRockY,specimen} from './field-tile'
 import {grassMaterial} from './grass-material'
 import {grassDetail,grassSlots} from './grass'
+import {drawPull} from './stone-draw'
 
 type Actor={id:string,x:number,y:number,z:number,jet?:boolean}
 type Wake={x:number,z:number,until:number,duration:number}
@@ -119,7 +120,8 @@ export function disturbance(){
  return {at,jet,step,reset(){marks.clear();previous.clear();actors.clear()}}
 }
 
-export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false,exterior?:Exterior){
+export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false,exterior?:Exterior,
+ spent?:(id:string)=>boolean){
  const tiles=new Map<string,Tile>(),pools=new Map<Kind,T.InstancedMesh>()
  const grass=grassMaterial(modern),lod=grassDetail()
  const wake=disturbance(),delta=new T.Vector2(),m=new T.Matrix4(),scorched=new T.Color()
@@ -206,6 +208,8 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     const {x,y,z,yaw,size,kind,tint}=p,d2=(eye.x-x)**2+(eye.z-z)**2
     if(d2>radius*radius||cleared.size&&cleared.has(key(Math.floor(x/4),Math.floor(z/4))))continue
     const grass=blades(kind),rock=stone(kind),d=Math.sqrt(d2)
+    const pull=p.stoneId&&scene.userData.harvestPulls?.get(p.stoneId)
+    if(p.stoneId&&!pull&&spent?.(p.stoneId))continue
     const jitter=hash(x,z,41)
     const range=grass||rock?radius:Math.min(radius,(low?41:62)+jitter*16)
     if(d>=range)continue
@@ -243,6 +247,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     m.set(ca*span,vx*vertical,sa*span,x,
      (ca*dx-sa*dz)*span,vertical,(sa*dx+ca*dz)*span,origin,
      -sa*span,vz*vertical,ca*span,z,0,0,0,1)
+    if(pull)drawPull(m,pull)
     mesh.setMatrixAt(i,m)
     const shade=grass&&scene.userData.burnTint?scene.userData.burnTint(x,z):1
     mesh.setColorAt(i,shade===1?tint:scorched.copy(tint).multiplyScalar(shade))

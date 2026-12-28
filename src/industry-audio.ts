@@ -41,7 +41,8 @@ export function harvestSound(replicated=false){
     for(const beam of beams){
       const id=beam.id,h=beam.harvest
       if(!beam.contact||!h)continue
-      const last=active.get(id),fresh=last?.hit.id!==h.id||last.hit.kind!==h.kind
+      const last=active.get(id),fresh=!last||last.hit.kind!==h.kind||
+        last.hit.id!==h.id&&last.hit.next?.id!==h.id
       const at=id===local?undefined:h
       if(fresh)sound.play('linkpulse','combat',.89,1,at,85)
       const done=h.finished||!fresh&&last.done

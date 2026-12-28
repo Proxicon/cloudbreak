@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {q} from './fixture.mjs'
 import {fields,slot} from '../src/asteroids.js'
+import {hullBlocked,landingDeck} from '../src/orbital-flight.js'
 import {arrivalAltitude} from '../src/orbit-approach.ts'
 
 const {radii}=await import('./qa-globe.mjs')
@@ -89,6 +90,67 @@ assert.equal(t.descending,false)
 const b=fields(0)[0].rocks[0],top=b.y+b.r*slot.top
 t.ship.set(b.x-34,top+250,b.z)
 t.key('KeyV')
-for(let i=0;i<80&&t.descending;i++)tick()
-assert.ok(!t.descending&&t.ship.y>=top&&t.state.flight==='hover')
+assert.equal(t.asteroidRoute.id,b.id)
+for(let i=0;i<160&&t.descending;i++)tick()
+assert.ok(!t.descending&&t.ship.y===top&&t.state.flight==='park')
+assert.equal(t.ship.x,b.x-34)
+assert.equal(t.ship.z,b.z)
+
+function hoverAt(x,y,z){
+  Object.assign(t.state,{flight:'hover',dock:-1,yaw:0,view:0,velocity:0})
+  t.ship.set(x,y,z)
+  q.navigation.player.copy(t.ship)
+}
+// Release to hover, change a berth mid-approach and reload without
+// resurrecting a partial route or selecting a planetary landing instead.
+hoverAt(550,25852,-3450)
+t.ark.hud(t.descending)
+assert.match(document.getElementById('key-guide').textContent,/V \/ L Land on asteroid/)
+t.key('KeyV');tick()
+assert.ok(t.asteroidRoute&&t.asteroidElapsed>0)
+t.key('KeyV')
+assert.ok(!t.asteroidRoute&&!t.descending&&t.state.flight==='hover')
+const busy=t.ark.busy
+t.key('KeyV');tick()
+const before=t.ship.clone()
+t.ark.busy=()=>true
+tick()
+t.ark.busy=busy
+assert.ok(!t.descending&&t.ship.equals(before)&&t.state.flight==='hover')
+t.key('KeyV');tick()
+assert.ok(t.descending)
+reload()
+assert.ok(!t.descending&&!t.asteroidRoute&&t.state.flight==='hover')
+
+for(const [x,y,z,dt] of [[550,25852,-3450,.04],[900,26200,-3450,1/60]]){
+  hoverAt(x,y,z)
+  t.key('KeyV')
+  assert.equal(t.asteroidRoute.id,b.id)
+  let seconds=0,speed=0
+  while(t.descending&&seconds<24){
+    const prev=t.ship.clone()
+    tick(dt)
+    speed=t.ship.distanceTo(prev)/dt
+    assert.ok(speed<=105.001,'speed spike at '+seconds)
+    assert.ok(t.ship.y>=y-.01,'dived toward the planet')
+    assert.ok(!hullBlocked(0,prev,t.ship,0,0,t.state.sky.asteroids),'crossed the hull')
+    assert.ok(q.navigation.player.equals(t.ship))
+    seconds+=dt
+  }
+  assert.ok(!t.descending&&t.state.flight==='park'&&speed<1)
+  assert.equal(landingDeck(0,t.ship,t.state.sky.asteroids),top)
+  assert.equal(t.ship.y,top)
+  t.key('KeyE')
+  assert.equal(t.state.ride,'')
+  assert.equal(q.navigation.player.y,top)
+  t.key('KeyE')
+  assert.equal(t.state.ride,'ship')
+  console.log('Shelf approach from',x,y,z,'in',seconds.toFixed(2),'s')
+}
+hoverAt(550,26200,-4850)
+t.key('KeyV');tick()
+assert.ok(!t.descending&&t.ship.y===26200,'nearby field without a shelf must hold altitude')
+hoverAt(550,30000,-3450)
+t.key('KeyL')
+assert.ok(!t.descending,'L cannot start a planetary approach from orbit')
 console.log('Soft landing, cancellation, orbital horizon, reload and obstructed approaches passed')

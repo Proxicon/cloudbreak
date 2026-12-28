@@ -1,0 +1,37 @@
+import {Vector3,Quaternion,MathUtils} from 'three'
+import {surfaceRotation} from './asteroid-contact.js'
+import {drillHit} from './space-mining.js'
+
+const up=new Vector3(0,1,0)
+// Rotate about the centre of the pressure suit on approach, then compress
+// the legs on contact. Keep the eye outside the surface even on a ceiling.
+export function surfaceView(){
+  const rotation=new Quaternion(),offset=new Vector3(),pivot=new Vector3()
+  const view={rotation,offset,compression:0,touch:false}
+  let id,started
+  return function sample(n,now,dt,reduced){
+    if(!n){id=undefined;rotation.identity();return}
+    view.touch=id!==n.id
+    if(view.touch){id=n.id;started=now}
+    const t=(now-started)/1000
+    const target=surfaceRotation(n)
+    rotation.slerp(target,reduced?1:1-Math.exp(-dt*(t<.36?10:22)))
+    offset.copy(n).sub(pivot.copy(up).applyQuaternion(rotation)).multiplyScalar(.99)
+    view.compression=reduced?0:Math.sin(Math.PI*MathUtils.smoothstep(t,.12,.54))
+    return view
+  }
+}
+
+export function surfaceCamera(camera,pose,feet,planet,belt,yaw,pitch,inside){
+  const q=pose.rotation
+  camera.rotation.set(pitch,yaw,0,'YXZ')
+  camera.quaternion.premultiply(q)
+  const pivot=new Vector3(0,1.69-.075*pose.compression,0).applyQuaternion(q).add(feet).add(pose.offset)
+  camera.position.copy(pivot)
+  if(!inside){
+    camera.position.add(new Vector3(0,.76,5.8).applyQuaternion(camera.quaternion))
+    const hit=drillHit(planet,belt,pivot,camera.position)
+    if(hit)camera.position.lerpVectors(pivot,camera.position,Math.max(0,hit.t-.055))
+  }
+  camera.updateMatrixWorld()
+}

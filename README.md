@@ -145,7 +145,16 @@ Click once for mouse control. **Esc** releases the cursor. Start on foot facing 
 
 Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggles Kestrel cruise. Steer with the mouse and roll with **Z/C** above 18 m. Left click fires, right click drops a bomb and **B** toggles surface or seabed mode. **H** opens cargo. **X** picks up a highlighted vehicle. At 1,500 m, **M** docks with Meridian. Use **T** to travel.
 
-A free Kestrel jump ends in a hover 18.6 km above the destination. Look around and line up a clear landing. Press **V** to descend, or press it again to cancel and hover. The ship brakes over the last 1,500 m above the landing site. A Kestrel aboard Meridian stays in its berth. In solo, **L** also activates landing assist and selects an asteroid shelf in the belt. In family play **V** selects a clear shelf when directly above one.
+A free Kestrel jump ends in a hover 18.6 km above the destination. Press **V** to descend, or press it again to cancel and hover. The ship brakes over the last 1,500 m above the landing site. A Kestrel aboard Meridian stays in its berth.
+
+### Visiting an asteroid
+
+- **V** selects a landing shelf within 900 m of a giant asteroid, even from underneath. The Kestrel flies around the rim and settles on a clear pad. Press **V** again to abort. If no shelf is available, leave the field before asking for a planetary landing.
+- Use **L** in family play or **Shift+L** in solo to illuminate rock ahead of your ship. Solo retains **L** as an alternate landing key.
+- **W/S** fly along your view in a jetpack. **A/D** strafe, **Space/Q** control height. Approach any exposed asteroid face to plant your boots. Walk around the surface or press **J** to push off. You can also touch down on Meridian’s exterior roof.
+- Hold **C** in family play or press **C** in solo to hail your Kestrel. It lands beside you on a clear shelf or hovers within boarding distance in open space. Use **E** to board an orbital pickup.
+- Use **4** on foot to drill a 4 m cell. Hold to keep boring, then step or fly into the opening. Cavern crystals still use a single extraction lock. The limit is 512 drilled cells per body. The field regenerates after pilots and ships leave the area.
+- Keep firing plasma to split an unoccupied giant into five medium rocks. A medium rock splits into four small ones. Each is solid and mineable. Exposed ore and loose pieces can still be collected separately.
 
 ### Heavy EVA suits
 
@@ -156,6 +165,8 @@ In family play, press **L** on foot to light the ground with both helmet lamps. 
 To check a build, run `node tests/family-lamps.mjs` in addition to the family suite. The test uses a temporary world, measures three pilots on a moving deck and in an excavated chamber, and checks lamp and exhaust alignment. Set `FAMILY_EVIDENCE` to a fresh directory for screenshots and timings, or set `FAMILY_BASE` to an earlier built checkout for comparison.
 
 ### Weapons and excavation in both editions
+
+Aim **4** at a tree, boulder, loose stone or mineral deposit and click once. The beam stays attached through the cut, including a falling slab and reachable sections of the same deposit. Click again to cancel. The highlight shows what the excavator will collect. Plain stones and boulders also yield material.
 
 With mouse control active, scroll through the highlighted equipment bar. **1–3** select the weapons shown for your seat. **4** selects the excavator. Aim the crosshair at nearby rock, including the floor or ceiling of an existing tunnel. Click for one cut or hold and sweep the beam. You can stand still, look straight down to dig a shaft, or aim gently down and walk to carve a ramp. The Kestrel opens a wide tunnel. Step out and use the smaller hand cutter for a walkway. Vehicle speed is regulated near a working face. Release to stop. Choose a weapon again for normal explosive shots. In solo, press **1** again on foot to stow the laser.
 

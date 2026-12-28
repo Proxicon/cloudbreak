@@ -29,6 +29,8 @@ import {thrusterLights} from './vehicle-light'
 import {groundFireView} from './ground-fire-view'
 import {bootSurface,createGait,sampleGait,stride,type Stride} from './gait'
 import {soloLamps} from './dive.js'
+import {surfaceView,surfaceCamera} from './surface-view.js'
+import {hailView} from './wrist-call'
 import {thrust} from './thrust'
 import {recovery} from './rescue'
 import { expedition } from './expedition';
@@ -192,6 +194,10 @@ async function startGame() {
   let manualLights:{root:THREE.Object3D,on:boolean}|undefined
   let railStops=trainStops(),roadTime=0
   const helmetLights=soloLamps(scene,nativeWebGPU)
+  const boots=surfaceView()
+  const hail=hailView(scene,sound)
+  let shipLights=false
+  const lampDirection=new THREE.Vector3()
   const jetLamps=packLights(scene)
   const engines=thrusterLights(scene)
   const fires=groundFireView(scene,valley,renderer instanceof WebGPURenderer)
@@ -237,6 +243,7 @@ async function startGame() {
     valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||
     habitat.blocked(x,y,z,w,h)||(road?valley.prospect.obstructs(x,y,z,w,h):valley.ridge(x,y,z,w,h)))
   function roof(x:number,y:number,z:number):number{
+    if(y>=FLOOR-2&&y<fieldAltitude)return ark.ceiling(x,y,z)
     return y>=fieldAltitude?asteroidRoof(trip.planet,x,y+.65,z,trip.state.sky.asteroids):valley.caves.roof(x,y,z)
   }
   navigation.setCeiling(roof)
@@ -320,7 +327,7 @@ async function startGame() {
       cutTime+=dt
       const {cutYaw,cutPitch}=sight
       const pose:Pose=pod??cutterPose(k,at,cutYaw,cutPitch)
-      const expected=harvest??(nextCut===0?sight.hit:undefined)
+      const expected=harvest?.next??harvest??(nextCut===0?sight.hit:undefined)
       if(expected)pose.reach*=kit.reach
       const track=harvest?followHarvest(pose,harvest,valley.weatherTime()):'ready'
       if(track==='lost'||harvest?.finished&&cutTime>=nextCut){
@@ -343,8 +350,8 @@ async function startGame() {
       else if(!cutHeld&&!harvest)cutSeat=''
     }else if(cutSeat)stopCutter()
     const cutting=emitter?.contact||coasting>0&&cutTime<coasting+(k==='Pilot' ? .22 : 0)
-    const status=emitter?.blocked||(emitter?.ready?cutting?'Cutting':'Seeking rock':cutSeat?'Charging':'Click or hold')
-    equipment(loadout(k),currentTool(k),true,pod?stations[podIndex].name+' · 4 Next · '+status:drilling&&player.y>=22000?'Click to lock':drilling?status:currentTool(k)<0?'Hands free':'Scroll · Tools')
+    const status=emitter?.blocked||(emitter?.ready?cutting?'Cutting':'Seeking rock':cutSeat?'Charging':'Click to lock · Hold to dig')
+    equipment(loadout(k),currentTool(k),true,pod?stations[podIndex].name+' · 4 Next · '+status:drilling&&player.y>=22000?k==='Pilot'?'Click to cut · Hold to drill':'Click to lock':drilling?status:currentTool(k)<0?'Hands free':'Scroll · Tools')
   }
 let walkPitch = 0.039;
   let gunYaw = baseYaw;
@@ -397,6 +404,8 @@ let walkPitch = 0.039;
     at=>ocean.pad(at)||roads.close(at.x,at.y,at.z,12)||vehicles.some(v=>v.root.visible&&v.root.getWorldPosition(new THREE.Vector3()).distanceTo(at)<12),orbs,(q):boolean=>roads.close(q.x,q.y,q.z,10)||!trip.away&&Math.max(valley.heightAt(q.x,q.z),builder.floorAt(q.x,q.z,q.y+30))>q.y+.4||
      vehicles.some((v,i)=>v.root.parent===scene&&v.root.visible&&!(trip.state.carrier.stowed&&trip.state.carrier.slot===i)&&v.root.position.distanceToSquared(q)<93));
   const ocean=waterworld(scene,camera,valley,trip,player,fortress,navigation.moveTo,notify,()=>void saveGame(),effects.burst,navigation.blocked,orbs)
+  navigation.setSpaceWalk((x,z,vy,yaw,move,strafe,boost,dt,jump)=>
+    ocean.spaceWalk(x,z,vy,yaw,move,strafe,boost,dt,jump||pressed.has('Space')))
   const ark=trip.ark
   const scrapes=wingSparks(scene,sound)
   let lastScrape=trip.wingBump?.id
@@ -1092,6 +1101,7 @@ let walkPitch = 0.039;
   }
 
   function cancelFire(){
+    orbit.release()
     stopCutter()
     dropTap=false
     repeating='';heldFire=false;launchTime=-1;effects.charge(0);complex.setCharge(0)
@@ -1379,7 +1389,7 @@ let walkPitch = 0.039;
     document.exitPointerLock();
   }
   function bookInput(code: string) {
-    ocean.action(code,mode,walkYaw);
+    ocean.action(code,mode,walkYaw,walkPitch);
     if (ocean.open) return;
     canvas.focus({preventScroll:true});
     if (!releasingForBook) capture();
@@ -1466,6 +1476,7 @@ let walkPitch = 0.039;
       dropTap=false;dragActive=false;dragMoved=false;return
     }
     if(event.button!==0)return
+    orbit.release()
     if(habitat.dragging){
       if(started&&!paused&&mode==='explore'&&!kit?.isOpen){habitat.place(player,notify);void saveGame()}
       else habitat.cancel()
@@ -1525,6 +1536,12 @@ let walkPitch = 0.039;
       pressed.add(code);
     }
     if (event.repeat) return;
+    if(code==='KeyL'&&event.shiftKey&&mode==='explore'&&!trip.menu&&trip.state.ride==='ship'&&trip.ship.y>=fieldAltitude){
+      shipLights=!shipLights
+      sound.play('lampswitch','interface',.68,shipLights?1.12:.85)
+      notify(shipLights?'Searchlights on':'Searchlights off')
+      return
+    }
     if(code==='KeyL'&&!trip.menu&&toggleRoadLights())return
     if(code==='Digit6'&&canLight())return valley.helios.active?valley.helios.arm(false):equipLight()
     if(code==='KeyX'&&roads.cancel())return
@@ -1563,7 +1580,9 @@ let walkPitch = 0.039;
       toggleAudio();return
     }
     if(mode==='explore'&&!trip.menu&&trip.state.sky.piloting){trip.key(code,true);return}
-    if (ocean.action(code,mode,walkYaw)) {
+    if(code==='KeyC'&&mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&!trip.menu&&
+      (trip.state.sea.pilot===-1||trip.state.sea.pilot===4&&trip.inPickupZone()))hail.begin()
+    if (ocean.action(code,mode,walkYaw,walkPitch)) {
       if (ocean.open) {
         pressed.clear();
         dragActive = false;
@@ -1955,6 +1974,7 @@ let walkPitch = 0.039;
       }else{
         navigation.walk(dt,walkYaw,forward,right,fast,valley.grip(player.x,player.y,player.z))
         stepX=player.x-fromX;stepZ=player.z-fromZ
+        if(trip.state.sea.bootSurface)stepY=player.y-fromY
       }
       } else if (wheeled()) {
         drive(waterDt,forward,right,true)
@@ -2056,6 +2076,11 @@ let walkPitch = 0.039;
     if(activeRescue)element('key-guide').textContent='ATV recovery • Y to board ship';else if(swim&&mode==='explore'&&!trip.state.ride)element('key-guide').textContent='WASD Swim   Q Dive   Space Rise   C Pickup   Y Rescue'
     ocean.render(dt,started&&!paused,lightEffects(),prefs.reducedFlash,prefs.reducedMotion,mode==='explore',
       inside&&wheeled()?roads.active()??undefined:undefined)
+    const contact=boots(walking&&trip.state.sea.bootSurface,now,dt,prefs.reducedMotion)
+    if(contact){
+      surfaceCamera(camera,contact,player,trip.planet,trip.state.sky.asteroids,walkYaw,walkPitch,true)
+      if(contact.touch)sound.play('starboots','vehicles',.84,1)
+    }
     fires.update(valley.fires.records,valley.fires.now,camera,prefs.quality==='low'||lightEffects(),prefs.reducedFlash)
     if(started&&!paused){
       if(mode==='explore'&&!trip.menu&&!ocean.open){
@@ -2096,12 +2121,19 @@ let walkPitch = 0.039;
       else valley.helios.aim(camera,valley,player,trip.planet,industry.lightCount)
     }
     // Use the eye actually rendering this frame, including the jetpack chase view.
+    const call=hail.draw(camera,now,mode==='explore'&&(walking||jet),walking)
     scene.userData.swimmer=scout(dt,player,riding,helmetAim?.yaw??walkYaw,mode==='explore'&&(walking||jet),
       jet?THREE.MathUtils.clamp(ocean.speed/30,-1,1):gait.weight,axis('KeyA','KeyD'),water,swim,
-      camera.position,lightEffects(),jet,false,undefined,'flame',valley.air().flow.gust,0,nativeWebGPU,helmetOn,helmetPitch,gait)
+      camera.position,lightEffects(),jet,false,undefined,'flame',valley.air().flow.gust,0,nativeWebGPU,helmetOn,helmetPitch,gait,contact,jet?call:undefined)
     jetLamps.start()
     if(jet)jetLamps.add(scout.exhaust,0)
-    helmetLights(helmetOn?scout.lamps:null,helmetAim?.yaw??walkYaw,helmetPitch)
+    if(shipLights&&mode==='explore'&&trip.state.ride==='ship'&&trip.ship.y>=fieldAltitude){
+      const {view,pitch}=trip.state
+      helmetLights.searchlight(trip.ship,lampDirection.set(-Math.sin(view)*Math.cos(pitch),Math.sin(pitch),-Math.cos(view)*Math.cos(pitch)))
+    }else if(contact&&helmetOn){
+      const dir=camera.getWorldDirection(lampDirection)
+      helmetLights(scout.lamps,Math.atan2(-dir.x,-dir.z),Math.asin(THREE.MathUtils.clamp(dir.y,-1,1)))
+    }else helmetLights(helmetOn?scout.lamps:null,helmetAim?.yaw??walkYaw,helmetPitch)
     const cameraDepth=Math.max(0,waterAt(camera.position.x,camera.position.y,camera.position.z)-camera.position.y)
     clouds(camera,dt,hour,prefs.weatherQuality,cameraDepth>0)
     const onFoot=mode==='explore'&&walking&&!swim

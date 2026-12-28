@@ -12,17 +12,31 @@ function lightPair(scene,native){
     scene.add(lamp,lamp.target)
     return {side,lamp}
   })
-  const beam={on:false,narrow:false,gain:0,origin:new T.Vector3(),offset:new T.Vector3(),direction:new T.Vector3()}
+  const beam={on:false,narrow:false,orbital:false,gain:0,origin:new T.Vector3(),offset:new T.Vector3(),direction:new T.Vector3()}
   function update(){
     for(const {lamp,side} of lights){
-      lamp.intensity=beam.on?(beam.narrow?80:2500)*beam.gain:0
+      lamp.intensity=beam.on?(beam.orbital?3.2:beam.narrow?80:2500)*beam.gain:0
       if(!beam.on)continue
-      lamp.decay=beam.narrow?1.15:2
+      // Collimated searchlights. Three applies a smooth squared quartic
+      // cutoff even with zero decay, keeping nearby rock faces readable.
+      lamp.distance=beam.orbital?620:110
+      lamp.decay=beam.orbital?0:beam.narrow?1.15:2
       lamp.position.copy(beam.origin).addScaledVector(beam.offset,side)
       lamp.target.position.copy(lamp.position).add(beam.direction)
     }
   }
+  function searchlight(pos,direction){
+    beam.on=beam.orbital=true
+    beam.narrow=false
+    beam.gain=1
+    beam.direction.copy(direction).normalize()
+    beam.origin.copy(pos).addScaledVector(beam.direction,2.8)
+    beam.origin.y+=5
+    beam.offset.set(-beam.direction.z,0,beam.direction.x).normalize().multiplyScalar(1.68)
+    update()
+  }
   function helmet(lenses,yaw,pitch,gain=1){
+    beam.orbital=false
     beam.on=!!lenses
     beam.narrow=true
     beam.gain=beam.on?gain:0
@@ -35,13 +49,13 @@ function lightPair(scene,native){
     }
     update()
   }
-  return {beam,helmet,update}
+  return {beam,helmet,update,searchlight}
 }
 
 export function soloLamps(scene,native){
   const pair=lightPair(scene,native)
   scene.userData.subBeam=pair.beam
-  return pair.helmet
+  return Object.assign(pair.helmet,{searchlight:pair.searchlight})
 }
 
 // Both backends aim the same pair of lamps from the pressure hull. A third
@@ -57,11 +71,13 @@ export function dive(scene,world,renderer){
   function start(camera,sub,pos,direction,level){
     candidates.length=0
     const depth=Math.max(0,level-camera.position.y)
+    beam.orbital=false
     beam.on=!!sub&&sub.lamps!==false
     beam.narrow=false
     beam.gain=beam.on?1:0
     beam.origin.copy(pos);beam.origin.y+=sub?.height??1.1
-    if(sub){
+    if(sub?.orbital&&beam.on)local.searchlight(pos,direction)
+    else if(sub){
       const a=sub.lightPitch??0,c=Math.cos(a)
       beam.direction.set(-Math.sin(sub.yaw)*c,Math.sin(a),-Math.cos(sub.yaw)*c)
       if(sub.local)beam.direction.copy(direction)
@@ -93,7 +109,7 @@ export function dive(scene,world,renderer){
     candidates.push({id,lenses,yaw,pitch,distance,rank})
   }
   function finish(){
-    if(!beam.narrow)local.update()
+    if(!beam.narrow&&!beam.orbital)local.update()
     candidates.sort((a,b)=>a.rank-b.rank)
     for(let i=0;i<nearby.length;i++){
       const slot=nearby[i],p=candidates[i]

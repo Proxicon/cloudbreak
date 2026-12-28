@@ -1,7 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
-import {asteroidFloor,asteroidRoof,fields,slot} from '../src/asteroids.js'
+import {asteroidFloor,asteroidRoof,distance,fields,slot} from '../src/asteroids.js'
+import {asteroidApproach,planAsteroidLanding,sampleAsteroidLanding} from '../src/asteroid-landing.js'
 import {clearance,hullBlocked,landingDeck,transit,walkerBlocked} from '../src/orbital-flight.js'
 
 const field=fields(0)[0],giant=field.rocks[0],top=giant.y+giant.r*slot.top
@@ -143,4 +144,92 @@ test('land on a shelf, enter the aperture, reconnect inside and climb back out',
   for(let i=0;i<100;i++)docked.step()
   assert.equal(docked.s.fleet[ship.id].docked,'meridian')
   assert.equal(docked.s.players[p.id].y,docked.s.fleet.meridian.y+20)
+})
+
+test('V under the Home shelf rounds the rim, flares and resumes with crew and cargo',()=>{
+  const start={x:550,z:-3450,y:25852,yaw:0}
+  assert.equal(asteroidApproach(0,start).distance,153)
+  const {g,p,r,ship,action}=crew(start.x,start.y,start.z)
+  assert.throws(()=>action('land',{asteroid:field.rocks[1].id}),/shelf unavailable/)
+  assert.throws(()=>action('land',{asteroid:giant.id,planet:1}),/shelf unavailable/)
+  action('land',{asteroid:giant.id,planet:0,to:start,duration:1})
+  const {duration,to,route}=ship.task
+  assert.equal(route.id,giant.id)
+  assert.deepEqual(to,route.to)
+  assert.equal(to.y,top)
+  assert.equal(landingDeck(0,to),top)
+  assert.ok(duration>100&&duration<450)
+  let game=g,v=ship,previous=start,rounded=false,speed=0
+  for(let tick=1;tick<=duration;tick++){
+    game.step()
+    const expected=sampleAsteroidLanding(route,tick/20)
+    for(const axis of ['x','y','z','yaw'])assert.equal(v[axis],expected[axis])
+    assert.ok(!hullBlocked(0,previous,v,previous.yaw,v.yaw))
+    const nextSpeed=distance(previous,v)*20
+    assert.ok(nextSpeed<=105.01&&Math.abs(nextSpeed-speed)<6.1)
+    speed=nextSpeed
+    if(Math.abs(v.y-giant.y)<5)rounded=Math.hypot(v.x-giant.x,v.z-giant.z)>giant.r+22
+    for(const o of [game.s.players[p.id],game.s.players[r.id],game.s.fleet[p.id+'-ATV']])
+      assert.equal(distance(o,v),0)
+    if(tick===Math.floor(duration/2)){
+      game=new Game(structuredClone(game.snapshot()))
+      v=game.s.fleet[ship.id]
+      for(const rider of [p,r])assert.equal(game.connect(rider.id).seat,v.id)
+    }
+    previous={...expected}
+  }
+  assert.ok(rounded&&speed<1.4)
+  assert.ok(!v.task&&!v.air)
+  assert.equal(v.y,top)
+})
+
+test('side approaches and clear vertical descents reach a level cap on all planets',()=>{
+  for(let planet=0;planet<7;planet++){
+    const rock=fields(planet)[0].rocks[0],y=rock.y+rock.r*slot.top
+    for(const from of [{x:rock.x+rock.r+60,z:rock.z,y:rock.y},{x:rock.x,z:rock.z,y:y+90}]){
+      const route=planAsteroidLanding(planet,from)
+      assert.equal(route.id,rock.id)
+      assert.equal(landingDeck(planet,route.to),y)
+      let prior=from
+      for(const leg of route.legs){
+        assert.ok(!hullBlocked(planet,prior,leg.to,0,0))
+        if(from.y>y)assert.equal(Math.hypot(leg.to.x-from.x,leg.to.z-from.z),0)
+        prior=leg.to
+      }
+    }
+  }
+})
+
+test('shelf landing reserves other pilots’ berths, cancels on V and aborts for late traffic',()=>{
+  const {g,p,r,ship,action}=crew(giant.x,giant.y-350,giant.z)
+  const other=g.s.fleet[r.id+'-Kestrel']
+  const preferred=planAsteroidLanding(0,ship).to
+  // The other pilot is far from the shelf but already holds an approach.
+  other.task={to:preferred}
+  action('land')
+  assert.equal(ship.task.route.id,giant.id)
+  assert.ok(distance(preferred,ship.task.to)>=43)
+  delete other.task
+  for(let tick=0;tick<40;tick++)g.step()
+  action('cancel')
+  const stopped={...ship}
+  g.step()
+  assert.ok(!ship.task&&ship.air&&distance(ship,stopped)<.001)
+  action('land')
+  Object.assign(other,ship.task.to)
+  const here={...ship}
+  g.step()
+  assert.ok(!ship.task&&ship.air&&distance(ship,here)<.001)
+  assert.match(p.groundNotice.message,/occupied/)
+})
+
+test('no shelf or no clear berth never turns V into a planetary descent inside a field',()=>{
+  const {g,ship,action}=crew(giant.x,25852,giant.z)
+  const belt=g.s.asteroids
+  assert.match(planAsteroidLanding(0,ship,belt,()=>true).reason,/occupied/)
+  belt.sites[giant.id]={until:500}
+  assert.throws(()=>action('land'),/giant shelf/)
+  assert.throws(()=>action('land',{asteroid:giant.id}),/shelf unavailable/)
+  assert.ok(!ship.task&&ship.air)
+  assert.equal(ship.y,25852)
 })

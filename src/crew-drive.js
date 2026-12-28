@@ -13,7 +13,7 @@ function firstStep(t,kind,sample,excavating){
     d.climb=thrust(target,sample,target.cruise,excavating)
     const forward=target.velocity*Math.cos(target.pitch)
     d.dx=.05*(c*target.side-sn*forward);d.dz=-.05*(sn*target.side+c*forward)
-  }else if(kind==='Pilot')d.climb=t.jet?sample.lift*.05*(sample.boost?43:20):0
+  }else if(kind==='Pilot'){if(!t.jet||t.flare)d.climb=0}
   else if(kind!=='Bubble')d.climb=0
   return new Vector3(d.dx,d.climb,d.dz).clampLength(0,sample.cut?.32:kind==='Kestrel'?3:1.8)
 }
@@ -58,7 +58,7 @@ export function localDrive(){
     const active=moving.get(id),rider=moving.get(p.id)
     // Keep suspension and track poses on the server timeline. Cutter
     // previews and hit confirmations still apply to every vehicle.
-    if(start&&(now-start.now>=210||!active||!rider||start.track&&start.track!==active||
+    if(start&&(p.bootSurface||now-start.now>=210||!active||!rider||start.track&&start.track!==active||
       !start.track&&active.speed>.1||v&&!['Kestrel','Bubble','Sol','Nova','Anchor'].includes(kind)))start=undefined
     if(start){
       start.track=active

@@ -1,3 +1,4 @@
+import {rockSweep} from './asteroid-contact.js'
 // All orbital coordinates are in metres. Store only departures from this seeded layout.
 // The first cluster is near the starter ascent, with a clear flight lane above Meridian.
 const charts=new Map()
@@ -36,15 +37,61 @@ function chart(planet){
   const map={fields,rocks,index};charts.set(planet,map);return map
 }
 export const fields=planet=>chart(planet).fields
-export const rocks=(planet,state)=>state?.extra?.length?chart(planet).rocks.concat(state.extra.filter(b=>b.planet===planet)):chart(planet).rocks
-export const findRock=(planet,id,state)=>chart(planet).index.get(id)??state?.extra?.find(b=>b.planet===planet&&b.id===id)
+export const splitSeconds=2.5
+// A clock and a parent ID reconstruct the same pieces for impacts, flight
+// and drawing. Each generation remains inside its parent's safety radius.
+// No daughter needs a save record until it is hit.
+export function children(b,state){
+  const m=state?.sites?.[b.id]
+  if(!m?.until||m.split===undefined||b.size==='small')return []
+  const large=b.size==='giant',n=large?5:4,rand=sequence(b.seed+7391)
+  const t=Math.min(1,Math.max(0,(state.time-m.split)/splitSeconds))
+  const progress=t*t*(3-2*t),spread=.36+.64*progress
+  const start=rand()*Math.PI*2,out=[]
+  for(let i=0;i<n;i++){
+    // Stagger the depths and velocities. A perfectly planar ring leaves
+    // the same empty pentagon after every large impact.
+    const angle=start+2*Math.PI*i/n+(rand()-.5)*.09
+    const span=b.r*((large?.626:.55)+(rand()-.5)*.066)*spread
+    const rise=b.r*((large?-.09:0)+.215*Math.cos(angle*2)+(rand()-.5)*.16)*spread
+    out.push({id:b.id+'/'+i,parent:b.id,field:b.field,planet:b.planet,item:b.item,
+      size:large?'medium':'small',r:b.r*(.29+.047*rand()),seed:Math.floor(rand()*1e8),
+      x:b.x+span*Math.cos(angle),y:b.y+rise,z:b.z+span*Math.sin(angle),
+      split:m.split,progress})
+  }
+  return out
+}
+export function faceAt(b,m){
+  return m?.offset?{x:b.x+m.offset.x,y:b.y+m.offset.y,z:b.z+m.offset.z}:m?.face
+}
+export function findRock(planet,id,state){
+  const [root,...path]=id.split('/')
+  if(path.length>2)return
+  let b=chart(planet).index.get(root)??state?.extra?.find(b=>b.planet===planet&&b.id===root)
+  for(const index of path){
+    if(!b||!/^[0-4]$/.test(index))return
+    b=children(b,state)[+index]
+  }
+  return b
+}
+export function rocks(planet,state){
+  if(!state)return chart(planet).rocks
+  const all=chart(planet).rocks.concat(state.extra.filter(b=>b.planet===planet))
+  for(const b of all)if(state.sites[b.id]?.split!==undefined)all.push(...children(b,state))
+  return all
+}
 export const present=(b,state)=>!state?.sites?.[b.id]?.until
-export function nearby(planet,at,range,state){
+export function nearby(planet,at,range,state,includeSpent=false){
   if(at.y+range<24000&&!state?.extra?.length)return []
   const out=[]
+  function visit(b){
+    if(distance(b,at)>range+b.r*1.2)return
+    if(includeSpent||present(b,state))out.push(b)
+    if(state?.sites?.[b.id]?.split!==undefined)for(const child of children(b,state))visit(child)
+  }
   for(const f of fields(planet))if(distance(f,at)<range+f.r)
-    for(const b of f.rocks)if(present(b,state)&&distance(b,at)<=range+b.r*1.2)out.push(b)
-  if(state?.extra)for(const b of state.extra)if(b.planet===planet&&present(b,state)&&distance(b,at)<=range+b.r*1.2)out.push(b)
+    for(const b of f.rocks)visit(b)
+  if(state?.extra)for(const b of state.extra)if(b.planet===planet)visit(b)
   return out
 }
 // The giant's slot has an open ramp at +X and a covered chamber inboard.
@@ -69,6 +116,15 @@ function column(planet,x,y,z,state,side){
   let best=side>0?-Infinity:Infinity
   if(y<23500&&!state?.extra?.length)return side?best:false
   for(const b of nearby(planet,{x,y,z},700,state)){
+    const cuts=state?.sites?.[b.id]?.cuts
+    if(cuts?.length&&Math.hypot(x-b.x,z-b.z)<=b.r*1.12){
+      const from={x,y,z},to={x,y:y+(side===1?-1:1)*(b.r*2.5+700),z}
+      const contact=rockSweep(b,from,to,state)
+      if(!contact)continue
+      if(!side){if(contact.normal.y>0)return true}
+      else if(side*contact.normal.y>0)best=side>0?Math.max(best,contact.y):Math.min(best,contact.y)
+      continue
+    }
     const h=surfaces(b,x,z)
     for(let i=0;i<h.length;i+=2){
       if(!side&&y>=h[i]&&y<=h[i+1])return true
@@ -97,6 +153,11 @@ export function asteroidHit(planet,from,to,radius=0,state){
   let first=null
   for(const b of nearby(planet,from,len+radius,state)){
     const giant=b.size==='giant'
+    if(radius<=1&&state?.sites?.[b.id]?.cuts?.length){
+      const hit=rockSweep(b,from,to,state)
+      if(hit&&(!first||hit.t<first.t))first={rock:b,t:hit.t}
+      continue
+    }
     const segment=sphereHit(from,to,b,b.r*(giant?1.15:1)+radius,giant?1:.86)
     if(!segment)continue
     let [t,end]=segment
@@ -124,7 +185,7 @@ const numeric=(n,max)=>Number.isFinite(n)&&n>=0&&n<=max
 export function validBelt(s){
   if(s===undefined)return true
   if(!s||s.version!==1||!numeric(s.time,1e12)||!Number.isSafeInteger(s.serial)||s.serial<0||!Array.isArray(s.extra)||s.extra.length>150||
-      !s.sites||typeof s.sites!=='object'||Array.isArray(s.sites)||Object.keys(s.sites).length>12000)return false
+      !s.sites||typeof s.sites!=='object'||Array.isArray(s.sites)||Object.keys(s.sites).length>20000)return false
   const ids=new Set()
   for(const b of s.extra){
     if(!b||!/^test[0-9]+$/.test(b.id)||ids.has(b.id)||!Number.isInteger(b.planet)||!numeric(b.planet,6)||
@@ -133,8 +194,20 @@ export function validBelt(s){
     ids.add(b.id)
   }
   return Object.entries(s.sites).every(([id,m])=>{
-    const b=ids.has(id)?s.extra.find(x=>x.id===id):/^[0-6]\.\d+\.\d+$/.test(id)&&findRock(+id[0],id)
-    return !!b&&!!m&&typeof m==='object'&&Number.isInteger(m.hits)&&numeric(m.hits,99)&&Number.isInteger(m.mask)&&numeric(m.mask,127)&&
-      [m.open,m.until,m.rare,m.refill??0].every(v=>numeric(v,1e12))&&(!m.face||[m.face.x,m.face.y,m.face.z].every(Number.isFinite)&&distance(m.face,b)<b.r*1.4)
+    const root=id.split('/')[0]
+    const planet=ids.has(root)?s.extra.find(x=>x.id===root).planet:+id[0]
+    if(!Number.isInteger(planet)||planet<0||planet>6)return false
+    const b=findRock(planet,id,s)
+    if(!b||!m||typeof m!=='object'||!Number.isInteger(m.hits)||!numeric(m.hits,99)||!Number.isInteger(m.mask)||!numeric(m.mask,127)||
+      ![m.open,m.until,m.rare,m.refill??0].every(v=>numeric(v,1e12)))return false
+    if(m.split!==undefined&&(!numeric(m.split,s.time)||m.split<m.open||m.until<=m.split||
+      !m.face||b.size==='small'||m.hits<(b.size==='giant'?14:8)))return false
+    if(b.parent&&(m.rare||m.face&&m.open<b.split))return false
+    if(m.cuts!==undefined){
+      if(!Array.isArray(m.cuts)||m.cuts.length>512||m.cuts.some(c=>!Array.isArray(c)||c.length!==3||
+         !c.every(n=>Number.isInteger(n)&&Math.abs(n)<=b.r*.28+1))||new Set(m.cuts.map(String)).size!==m.cuts.length)return false
+    }
+    if(m.offset&&(!b.parent||!m.face||![m.offset.x,m.offset.y,m.offset.z].every(Number.isFinite)))return false
+    return !m.face||[m.face.x,m.face.y,m.face.z].every(Number.isFinite)&&distance(faceAt(b,m),b)<b.r*1.4
   })
 }

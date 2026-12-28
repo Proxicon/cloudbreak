@@ -9,7 +9,7 @@ export function frontierChunk(cx:number,cz:number,seed:number){
 }
 
 export function homeStones(cx:number,cz:number,data:TerrainData,cleared:Set<string>,
-  opened:(x:number,z:number)=>boolean,add:(matrix:T.Matrix4,visible:boolean,index:number)=>void){
+  opened:(x:number,z:number)=>boolean,add:(matrix:T.Matrix4,visible:boolean,index:number,stoneId:string)=>void){
   const dummy=new T.Object3D()
   let count=0,wood=0
   for(let i=0;i<35&&count<15;i++){
@@ -25,7 +25,7 @@ export function homeStones(cx:number,cz:number,data:TerrainData,cleared:Set<stri
     dummy.scale.set(1.1+hash(i,32,data.seed)*1.6,.58+hash(i,33,data.seed)*.87,1+hash(i,34,data.seed))
     if(!visible)dummy.scale.setScalar(0)
     dummy.updateMatrix()
-    add(dummy.matrix,visible,count++)
+    add(dummy.matrix,visible,count++,'h:'+cx+','+cz+':'+i)
   }
   return count
 }

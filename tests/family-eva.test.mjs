@@ -11,6 +11,7 @@ registerHooks({
   }
 })
 const {explorer}=await import('../src/explorer.ts')
+const {hailView}=await import('../src/wrist-call.ts')
 const {packLights}=await import('../src/jet-light.ts')
 const {readGauges}=await import('../src/bridge.ts')
 
@@ -25,6 +26,29 @@ function suit(pilot){
   return {scene,pose,frame,get:name=>scene.getObjectByName(name)}
 }
 const atlas={color:'#ca6140',suit:0,mark:2},lyra={color:'#10cdff',suit:1,mark:4}
+
+test('a hail raises the wrist display, taps once and folds it away in either view',()=>{
+  const signals=[],scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1.6,.16,400)
+  const hail=hailView(scene,{warm(){},play:key=>signals.push(key)})
+  hail.begin()
+  const start=performance.now()
+  const raise=hail.draw(camera,start+500,true,true)
+  assert.equal(raise.lift,1)
+  assert.equal(raise.tap,0)
+  const press=hail.draw(camera,start+750,true,true)
+  assert.equal(press.tap,1)
+  const face=scene.getObjectByName('Kestrel · wrist communicator')
+  const centre=face.getWorldPosition(new T.Vector3()).project(camera)
+  assert.ok(centre.toArray().every(x=>Math.abs(x)<1))
+  const call=hail.draw(camera,start+1050,true,false)
+  assert.ok(call.called&&!scene.getObjectByName('Kestrel · hail').visible)
+  const suit=explorer(scene,atlas)
+  suit(.1,new T.Vector3(),null,0,true,0,0,0,false,camera.position,false,false,false,
+    atlas.color,'flame',0,0,false,false,0,undefined,undefined,call)
+  assert.ok(suit.casters[0].getObjectByName('Kestrel · wrist communicator').visible)
+  assert.equal(hail.draw(camera,start+1600,true,true),undefined)
+  assert.deepEqual(signals,['wristcall'])
+})
 
 test('jetpack reversals ease through hover and keep the visor level for both suits and solo',()=>{
   for(const pilot of [atlas,lyra,undefined]){

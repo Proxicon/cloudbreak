@@ -5,6 +5,8 @@ import {lithicForms} from './outcrop-data.js'
 import {rootSink} from './tree-section'
 import {treeModel,treeVariants} from './tree-models'
 import {pulseSeconds,type Harvest,type Pull} from './harvest'
+import {stoneGeometry} from './wheel-rocks'
+import {drawPull} from './stone-draw'
 
 type Stem=Extract<Hit['shape'],{type:'stem'}>
 const tau=2*Math.PI
@@ -127,7 +129,7 @@ export function harvestArt(scene:T.Scene,camera:T.Camera){
   }
   function outline(hit:Hit,pull?:Pull){
     const s=hit.shape,vertices:T.Vector3[]=[]
-    const c=Math.cos(s.yaw),d=Math.sin(s.yaw)
+    const yaw=s.type==='stone'?0:s.yaw,c=Math.cos(yaw),d=Math.sin(yaw)
     const radius=Math.max(.003,camera.position.distanceTo(hit)*.0016)
     function edge(p:T.Vector3,q:T.Vector3){
       segment(a.lerpVectors(p,camera.position,.004),b.lerpVectors(q,camera.position,.004),radius,
@@ -156,6 +158,10 @@ export function harvestArt(scene:T.Scene,camera:T.Camera){
       }
     }else if(s.type==='shard'){
       for(const face of minerals[s.form])for(const [x,y,z] of face.vertices)vertex((x+s.shear*y)*s.rx,y*s.ry,z*s.rz)
+    }else if(s.type==='stone'){
+      const m=new T.Matrix4().fromArray(s.matrix),p=stoneGeometry(s.model).attributes.position
+      if(pull)drawPull(m,pull)
+      for(let i=0;i<p.count;i++)vertices.push(point().fromBufferAttribute(p,i).applyMatrix4(m))
     }else{
       for(const [x,y,z,rx,ry,rz] of lithicForms[s.form].boxes)
         for(const sx of [-rx,rx])for(const sy of [-ry,ry])for(const sz of [-rz,rz])
@@ -205,9 +211,9 @@ export function harvestArt(scene:T.Scene,camera:T.Camera){
   }
   function extract(hit:Harvest,start:T.Vector3,end:T.Vector3,f:number,age:number){
     const s=hit.shape
-    const final=hit.finished?smooth(age,0,pulseSeconds):0
+    const final=hit.finished||hit.next?smooth(age,0,hit.interval??pulseSeconds):0
     const scale=hit.rock==='formation'?1:(1-.36*f)*(1-final)
-    const extent=s.type==='shard'?s.rx:s.type==='rock'?Math.min(1.8,s.height*.38):.5
+    const extent=s.type==='shard'?s.rx:s.type==='rock'?Math.min(1.8,s.height*.38):s.type==='stone'?Math.min(2.6,s.extent):.5
     const r=Math.max(.14,Math.min(2.6,extent)*scale)
     // Pull the cut face slightly out of the ground before the final draw.
     end.copy(hit).lerp(start,.33*final*final)

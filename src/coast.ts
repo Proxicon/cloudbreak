@@ -81,18 +81,21 @@ function groveOnly(cx:number,cz:number){
 // Return true in the interior where the grove replaces Home scatter. Both
 // layers appear on the outer shore so neither may mask the other there.
 export function groveStones(cx:number,cz:number,bed:(x:number,z:number)=>number,
- cleared:Set<string>,add:(matrix:T.Matrix4,index:number,base:number)=>void,opened?:(x:number,z:number)=>boolean){
+ cleared:Set<string>,add:(matrix:T.Matrix4,index:number,base:number,stoneId:string)=>void,opened?:(x:number,z:number)=>boolean){
  if(!groveTile(cx,cz))return false
  const dummy=new T.Object3D()
  const spring=springs[cz*128+64> -2978?0:cz*128+64> -3608?1:2]
  let n=0
+ // Preserve a separate slot for each seed, bank and stratum. The draw
+ // index n is compacted after edits and cannot identify a saved stone.
+ const prefix='c:'+cx+','+cz+':'
  for(const {i,x,z,r,yaw,sx,sz} of rockSites(cx,cz)){
    const y=bed(x,z)
    if(y<(z<0?23:-3)||cleared.has(Math.floor(x/4)+','+Math.floor(z/4)))continue
    dummy.position.set(x,y-(z<0?.33:.28)*r,z)
    dummy.rotation.set(.36*hash(i,4,cz)-.2,yaw,.29*hash(i,6,cx)-.14)
    dummy.scale.set(sx,r*(.62+hash(i,cz,90)*.93),sz);dummy.updateMatrix()
-   if(!opened?.(x,z))add(dummy.matrix,n++,y)
+   if(!opened?.(x,z))add(dummy.matrix,n++,y,prefix+i)
  }
  // Pebble clusters break up the join between the flood grid and the bank.
  // Sample height for every stone, including after a bank has been blasted.
@@ -112,12 +115,12 @@ export function groveStones(cx:number,cz:number,bed:(x:number,z:number)=>number,
      dummy.rotation.set(.19*sign,i*1.28,.16*spread)
      dummy.scale.set(r*1.32,r*(.68+spread*.44),r)
      dummy.updateMatrix()
-     if(!opened?.(x,z))add(dummy.matrix,n++,y)
+     if(!opened?.(x,z))add(dummy.matrix,n++,y,prefix+(196+i*2+Number(sign>0)))
    }
  }
  // Exposed rock strata follow surviving vertical bed faces. Rebuilding
  // this tile after an edit removes unsupported ledges with their roots.
- if(cz<0)for(const lip of [416,312,208,124]){
+ if(cz<0)for(const [row,lip] of [416,312,208,124].entries()){
    const x=spring.x-lip+2
    if(Math.floor(x/128)!==cx)continue
    for(const sign of [-1,1])for(let j=0;j<10;j++){
@@ -133,7 +136,7 @@ export function groveStones(cx:number,cz:number,bed:(x:number,z:number)=>number,
        dummy.rotation.set(sign*.13+.22*a,.47*hash(j,k,x),a*.32-.19)
        dummy.scale.set(1.6+a*2.37,height/layers*(.73+.38*a),2.42+1.68*hash(j,k,cz))
        dummy.updateMatrix()
-       if(!opened?.(at,z))add(dummy.matrix,n++,bed(at,z))
+       if(!opened?.(at,z))add(dummy.matrix,n++,bed(at,z),prefix+(260+row*100+j*10+Number(sign>0)*5+k))
      }
    }
  }
@@ -153,10 +156,10 @@ export function islandGroves(){
    const spring=springs[cz*128+64> -2978?0:cz*128+64> -3608?1:2]
    if(fine){
      const stones=new T.InstancedMesh(boulder,basalt,466)
-     const roots:{x:number,z:number,visible:boolean}[]=[]
-     groveStones(cx,cz,bed,cleared,(matrix,i)=>{
+     const roots:{x:number,z:number,visible:boolean,stoneId:string}[]=[]
+     groveStones(cx,cz,bed,cleared,(matrix,i,_base,stoneId)=>{
        const e=matrix.elements
-       roots.push({x:e[12],z:e[14],visible:true});stones.setMatrixAt(i,matrix)
+       roots.push({x:e[12],z:e[14],visible:true,stoneId});stones.setMatrixAt(i,matrix)
      },opened)
      const n=roots.length
      if(n){stones.count=n;stones.userData.fadeDistance=510;stones.name='Gorge basalt';stones.userData.positions=roots;stones.castShadow=true;stones.computeBoundingSphere();group.add(stones)}else stones.dispose()

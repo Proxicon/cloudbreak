@@ -291,6 +291,18 @@ fn roadLight(b:RoadLamp,p:vec3f,n:vec3f)->vec3f{
   }
   return vec3f(0.);
 }
+// Matched to the two collimated Three searchlights. Evaluate distance from
+// the ship, independent of the chase camera and the landing shot.
+fn searchlight(p:vec3f,n:vec3f)->f32{
+  let v=p-f.beam.xyz;
+  let d2=dot(v,v);
+  if(d2>=620.*620.){return 0.;}
+  let ray=v*inverseSqrt(max(d2,.01));
+  let cone=smoothstep(.837,.976,dot(ray,f.axis.xyz));
+  let k=d2/(620.*620.);
+  let fade=1.-k*k;
+  return 2.04*cone*fade*fade*(.16+.84*max(0.,-dot(n,ray)));
+}
 fn lampPair(p:vec3f,n:vec3f,origin:vec3f,axis:vec3f,offset:vec3f,helmet:bool)->f32{
   let centre=origin-p;
   let d2=dot(centre,centre);
@@ -1129,10 +1141,13 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     let ambient=exp(-min(200.,f.lens.z)*.014);
     rgb*=mix(vec3f(1.),vec3f(.68,.94,1.)*(.81+.27*ray),smoothstep(0.,7.,f.lens.z))*ambient;
   }
-  if((f.beam.w>0.||f.crewBeams[0].centre.w>0.)&&dist<145.){
+  if(f.beam.w>2.5){
+    rgb+=base*vec3f(.72,.93,1.)*searchlight(p,n);
+  }
+  if(((f.beam.w>0.&&f.beam.w<2.5)||f.crewBeams[0].centre.w>0.)&&dist<145.){
       var illumination=0.;
       var incident=f.axis.xyz;
-      if(f.beam.w>0.){
+      if(f.beam.w>0.&&f.beam.w<2.5){
         illumination=lampPair(p,n,f.beam.xyz,incident,f.beamOffset.xyz,f.beam.w>1.5);
       }
       for(var j=0;j<2;j++){

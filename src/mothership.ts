@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {bow,nacelle,section,shoulder,spine} from './meridian-roof.js'
 import {Au,Ti,carbon,joint,nickel,windowBlue,ice,part,layer,panel,batch,ring,line,sides} from './forge'
 import {CX,CZ,KEEL,FLOOR,heights,liftX,liftZ,berth,pad} from './orbital'
 
@@ -28,8 +29,8 @@ function crown(g:T.Group){
     const v:number[]=[],i:number[]=[]
     for(const [z,w,h] of stations){
       for(let j=0;j<20;j++){
-        const a=j*Math.PI/10,c=Math.cos(a),s=Math.sin(a)
-        v.push(x+w*Math.sign(c)*Math.pow(Math.abs(c),.61),y+h*Math.sign(s)*Math.pow(Math.abs(s),.68),z)
+        const [u,t]=section[j]
+        v.push(x+w*u,y+h*t,z)
         const n=v.length/3-1,m=j===19?n-19:n+1
         if(n>=20)i.push(n-20,m-20,n,n,m-20,m)
       }
@@ -43,10 +44,10 @@ function crown(g:T.Group){
     geo.setIndex(i);geo.computeVertexNormals();geo.setAttribute('uv',new T.Float32BufferAttribute(v.map((v,i)=>v/12).filter((v,i)=>i%3!==1),2))
     part(g,colour,geo,0,0,0,1,1,1)
   }
-  shell(0,88,[[-1590,60,34],[-1510,195,76],[-1210,362,138],[-850,370,137],[-660,240,110],[-450,224,112],[-295,330,140],[40,400,132]],carbon)
+  shell(0,88,spine,carbon)
   for(const a of sides){
-    shell(0,88+a*46,[[-1585,64,12],[-1485,195,44],[-1200,357,88],[-870,364,90],[-720,270,68]],Ti)
-    shell(0,88+a*89,[[-753,165,32],[-650,222,44],[-436,195,54],[-235,340,76],[40,385,52]],nickel)
+    shell(0,88+a*46,bow,Ti)
+    shell(0,88+a*89,shoulder,nickel)
     for(let j=0;j<14;j++){
       const z=-1340+j*123
       panel(g,j%4===0?Au:Ti,0,88+a*(z< -800?145:135),z,232,13,110,5)
@@ -58,7 +59,7 @@ function crown(g:T.Group){
       panel(g,Ti,a*344,103,z,387,32,124,15).rotation.z=-a*.22
       for(let i=-2;i<=2;i++)panel(g,nickel,a*379,50,z+i*23,285,65,8,3).rotation.z=-a*.22
     }
-    shell(x,46,[[-1170,21,16],[-996,86,67],[-844,107,82],[196,105,85],[373,75,62]],joint)
+    shell(x,46,nacelle,joint)
     for(let j=0;j<22;j++){
       const z=-956+j*57,w=Math.min(108,90+j*6,96+(21-j)*4)
       for(const k of sides){

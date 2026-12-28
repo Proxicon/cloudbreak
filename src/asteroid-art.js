@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {sequence,slot,cap,bottom,ramp} from './asteroids.js'
+import {sequence,slot,ramp,faceAt} from './asteroids.js'
+import {stoneGeometry,giantGeometry,drilledShell} from './asteroid-contact.js'
 import {minerals} from './relief.js'
 import {fracturedStone} from './asteroid-vein.js'
 
@@ -28,7 +29,7 @@ function finish(geo,seed,giant){
     const fold=y+.11*x+.044*Math.sin(9*x+6*z+seed)+.033*Math.cos(13*z-3*y)
     const band=Math.sin((x+z)*5+seed)+Math.sin(fold*21+seed)
     const light=.94+.084*band+.052*Math.sin(57*x-32*z+seed)+.06*Math.cos(16*x-33*y)
-    const cavern=giant&&Math.abs(z)<=.093&&y<.446&&x>=.029&&x<.68
+    const cavern=giant&&Math.abs(z)<=.093&&y>=slot.bed-.001&&y<.446&&x>=.029&&x<.68
     tint.setHex(cavern?0x719397:0xa4a2ab)
     if(!cavern)tint.lerp(oxide,T.MathUtils.smoothstep(band,.48,1.96)*.66)
     tint.multiplyScalar(Math.max(.22,light))
@@ -58,54 +59,8 @@ function nugget(seed){
   geo.setAttribute('color',new T.Float32BufferAttribute(tones,3))
   return geo
 }
-export function stone(seed,lite){
-  const geo=new T.IcosahedronGeometry(1,lite?2:10),p=geo.getAttribute('position')
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
-    const h=1+.046*Math.sin(6*x+y+seed)*Math.cos(8*y-4*z)+.039*Math.sin(11*z-3*x+seed)+.021*Math.cos(22*x+27*y)
-    p.setXYZ(i,x*h,y*h*.86,z*h)
-  }
-  return finish(geo,seed,false)
-}
-export function giantStone(){
-  const a=[],step=2*Math.PI/76
-  function tri(p,q,r){a.push(...p,...q,...r)}
-  function quad(p,q,r,s){tri(p,q,r);tri(p,r,s)}
-  const ring=(rho,y,i)=>[rho*Math.cos(step*i),y,rho*Math.sin(step*i)]
-  const rings=[[0,bottom(0)]]
-  for(let j=1;j<=14;j++){
-    const r=Math.sin(Math.PI*.5*j/14)
-    rings.push([r,bottom(r)])
-  }
-  for(let i=0;i<=6;i++)rings.push([1-i*.05,cap(1-i*.05)])
-  for(let i=0;i<76;i++)for(let j=1;j<rings.length;j++){
-    const prev=rings[j-1],now=rings[j]
-    quad(ring(...prev,i),ring(...prev,i+1),ring(...now,i+1),ring(...now,i))
-  }
-  const {top,bed,back,lip,entry,half,roof}=slot
-  // Tile the flat shelf around the open end of the ramp. Cut a genuine
-  // aperture, with a solid ceiling only beyond the threshold.
-  const outline=Array.from({length:76},(_,i)=>new T.Vector2(Math.cos(step*i)*.7,Math.sin(step*i)*.7))
-  const hole=[[lip,-half],[entry,-half],[entry,half],[lip,half]].map(p=>new T.Vector2(...p))
-  const points=[...outline,...hole].map(v=>[v.x,top,v.y])
-  const split=(a,b,c,n)=>{
-    if(!n){tri(a,c,b);return}
-    const mid=(p,q)=>p.map((v,i)=>(v+q[i])/2)
-    const d=mid(a,b),e=mid(b,c),f=mid(c,a)
-    split(a,d,f,n-1);split(d,b,e,n-1);split(f,e,c,n-1);split(d,e,f,n-1)
-  }
-  for(const [i,j,k] of T.ShapeUtils.triangulateShape(outline,[hole]))split(points[i],points[j],points[k],3)
-  const span=(x,y,u,v)=>quad([x,y,-half],[x,y,half],[u,v,half],[u,v,-half])
-  span(back,bed,lip,bed);span(lip,bed,entry,ramp(entry))
-  span(back,roof,lip,roof);span(back,bed,back,roof);span(lip,roof,lip,top)
-  for(const z of [-half,half]){
-    quad([back,bed,z],[lip,bed,z],[lip,roof,z],[back,roof,z])
-    tri([lip,bed,z],[entry,top,z],[lip,top,z])
-  }
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(a,3))
-  return finish(geo,12,true)
-}
+export const stone=(seed,lite)=>finish(stoneGeometry(seed,lite),seed,false)
+export const giantStone=()=>finish(giantGeometry(),12,true)
 export function orbitalArt(scene){
   const root=new T.Group()
   root.name='Orbital mining';scene.add(root)
@@ -177,13 +132,22 @@ export function orbitalArt(scene){
     },
     body(b,d,site,ore){
       const giant=b.size==='giant',k=b.seed%4
-      const face=site?.face
+      const face=faceAt(b,site),cuts=site?.cuts?.length||0
       let f=faults.get(b.id)
-      if(face&&d-b.r<(f?1050:900)){
+      if((face||cuts)&&d-b.r<(f?1050:900)){
         const spent=!!(site.mask&1)
-        if(!f||f.spent!==spent||!f.face.equals(face)){
+        const stamp=JSON.stringify([site.offset??site.face,site.cuts])
+        if(!f||f.spent!==spent||f.stamp!==stamp){
           if(f)remove(b.id,f)
-          const {geo,anchor}=fracturedStone((giant?big:shapes[k]).geometry,b,face,ore,spent)
+          let shell=(giant?big:shapes[k]).geometry
+          if(cuts){
+            const {vertices,exterior}=drilledShell(b,site.cuts)
+            shell=finish(new T.BufferGeometry().setAttribute('position',vertices),giant?12:k,giant)
+            const tone=shell.attributes.color
+            for(let i=exterior;i<tone.count;i++)tone.setXYZ(i,tone.getX(i)*.78,tone.getY(i)*.68,tone.getZ(i)*.59)
+          }
+          const {geo,anchor}=face?fracturedStone(shell,b,face,ore,spent):{geo:shell}
+          if(cuts&&face)shell.dispose()
           const mesh=new T.Mesh(geo,rock)
           mesh.name='Fractured asteroid '+b.id
           mesh.userData.orbital=true
@@ -191,9 +155,11 @@ export function orbitalArt(scene){
           mesh.scale.setScalar(b.r)
           if(!giant)mesh.rotation.y=b.seed
           root.add(mesh)
-          f={mesh,anchor,spent,face:new V().copy(face)}
+          f={mesh,anchor,spent,stamp,offset:anchor?.clone().sub(b)}
           faults.set(b.id,f)
         }
+        f.mesh.position.copy(b)
+        f.anchor?.copy(f.offset).add(b)
         f.used=true
       }else put(giant?big:shapes[k+(d>b.r*17?4:0)],b,b.r,b.r,b.r,undefined,giant?null:o=>o.rotation.y=b.seed)
       if(giant&&d<1600){
@@ -209,6 +175,23 @@ export function orbitalArt(scene){
           const u=slot.back+.05*i
           const p=new V(b.x+b.r*u,b.y+b.r*ramp(u)+.8,b.z+side*b.r*(slot.half-.008))
           put(shard,p,.55,1.15,.55,i%3?0x8ddedd:0xffd58b)
+        }
+      }
+    },
+    split(b,age,reduced){
+      // Debris between the separating bodies conveys their original
+      // volume. Use the shared simulation clock, also for a late join.
+      const giant=b.size==='giant',random=sequence(b.seed+293)
+      const fade=1-T.MathUtils.smoothstep(age,1.1,3.3)
+      for(let j=0;j<(giant?86:36);j++){
+        const angle=random()*Math.PI*2,r=.22+.62*random(),h=(random()-.58)*.88
+        const speed=.05+.24*random()
+        const at=new V(Math.cos(angle)*r,h,Math.sin(angle)*r).multiplyScalar(b.r*(.74+speed*age)).add(b)
+        const size=b.r*(.009+.041*random())*fade
+        put(crags,at,size*1.4,size*.8,size,undefined,o=>o.rotation.set(angle+age,.4*j-age*1.7,age))
+        if(!reduced&&age<1.3&&j%3===0){
+          const hot=size*.34*(1-age/1.3)
+          put(shard,at,hot,hot*1.4,hot,j%2?0xffb374:0xffddac,o=>o.rotation.set(age,j*3,j))
         }
       }
     },

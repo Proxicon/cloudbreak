@@ -1652,6 +1652,27 @@
    ],
    "loop": false,
    "score": false
+  },
+  "starsplit": {
+   "files": [
+    "starsplit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starboots": {
+   "files": [
+    "starboots-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wristcall": {
+   "files": [
+    "wristcall-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

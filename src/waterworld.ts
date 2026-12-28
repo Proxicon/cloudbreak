@@ -1,11 +1,14 @@
 import {visibility} from './dive.js'
 import {asteroidFloor,asteroidHit} from './asteroids.js'
+import {bootStep,releaseBoot} from './asteroid-boots.js'
+import {jetMotion} from './drive.js'
 import {fieldAltitude,orbitCeiling} from './orbital-flight.js'
 import {ORBIT} from './orbital'
 import {approachShip,counts,distanceXZ,loadCount,manifest,names as heavyNames,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
 import {garageKinds,heavyBays,type GarageKind} from './garage'
 import type {soloRoads} from './solo-roads'
 import {blendShot,constrainCamera} from './crew-camera.js'
+import {asteroidCamera} from './asteroid-camera.js'
 import {outline,sweep,afloat,trail} from './swell'
 import {dryLedge,liftOpening} from './bubble'
 import {Ti,Au,carbon} from './forge'
@@ -54,6 +57,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  const approachView=new V()
  const tractorEye=new V(),tractorRay=new V()
  let outside=0,viewPlanet=-1
+ const landingCamera=asteroidCamera()
  let time=0,drive=0,pitch=-.17,yaw=0,auto=0,lastJump=-1,book='',lastBook='',shield=-1
  let warning=0,previous=s(),subDir=-1,lockWas=false
  let to: null|{id:number,from:T.Vector3,target:T.Vector3,load:boolean,board:boolean,t:number,launch?:boolean,recover?:boolean,playerOnly?:boolean}=null
@@ -243,9 +247,9 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
  function clearView(v:T.Vector3){
   return !(ark.here()&&fort.overHull(v.x,v.z,4))&&(trip.away||track(v.x,v.z).d>12&&(Math.abs(v.z-damZ)>50||Math.abs(v.x-damX)>120))
  }
- function floor(x:number,z:number,y:number){
+ function floor(x:number,z:number,y:number,targetY=y){
   if(y>=fieldAltitude)return Math.max(w.caves.floor(x,z,y),asteroidFloor(trip.planet,x,y+.1,z,trip.state.sky.asteroids))
-  return Math.max(w.baseworks.floor(x,z,y),w.caves.floor(x,z,y),ark.floor(x,y,z),ark.here()&&fort.overHull(x,z)&&y>=fort.root.position.y+fort.deck-2?fort.root.position.y+fort.deck:-Infinity)
+  return Math.max(w.baseworks.floor(x,z,y),w.caves.floor(x,z,y),ark.floor(x,y,z,targetY),ark.here()&&fort.overHull(x,z)&&y>=fort.root.position.y+fort.deck-2?fort.root.position.y+fort.deck:-Infinity)
  }
  function dockClear(x:number,z:number){
   if(trip.away||Math.abs(z+2750)>18)return true
@@ -489,7 +493,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   book=lastBook=''
   el('ocean-book').hidden=true
  }
- function action(code:string,mode:string,angle:number){
+ function action(code:string,mode:string,angle:number,lookPitch=0){
   const a=s(),id=a.pilot,state=trip.state
   if(book&&(code==='Escape'||code===book)){
    closeBook();sound.play('menu','interface',.33,.79);return true
@@ -567,11 +571,21 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    }
    return false
   }
+  if((id===4||id===-1)&&trip.inPickupZone()){
+   if(code==='KeyC'){trip.hail(id===4?yaw:angle);return true}
+   if(code==='KeyX'&&trip.orbitalPickup)return trip.key(code)
+   if(id===4&&code==='KeyE'&&trip.boardingRange()){drive=0;trip.board();return true}
+  }
   if(id===-1){
    if(waterAt(p.x,p.y,p.z)<p.y+.65&&(code==='KeyJ'||code==='Space'&&time-lastJump<.36)){
+    if(a.bootSurface){
+     move(pt(releaseBoot(p,a.bootSurface)))
+     a.bootSurface=undefined;a.pilot=4;drive=0;state.laser=false;yaw=angle;pitch=lookPitch
+     sound.play('boost','vehicles',.37,1.5);return true
+    }
     const lift=Math.min(1.9,w.caves.roof(p.x,p.y,p.z)-p.y-1.8)
     if(lift<=0){notice('Not enough jetpack clearance');return true}
-    a.pilot=4;drive=0;state.laser=false;yaw=angle;pitch=-.17
+    a.pilot=4;drive=0;state.laser=false;yaw=angle;pitch=lookPitch
     if(p.y<fieldAltitude||!obstacle(p.x,p.y+lift,p.z,4))p.y+=lift
     sound.play('boost','vehicles',.37,1.5);return true
    }
@@ -695,6 +709,19 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   }
   return blocked(x,y,z,id===4?.39:2,id===4?1.75:8)
  }
+ function spaceWalk(x:number,z:number,vy:number,angle:number,forward:number,right:number,fast:boolean,dt:number,jump:boolean){
+  const a=s()
+  if(p.y<fieldAltitude||a.pilot!==-1||trip.state.ride){a.bootSurface=undefined;return}
+  const to=a.bootSurface?p:{x,y:p.y+vy*dt,z}
+  const result=bootStep(trip.planet,trip.state.sky.asteroids,p,to,a.bootSurface,
+    {yaw:angle,move:forward,strafe:right,boost:fast,lift:Number(jump),jet:false,vy},dt)
+  a.bootSurface=result?.bootSurface
+  if(result?.jet){
+   a.pilot=4;drive=0;trip.state.laser=false;yaw=angle;pitch=-.17
+   sound.play('boost','vehicles',.37,1.5)
+  }
+  return result
+ }
  function pilot(dt:number,keys:Set<string>){
   const a=s(),id=a.pilot,v=a.craft[id],lock=a.hydro.lock
   const coasting=job?.stage==='align'&&id===0
@@ -710,7 +737,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(life.held&&id===1)return
   if(go||rise||side){if(auto)sound.play('click','interface',.28,.73);auto=0}
   const ground=floor(p.x,p.z,p.y),surface=id===1?waterAt(p.x,p.y,p.z):water(p.x,p.z),air=p.y>ground+.5
-  let speed=[boost?65:28,boost?54:19,air?46:13,air?46:13,boost?58:22][id]*go
+  let speed=[boost?65:28,boost?54:19,air?46:13,air?46:13,boost?43:20][id]*go
   if(id<2){yaw-=side*dt*1.48;side=0}
   if(auto===1){
    if(Math.abs(p.z-damZ)<112&&Math.sign(damZ-p.z)===subDir&&!a.hydro.repair){dock.key('KeyE',a,p.z);return}
@@ -735,7 +762,12 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(p.distanceTo(goal)<9){auto=0;speed=drive=0;sound.play('menu','interface',.43,1.28);notice('Treasure within reach • E')}
    }
   }
-  const grip=id>=2&&!air?w.grip(p.x,p.y,p.z):1
+  const jet=id===4?jetMotion({yaw,pitch,move:go,strafe:side,lift:rise,boost},dt):undefined
+  if(jet&&Number.isFinite(w.cutSpeed)){
+   const k=Math.min(1,w.cutSpeed*dt/Math.max(1e-8,Math.hypot(jet.dx,jet.dz,jet.climb)))
+   jet.dx*=k;jet.dz*=k;jet.climb*=k
+  }
+  const grip=id>=2&&!jet&&!air?w.grip(p.x,p.y,p.z):1
   side*=grip
   drive+=(speed-drive)*Math.min(1,dt*(id===0?3:8)*grip)
   if(Number.isFinite(w.cutSpeed)){
@@ -743,24 +775,39 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     side=clamp(side,-w.cutSpeed/16,w.cutSpeed/16)
   }
   const drift=id<2&&!job&&!auto?w.motion.current(p.x,p.y,p.z):{u:0,v:0}
-  const x=p.x+dt*(drift.u+side*16*Math.cos(yaw)-drive*Math.sin(yaw))
-  const z=p.z+dt*drift.v-dt*(side*16*Math.sin(yaw)+drive*Math.cos(yaw))
-  const bed=floor(x,z,p.y),wet=id===1||id===4?waterAt(x,p.y,z):water(x,z)
-  const ceiling=id===4&&p.y>1000?Math.max(orbitCeiling,p.y):315
+  const x=p.x+(jet?.dx??dt*(drift.u+side*16*Math.cos(yaw)-drive*Math.sin(yaw)))
+  const z=p.z+(jet?.dz??dt*(drift.v-side*16*Math.sin(yaw)-drive*Math.cos(yaw)))
+  const ceiling=jet&&p.y>1000?Math.min(Math.max(orbitCeiling,p.y),ark.ceiling(x,p.y+jet.climb,z)-1.75):315
+  if(jet&&p.y>=fieldAltitude){
+   // Sweep the unclamped jet step so a helmet approaching from below can
+   // touch the actual rock before a world-up floor or roof intervenes.
+   const to={x,y:Math.min(ceiling,p.y+jet.climb),z}
+   const result=bootStep(trip.planet,trip.state.sky.asteroids,p,to,undefined,
+     {yaw,move:go,strafe:side,lift:rise,boost:!!boost,jet:true},dt)
+   if(result){
+    if(result.bootSurface){
+     a.pilot=-1;a.bootSurface=result.bootSurface;drive=0
+     move(pt(result));ark.face(yaw,pitch);save()
+    }else p.copy(result)
+    return
+   }
+  }
+  const bed=floor(x,z,p.y,p.y+(jet?.climb??0)),wet=id===1||id===4?waterAt(x,p.y,z):water(x,z)
   let y=p.y
   if(id===0)y=wet
   if(id===1&&rise<0&&surface-ground<3.2)notice('Too shallow to dive')
   if(id===1)y=clamp(y+rise*dt*(boost||auto?34:11),bed+2.37,wet)
   if(id>1){
    const groundLevel=Math.max(bed,id===4?wet:wet-5)
-   if(rise||air)y+=dt*rise*(id===4?24:29)
+   if(jet)y+=jet.climb
+   else if(rise||air)y+=dt*rise*29
    else y=groundLevel
    y=clamp(y,groundLevel,ceiling)
    if(id<4&&rise>0&&p.y-ground<6&&ground===h(p.x,p.z))ignite(p.x,p.z)
   }
   // Don't climb the overburden when the next column is solid. The
   // stationary vertical fallback below still lets the pilot dive.
-  const blockedRise=(id===1||id===4)&&y>p.y+Math.max(.55,dt*34+.01)
+  const blockedRise=(id===1||id===4)&&y>p.y+Math.max(.55,(jet?.climb??dt*34)+.01)
   let fail=blockedRise||w.baseworks.blocked(x,y,z,2,3)||id===0&&wet-bed<.75||id===1&&wet-bed<3.2||id>1&&bed>p.y+1.25&&rise<=0
   if(id<2){
    const clear=sweep(id,p,v.yaw,x,z,yaw,(xx,zz,u,v)=>{
@@ -788,7 +835,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    fail=true
   }
   if(!fail&&!obstacle(x,y,z,id)){
-   if(id===4&&rise<0&&y<=Math.max(bed,wet)+.04){move(new V(x,y,z));a.pilot=-1;save();return}
+   if(jet&&jet.climb<0&&y<=Math.max(bed,wet)+.04){move(new V(x,y,z));a.pilot=-1;save();return}
    if(id<2&&Math.abs(drive)>.02&&p.y>=surface-3){
     const travel=Math.abs(drive)*dt
     if(w.fluids().owns(p.x,p.z))w.fluids().disturb(p.x,p.z,travel)
@@ -798,7 +845,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   }
   else{
    drive=0
-   const vertical=clamp(p.y+rise*dt*18,ground+(id===1?2.37:0),id===1?surface:ceiling)
+   const vertical=clamp(p.y+(jet?.climb??rise*dt*18),ground+(id===1?2.37:0),id===1?surface:ceiling)
    if((id>1||id===1&&surface>ground+2.37&&outline(id,p.x,p.z,yaw,(x,z)=>
     vertical>=w.caves.floor(x,z,p.y)+2.11&&vertical+2<=w.caves.roof(x,p.y,z)&&vertical<=waterAt(x,p.y,z)&&(trip.planet!==6||!life.rock(x,vertical,z))))&&!obstacle(p.x,vertical,p.z,id)&&
     (!v||!w.prospect.blocksHull(names[id],p.x,vertical,p.z,yaw,v)))p.y=vertical
@@ -871,7 +918,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(viewPlanet!==trip.planet){viewPlanet=trip.planet;outside=0}
   const watching=!!to||!!job,seatView=shipRide&&a.cockpit||id===1||pilotView
   outside=clamp(outside+dt*(watching?1/.5:-1/.65),0,1)
-  const blend=T.MathUtils.smoothstep(outside,0,1),inside=seatView&&blend<.035
+  const blend=T.MathUtils.smoothstep(outside,0,1)
+  let inside=seatView&&blend<.035
   if(!active)dock.step(a,trip.planet,0)
   const closeChase=shipRide&&!inside&&!watching&&trip.state.flight==='hover'&&cam.position.distanceTo(ship)<24
   trip.model.visible=ark.local()&&!(shipRide&&inside)&&!closeChase&&!(trip.state.dock>=0&&!fort.root.visible)
@@ -941,6 +989,11 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(shipRide&&a.cockpit&&cam.position.distanceTo(ship)<13)trip.model.visible=false
     if(id===1&&cam.position.distanceTo(p)<6)machines[1].root.visible=false
    }
+   if(landingCamera.draw(cam,trip.planet,trip.state.sky.asteroids,shipRide?'local':null,ship,
+     trip.asteroidRoute,trip.asteroidElapsed,performance.now(),steady)){
+    inside=false
+    trip.model.visible=cam.position.distanceTo(ship)>22
+   }
    cam.updateMatrixWorld()
   }
   const cp=cam.position
@@ -978,13 +1031,14 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    el('mode-title').textContent=(fleetNames[id]||'Plasma pack')+'   •   '+(id===1?'◆ '+trip.state.cargo.length+'/3':id===0?Math.round(Math.abs(drive)*3.6)+' km/h':id===4?Math.round(p.y-h(p.x,p.z))+' m':modes[a.mode])
    el('key-guide').textContent=id===4?'WASD Fly   Space ↑   Q Land   J Fold   Y Rescue':(id===1?'Space ↑   Q Dive   R Scan   F Find   ':id===0?'WASD Sail   H Recover   F Follow   K View   Hold left   ':'Space ↑   Q Land   K View   1–3 Tools   Hold left   ')+(life.collect>=0?'E Collect   ':id<2&&Math.abs(p.z-damZ)<155&&!trip.away?'E Lock   ':'E Exit   ')+'C Return with vehicle   P Park here   Y Rescue'
   }
+  if(id===4&&trip.inPickupZone())el('key-guide').textContent='WASD Fly   Space ↑   Q ↓   J Fold   '+(trip.orbitalPickup?'X Cancel pickup':trip.boardingRange()?'E Board':'C Call ship')+(p.y>=fieldAltitude?'   4 Drill':'')+'   Y Rescue'
   if(shipRide&&ship.y<ORBIT&&!trip.descending)el('mode-title').textContent=worlds[trip.planet]+' / '+trip.state.flight+' · '+Math.round(ship.y)+' m · '+counts(trip.state)+' · B '+(trip.state.deep?'Seabed':'Surface')+(trip.state.charges.length?' · Falling '+trip.state.charges.length:'')
   if(a.afloat&&shipRide&&ship.y>water(ship.x,ship.z)+.5)el('key-guide').textContent='Landing on water  •  Space to cancel'
   else if(a.afloat&&shipRide)el('key-guide').textContent='Floating   •   E Swim   Space Lift off   K Camera   H Transfer'
   const nearbyId=nearby(p,10)
   const prompt=job?(job.stage==='surface'?'Surfacing':job.stage==='rise'?'Rising for deployment':job.stage==='align'?'Matching speed':'Ship approaching '+names[job.id]+' · '+Math.round(distanceXZ(ship,xy(job.id)))+' m')+'   X Cancel':to?(to.load?'Lifting ':'Deploying ')+(to.playerOnly?'pilot':names[to.id])+'   X Cancel':lock?['','Matching level','Entering','Closing gates','Changing depth','Leaving'][l.phase]+'   •   '+Math.round(l.height)+' m   •   Y Rescue':id===1&&life.alarm?life.alarm+(life.collect>=0?'   •   E Collect':''):id===1&&auto===3?'Surfacing…':auto?'Pilot assist   •   F Cancel':!trip.away&&(d.repair>0||d.gate||Math.abs(p.z-damZ)<165&&Math.abs(p.x-damX)<190)?(d.repair?'Repair '+Math.ceil(d.repair)+' s':'Sluices '+d.gate+'/3')+'   U Gates   \\ Breach   O Pump':shipRide?'K View   •   H Transport':id===-1&&!trip.state.ride&&nearbyId>=0?'E '+(nearbyId===0&&a.craft[0].place===-2?'Launch boat':fleetNames[nearbyId]):id===-1&&!trip.state.ride?'J Jetpack':''
   msg.textContent=job||to?prompt:(prompt?prompt+'   /   ':'')+'Tab Fleet   N Journal';msg.hidden=!!trip.menu||!!book||!exploring
-  if(shipRide&&trip.descending)msg.textContent='Soft landing   •   V Cancel   •   K View'
+  if(shipRide&&trip.descending)msg.textContent=trip.asteroidRoute?'Asteroid landing   •   V Cancel':'Soft landing   •   V Cancel   •   K View'
   const pane=el('ocean-book');pane.hidden=!book
   const transport=book==='KeyH'||book==='full'||book==='KeyG'
   pane.classList.toggle('transport',transport)
@@ -1009,7 +1063,10 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    return y===.6?w.sampleWater(x,atY,z,time).height:y
  }
  return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&(job.stage!=='approach'||!!rover(job.id))},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
-   setGroundFleet,look(dx:number,dy:number){yaw-=dx;pitch=clamp(pitch-dy,-1.34,s().pilot===1?1.5:1.1)},
+   spaceWalk,setGroundFleet,look(dx:number,dy:number){
+    yaw-=dx
+    pitch=clamp(pitch-dy,s().pilot===4?-1.5:-1.34,s().pilot===1||s().pilot===4?1.5:1.1)
+   },
   pad(v:T.Vector3){return s().craft.some((o,i)=>o.place===trip.planet&&xy(i).distanceTo(v)<11)}
  }
 }

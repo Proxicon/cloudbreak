@@ -14,6 +14,10 @@ export function kestrelMount(v,tick,x=0){
 export function volley(s,p,v,yaw,pitch,held,focus=26000){
   const k=v?.kind,t=v||p,tool=v?.tool||0
   let origins=[relative(t,0,v?3:1.6,0)]
+  if(!v&&p.bootSurface){
+    const n=p.bootSurface
+    origins=[{...origins[0],x:p.x+n.x*1.6,y:p.y+n.y*1.6,z:p.z+n.z*1.6}]
+  }
   let power=v?18:4,depth=power*.62,velocity=v?420:220,size=.64,family='wingorb'
   let cooldown=v?12:7,remaining=v?26000:300,arc=false
   if(k==='Kestrel'){

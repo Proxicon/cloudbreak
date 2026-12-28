@@ -1,10 +1,12 @@
 import {advance,radii} from './globe'
 import {asteroidHit} from './asteroids.js'
 import {fieldAltitude,manualScale} from './orbital-flight.js'
+import {asteroidApproach} from './asteroid-landing.js'
+import {meridianRoof,meridianCeiling,nearMeridianHull} from './meridian-roof.js'
 import * as T from 'three'
 import type {State} from './expedition'
 import type {createWorld} from './world'
-import {ORBIT,setStation,CX,CZ,FLOOR,CEILING,bay,inBay,heights,liftX,liftZ,berth,pad,worlds} from './orbital'
+import {ORBIT,setStation,CX,CZ,KEEL,FLOOR,CEILING,bay,inBay,heights,liftX,liftZ,berth,pad,worlds} from './orbital'
 import {mothership} from './mothership'
 import {station,landingSite,liftHardware,status,hullContact,type Fort} from './launch'
 import {clamp} from './terrain-data'
@@ -30,6 +32,7 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
  const here=()=>sky().fortPlace===planet()
  const local=()=>sky().shipPlace===planet()
  const present=()=>sky().meridian===planet()
+ const frame={x:CX,y:KEEL,z:CZ,yaw:0}
  const inHall=()=>present()&&(sky().level>0||inside(p))
  // The keel spans every vertical approach lane, including the open bays.
  const aboveHull=(q:T.Vector3)=>present()&&q.y>=FLOOR-90&&hullContact(new V(q.x,FLOOR-1,q.z),false,0)
@@ -40,6 +43,7 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   const a=sky()
   a.anchor??=[42,-1780];a.reserveETA??=0
   setStation(...a.anchor)
+  frame.x=CX;frame.z=CZ
   entry.set(CX,FLOOR+32,CZ+519);padPoint.fromArray(pad);park.set(CX+(state().bravo?300:0),FLOOR,CZ+174)
   atLift.set(liftX,FLOOR,liftZ)
   craft.root.position.x=CX;craft.root.position.z=CZ
@@ -421,11 +425,20 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   move(new V(liftX,FLOOR,liftZ+10));cue('skyrail')
   notice('Rescued to Meridian • ship still on '+worlds[a.shipPlace]);save();return true
  }
- function floor(x:number,y:number,z:number){
+ function floor(x:number,y:number,z:number,targetY=y){
   if(!present()||y<FLOOR-2||sky().follow)return -Infinity
   const l=sky().level
   if(l&&x>CX+91&&x<CX+141&&z>CZ+215&&z<CZ+465)return heights[l]
+  const roof=meridianRoof(frame,p,{x,y:targetY,z})
+  if(Number.isFinite(roof))return roof
   return bay(x,z)?FLOOR:-Infinity
+ }
+ function ceiling(x:number,y:number,z:number){
+  return present()&&!sky().follow&&!sky().level&&p.y>=FLOOR-2?
+    meridianCeiling(frame,p,{x,y,z}):Infinity
+ }
+ function nearHull(at:{x:number,y:number,z:number}){
+  return present()&&nearMeridianHull(frame,at)
  }
  function blocked(x:number,y:number,z:number){
   if(!present()||y<FLOOR-2||sky().follow)return false
@@ -491,9 +504,12 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   const title=document.getElementById('mode-title')!,guide=document.getElementById('key-guide')!,info=document.getElementById('travel-status')!
   if(s.ride==='ship'&&p.y>=ORBIT){
    const dock=present()?'M Dock':'T then M Summon'
+   const shelf=p.y>=fieldAltitude&&s.flight!=='park'&&asteroidApproach(planet(),ship,a.asteroids)
+   const land=shelf?shelf.rock?'V / L Land on asteroid':'Move within 900 m of a giant':'V Surface'
    guide.textContent=a.route==='ship'?'Automatic docking   X Cancel':a.shipBay?'E Step out   Space Launch   L Departure after launch':
-     descending?'Soft landing   V Cancel':
-     p.y>=fieldAltitude?s.flight==='park'?'E Step out   Space Launch':'U Scan   F Cruise / Hover   L Land on shelf   V Surface   1 Plasma   4 Extract   '+dock:
+     descending?(shelf?'Asteroid landing':'Soft landing')+'   V Cancel':
+     p.y>=fieldAltitude?s.flight==='park'?'E Step out   Space Launch   Shift+L Lights':
+      'U Scan   F Cruise / Hover   '+land+'   Shift+L Lights   1 Plasma   4 Extract   '+dock:
      'V Soft landing   '+dock+'   T Warp   F Cruise / Hover   Space ↑   Q ↓   Shift Boost'
    info.textContent=!present()?'Meridian • '+worlds[a.meridian]+' • T then M to summon':a.follow?'Meridian arriving • '+Math.ceil(a.follow)+' s':inside(p)?'02 • Q Land / L Depart':'Meridian • '+d+' m'
   }
@@ -512,7 +528,7 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
    }
   }
  }
- const api={face:(_yaw:number,_pitch:number)=>{},step,reset,syncStation,key,view,interaction,hud,deckMap,floor,blocked,here,local,rescue,inHall,aboveHull,shipMove,station:()=>station(f),entry,
+ const api={face:(_yaw:number,_pitch:number)=>{},step,reset,syncStation,key,view,interaction,hud,deckMap,floor,ceiling,nearHull,blocked,here,local,rescue,inHall,aboveHull,shipMove,station:()=>station(f),entry,
   blocker:()=>'',busy:(_at:T.Vector3,_r=18)=>false,occupants:()=>[] as T.Vector3[],
   look(x:number,y:number){stationCam-=x;camPitch=clamp(camPitch+y,-.14,.47)},
   get inhibited(){return locked},get door(){return door}}

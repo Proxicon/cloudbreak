@@ -5,6 +5,7 @@ import {layer,Au,metal} from './forge'
 import {foundry} from './armour'
 import {boot,glove,helmet,lamp,limb,cuirass,packFrame,bones} from './eva'
 import type {Gait} from './gait'
+import {communicator} from './wrist-call'
 
 const V=T.Vector3
 const marker=new T.BoxGeometry(.03,.042,.006)
@@ -40,6 +41,7 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   }
  }
  const lamps=[new V(),new V()]
+ let wristPanel:ReturnType<typeof communicator>|undefined
  const limbs=[-1,1].map(side=>{
   const links=['Upper arm','Forearm','Thigh','Shin'].map((part,i)=>{
    const g=layer(body,part+' '+side)
@@ -60,7 +62,10 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
  sheen.frustumCulled=false;sheen.visible=false;sheen.renderOrder=2;scene.add(sheen)
  const strip=new T.Object3D(),axis=new V(),bend=new V(),bodyColour=new T.Color()
  let clock=0,tilt=0,spread=0,lean=0,current=''
- function pose(dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0,flare=0,native=false,lit=false,pitch=0,gait?:Gait){
+ function pose(dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0,flare=0,native=false,lit=false,pitch=0,gait?:Gait,
+   surface?:{rotation:T.Quaternion,offset:T.Vector3,compression:number},call?:{lift:number,tap:number,called:boolean}){
+  const hail=call?.lift??0,tap=call?.tap??0
+  if(wristPanel)wristPanel.face.visible=false
   body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot||flight;sheen.visible=false
   if(!body.visible){exhaust(accent,0);return}
   clock+=dt
@@ -75,19 +80,22 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   for(const id of marks)id.visible=distance<(id.visible?12:10)
   const flow=jets(dt,clock,flight,!swim&&!fall&&!atv&&(flight||!low&&!!pilot),accent)
   body.position.copy(atv?atv.position:p)
-  if(!atv&&gait?.grounded)body.position.y-=gait.drop
+  if(!surface&&!atv&&gait?.grounded)body.position.y-=gait.drop
   if(atv)body.quaternion.copy(atv.quaternion)
   else body.rotation.set(0,yaw+Math.PI,0)
+  if(surface){
+   body.quaternion.premultiply(surface.rotation)
+   body.position.add(surface.offset)
+  }
   if(!pilot&&!atv&&!flight){
    // Keep the collar behind the solo eye, even on a downward swim stroke.
    const setback=swim?1.08:.316
-   body.position.x+=Math.sin(yaw)*setback
-   body.position.z+=Math.cos(yaw)*setback
+   body.position.addScaledVector(axis.set(0,0,-1).applyQuaternion(body.quaternion),setback)
   }
   spread=damp(spread,fall?1:0,flare?7:10,dt)
   const weight=flight||fall||swim||atv||flare?0:gait?.weight??walk
   const phase=gait?.phase??clock*2.7
-  const compression=gait?.compression??0
+  const compression=Math.max(gait?.compression??0,surface?.compression??0)
   const airborne=gait?.last==='air'&&!fall&&!swim&&!flight&&!atv
   const load=Math.cos(phase*Math.PI)*weight
   // Flight uses signed longitudinal speed. Ease the arms and legs through
@@ -156,7 +164,19 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
     knee.lerp(bend.set(.32*s,.86,-.37),spread)
     ankle.lerp(bend.set(.42*s,1.16-flutter,-.65),spread)
    }
+   if(hail){
+    elbow.lerp(bend.set(.41*s,1.1,.22),hail)
+    wrist.lerp(s>0?bend.set(.09,1.39,.435):bend.set(.06,1.57-.072*tap,.45),hail)
+    if(s>0){
+     wristPanel??=communicator(body)
+     wristPanel.face.visible=true
+     wristPanel.face.position.copy(wrist).add(bend.set(.017,.065,-.05))
+     wristPanel.face.rotation.set(-2.13,0,.1)
+     wristPanel.light(tap,!!call?.called)
+    }
+   }
    hand.position.copy(wrist);foot.position.copy(ankle)
+   hand.rotation.z=s>0?-hail*1.22:hail*.44
    hand.rotation.x=atv?-.88:swim?-1.26:-.13-swing*.23
    foot.rotation.x=spread>.02?1.67*spread:flight&&!flare?.53+lean*.33:swim?1.13:atv?-.16:rise*.39
    for(let i=0;i<4;i++){

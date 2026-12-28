@@ -13,10 +13,28 @@ export type Mark={i:number,k:number,wear:number[],drops?:Drop[],opened?:boolean,
 export type Fracture={i:number,k:number,wear:number,rest?:{dx:number,y:number,dz:number}}
 export const release=4,depleted=8,fractureLimit=100000
 export type Specimen=Point & {kind:'tree'|'rock'|'formation',name:string}
-export type ProspectState={seed:number,ore:Mark[],trees:Cut[],fractures?:Fracture[],specimens?:Specimen[]}
+// The original slot survives instance compaction, slope and water changes.
+// Zero is a permanent removal, positive values count unfinished strokes.
+export type StoneMark=[id:string,wear:number]
+export type ProspectState={seed:number,ore:Mark[],trees:Cut[],fractures?:Fracture[],specimens?:Specimen[],stones?:StoneMark[]}
 export const validTime=(n:number)=>Number.isFinite(n)&&n>=0&&n<1e12
 const index=(n:number)=>Number.isInteger(n)&&Math.abs(n)<5000
 const flag=(x:unknown)=>x===undefined||typeof x==='boolean'
+export const stoneLimit=100000
+function validStones(list:StoneMark[]){
+  if(!Array.isArray(list)||list.length>stoneLimit)return false
+  const seen=new Set<string>()
+  for(const row of list){
+    if(!Array.isArray(row)||row.length!==2)return false
+    const [id,wear]=row
+    if(typeof id!=='string'||id.length>24||seen.has(id)||!Number.isInteger(wear)||wear<0||wear>7)return false
+    const m=/^([fhcr]):(-?\d{1,5}),(-?\d{1,5}):(\d{1,3})$/.exec(id)
+    if(!m||id!==m[1]+':'+Number(m[2])+','+Number(m[3])+':'+Number(m[4])||
+      +m[4]>=(m[1]==='f'?64:m[1]==='h'?35:m[1]==='c'?660:10))return false
+    seen.add(id)
+  }
+  return true
+}
 function validDrops(d:Drop[]){
   return Array.isArray(d)&&d.length<=13&&d.every(v=>v&&Number.isInteger(v.n)&&v.n>=0&&v.n<13&&
     validTime(v.start)&&Number.isFinite(v.from)&&Number.isFinite(v.rest)&&v.from>=v.rest&&
@@ -41,6 +59,7 @@ export function validProspect(v:unknown):v is ProspectState{
   if(!v||typeof v!=='object')return false
   const s=v as ProspectState
   return Number.isSafeInteger(s.seed)&&(s.fractures===undefined||validFractures(s.fractures))&&
+    (s.stones===undefined||validStones(s.stones))&&
     (s.specimens===undefined||validSpecimens(s.specimens))&&
     Array.isArray(s.ore)&&s.ore.length<=100000&&
     Array.isArray(s.trees)&&s.trees.length<=100000&&s.ore.every(m=>m&&index(m.i)&&index(m.k)&&

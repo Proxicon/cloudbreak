@@ -1,6 +1,7 @@
 import * as T from 'three'
-import {aimOre,emitter,Extractors,fracture,nearBody,operator,recoverSites,surveyRange} from './space-mining.js'
+import {aimOre,drillHit,emitter,Extractors,fracture,nearBody,operator,recoverSites,surveyRange} from './space-mining.js'
 import {newBelt,asteroidHit,lerpPoint} from './asteroids.js'
+import {cutsPad} from './orbital-flight.js'
 import {miningModifiers} from './shipyard.ts'
 import {addStock,items,MAX_STACK} from './industry.ts'
 import {orbitView} from './orbit-view.js'
@@ -18,7 +19,7 @@ export function sight(planet,belt,camera,pos,hand){
   const dir=camera.getWorldDirection(new T.Vector3()),from=camera.position
   const end=from.clone().addScaledVector(dir,surveyRange)
   const piece=aimOre(planet,belt,from,end,surveyRange,hand)
-  const target=piece||rockAim(planet,belt,camera,surveyRange)||end
+  const target=piece||(hand?drillHit(planet,belt,from,end):rockAim(planet,belt,camera,surveyRange))||end
   const d=new T.Vector3().copy(target).sub(emitter(pos,hand))
   return {yaw:Math.atan2(-d.x,-d.z),pitch:Math.atan2(d.y,Math.hypot(d.x,d.z)),prefer:piece?.id}
 }
@@ -36,6 +37,7 @@ export function localOrbit(scene,camera,trip,industry,player,rig,cutting,notify,
     const {sky,reserve}=trip.state
     const actors=[{...player,planet:trip.planet},{...trip.ship,planet:sky.shipPlace},
       {...fortress.root.position,planet:sky.fortPlace}]
+    if(trip.orbitalPad)actors.push(trip.orbitalPad)
     if(reserve){
       const [x,y,z]=reserve.hull.position
       actors.push({x,y,z,planet:reserve.place})
@@ -45,21 +47,23 @@ export function localOrbit(scene,camera,trip,industry,player,rig,cutting,notify,
   const pilot=()=>{
     const hand=rig()==='Pilot',ship=rig()==='Kestrel'
     if(!hand&&!ship||trip.menu||trip.warping||trip.state.sky.shipBay&&ship)return
-    const pos=ship?trip.ship:player
+    const pos=ship?trip.ship:{...player,bootSurface:trip.state.sea.bootSurface}
     if(pos.y<22000)return
-    return operator('solo',trip.planet,pos,ship?'craft':undefined,industry.miner?1:0,ship&&industry.miner,
+    const actor=operator('solo',trip.planet,pos,ship?'craft':undefined,industry.miner?1:0,ship&&industry.miner,
       miningModifiers(hand?industry.handGear:industry.gear),b=>nearBody(b,bodies(),22))
+    actor.blockDrill=(target,b)=>bodies().slice(1).some(q=>cutsPad(b,target.cell,q))
+    return actor
   }
   const cancel=()=>extract?.cancel('solo')
-  return {cancel,scan:view.scan,
+  return {cancel,scan:view.scan,release(){extract?.stopDrilling('solo')},
     get collecting(){return !!extract?.pulling('solo')},
     click(){
       sync()
       const a=pilot()
       if(!a)return false
-      const aim=sight(trip.planet,belt,camera,a.hand?player:trip.ship,a.hand)
+      const aim=sight(trip.planet,belt,camera,a.pos,a.hand)
       a.full=q=>((a.hand?industry.stock:industry.hold)[q.item]||0)+q.amount>MAX_STACK
-      notify(extract.toggle(belt,a,aim.yaw,aim.pitch,aim.prefer))
+      notify(extract.toggle(belt,a,aim.yaw,aim.pitch,aim.prefer,a.hand))
       return true
     },
     aim:range=>rockAim(trip.planet,sync(),camera,range),
@@ -86,6 +90,14 @@ export function localOrbit(scene,camera,trip,industry,player,rig,cutting,notify,
         if(Object.keys(belt.sites).length)recoverSites(belt,bodies())
       }
       if(!cutting()&&!industry.miner)cancel()
+      if(extract.drilling('solo')){
+        const a=pilot()
+        if(!cutting()||!a?.hand)cancel()
+        else{
+          const {yaw,pitch}=sight(trip.planet,belt,camera,a.pos,true)
+          extract.aimDrill('solo',yaw,pitch)
+        }
+      }
       extract.step(belt,pilot,(a,p)=>{
         if(!addStock(a.hand?industry.stock:industry.hold,p.item,p.amount))return false
         industry.markChanged()

@@ -2,11 +2,21 @@
 // temporary pose. Collision, drag, tools and world changes stay on the host.
 const dt=1/20
 const speed={Kestrel:62,Bubble:13,Sol:10,Meridian:80,Anchor:21,Nova:12}
+// Aim forward and reverse along the visor. Strafing stays horizontal, and
+// an explicit lift command takes priority even while looking straight down.
+export function jetMotion(drive,dt){
+  const {yaw=0,pitch=0,move=0,strafe=0,lift=0,boost=false}=drive
+  const c=Math.cos(yaw),s=Math.sin(yaw)
+  const forward=move*Math.cos(pitch),rise=lift||move*Math.sin(pitch)
+  const rate=dt*(boost?43:20)/Math.max(1,Math.hypot(forward,strafe,rise))
+  return {dx:rate*(c*strafe-s*forward),dz:-rate*(s*strafe+c*forward),climb:rate*rise}
+}
 export function displacement(t,drive,steering=false,track){
   const air=t.kind==='Kestrel'||t.kind==='Meridian'
   const yaw=t.kind==='Meridian'?t.yaw:steering?t.yaw-drive.strafe*.04*(track?.grip??1):drive.yaw??t.yaw
   const c=Math.cos(yaw),sn=Math.sin(yaw)
-  const base=steering?9:t.kind?speed[t.kind]:t.jet?(drive.boost?26:20):t.vy< -7?15:5
+  if(!t.kind&&t.jet)return {yaw,c,sn,...jetMotion({...drive,yaw},dt)}
+  const base=steering?9:t.kind?speed[t.kind]:t.vy< -7?15:5
   const rate=dt*base*(drive.boost?(air?3:1.65):1)/Math.max(1,Math.hypot(drive.move,drive.strafe))
   const side=steering?0:drive.strafe
   const travel=track?track.speed*dt:drive.move*rate

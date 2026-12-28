@@ -14,17 +14,19 @@ const sameHeight=(a,b,h)=>a.planet===b.planet&&Math.abs(a.y-b.y)<h
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
 const wrap=yaw=>Math.atan2(Math.sin(yaw),Math.cos(yaw))
 
+// Build no geometry until the first wheel or cutter ray needs it. Hydrology
+// mirrors never need the baked stone meshes or a contact sampler.
+export function attachStones(g,w){
+  const data=()=>w.terrain
+  const {exterior}=caveSkin(data,w.cells,w.ramps,(i,j)=>w.support.cuts(i,j))
+  w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior,()=>g.s.tick/20,w.prospect.stoneGone)
+  w.prospect.bindStones(w.rockRise)
+}
+
 // Resolve the changing support under each tyre, sharing the ordinary floor
 // rules. Cache platform candidates and ramp fits for this tick only.
 export function roadField(g,planet){
   const w=g.world(planet),fleet=values(g.s.fleet).filter(v=>v.planet===planet&&!v.carrier)
-  // Retain one sampler per active world. Water workers also construct Land,
-  // but never need to load the baked field meshes or sample tyre footprints.
-  if(!w.rockRise){
-    const data=()=>w.terrain
-    const {exterior}=caveSkin(data,w.cells,w.ramps,(i,j)=>w.support.cuts(i,j))
-    w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior,()=>g.s.tick/20)
-  }
   const platforms=fleet.filter(v=>fort(v.kind)),ships=fleet.filter(v=>v.kind==='Kestrel')
   const context={platforms,ships,ramps:new Map()}
   const people=values(g.s.players).filter(p=>p.planet===planet&&!p.seat&&g.active.has(p.id))
