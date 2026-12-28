@@ -2,11 +2,12 @@
 // Rendering, collision and cutter contact all use the same convex stone faces.
 import {biome,habitatAt,hash,key,planet,smooth,track,type TerrainData} from './terrain-data'
 import {radii} from './globe'
-import {acceptsGround,forestTile,type ForestTree} from './forest'
+import {acceptsGround,forestTile,plant,type ForestTree} from './forest'
 import {Outcrops,type Formation,type Fall} from './outcrops'
 import type {Pose,Grade} from './cutter'
 import type {VoidCell} from './caverns'
-import {validTime,validProspect,type ProspectState,type Mark,type Cut,type Drop} from './prospect-save'
+import {validTime,validProspect,type ProspectState,type Mark,type Cut,type Drop,type Specimen} from './prospect-save'
+import {validSpecimens} from './test-sites.js'
 export {validProspect,type ProspectState} from './prospect-save'
 
 type Point={x:number,y:number,z:number}
@@ -200,8 +201,48 @@ export class Prospect{
   private epoch=0
   private seconds=0
   private falling=new Set<string>()
+  private settling=new Map<string,number>()
+  private specimens:Specimen[]=[]
+  private plantedOre=new Map<string,Site>()
   private rocks:Outcrops
   constructor(env:Env){this.env=env;this.rocks=new Outcrops(env)}
+  private installOre(t:Specimen){
+    const {x,y,z,name:item}=t,i=tile(x),k=tile(z),id=key(i,k)
+    this.plantedOre.set(id,{x,y,z,i,k,id,item,depth:0,size:'medium'})
+    this.cache.delete(id)
+  }
+  // Each test object occupies an empty slot in the original site grid.
+  // A command cannot overwrite another pilot's tree, ore wear or fall ledger.
+  place(kind:Specimen['kind'],name:string,origin:Point,yaw:number){
+    const e=this.env,d=e.data()
+    if(this.specimens.length>=128)throw Error('Surface specimen limit reached')
+    const pad=kind==='formation'?13:kind==='tree'?6:3
+    for(const distance of [10,14,19,26,34,46,60])for(const delta of [0,-.32,.32,-.67,.67,-1,1]){
+      const x=Math.round(origin.x-distance*Math.sin(yaw+delta)),z=Math.round(origin.z-distance*Math.cos(yaw+delta))
+      const y=d.height(x,z),t={x,y,z,kind,name},next=[...this.specimens,t]
+      if(distance<pad+3||Math.abs(origin.y-y)>26||!validSpecimens(next)||e.opened(x,z)||e.blocked(x,y,z,pad)||
+        e.occupied?.(x,y,z,pad)||e.hazard?.(x,y,z,pad)||y<(e.wet?.(x,z)??-Infinity)||
+        this.obstructs(x,y,z,pad,12)||this.roadTrees(x,z,pad,this.seconds).length)continue
+      if(kind==='formation'){
+        const margin=(v:number)=>Math.abs(v-128*Math.floor(v/128)-64)
+        if(margin(x)>40||margin(z)>40||!this.rocks.install(t))continue
+      }else if(kind==='rock'){
+        const i=tile(x),k=tile(z)
+        if(this.marks.has(key(i,k))||this.body(i,k))continue
+        this.installOre(t)
+      }else{
+        const i=Math.floor(x/128),k=Math.floor(z/128),cell=key(Math.floor(x/4),Math.floor(z/4))
+        if(this.plantings(i,k).some(tree=>tree.cell===cell))continue
+        plant(d,next)
+        if(!this.grove(i,k).some(tree=>tree.x===x&&tree.z===z)){plant(d,this.specimens);continue}
+        this.invalidateTrees()
+      }
+      this.specimens=next
+      this.epoch++
+      return t
+    }
+    throw Error('No clear spot ahead · face open dry ground and retry')
+  }
   get revision(){return this.epoch}
   get worldSeed(){return this.env.data().seed}
   blocksHull(...args:Parameters<Outcrops['blocksHull']>){return this.rocks.blocksHull(...args)}
@@ -280,7 +321,7 @@ export class Prospect{
     if(m?.skip||m?.due!==undefined)return
     const cached=this.cache.get(id)
     if(cached!==undefined)return cached??undefined
-    const data=this.env.data(),s=site(data,i,k,m?.extra)
+    const data=this.env.data(),s=this.plantedOre.get(id)??site(data,i,k,m?.extra)
     const b=s?assemble(s,data.seed):null
     if(b){
       for(const [n,p] of b.patches.entries()){
@@ -501,8 +542,16 @@ export class Prospect{
       }
       this.trees.set(t.key,m)
     }else if(c.rock){
+      // Collision already knows the resting position. Prevent another
+      // cutter from harvesting the invisible slab during its descent.
+      if(now<(this.settling.get(hit.id)??0))return
       falls=this.rocks.strike(c.rock,now)
       if(!falls)return
+      this.settling.delete(hit.id)
+      if(falls.length){
+        const f=falls[0]
+        this.settling.set(hit.id,now+Math.sqrt(2*(f.y-f.bottom)/9.81))
+      }
     }else{
       const b=c.body!,n=c.patch!
       if(!this.marks.has(b.id)&&this.marks.size>=100000)return
@@ -513,7 +562,7 @@ export class Prospect{
       }
       while(m.wear.length<=n)m.wear.push(0)
       m.wear[n]++
-      if(finished&&b.patches.every((p,i)=>(m.wear[i]??0)>=p.max)){
+      if(finished&&b.patches.every((p,i)=>(m.wear[i]??0)>=p.max)&&!this.plantedOre.has(b.id)){
         m.due=now+replacementDelay
         this.next=Math.min(this.next,m.due)
       }
@@ -580,7 +629,7 @@ export class Prospect{
       const i=m.i+Math.floor(hash(m.i,m.k,d.seed+n*3571)*41)-20
       const k=m.k+Math.floor(hash(m.i,m.k,d.seed+n*7907+9)*41)-20
       const id=key(i,k)
-      if(this.marks.has(id))continue
+      if(this.marks.has(id)||this.plantedOre.has(id))continue
       const candidate=site(d,i,k,true)
       if(!candidate||candidate.item!==old.item||!this.viable(candidate))continue
       this.marks.set(id,{i,k,extra:true,wear:[]})
@@ -593,6 +642,7 @@ export class Prospect{
   }
   step(now:number){
     this.gravity(now)
+    for(const [id,until] of this.settling)if(until<=now)this.settling.delete(id)
     if(!validTime(now)||now<this.next)return false
     this.next=Infinity
     let changed=false
@@ -615,8 +665,8 @@ export class Prospect{
     if(changed)this.epoch++
     return changed
   }
-  scan(origin:Point,tier:number,now:number,advanced=false){
-    const results:Reading[]=[],d=this.env.data(),r=reach[tier]
+  scan(origin:Point,tier:number,now:number,advanced=false,scale=1){
+    const results:Reading[]=[],d=this.env.data(),r=reach[tier]*scale
     if(!r||!validTime(now)||![origin.x,origin.y,origin.z].every(Number.isFinite))return results
     const orbit=tier===3,step=orbit?4:1
     const regions=new Set<string>()
@@ -626,7 +676,7 @@ export class Prospect{
       for(let k=tile(origin.z-r);k<=tile(origin.z+r);k+=step){
         const id=key(i,k),m=this.marks.get(id)
         if(m?.skip||m?.due!==undefined)continue
-        const s=site(d,i,k,m?.extra)
+        const s=this.plantedOre.get(id)??site(d,i,k,m?.extra)
         if(!s||!near(origin,s.x,s.z,r))continue
         const b=orbit&&!m?.drops?undefined:this.body(i,k)
         const p=b?.patches.find((a,n)=>(m?.wear[n]??0)<a.max)
@@ -726,6 +776,7 @@ export class Prospect{
     }
     for(const t of this.trees.values())if(!origin||near(origin,t.x,t.z,1900))trees.push({...t})
     const state:ProspectState={seed:this.env.data().seed,ore,trees}
+    if(this.specimens.length)state.specimens=this.specimens.map(s=>({...s}))
     const fractures=this.rocks.save(origin)
     if(fractures.length)state.fractures=fractures
     return state
@@ -734,8 +785,14 @@ export class Prospect{
   nearby(origin:Point,_now:number){return this.state(origin)}
   private load(s:ProspectState){
     this.invalidateTrees()
-    this.trees.clear();this.marks.clear();this.falling.clear();this.next=Infinity
-    this.rocks.load(s.fractures)
+    this.trees.clear();this.marks.clear();this.falling.clear();this.settling.clear();this.next=Infinity
+    for(const id of this.plantedOre.keys())this.cache.delete(id)
+    this.plantedOre.clear()
+    const before=this.specimens
+    this.specimens=s.specimens?.map(t=>({...t}))??[]
+    if(!this.last||JSON.stringify(before)!==JSON.stringify(this.specimens))plant(this.env.data(),this.specimens)
+    for(const t of this.specimens)if(t.kind==='rock')this.installOre(t)
+    this.rocks.load(s.fractures,this.specimens)
     for(const t of s.trees){
       this.trees.set(t.id,{...t})
       if(!t.removed&&t.cut!==undefined)this.next=Math.min(this.next,t.cut+maturity)

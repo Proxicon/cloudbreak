@@ -12,7 +12,8 @@ async function kernel(name){
   if(!WebAssembly.validate(binary))throw Error('Invalid WASM kernel '+name)
   return JSON.stringify(Buffer.from(binary).toString('base64'))
 }
-const define={__SWASH_WASM__:await kernel('swash'),__INLAND_WASM__:await kernel('inland')}
+const define={__SWASH_WASM__:await kernel('swash'),__INLAND_WASM__:await kernel('inland'),
+  __CLOUDBREAK_DEBUG__:JSON.stringify(process.env.CLOUDBREAK_DEBUG==='1')}
 
 // Every process must run from the release alone, without a sibling src/.
 // Bundle worker dependencies just like the main entry, keeping ws external.

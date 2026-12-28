@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { forestTile, type ForestTree } from './forest'
+import { forestTile, planted, type ForestTree } from './forest'
 import { createImpostors } from './impostors'
 import { treeBatches } from './forest-view'
 import { treeVariants } from './tree-models'
@@ -114,9 +114,11 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
       trees.length?Math.hypot(116,(top-floor)*.5):0)
     return {cx,cz,trees,bounds}
   }
+  let plantings:ReturnType<typeof planted>
   function step(x:number,z:number,data:TerrainData,cleared:ReadonlySet<string>){
     world=planet(data.seed)
-    if(world===1||world===2||world===4)return
+    if(plantings!==planted(data)){plantings=planted(data);invalidateTerrain()}
+    if(!plantings&&(world===1||world===2||world===4))return
     const cx=Math.floor(x/128),cz=Math.floor(z/128)
     if(dirty||cx!==homeX||cz!==homeZ){
       homeX=cx;homeZ=cz;dirty=false

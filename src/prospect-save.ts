@@ -1,4 +1,5 @@
 // Directly importable by Node storage validation, without loading a renderer.
+import {validSpecimens} from './test-sites.js'
 type Point={x:number,y:number,z:number}
 // A vehicle can flatten a regrowing tree. Keep its size at impact so peers
 // can draw the same fall without reconstructing the previous cut.
@@ -11,7 +12,8 @@ export type Mark={i:number,k:number,wear:number[],drops?:Drop[],opened?:boolean,
 // relative to its original rock. A spent site keeps its tombstone.
 export type Fracture={i:number,k:number,wear:number,rest?:{dx:number,y:number,dz:number}}
 export const release=4,depleted=8,fractureLimit=100000
-export type ProspectState={seed:number,ore:Mark[],trees:Cut[],fractures?:Fracture[]}
+export type Specimen=Point & {kind:'tree'|'rock'|'formation',name:string}
+export type ProspectState={seed:number,ore:Mark[],trees:Cut[],fractures?:Fracture[],specimens?:Specimen[]}
 export const validTime=(n:number)=>Number.isFinite(n)&&n>=0&&n<1e12
 const index=(n:number)=>Number.isInteger(n)&&Math.abs(n)<5000
 const flag=(x:unknown)=>x===undefined||typeof x==='boolean'
@@ -39,6 +41,7 @@ export function validProspect(v:unknown):v is ProspectState{
   if(!v||typeof v!=='object')return false
   const s=v as ProspectState
   return Number.isSafeInteger(s.seed)&&(s.fractures===undefined||validFractures(s.fractures))&&
+    (s.specimens===undefined||validSpecimens(s.specimens))&&
     Array.isArray(s.ore)&&s.ore.length<=100000&&
     Array.isArray(s.trees)&&s.trees.length<=100000&&s.ore.every(m=>m&&index(m.i)&&index(m.k)&&
       Array.isArray(m.wear)&&m.wear.length<=16&&m.wear.every(w=>Number.isInteger(w)&&w>=0&&w<=32)&&

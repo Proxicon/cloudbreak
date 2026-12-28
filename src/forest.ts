@@ -1,4 +1,5 @@
 import {homeRegion,radii} from './globe'
+import type {Specimen} from './prospect-save'
 import {basaltAt} from './coast'
 import {outcropAnchor} from './outcrops'
 import {springs,streamZ} from './headwaters'
@@ -167,8 +168,27 @@ export function acceptsGround(data:TerrainData,x:number,z:number,y:number,r:numb
   return true
 }
 
+const plantings=new WeakMap<TerrainData,Map<string,ForestTree[]>>()
+export function planted(data:TerrainData){return plantings.get(data)}
+export function plant(data:TerrainData,sites:Specimen[]){
+  const tiles=new Map<string,ForestTree[]>()
+  for(const {kind,name,x,y,z} of sites){
+    if(kind!=='tree'||!Object.hasOwn(shapes,name))continue
+    const species=name as Species,[height,trunk,crown]=shapes[species]
+    const cell=key(Math.floor(x/4),Math.floor(z/4)),tile=key(Math.floor(x/128),Math.floor(z/128))
+    const trees=tiles.get(tile)??[]
+    trees.push({key:planet(data.seed)+':'+data.seed+':'+cell+':forest:3',cell,habitat:'woodland',species,
+      x,y,z,yaw:0,scale:1,height,trunk,crown,landmark:false,seed:Math.floor(hash(x,z,data.seed)*0x100000000)})
+    tiles.set(tile,trees)
+  }
+  if(tiles.size)plantings.set(data,tiles)
+  else plantings.delete(data)
+}
 export function forestTile(data:TerrainData,cx:number,cz:number,cleared:ReadonlySet<string>,blocked?:Blocked):ForestTree[]{
   const trees:ForestTree[]=[],seed=data.seed,id=planet(seed)
+  for(const t of planted(data)?.get(key(cx,cz))??[]){
+    if(!cleared.has(t.cell)&&acceptsGround(data,t.x,t.z,t.y,t.trunk,t.crown,blocked))trees.push(t)
+  }
   if(id!==0&&id!==3&&id!==5&&id!==6)return trees
   const half=Math.round(Math.PI*radii[id]),n=2*Math.round(half/32),pitch=half/n
   const x0=cx*128,z0=cz*128,gap=(id===5?7.9:3.35)/pitch
