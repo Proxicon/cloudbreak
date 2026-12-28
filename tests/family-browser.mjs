@@ -30,8 +30,9 @@ try{
     const page=await browser.newPage({deviceScaleFactor:process.env.CI?.5:1,viewport:{width:1100,height:680}})
     pages.push(page)
     page.setDefaultTimeout(process.env.CI?90000:60000)
-    // The builder renders both tabs on the CPU. Pace animation frames there so
-    // SwiftShader cannot queue unbounded draws ahead of input and network events.
+    // Headless Chromium leaves both tabs visible. Pace the two software
+    // renderers independently after each has drawn its first scene. Leave
+    // the CPU free for socket heartbeats while the other pilot is acting.
     // The server clock, WebSockets, keyboard and pointer remain real-time.
     if(process.env.CI)await page.addInitScript(()=>{
       const next=window.requestAnimationFrame.bind(window)
@@ -44,7 +45,8 @@ try{
         delayed.set(key,setTimeout(()=>{
           delayed.delete(key)
           next(callback)
-        },1200))
+        },!document.querySelector('canvas').dataset.fps?1200:
+          window.backgroundPilot?9000:3000))
         return key
       }
       window.cancelAnimationFrame=key=>{
@@ -95,12 +97,19 @@ try{
     await page.waitForSelector('#hud:visible')
     await page.waitForFunction(()=>document.querySelector('canvas')?.dataset.fps,null,{polling:500})
     console.log('Pilot in Home',name,await page.evaluate(()=>{const {backend,low}=window.crewReport();return {backend,low}}))
+    if(process.env.CI)await page.evaluate(()=>{window.backgroundPilot=true})
   }
   const [a,b]=pages
+  const focus=async page=>{
+    if(process.env.CI){
+      await Promise.all(pages.map(p=>p.evaluate(background=>{window.backgroundPilot=background},p!==page)))
+    }
+    await page.bringToFront()
+  }
+  await focus(a)
   await a.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Vesper'))
   await b.waitForFunction(()=>document.querySelector('#crew').textContent.includes('Atlas'))
   await snapshot(a,'deck')
-  await a.bringToFront()
   const until=async (fn,timeout=10000)=>{
     const end=Date.now()+timeout
     while(!fn()&&Date.now()<end)await a.waitForTimeout(50)
@@ -157,7 +166,7 @@ try{
   }
   await a.keyboard.press('g')
   await received(b,m=>m?.changes.filter(e=>!e.drift).length===1,'dig on passenger screen')
-  await b.bringToFront()
+  await focus(b)
   // This scenario isolates the old quick-build action. Mining has its own two-client rehearsal.
   const builder=Object.values(server.game.s.players).find(p=>p.name==='Vesper')
   // A permanent slab must not occupy the moving fortress deck.
@@ -171,15 +180,15 @@ try{
   await received(a,m=>m?.buildings.length===1,'foundation on pilot screen')
   assert.equal(builder.stock.stone,undefined)
   Object.assign(builder,prior)
-  await a.bringToFront()
+  await focus(a)
   await a.keyboard.press('e')
   await a.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Pilot'))
-  await b.bringToFront()
+  await focus(b)
   await b.keyboard.press('Tab')
   await b.locator('#options button').filter({hasText:'Board'}).click()
   await b.locator('#options button').filter({hasText:'Atlas'}).click()
   await b.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Passenger'))
-  await a.bringToFront()
+  await focus(a)
   await a.mouse.wheel(0,112)
   await a.waitForFunction(()=>document.querySelector('.equipment [aria-current=true] b')?.textContent==='Excavator')
   assert.equal(await a.locator('#wheel').isVisible(),false)
