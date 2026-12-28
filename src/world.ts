@@ -156,7 +156,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   bendSurface(terrainMat)
   const rockGeo=specimen('stone')
   const rockMat=new THREE.MeshStandardMaterial({color:'#ded4c7',roughness:1,vertexColors:true})
-  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior,()=>weatherTime,prospect.stoneGone)
+  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior,()=>weatherTime,prospect.stoneGone,prospect)
   prospect.bindStones(rockRise)
   const field=livingField(scene,water,bare.opened,modern,bare.exterior,prospect.stoneGone)
   rockMat.userData.surface=25
@@ -624,7 +624,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         streams.edit(x,z,12)
       }
     },
-    rockRise,industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
+    rockRise,tracks:field.tracks,industryTime:mining.time,protectedSite:(x:number,z:number)=>data.protected(x,z),
     strikeResource(hit:Hit,now:number){
       if(authoritative)return
       const result=prospect.strike(hit,now)

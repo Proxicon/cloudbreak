@@ -754,7 +754,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(d<54)for(const q of state.pilots)if(q.seat===v.id&&(!dashboard||q.id!==me.id))seats.push(q.chair??(q.id===v.driver?0:1))
         const detail=quality*.625/Math.tan(camera.fov*Math.PI/360)
         poseGround(a,v.kind,m.drive,camera.position.distanceTo(m.pos),dt,detail,seats)
-        if(m.drive&&d<80&&!tow)treads.scatter(a,v.kind,m.drive,world,state.planet,dt,low||quality<.85)
+        if(m.drive&&d<100&&!tow&&!v.carrier&&!v.docked){
+          const {contacts,pitch,roll,travel}=m.drive
+          if(v.driver||Math.abs(m.drive.speed)>.05)
+            world.tracks.push({id:v.id,kind:v.kind,x:m.pos.x,y:m.pos.y,z:m.pos.z,yaw:a.root.rotation.y,contacts,pitch,roll,travel})
+          if(d<80)treads.scatter(a,v.kind,m.drive,world,state.planet,dt,low||quality<.85)
+        }
       }
       if(v.signals)roadLights.add(a.coach??a.root,v.signals,v.id===crew?.id,d)
       a.show?.(pos,1,true,0,0,t)

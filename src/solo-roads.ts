@@ -145,7 +145,11 @@ export function soloRoads(options:Options){
       poseGround(m,v.kind,b,distance,dt,detail,Number(v.kind===data.rider&&!inside))
     }
     const b=active(),m=quad>=0?quads[quad]:data.rider?models.get(data.rider):null
-    if(b&&m)wake.scatter(m,b.kind,b,world,trip.planet,dt,detail<.6)
+    if(b&&m){
+      const {kind,x,y,z,yaw,contacts,pitch,roll,travel}=b
+      world.tracks.push({id:quad>=0?quad:kind,kind,x,y,z,yaw,contacts,pitch,roll,travel})
+      wake.scatter(m,b.kind,b,world,trip.planet,dt,detail<.6)
+    }
     wake.step(dt)
   }
   function live(v:GroundVehicle){return v.place===trip.planet&&!!v.body}

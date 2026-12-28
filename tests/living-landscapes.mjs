@@ -151,6 +151,69 @@ test('contact, low pack and six-nozzle wash recover independently and never brid
  wake.reset()
 })
 
+const {profiles}=await import('../src/driving.ts')
+const ground={height:()=>0}
+const truck={id:'six',kind:'Pangolin',x:0,y:0,z:.5,yaw:0,contacts:63}
+const at=(wake,x,z)=>wake.at(x,z,new T.Vector2())
+
+test('tyres part the grass outwards, the chassis bends it less and the trail eases back',()=>{
+ const w=disturbance()
+ w.roll(truck,ground)
+ const left=at(w,-1.5,.5),right=at(w,1.5,.5),middle=at(w,.5,.5)
+ assert.ok(left.x< -2&&right.x>2)
+ assert.ok(middle.x>0&&middle.x<right.x)
+ assert.equal(at(w,3.5,.5).length(),0)
+ w.step(1.3,[])
+ const half=at(w,1.5,.5).x
+ assert.ok(half>right.x*.45&&half<right.x*.55)
+ w.step(.8,[])
+ const tail=at(w,1.5,.5).x
+ assert.ok(tail>0&&tail<half)
+ w.step(.7,[])
+ assert.equal(at(w,1.5,.5).length(),0)
+ assert.equal(at(w,.5,.5).length(),0)
+})
+
+test('only the contacting tyre sweeps through a fast pass, in either direction',()=>{
+ for(const [kind,p] of Object.entries(profiles))for(const sign of [-1,1]){
+  const w=disturbance(),v={...truck,kind,x:.5-p.axles[0],z:p.track-1.5,yaw:Math.PI/2,contacts:1<<p.axles.length}
+  w.roll(v,ground)
+  w.step(.1,[])
+  w.roll({...v,x:v.x+sign*5},ground)
+  assert.ok(at(w,.5+sign*3,-1.5).y< -2,kind)
+  assert.equal(at(w,.5+sign*3,1.5).length(),0,kind)
+ }
+})
+
+test('tracks do not join separate vehicles, jumps, off-ground surfaces or world changes',()=>{
+ const w=disturbance()
+ function pass(z,options={}){
+  w.step(.04,[])
+  w.roll({...truck,z,contacts:2,...options},ground)
+ }
+ pass(.5)
+ pass(6.5,{id:'other'})
+ assert.equal(at(w,-1.5,3.5).length(),0)
+ pass(2.5,{contacts:0})
+ pass(8.5)
+ assert.equal(at(w,-1.5,4.5).length(),0)
+ pass(14.5,{y:5})
+ pass(20.5,{y:-5})
+ assert.equal(at(w,-1.5,14.5).length(),0)
+ assert.equal(at(w,-1.5,20.5).length(),0)
+ pass(26.5)
+ pass(126.5)
+ assert.equal(at(w,-1.5,66.5).length(),0)
+ assert.ok(at(w,-1.5,126.5).x<0)
+ w.reset()
+ pass(132.5)
+ assert.equal(at(w,-1.5,126.5).length(),0)
+ assert.equal(at(w,-1.5,129.5).length(),0)
+ w.step(.2,[])
+ pass(138.5)
+ assert.equal(at(w,-1.5,135.5).length(),0)
+})
+
 test('soil and style meet at both longitude edges and poles on all planets',()=>{
  radii.forEach((r,id)=>{
   const seed=id?-4000-id:2841

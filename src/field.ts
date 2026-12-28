@@ -8,8 +8,11 @@ export {fieldRockY,specimen} from './field-tile'
 import {grassMaterial} from './grass-material'
 import {grassDetail,grassSlots} from './grass'
 import {drawPull} from './stone-draw'
+import {profiles,type RoadKind} from './driving'
 
 type Actor={id:string,x:number,y:number,z:number,jet?:boolean}
+type Track={id:number|string,kind:RoadKind,x:number,y:number,z:number,yaw:number,contacts:number,
+ pitch?:number,roll?:number,travel?:readonly number[]}
 type Wake={x:number,z:number,until:number,duration:number}
 type Flow={x:number,z:number,gust:number}
 const blades=(n:Kind):n is Blade=>n==='meadow'||n==='painterly'||n==='lawn'
@@ -76,9 +79,10 @@ function swath(kind:Blade|'stubble'|'fringe',next?:T.BufferGeometry){
 export function disturbance(){
  const marks=new Map<number,Wake>(),actors=createPlantContacts({capacity:4,recovery:.18})
  const previous=new Map<number|string,{x:number,z:number,t:number}>()
+ const wheels=new Map<Track['id'],{kind:RoadKind,t:number,mask:number,patches:Float64Array}>()
  const id=(x:number,z:number)=>Math.floor(x)*1048576+Math.floor(z)
  let t=0,sweep=0
- function press(ax:number,az:number,bx:number,bz:number,r:number,force:number,duration:number){
+ function press(ax:number,az:number,bx:number,bz:number,r:number,force:number,duration:number,sideX=0,sideZ=0){
   const dx=bx-ax,dz=bz-az,l2=dx*dx+dz*dz
   for(let i=Math.floor(Math.min(ax,bx)-r);i<=Math.max(ax,bx)+r;i++)
    for(let j=Math.floor(Math.min(az,bz)-r);j<=Math.max(az,bz)+r;j++){
@@ -88,7 +92,8 @@ export function disturbance(){
     const f=force*(1-smooth(.16,1,d/r)),k=id(i,j),old=marks.get(k)
     if(old&&old.until>t&&f*f<(old.x**2+old.z**2)*((old.until-t)/old.duration)**2*.93)continue
     const q=old??{x:0,z:0,until:0,duration:0}
-    q.x=x*f/Math.max(.3,d);q.z=z*f/Math.max(.3,d)
+    if(sideX||sideZ){q.x=sideX*f;q.z=sideZ*f}
+    else{q.x=x*f/Math.max(.3,d);q.z=z*f/Math.max(.3,d)}
     q.duration=duration;q.until=t+duration
     if(!old)marks.set(k,q)
    }
@@ -98,6 +103,46 @@ export function disturbance(){
   const last=previous.get(n),follow=last&&t-last.t<.18&&(last.x-x)**2+(last.z-z)**2<45**2
   press(follow?last.x:x,follow?last.z:z,x,z,small?3.6:13,power*(small?1.45:2.1),small?4:13)
   previous.set(n,{x,z,t})
+ }
+ function roll(v:Track,data:Pick<TerrainData,'height'>){
+  if(!v.contacts){wheels.delete(v.id);return}
+  const p=profiles[v.kind],n=p.axles.length
+  let trail=wheels.get(v.id)
+  if(!trail||trail.kind!==v.kind){
+   trail={kind:v.kind,t,mask:0,patches:new Float64Array(4*n)}
+   wheels.set(v.id,trail)
+  }
+  const {patches}=trail,follow=t-trail.t<.18?trail.mask:0
+  const c=Math.cos(v.yaw),s=Math.sin(v.yaw),cp=Math.cos(v.pitch??0),sp=Math.sin(v.pitch??0)
+  const cr=Math.cos(v.roll??0),sr=Math.sin(v.roll??0)
+  let mask=0
+  for(let i=0;i<2*n;i++){
+   const bit=1<<i
+   if(!(v.contacts&bit))continue
+   // Same hub transform and contact order as the suspension. A wheel on
+   // a bridge, carrier or cave floor must not part the meadow overhead.
+   const side=i<n?-1:1,x=side*p.track,z=p.axles[i%n],hub=p.radius+(v.travel?.[i]??0)
+   const u=x*cr+hub*sr,w=z*cp+(x*sr-hub*cr)*sp
+   const wx=v.x+c*u+s*w,wz=v.z-s*u+c*w
+   const bottom=v.y+z*sp+(hub*cr-x*sr)*cp-p.radius
+   if(!(Math.abs(bottom-data.height(wx,wz))<.65))continue
+   const a=patches[2*i],b=patches[2*i+1]
+   // A recall, interrupted contact or planet wrap starts a fresh patch.
+   const connect=(follow&bit)&&(wx-a)**2+(wz-b)**2<12**2
+   // Part each tyre lane outwards even for roots on its exact centre line.
+   press(connect?a:wx,connect?b:wz,wx,wz,p.radius+.49,2.3,2.65,side*c,-side*s)
+   patches[2*i]=wx;patches[2*i+1]=wz
+   mask|=bit
+  }
+  trail.mask=mask;trail.t=t
+  // Lighter pressure between the tyres, only with both sides supported.
+  if((mask&((1<<n)-1))&&(mask>>n)){
+   const end=p.axles[n-1]*cp
+   for(const side of [-1,1]){
+    const x=v.x+side*c*p.track*.5,z=v.z-side*s*p.track*.5
+    press(x-s*end,z-c*end,x+s*end,z+c*end,p.track*.5+.76,1.05,2.35,side*c,-side*s)
+   }
+  }
  }
  function step(dt:number,walkers:Actor[]){
   t+=dt
@@ -110,6 +155,7 @@ export function disturbance(){
    sweep=t+.5
    for(const [k,m] of marks)if(m.until<=t||marks.size>32000)marks.delete(k)
    for(const [k,m] of previous)if(t-m.t>.2)previous.delete(k)
+   for(const [k,m] of wheels)if(t-m.t>.2)wheels.delete(k)
   }
  }
  function at(x:number,z:number,out:T.Vector2){
@@ -117,7 +163,7 @@ export function disturbance(){
   if(!a||t>=a.until)return out.set(0,0)
   return out.set(a.x,a.z).multiplyScalar(smooth(0,1,(a.until-t)/a.duration))
  }
- return {at,jet,step,reset(){marks.clear();previous.clear();actors.clear()}}
+ return {at,jet,roll,step,reset(){marks.clear();previous.clear();wheels.clear();actors.clear()}}
 }
 
 export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false,exterior?:Exterior,
@@ -131,6 +177,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
  leaf.userData.surface=26
  const stats=scene.userData.fieldStats={tiles:0,stems:0,blades:0,rocks:0,flowers:0,detail:0,blending:0}
  const wash:{id:number,x:number,z:number,power:number}[]=[]
+ const tracks:Track[]=[]
  let clock=0,refresh=0,cover=0
  function pool(kind:Kind):T.InstancedMesh{
   let mesh=pools.get(kind)
@@ -173,6 +220,10 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
    else if(above<2.1)walkers.push(p)
   })
   wake.step(dt,walkers)
+  if(radius>0)for(const v of tracks){
+   if((eye.x-v.x)**2+(eye.z-v.z)**2<(radius+8)**2)wake.roll(v,data)
+  }
+  tracks.length=0
   for(const jet of wash)wake.jet(jet.id,jet.x,jet.z,jet.power)
   wash.length=0;clock+=dt
   for(const mesh of pools.values())mesh.count=0
@@ -273,8 +324,8 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   }
   return refreshShadows
  }
- function reset(){tiles.clear();wake.reset();wash.length=0;cover=0;lod.reset()}
- return {draw,wash,reset,invalidate(touched:Set<string>,impact?:T.Vector3,radius=0,openings?:Set<string>){
+ function reset(){tiles.clear();wake.reset();wash.length=tracks.length=0;cover=0;lod.reset()}
+ return {draw,wash,tracks,reset,invalidate(touched:Set<string>,impact?:T.Vector3,radius=0,openings?:Set<string>){
    if(openings){
     for(const column of openings){
      const [i,j]=column.split(',').map(Number)

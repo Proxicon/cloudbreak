@@ -19,7 +19,7 @@ const wrap=yaw=>Math.atan2(Math.sin(yaw),Math.cos(yaw))
 export function attachStones(g,w){
   const data=()=>w.terrain
   const {exterior}=caveSkin(data,w.cells,w.ramps,(i,j)=>w.support.cuts(i,j))
-  w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior,()=>g.s.tick/20,w.prospect.stoneGone)
+  w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior,()=>g.s.tick/20,w.prospect.stoneGone,w.prospect)
   w.prospect.bindStones(w.rockRise)
 }
 
@@ -99,6 +99,15 @@ function driverFor(g,v,field,body){
   const onRamp=ships.some(s=>sameHeight(v,s,4)&&distance(s,v)<15)||
     platforms.some(f=>sameHeight(v,f,23)&&distance(v,f)<100)
   const prior={x:v.x,y:v.y,z:v.z,planet,driver:v.driver}
+  // A centre probe misses both overhangs of a long chassis. Keep the
+  // same fore and aft mineral checks as solo, including while reversing.
+  function hitsDeposit(x,y,z,yaw){
+    if(w.prospect.obstructs(x,y,z,cfg.halfWidth,cfg.height))return true
+    if(v.kind==='ATV')return false
+    const dx=Math.sin(yaw)*cfg.halfLength*.74,dz=Math.cos(yaw)*cfg.halfLength*.74
+    return w.prospect.depositObstructs(x+dx,y,z+dz,cfg.halfWidth,cfg.height)||
+      w.prospect.depositObstructs(x-dx,y,z-dz,cfg.halfWidth,cfg.height)
+  }
   const entry={
     body,sample,rockRise:w.rockRise,formations:w.prospect,trees:field.trees,flatten:field.flatten,
     throttle:control?.move??0,steer:control?.strafe??0,brake:!control||control.brake,
@@ -106,8 +115,7 @@ function driverFor(g,v,field,body){
     clear(x,y,z,yaw){
       const q={x,y,z,yaw,planet}
       if(aboard&&!hangar(ark,q))return false
-      if(w.prospect.obstructs(x,y,z,cfg.halfWidth,cfg.height)&&
-         !w.prospect.obstructs(body.x,body.y,body.z,cfg.halfWidth,cfg.height))return false
+      if(hitsDeposit(x,y,z,yaw)&&!hitsDeposit(body.x,body.y,body.z,body.yaw))return false
       if(w.p.modules?.length&&moduleBlocked(w.p.modules,x,y,z,cfg.halfWidth,cfg.height))return false
       for(const p of people){
         if(!sameHeight(q,p,cfg.height)||distance(q,p)>cfg.halfLength+1)continue
