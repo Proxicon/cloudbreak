@@ -1,6 +1,7 @@
 // Timed manoeuvres are part of the saved world. One ship owns a transfer
 // until the final tick. Cargo stays attached until touchdown.
 import {isRoad} from '../src/driving.ts'
+import {hullBlocked,landingDeck,fieldAltitude} from '../src/orbital-flight.js'
 import {descentHeight} from '../src/orbit-approach.ts'
 import {liftOpening} from '../src/bubble.ts'
 import {moduleBlocked} from '../src/modules.ts'
@@ -17,6 +18,8 @@ import {pose,heavy,mech,fort,relative,local,hangar} from './fleet-pose.mjs'
 export {heavy,mech,fort,relative,local,hangar}
 export function approach(g,v,to,kind,seconds,extra={}){
   check(!v.task,'Manoeuvre in progress')
+  delete v.dockPilot
+  if(extra.dock&&v.kind==='Kestrel')extra.dockPilot=v.driver??v.owner
   if(fort(v.kind))v.trackSpeed=0
   Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
     task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
@@ -147,7 +150,13 @@ export function dock(g,v){
   for(const x of fort(v.kind)?[-300]:[0,-75,75,-150,150,-225,225]){
     const q=relative(a,x,20,fort(v.kind)?308:174)
     if(!openPad(g,v,q))continue
-    approach(g,v,q,'dock',9,{dock:a.id,entry:relative(a,x,66,800)})
+    const entry=relative(a,x,66,800)
+    if(v.kind==='Kestrel'&&v.y>=fieldAltitude){
+      // Match solo's rift to the hangar mouth. A direct line from orbit
+      // can pass through the landing shelf or a second asteroid field.
+      approach(g,v,q,'dock',5,{dock:a.id,entry,jump:entry,crossAt:g.s.tick+14})
+      g.events.push({...pose(v),type:'recallRift',entering:false,ship:v.id,id:g.s.nextId++,tick:g.s.tick})
+    }else approach(g,v,q,'dock',9,{dock:a.id,entry})
     return
   }
   throw Error('Hangar full')
@@ -236,6 +245,9 @@ export function advance(g,v){
         v.air=true
         return true
       }
+    }else if(t.jump&&kind==='dock'){
+      const blend=ease((g.s.tick-t.crossAt)/(t.start+t.duration-t.crossAt))
+      for(const axis of ['x','y','z','yaw'])next[axis]=lerp(t.entry[axis],to[axis],blend)
     }else if(t.jump){
       if(crossing)Object.assign(next,t.jump)
       const leave=t.crossAt-t.start+10
@@ -258,6 +270,13 @@ export function advance(g,v){
     if(u===1)Object.assign(next,to)
     // Check the actual changing yaw and altitude, including approaches
     // restored from a checkpoint. A rift only touches its destination.
+    if(v.kind==='Kestrel'&&!crossing&&(
+      hullBlocked(next.planet,v,next,v.yaw,next.yaw,g.s.asteroids)||
+      kind==='land'&&to.y>=fieldAltitude&&landingDeck(to.planet,to,g.s.asteroids)!==to.y)){
+      delete v.task
+      v.air=true
+      return true
+    }
     if((kind==='land'||kind==='recall')&&g.world(next.planet).prospect.blocksHull(
       v.kind,next.x,next.y,next.z,next.yaw,crossing?undefined:v)){
       delete v.task
@@ -272,7 +291,10 @@ export function advance(g,v){
     if(u===1){
       Object.assign(v,{air:kind==='depart',lifting:false,shield:false,afloat:false})
       if(kind==='recall')v.recalled=g.s.nextId++
-      if(t.dock)v.docked=t.dock
+      if(t.dock){
+        v.docked=t.dock
+        if(t.dockPilot)v.dockPilot=t.dockPilot
+      }
       if(!v.planet&&!t.dock&&v.y<100&&Math.hypot(v.x-42,v.z-62)<140)g.s.gallery.push(...v.items.splice(0))
     }
   }

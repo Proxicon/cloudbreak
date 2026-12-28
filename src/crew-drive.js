@@ -41,7 +41,8 @@ export function localDrive(){
     stats.depth=history.length
   }
   function input(seq,drive,now){
-    if(drive.cut&&(!latest?.cut||drive.station!==latest.station))press={seq,now}
+    if(drive.cancelHarvest)press={seq,now,cancelled:true}
+    else if(drive.cut&&(!latest?.cut||drive.station!==latest.station))press={seq,now,lock:!!drive.lockHarvest,drive}
     if(motion(drive)&&!motion(latest))start={drive,now}
     latest={...drive,seq,now}
     history.push(latest)
@@ -78,10 +79,11 @@ export function localDrive(){
       }
     }
     if(!press)return list
+    if(press.cancelled)return list.filter(c=>c.id!==id)
     // A large gallery delta can span a whole input lease. After a server
     // rearm keep the local coils lit for the same held station. No contact,
     // yield or dust is ever inferred from this preview.
-    const held=latest.cut&&latest.station!==undefined
+    const held=!press.lock&&latest.cut&&latest.station!==undefined
     const contact=list.find(c=>c.id===id&&c.epoch===v?.epoch&&
       (c.press===press.seq||held&&c.station===latest.station&&c.press>press.seq))
     const hit=f.confirmed
@@ -91,8 +93,9 @@ export function localDrive(){
       return [...list.filter(c=>c.id!==id),{...hit,echo:true}]
     }
     if(contact)return list
-    if(!held&&(press.applied||now-press.now>350||!latest.cut&&now-press.now>80))return list.filter(c=>c.id!==id)
-    const pose=makePose(kind,t,latest.cutYaw??latest.yaw,latest.cutPitch??latest.pitch,latest.station)
+    if(!held&&(press.applied||now-press.now>350||!press.lock&&!latest.cut&&now-press.now>80))return list.filter(c=>c.id!==id)
+    const aim=press.lock?press.drive:latest
+    const pose=makePose(kind,t,aim.cutYaw??aim.yaw,aim.cutPitch??aim.pitch,aim.station)
     if(!pose)return list
     stats.beams++
     return [...list.filter(c=>c.id!==id),{...pose,id,press:press.seq,ready:true,contact:false,preview:true}]

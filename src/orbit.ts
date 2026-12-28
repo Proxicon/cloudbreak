@@ -1,5 +1,22 @@
 import * as T from 'three'
 import {hash,smooth,clamp} from './terrain-data'
+
+// Keep the star shell inside the 400 km clip distance and behind the
+// planet. Constant pixel size keeps faint stars visible at orbital scale.
+export function orbitalStars(parent:T.Object3D){
+ const dots=new T.BufferGeometry().setFromPoints(Array.from({length:2700},(_,i)=>{
+  const y=hash(i,14,71)*2-1,a=hash(i,62,81)*Math.PI*2,w=Math.sqrt(1-y*y)
+  return new T.Vector3(w*Math.cos(a),y,w*Math.sin(a)).multiplyScalar(345000)
+ }))
+ const stars=new T.Points(dots,new T.PointsMaterial({size:1,color:0xd9edff,fog:false,
+   sizeAttenuation:false,depthWrite:false,transparent:true}))
+ parent.add(stars)
+ return (eye:T.Vector3,mix:number)=>{
+  stars.visible=mix>.01
+  stars.material.opacity=mix*.68
+  stars.position.copy(eye)
+ }
+}
 const hues=['#67dbff','#ff9964','#c0f6ff','#d89bff','#ff7840','#a0ff9a','#36edee']
 const paint=[[0x123d82,0x48a768,0xfcffd4],[0x993d27,0xf28642,0xffcc7c],[0x24619d,0x88def8,0xffffff],[0x341672,0xbd65f9,0xff9fde],[0x211e34,0x50303a,0xff7021],[0x115557,0x309356,0xbad763],[0x042256,0x006ba1,0x55ffcf]]
 function pattern(k:number){

@@ -87,29 +87,35 @@ async function cut(item,x,z,pitch,peer=false){
     const dx=other.x-point.x,dz=other.z-point.z
     input.yaw=Math.atan2(dx,dz)
     input.pitch=Math.atan2(point.y-other.y-1.73,Math.hypot(dx,dz))
+    Object.assign(input,{lockHarvest:target.id,lockKind:target.kind,harvestOnly:true})
     remote('resume')
   }
   const button=family?'right':'left'
   if(item==='ironOre'){
     await startIndustryTap(page)
-    await page.mouse.down({button})
+    await page.mouse.click(650,370,{button})
     await page.waitForFunction(()=>{
       const scene=window.crewField?.().scene??window.cloudbreakQA.scene
       return scene.userData.harvestPulls.size>0
     },null,{timeout:4000})
-    await page.mouse.up({button})
+    await page.mouse.click(650,370,{button})
     const release=await stopIndustryTap(page,prefix+'-release',['linkpulse','linkoff'],750)
     assert(!release.events.some(e=>e.key==='oregrab'))
     assert(!release.loops.some(key=>/^(draw|flux)/.test(key)))
   }
-  await page.evaluate(()=>{window.harvestIntervals=[];window.lastHarvestFrame=performance.now()})
+  await page.evaluate(id=>{
+    window.harvestIntervals=[];window.lastHarvestFrame=performance.now()
+    window.harvestTrack={id,drawn:0,missing:0,finished:false}
+  },family?(peer?other.id:actor.id):'local')
   await startIndustryTap(page)
   let hold
   try{
     if(peer){
       remote('input',input)
-      hold=setInterval(()=>remote('input',input),90)
-    }else await page.mouse.down({button})
+      const neutral={move:0,strafe:0,lift:0,yaw:1,pitch:0,cut:false}
+      remote('input',neutral)
+      hold=setInterval(()=>remote('input',neutral),90)
+    }else await page.mouse.click(650,370,{button})
     await page.waitForFunction(()=>{
       const scene=window.crewField?.().scene??window.cloudbreakQA.scene
       return scene.getObjectByName('Harvest · plasma')?.visible
@@ -127,11 +133,12 @@ async function cut(item,x,z,pitch,peer=false){
     await wait(145)
   }finally{
     if(peer){clearInterval(hold);remote('input',{...input,cut:false})}
-    else await page.mouse.up({button})
   }
   const expected=['linkpulse','fluxfield',tree?'woodflux':'veindraw',tree?'cauterise':'veinfinish']
   const mix=await stopIndustryTap(page,prefix+'-'+label,expected,tree?1900:850)
   assert(!mix.loops.some(key=>/^(draw|flux)/.test(key)))
+  assert.equal(mix.events.filter(e=>e.key==='linkpulse').length,1,'Exactly one lock attack')
+  assert(!mix.events.some(e=>e.key==='linkoff'),'A completed lock must not play a cancellation')
   if(tree)await shot(label+'-stump')
   assert.equal(mix.events.filter(e=>e.key==='oregrab').length,peer?0:1)
   const info=await page.evaluate(()=>{
@@ -139,11 +146,15 @@ async function cut(item,x,z,pitch,peer=false){
     const stats=window.crewReport?.()??window.cloudbreakQA.state()
     const timings=window.harvestIntervals.sort((a,b)=>a-b)
     window.harvestIntervals=null
+    const {missing,drawn,finished}=window.harvestTrack
+    window.harvestTrack=null
     return {backend:stats.backend,frames:timings.length,median:timings[Math.floor(timings.length*.5)],
-      p95:timings[Math.floor(timings.length*.95)],cells:stats.cells,
+      p95:timings[Math.floor(timings.length*.95)],cells:stats.cells,missing,drawn,finished,
       pull:scene.userData.harvestPulls.size,stump:scene.children.some(m=>m.visible&&m.name.includes('end grain'))}
   })
   assert.equal(info.pull,0)
+  assert.ok(info.drawn>1&&info.finished,label+' must show contact through the last strike')
+  assert.equal(info.missing,0,label+' dropped a beam, lost the tip or changed targets')
   if(tree)assert(info.stump)
   if(family)assert.equal(info.cells,0)
   assert.deepEqual(errors,[])
@@ -159,6 +170,19 @@ try{
     localStorage.setItem('crew-settings',JSON.stringify({quality,drag:true,master:.56}))
     function frame(t){
       if(window.harvestIntervals&&t>window.lastHarvestFrame)window.harvestIntervals.push(t-window.lastHarvestFrame)
+      const track=window.harvestTrack
+      if(track&&!track.finished){
+        const scene=window.crewField?.().scene??window.cloudbreakQA.scene
+        track.group??=scene.getObjectByName('Excavator · '+track.id)
+        const g=track.group
+        if(g?.userData.harvestTarget)track.target??=g.userData.harvestTarget
+        if(track.target){
+          if(!g?.parent||!g.children[0].visible||!g.children[2].visible||g.userData.harvestTarget!==track.target)
+            track.missing++
+          else track.drawn++
+          track.finished=!!g?.userData.harvestFinished
+        }
+      }
       window.lastHarvestFrame=t
       requestAnimationFrame(frame)
     }

@@ -1,18 +1,85 @@
 import type {Vector3} from 'three'
 import type {createWorld} from './world'
 import type {Pose} from './cutter'
-import type {Reading,RoadTree} from './prospect'
+import type {Hit,Reading,RoadTree} from './prospect'
 import {harvestPulse} from './harvest'
 import type {Manifest} from './industry-ui'
 import {industrySound} from './industry-audio'
 import {control,moduleBlocked,type Module,type Position} from './modules'
-import {addStock,craft,items,recipes,stockText,transfer,MAX_STACK,manufactured,placeLight,type Stock,type Supplies} from './industry'
+import {addStock,craft,items,forgeRecipe,stockText,transfer,MAX_STACK,manufactured,placeLight,type Stock,type Supplies} from './industry'
 import {lightTarget,supported,type Helios,type LightOp} from './helios'
+import {newYard,fit,deliver,funded,miningModifiers,takeCargo,yardSound,type YardView} from './shipyard'
 
 export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   planet:()=>number,vehicle:()=>string,station:()=>boolean,selected:()=>string,notice:(s:string)=>void,save:()=>void
+  yardAccess:()=>{present:boolean,docked:boolean,board:boolean,seated:boolean}
+  relics:()=>number[],board:(cargo:number[])=>void,commit:(supplies:Supplies,cargo:number[])=>Promise<boolean>
 }){
   let stock:Stock={},stores:Record<string,Stock>={},time=0,active=false,planet=-1,nextScan=0,nextStone=0
+  let yard=newYard(),writing=false
+  const current=()=>yard.ships[yard.active]
+  const label=(i:number)=>i?'Miner '+i:'Kestrel'
+  const id=(i:number)=>i?'Miner-'+i:'Kestrel'
+  function spawnMiner(target=yard){
+    if(target.ships.length>=64)throw Error('Shipyard full')
+    const serial=target.ships.length
+    target.ships.push({gear:{},hold:{}})
+    if(target===yard)active=true
+    return label(serial)+' ready · board at Meridian'
+  }
+  function manifest():YardView{
+    const {present,docked,seated,board}=o.yardAccess()
+    const source=docked?id(yard.active):undefined
+    return {present,board,source,solo:true,seated:seated?id(yard.active):undefined,
+      hand:yard.hand,orders:[{owner:'solo',name:'My fleet',paid:yard.paid}],
+      ships:yard.ships.map((h,i)=>({id:id(i),name:label(i),gear:h.gear,hold:h.hold,own:true,
+        free:board,stowed:i!==yard.active,unload:i===yard.active&&docked}))}
+  }
+  // Save the complete next order, inventory and hull together. Never report
+  // a successful debit or switch until the checkpoint is durable.
+  async function order(op:string,d:Record<string,unknown>){
+    if(writing)return 'Shipyard busy'
+    const view=manifest()
+    if(!view.present)return 'Dock at Meridian to use the shipyard'
+    const i=view.ships.findIndex(h=>h.id===d.ship),h=view.ships[i]
+    const next=structuredClone(yard),pack={...stock}
+    let cargo=o.relics(),message=''
+    if(op==='deliver'){
+      if(d.ship&&!h?.unload)return 'Dock this ship before delivering'
+      const n=deliver(next.paid,pack,h?next.ships[i].hold:undefined)
+      if(!n)return 'No outstanding materials available'
+      message='Delivered '+n+' ingots'+(funded(next.paid)?' · ready to construct':'')
+    }else if(op==='construct'){
+      if(!funded(next.paid))return 'Finish the material order'
+      if(next.ships.length>=64)return 'Shipyard full'
+      message=spawnMiner(next)
+      next.paid={}
+    }else if(op==='takeCargo'){
+      if(!h?.unload||!takeCargo(pack,next.ships[i].hold,MAX_STACK))return 'Dock your ship and check pack space'
+      message='Ore moved to pack'
+    }else if(op==='fit'){
+      const gear=d.ship==='hand'?next.hand:h&&(h.stowed||h.unload)?next.ships[i].gear:undefined
+      if(!gear||!fit(gear,String(d.key),pack))return 'Check equipment and pack supplies'
+      message=(h?.name??'Handheld')+' upgraded'
+    }else if(op==='boardHull'&&view.board&&h){
+      if(i!==next.active){
+        next.ships[next.active].relics=cargo
+        next.active=i
+        cargo=next.ships[i].relics??[]
+        delete next.ships[i].relics
+      }
+      message='Aboard '+h.name
+    }else return 'Park your ship inside Meridian before switching'
+    writing=true
+    try{
+      if(!await o.commit(supplies(pack,next),cargo))return 'Save failed · order and supplies unchanged'
+      stock=pack;yard=next;active=true
+    }catch{return 'Save failed · order and supplies unchanged'}
+    finally{writing=false}
+    if(op==='boardHull')o.board(cargo)
+    industrySound(yardSound(op))
+    return message
+  }
   let scan:Reading[]|undefined,guide:Reading[]|undefined
   let lights:Helios[]=[],checked=-1
   const syncLights=()=>world.helios.sync(lights.filter(l=>l.planet===o.planet()))
@@ -41,27 +108,29 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     let station=o.station()
     const v=o.vehicle()
     function offer(id:string,name:string){available.push({id,name,stock:stores[id]??{}})}
-    if(v)offer('locker-'+v,v+' locker')
+    if(v==='Kestrel')offer('locker-'+id(yard.active),label(yard.active)+' locker')
+    else if(v)offer('locker-'+v,v+' locker')
     else for(const m of editor.save()){
       if(!m.hp||!m.uid||Math.hypot(m.x-p.x,m.y+1-p.y,m.z-p.z)>16)continue
       if(!visible(m,{x:m.x,y:m.y+1.4,z:m.z}))continue
       if(m.k===11)station=true
       if(m.k===12)offer(crate(m.uid),'Crate '+m.uid.slice(0,5))
     }
-    return {stock,stores:available,station,scan,guide}
+    return {stock,stores:available,station,scan,guide,yard:manifest(),hold:current().hold}
   }
   const bags=()=>{
     const c=o.selected()
     return c&&stores[c]&&read().stores.some(s=>s.id===c)?[stock,stores[c]]:[stock]
   }
   function execute(op:string,d:Record<string,unknown>={}){
+    if(writing)return 'Shipyard busy'
     const state=read(),box=state.stores.find(s=>s.id===d.container)
     const deny=(msg:string)=>{industrySound('deny');return msg}
     if(op==='scanOre'){
       if(time<nextScan)return deny('Scanner charging')
       nextScan=time+1
       const tier=o.vehicle()==='Meridian'&&stock.orbitalScanner?3:o.vehicle()&&stock.vehicleScanner?2:1
-      scan=world.prospect.scan(p,tier,time,!!stock.deepScanner)
+      scan=world.prospect.scan(p,tier,time,!!stock.deepScanner,miningModifiers(o.vehicle()==='Kestrel'?current().gear:!o.vehicle()?yard.hand:undefined).scan)
       guide=world.prospect.guide(p,time)
       industrySound('scan')
       return scan.length+' signals nearby'
@@ -71,8 +140,9 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     if(op==='craft'){
       const id=String(d.recipe)
       if(!state.station)return deny('Move closer to a forge')
-      if(!craft(box?[stock,box.stock]:[stock],id,true))return deny('Check supplies and pack space')
-      message='Made '+stockText(recipes[id].out)
+      const recipe=forgeRecipe(id,d.boost===true)
+      if(!recipe||!craft(box?[stock,box.stock]:[stock],id,true,d.boost===true))return deny('Check supplies and pack space')
+      message='Made '+stockText(recipe.out)
       editor.press();industrySound(manufactured(id)?'craft':'smelt',p)
     }else if(op==='transferStock'&&box){
       const item=String(d.item),n=Number(d.amount)
@@ -90,17 +160,18 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     o.notice('+'+n+' '+items[item].name+' · '+stock[item]+' in pack')
   }
   let mining=false,felled=false
-  function cut(pose:Pose,pressed:boolean,harvestOnly=false){
+  function cut(pose:Pose,pressed:boolean,harvestOnly=false,expected?:Pick<Hit,'id'|'kind'>,interval?:number){
     if(pressed)mining=felled=false
     pose.harvest=undefined
     if(felled)return 'Release to select another target'
     const hit=world.prospect.target(pose,time)
+    if(expected&&(hit?.id!==expected.id||hit.kind!==expected.kind))return 'Target no longer in sight'
     if(hit||harvestOnly)mining=true
     if(hit){
       if((!hit.rock||hit.health===1)&&(stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Pack full'
       const result=world.strikeResource(hit,time)
       if(!result)return hit.rock?'Clear the fall zone':'Move closer'
-      pose.harvest=harvestPulse(hit)
+      pose.harvest=harvestPulse(hit,result.falls?.[0],world.weatherTime?.()??time,interval)
       active=true
       scan=guide=undefined
       const tree=hit.kind!=='ore'
@@ -110,7 +181,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
         industrySound(tree?'chop':'mine',hit)
         if(result.finished)industrySound(tree?'fell':'fracture',hit)
       }
-      if(result.falls?.length)o.notice('Rockfall · mine the fallen slab')
+      if(result.falls?.length)o.notice(expected?'Tracking the falling slab':'Rockfall · mine the fallen slab')
       collect(result.item,result.amount)
       return 'cut'
     }
@@ -121,9 +192,20 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   }
   editor.charge(bags,(action,m)=>{active=true;industrySound(action,m,true,m.material)},
     m=>!m.uid||!Object.keys(stores[crate(m.uid)]??{}).length)
-  return {read,execute,cut,nearby,
+  function supplies(pack=stock,fleet=yard):Supplies{
+    // A recipe or building can spend the last stack before the crate is dismantled.
+    const filled=Object.entries(stores).filter(([,bag])=>Object.keys(bag).length>0)
+    return structuredClone({time,stock:pack,stores:Object.fromEntries(filled),yard:fleet,lights:lights.length?lights:undefined})
+  }
+  const snapshot=()=>active?supplies():undefined
+  return {read,execute,cut,nearby,order,snapshot,
+    get handGear(){return yard.hand},get gear(){return current().gear},get miner(){return yard.active!==0},
+    get hold(){return current().hold},get stock(){return stock},get writing(){return writing},
+    markChanged(){active=true},spawnMiner:()=>spawnMiner(),
+    storedRelic:(index:number)=>yard.ships.some(h=>h.relics?.includes(index)),
     get lightCount(){return stock.helios??0},
     light({op,yaw,pitch}:{op:LightOp,yaw:number,pitch:number}){
+      if(writing)return o.notice('Shipyard busy')
       const target=lightTarget(p,o.planet(),yaw,pitch,lights,world.caves.solid,world.rock)
       if(target?.op!==op)return o.notice('Aim at exposed rock or a light within 24 m')
       const {light:l,eye}=target
@@ -173,14 +255,9 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       time+=dt;world.industryTime(time)
       if(world.prospect.step(time)||world.prospect.movingOre)active=true
     },
-    snapshot():Supplies|undefined{
-      if(!active)return
-      // A recipe or building can spend the last stack before the crate is dismantled.
-      const filled=Object.entries(stores).filter(([,bag])=>Object.keys(bag).length>0)
-      return structuredClone({time,stock,stores:Object.fromEntries(filled),lights:lights.length?lights:undefined})
-    },
     restore(value?:Supplies){
       const state=value&&structuredClone(value)
+      yard=state?.yard??newYard()
       stock=state?.stock??{};stores=state?.stores??{};time=state?.time??0;active=!!state
       lights=state?.lights??[]
       nextStone=nextScan=0;scan=guide=undefined;planet=-1;world.industryTime(time)

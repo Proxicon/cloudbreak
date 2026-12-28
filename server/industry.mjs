@@ -1,5 +1,9 @@
-import {MAX_STACK,addStock,craft,hitModule,transfer,recipes,missing,stockText,manufactured,placeLight} from '../src/industry.ts'
+import {MAX_STACK,addStock,craft,hitModule,transfer,forgeRecipe,missing,stockText,manufactured,placeLight} from '../src/industry.ts'
 import {lightTarget,lens,supported} from '../src/helios.ts'
+import {miningModifiers,yardCommands,yardSound} from '../src/shipyard.ts'
+import {yardAction,yardView,spawnMiner} from './shipyard.mjs'
+import {command} from '../src/development.ts'
+import {callGround} from './garage.mjs'
 import {gate,parts} from '../src/modules.ts'
 import {buildAction,useModule,visibleControl} from './building.mjs'
 import {bounds,distance,online,canBuild,shield,trace} from './bases.mjs'
@@ -9,8 +13,11 @@ import {validCommand} from './industry-save.mjs'
 import {harvestPulse} from '../src/harvest.ts'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+// The compiler eliminates the grant path from production. A development
+// host may also disable it on restart without replacing the web client.
+const development=typeof __CLOUDBREAK_DEBUG__!=='undefined'&&__CLOUDBREAK_DEBUG__&&process.env.CLOUDBREAK_DEBUG!=='0'
 const large=kind=>['Alpha','Bravo','Delta','Meridian'].includes(kind)
-const commands=new Set(['placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore','mountLight','recoverLight'])
+const commands=new Set([...yardCommands,'placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore','mountLight','recoverLight'])
 
 function aboard(w,v,p){
   if(p.seat)return p.planet===v.planet&&p.seat===v.id
@@ -83,7 +90,8 @@ export function industryFrame(g,p,a){
     const prospect=w.prospect.nearby({x:cx,y:origin.y,z:cz},g.s.tick/20)
     a.resourceView={x:cx,z:cz,planet:p.planet,epoch:w.resourceEpoch,prospect}
   }
-  return {...access(g,w,p),rev,stock:p.stock,receipt:a.receipt??history[p.id]?.at(-1),events,
+  return {...access(g,w,p),...yardView(g,p),rev,stock:p.stock,receipt:a.receipt??history[p.id]?.at(-1),events,
+    development:development||undefined,
     scan:reading?.scan,guide:reading?.guide,scanTick:reading?.tick,
     prospect:a.resourceView.prospect}
 }
@@ -95,7 +103,7 @@ function scan(g,w,p,m,a){
   const origin=v??p
   a.nextScan=tick+20
   a.reading={tick,planet:p.planet,epoch:w.resourceEpoch,
-    scan:w.prospect.scan(origin,tier,tick/20,!!p.stock.deepScanner),
+    scan:w.prospect.scan(origin,tier,tick/20,!!p.stock.deepScanner,miningModifiers(v?v.gear:p.handGear).scan),
     guide:w.prospect.guide(origin,tick/20)}
 }
 
@@ -108,7 +116,8 @@ export function industryAction(g,w,p,m,a){
     a.interactAt=g.s.tick+3
     return true
   }
-  if(!commands.has(m.op)&&m.op!=='scanOre')return false
+  if(m.op==='development')check(development,'Development commands disabled')
+  else if(!commands.has(m.op)&&m.op!=='scanOre')return false
   const state=g.s.industry
   check(m.planet===p.planet,'Planet changed')
   if(m.op==='scanOre'){scan(g,w,p,m,a);return true}
@@ -125,7 +134,22 @@ export function industryAction(g,w,p,m,a){
   const bags=[p.stock]
   if(store)bags.push(store.stock)
   let action,message,at=g.s.fleet[p.seat]??p
-  if(m.op==='shareBase'){
+  if(development&&m.op==='development'){
+    check(!m.container,'Development grants use your pack')
+    message=command(m.line,{
+      stock:p.stock,planet:p.planet,position:at,yaw:at.yaw,prospect:w.prospect,belt:g.s.asteroids,
+      obstructed:(q,r)=>[...Object.values(g.s.players),...Object.values(g.s.fleet)].some(v=>
+        v.planet===p.planet&&Math.hypot(q.x-v.x,q.y-v.y,q.z-v.z)<r+(v.kind==='Meridian'?700:60)),
+      miner:()=>spawnMiner(g,p),
+      kestrel:()=>{check(!p.seat,'Leave your current vehicle first');g.recall(p,g.s.fleet[p.id+'-Kestrel'],w)},
+      garage:kind=>callGround(g,p,{kind,planet:p.planet})
+    })
+    if(/^\s*spawn\s+(tree|rock|formation)\b/.test(m.line))w.saveProspect()
+  }else if(yardCommands.has(m.op)){
+    check(!m.container,'Shipyard orders use pack and hold only')
+    message=yardAction(g,p,m)
+    action=yardSound(m.op)
+  }else if(m.op==='shareBase'){
     check(base?.canShare&&m.base===base.id&&typeof m.shared==='boolean'&&typeof m.build==='boolean','Only the nearby owner may grant access')
     Object.assign(state.bases[base.id],{shared:m.shared,build:m.build})
     message='Base access updated'
@@ -138,10 +162,10 @@ export function industryAction(g,w,p,m,a){
       transfer(m.take?store.stock:p.stock,m.take?p.stock:store.stock,m.item,m.amount),'Check material and quantity')
     action='transfer';message='Supplies moved'
   }else if(m.op==='craft'){
-    check(typeof m.recipe==='string'&&Object.hasOwn(recipes,m.recipe),'Choose a recipe')
-    const recipe=recipes[m.recipe]
+    const recipe=typeof m.recipe==='string'&&forgeRecipe(m.recipe,m.boost===true)
+    check(recipe,'Choose a recipe')
     check(recipe.field||stationId&&stationId===m.stationId,'Station unavailable · move closer or board the ship')
-    check(craft(bags,m.recipe,!!stationId),'Need '+(stockText(missing(bags,recipe.cost))||'space in inventory'))
+    check(craft(bags,m.recipe,!!stationId,m.boost===true),'Need '+(stockText(missing(bags,recipe.cost))||'space in inventory'))
     action=manufactured(m.recipe)?'craft':'smelt'
     message='Made '+stockText(recipe.out)
   }else if(m.op==='mountLight'||m.op==='recoverLight'){
@@ -193,8 +217,9 @@ export function recoverLooseLights(g){
   }
 }
 
-export function cutResource(g,w,p,pose,a,press){
+export function cutResource(g,w,p,pose,a,press,expected,interval){
   const now=g.s.tick/20,hit=w.prospect.target(pose,now)
+  if(expected&&(hit?.id!==expected.id||hit.kind!==expected.kind))return 'Target no longer in sight'
   if(hit)a.miningPress=press
   if(a.felledPress===press&&press!==undefined)return 'Release to select another target'
   if(hit){
@@ -203,7 +228,7 @@ export function cutResource(g,w,p,pose,a,press){
     if(hit.health===1&&(p.stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Inventory full'
     const result=w.prospect.strike(hit,now)
     if(!result)return hit.rock?'Clear the fall zone':'Target unavailable'
-    pose.harvest=harvestPulse(hit)
+    pose.harvest=harvestPulse(hit,result.falls?.[0],now,interval)
     if(result.finished&&hit.kind!=='ore')a.felledPress=press
     if(result.rows.length){
       w.append(result.rows)
@@ -215,7 +240,7 @@ export function cutResource(g,w,p,pose,a,press){
     const action=hit.rock?amount?'breakRock':'chipRock':hit.kind==='ore'?finished?'fracture':'mine':finished?'fell':'chop'
     // The operator can release between snapshots. Keep completion with
     // the nearby world event even after the active emitter disappears.
-    sound(g,w.p.id,p.id,action,hit,item,amount,finished?{finished:true,emitter:p.seat||p.id,target:hit.id}:undefined)
+    sound(g,w.p.id,p.id,action,hit,item,amount,pose.harvest.finished?{finished:true,emitter:p.seat||p.id,target:hit.id}:undefined)
     w.saveProspect()
     g.industryDirty=true
     return 'cut'

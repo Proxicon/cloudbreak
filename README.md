@@ -85,7 +85,7 @@ pnpm start
 - Use **J** for the jetpack, **Space** and **Q** for height and **Shift** for boost. Personal shots cut a small passage. Wing guns and heavy artillery open larger galleries. Protected pads and tracks remain intact.
 - In Bubble, tunnel under a roof from a flooded passage and aim the excavator upward. Newly cut space above the submerged approach traps air. Surface and use **E** beside a dry ledge. Breaking through the roof vents the pocket and lets the water rise. With enough sky clearance, use **C** from Bubble for retrieval or **H** on foot to call the Kestrel.
 - Use **K** in a vehicle for the cockpit. Bubble shows depth below the local surface and distance to the floor. Ground vehicles show bank and the number of wheels in contact.
-- On foot, follow the **E** prompt to use a workbench, crate, door or lift, pick up a relic or board. Use **4** and hold on a highlighted resource to harvest it. The [field kit guide](MINING.md) covers wood grades, fine placement and access rights.
+- On foot, follow the **E** prompt to use a workbench, crate, door or lift, pick up a relic or board. Choose **4** and click a highlighted resource once to harvest it. Click again to cancel. The [field kit guide](MINING.md) covers wood grades, fine placement and access rights. See [development controls](DEVELOPMENT.md) for the test console and live performance display.
 - Check wing clearance before pressing **L** underground. **E** dismounts, **Space** lifts straight up and **K** switches the camera. The ship and explorer lights come on under rock cover.
 - On Frostfall, fire at the tall ice front. The shelf fractures first, then towers tip, split and send out a wave. Returning crews see the surviving floes.
 - When an update is queued, use **Save & exit**. The server waits for everyone to leave before it switches versions.
@@ -144,7 +144,7 @@ Click once for mouse control. **Esc** releases the cursor. Start on foot facing 
 
 Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggles Kestrel cruise. Steer with the mouse and roll with **Z/C** above 18 m. Left click fires, right click drops a bomb and **B** toggles surface or seabed mode. **H** opens cargo. **X** picks up a highlighted vehicle. At 1,500 m, **M** docks with Meridian. Use **T** to travel.
 
-A free Kestrel jump ends in a hover 18.6 km above the destination. Look around and line up a clear landing. Press **V** to descend, or press it again to cancel and hover. The ship brakes over the last 1,500 m above the landing site. A Kestrel aboard Meridian stays in its berth. In solo, **L** also activates landing assist.
+A free Kestrel jump ends in a hover 18.6 km above the destination. Look around and line up a clear landing. Press **V** to descend, or press it again to cancel and hover. The ship brakes over the last 1,500 m above the landing site. A Kestrel aboard Meridian stays in its berth. In solo, **L** also activates landing assist and selects an asteroid shelf in the belt. In family play **V** selects a clear shelf when directly above one.
 
 ### Heavy EVA suits
 

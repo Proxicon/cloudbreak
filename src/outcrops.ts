@@ -8,7 +8,7 @@ import {routeGuard} from './runoff'
 import {cellId} from './cave-water'
 import {grades,solidAt,type Grade} from './cutter'
 import type {VoidCell} from './caverns'
-import {depleted,fractureLimit,release,type Fracture} from './prospect-save'
+import {depleted,fractureLimit,release,type Fracture,type Specimen} from './prospect-save'
 
 type Point={x:number,y:number,z:number}
 type Guard=(x:number,y:number,z:number,r:number)=>boolean
@@ -93,8 +93,8 @@ function supports(x:number,z:number,form:number,yaw:number,scale:number,bed:(x:n
     return {x:a,y:bed(a,b),z:b}
   })
 }
-function makeSite(d:TerrainData,i:number,k:number){
-  const anchor=outcropAnchor(d,i,k)
+function makeSite(d:TerrainData,i:number,k:number,placed?:Specimen){
+  const anchor=placed??outcropAnchor(d,i,k)
   if(!anchor)return
   const {x,z}=anchor,seed=d.seed,p=planet(seed),level=original(d,x,z)
   const floor=p===4?19:2.7
@@ -105,8 +105,8 @@ function makeSite(d:TerrainData,i:number,k:number){
   const pool=tidal?coast:dry?arid:catalog[p]
   const base=pool[Math.floor(pool.length*hash(i,k,seed+48191))]
   const rare=secondary[p][Math.floor(2*hash(i,k,seed+91777))]
-  const name=hash(i,k,seed+33763)<.17&&forms.has(rare)?rare:base
-  const form=forms.get(name)!,scale=.86+.49*hash(i,k,seed+73679)
+  const name=placed?.name??(hash(i,k,seed+33763)<.17&&forms.has(rare)?rare:base)
+  const form=forms.get(name)!,scale=placed?1:.86+.49*hash(i,k,seed+73679)
   const yaw=tidal?Math.atan2(original(d,x+4,z)-original(d,x-4,z),original(d,x,z+4)-original(d,x,z-4)):
     2*Math.PI*hash(i,k,seed+52181)
   const feet=supports(x,z,form,yaw,scale,(a,b)=>original(d,a,b))
@@ -164,11 +164,22 @@ export class Outcrops{
   private env:Env
   private cache=new Map<string,Formation|null>()
   private marks=new Map<string,Fracture>()
+  private specimens=new Map<string,Specimen>()
   private spent:Formation[]=[]
   private spentAt=-1
   constructor(env:Env){this.env=env}
-  load(marks:Fracture[]=[]){
+  install(specimen:Specimen){
+    const i=cell(specimen.x),k=cell(specimen.z),id=key(i,k)
+    if(this.marks.has(id)||this.site(i,k)||this.specimens.has(id))return false
+    const f=makeSite(this.env.data(),i,k,specimen)
+    if(!f||!this.landing(f))return false
+    this.specimens.set(id,specimen);this.cache.delete(id)
+    return true
+  }
+  load(marks:Fracture[]=[],sites:Specimen[]=[]){
     this.cache.clear();this.marks.clear()
+    this.specimens.clear()
+    for(const t of sites)if(t.kind==='formation')this.specimens.set(key(cell(t.x),cell(t.z)),t)
     this.spent.length=0
     for(const m of marks)this.marks.set(key(m.i,m.k),{...m,rest:m.rest&&{...m.rest}})
   }
@@ -184,7 +195,7 @@ export class Outcrops{
     const id=key(i,k),prior=this.cache.get(id)
     if(prior!==undefined)return prior
     const m=this.marks.get(id)
-    const f=m?.wear===depleted?null:makeSite(this.env.data(),i,k)??null
+    const f=m?.wear===depleted?null:makeSite(this.env.data(),i,k,this.specimens.get(id))??null
     if(f&&m){
       if(m.rest){
         f.fallen=true;f.form=boulder;f.x+=m.rest.dx;f.z+=m.rest.dz;f.y=m.rest.y

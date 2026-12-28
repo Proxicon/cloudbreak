@@ -7,13 +7,15 @@ import {province} from './frontier'
 import {floodRooms} from './habitat'
 import {distantLevel,distantTransfer,distantFlood,invalidateFlood} from './caverns'
 import {flightStep,canonical,radii,rangeBearing,homeRegion} from './globe'
+import {asteroidFloor,asteroidHit} from './asteroids.js'
+import {fieldAltitude,hullBlocked,landingDeck,transit,manualScale} from './orbital-flight.js'
 import {arrivalAltitude,arrivalPitch,brakingHeight,descentHeight} from './orbit-approach'
 import {ORBIT,CX,CZ,CEILING,FLOOR,orbitMix,inBay,newSky,worlds,liftX,liftZ} from './orbital'
 import {carrier} from './carrier'
 import {batch} from './forge'
 import {sound} from './audio'
 import {newSea,anchored,dives} from './tides'
-import {orbit} from './orbit'
+import {orbit,orbitalStars} from './orbit'
 import { guardians } from './guardians';
 import {specimen} from './field'
 import { landmarks } from './landmarks';
@@ -107,7 +109,7 @@ export function expedition(
     age = 0,
     beamAge = 0,
     scanTime = 0;
-  let lift = 0,followHorizon=false;
+  let lift = 0,flightSpeed=0,followHorizon=false;
   let wingBump:(WingContact&{id:number})|undefined,wingSerial=0,lastBump=-Infinity
   const ark=carrier(scene,world,fortress,()=>s,()=>place,p,ship,move,notify,save,()=>{
     if(!s.sky.route&&!s.sky.portal&&!recall){menu='space';selection=0;sound.play('menu','interface',.41)}
@@ -116,7 +118,9 @@ export function expedition(
   const port = (x: number, z: number) =>
     new V(x, 0, z).applyAxisAngle(T.Object3D.DEFAULT_UP, s.yaw).add(ship);
   const overFort=(v:T.Vector3,margin=0)=>ark.here()&&fortress.overHull(v.x,v.z,margin)
-  const support=(x:number,z:number)=>ark.here()&&s.dock>=0&&fortress.overHull(x,z)?fortress.root.position.y+fortress.deck:s.sky.shipBay?FLOOR:h(x,z)
+  const support=(x:number,z:number)=>ship.y>=fieldAltitude?
+    Math.max(h(x,z),asteroidFloor(place,x,ship.y+.15,z,s.sky.asteroids)):
+    ark.here()&&s.dock>=0&&fortress.overHull(x,z)?fortress.root.position.y+fortress.deck:s.sky.shipBay?FLOOR:h(x,z)
   function choosePad(from:T.Vector3,called:boolean){
     const slots=[0,1].map(slot=>({...fortress.pad(slot),slot}))
     if(!called)slots.sort((a,b)=>a.point.distanceToSquared(from)-b.point.distanceToSquared(from))
@@ -260,11 +264,7 @@ export function expedition(
     ring.rotation.set(1.25, 0.22, 0.4);
     moon.add(ring);
   }
-  const dots = new T.BufferGeometry().setFromPoints(
-    Array.from({ length: 1900 }, () => new V().randomDirection().multiplyScalar(13800)),
-  );
-  const stars = new T.Points(dots, new T.PointsMaterial({ size: 28, color: 0xd9edff, fog: false }));
-  root.add(stars);
+  const stars=orbitalStars(root)
   const initial = new Map<T.Object3D, boolean>();
   function sites() {
     place = planet(s.visit?.seed ?? 0);
@@ -302,6 +302,7 @@ export function expedition(
       }
     refresh();
   }
+  let storedRelic=(_index:number)=>false
   function refresh() {
     world.reserveTrees([
       ...(place?s.sites.map(([x,,z])=>({x,z,r:65})):[]),
@@ -310,7 +311,7 @@ export function expedition(
     display.forEach((r, i) => (r.visible = s.gallery.includes(i)));
     finds.forEach(
       (r, i) =>
-        (r.visible = place === 1 + Math.floor(i / 3) && !s.gallery.includes(i) && !s.cargo.includes(i)),
+        (r.visible = place === 1 + Math.floor(i / 3) && !s.gallery.includes(i) && !s.cargo.includes(i)&&!storedRelic(i)),
     );
     m.pads.forEach((o, i) => {
       o.visible = !!s.pads[i];
@@ -381,7 +382,8 @@ export function expedition(
     m.ramp.rotation.x = s.flight === 'park' ? 0.135 : -Math.PI / 2;
     if (s.summon) recall = vec(s.summon);
     if(s.sky.shipPlace!==s.sky.fortPlace||(!recall&&s.flight!=='park'))s.dock=-1
-    if(ark.local()&&!s.sky.shipBay&&!s.sky.fortBay&&!s.sky.flying&&s.flight==='park'&&s.dock<0&&overFort(ship)){
+    s.sky.afterburner=flightSpeed=0
+    if(ship.y<fieldAltitude&&ark.local()&&!s.sky.shipBay&&!s.sky.fortBay&&!s.sky.flying&&s.flight==='park'&&s.dock<0&&overFort(ship)){
       // Recover an older save where the ship sank through the carrier.
       const target=choosePad(p,!s.ride)
       if(target){ship.copy(target);if(s.ride==='ship')p.copy(ship)}
@@ -462,7 +464,7 @@ export function expedition(
       s.flight = 'hover';
       s.view = s.yaw = 0;
       s.pitch = arrivalPitch(radii[place],ship.y);
-      s.velocity = 0;
+      s.velocity = a.afterburner = flightSpeed = 0;
       menu = '';
       notify(worlds[dest]+' orbit  •  V Soft landing  •  '+(a.meridian===place?'M Dock':'T then M Summon'));
       save();
@@ -813,11 +815,22 @@ export function expedition(
         s.flight = s.flight === 'cruise' ? 'hover' : 'cruise';if(s.flight==='hover')s.velocity=0;sound.play('servo','vehicles',.4,s.flight==='hover'?.79:1.22)
       }
       if (code === 'KeyV' && landing) {
-        landing=null;s.dock=-1;s.flight='hover';s.velocity=0
+        landing=null;s.dock=-1;s.flight='hover';s.velocity=s.sky.afterburner=0
         sound.play('servo','vehicles',.4,.79);notify('Landing cancelled • hovering')
         return true
       }
       if ((code === 'KeyL' || code === 'KeyV') && s.flight !== 'park') {
+        if(code==='KeyL'&&ship.y>=fieldAltitude){
+          const top=landingDeck(place,ship,s.sky.asteroids)
+          if(!Number.isFinite(top)){notify('Move above a clear, level shelf on a giant asteroid');return true}
+          const spot=new V(ship.x,top,ship.z)
+          if(padBusy(spot)||hullBlocked(place,ship,spot,s.yaw,s.yaw,s.sky.asteroids)){
+            notify('Approach blocked • move clear of the rim');return true
+          }
+          landing=spot;s.dock=-1;s.flight='hover';s.velocity=s.sky.afterburner=0;followHorizon=false
+          sound.play('servo','interface',.49);notify('Asteroid landing • V Cancel')
+          return true
+        }
         if(ark.aboveHull(ship)){notify('Move clear of Meridian first');return true}
         const above=overFort(ship,4)
         if(!above&&(ship.y<h(ship.x,ship.z)-.1||Number.isFinite(world.caves.roof(ship.x,ship.y,ship.z)))){
@@ -836,7 +849,7 @@ export function expedition(
           }
         }
         s.flight = 'hover';
-        s.velocity = 0;
+        s.velocity = s.sky.afterburner = 0;
         if(landing)s.sky.queued=false
         followHorizon=ship.y>=ORBIT&&Math.abs(s.pitch-arrivalPitch(radii[place],ship.y))<.02
         sound.play(landing?'servo':'menu','interface',.49,landing?1:.58);notify(landing ? 'Soft landing • V Cancel' : 'No clear ground • move and try again');
@@ -870,6 +883,7 @@ export function expedition(
       refresh();
       save();
     } else if (code === 'KeyC') {
+      if(p.y>=fieldAltitude){notify('J Jetpack • Y Rescue to return to your ship');return true}
       if(ark.here()&&fortress.aboard(p)){requestDeck();return true}
       if(!ark.local()||ark.inHall()||s.sky.shipBay){notify('Use C on the fortress deck • Y Rescue');return true}
       const swimming=world.baseworks.waterLevel(p.x,p.y,p.z,world.caves.level(p.x,p.y,p.z))>p.y+.7
@@ -1129,6 +1143,7 @@ export function expedition(
      landAfter=false
     }
     const autoShip=ark.step(menu?0:dt,keys)
+    if(!menu)flightSpeed=0
     if(ark.here()&&s.dock>=0){
       const pad=fortress.pad(s.dock)
       s.yaw=pad.yaw
@@ -1143,7 +1158,7 @@ export function expedition(
     }
     // If a parked ship loses the shelf under its feet, settle onto a
     // clear pool or lift clear of the remaining edge and colliding floes.
-    if(ark.local()&&s.flight==='park'&&!s.sea.afloat&&!lift&&s.dock<0&&!s.sky.shipBay&&
+    if(ship.y<fieldAltitude&&ark.local()&&s.flight==='park'&&!s.sea.afloat&&!lift&&s.dock<0&&!s.sky.shipBay&&
        (place===2||place===0&&Math.abs(ship.z)>=1.28*radii[0])&&world.water(ship.x,ship.z)>h(ship.x,ship.z)+1){
       s.sea.afloat=!!waterPad(ship.x,ship.z)
       if(!s.sea.afloat){s.flight='hover';ship.y=Math.max(ship.y,12)}
@@ -1169,7 +1184,7 @@ export function expedition(
         m.turret.rotation.y = s.view - m.train.rotation.y;
       }
     }
-    if(holding||autoShip){if(s.ride==='ship')p.copy(ship);m.ship.rotation.y=s.yaw
+    if(holding||autoShip){s.sky.afterburner=0;if(s.ride==='ship')p.copy(ship);m.ship.rotation.y=s.yaw
       m.legs.forEach(o=>o.visible=s.flight==='park')
       m.jets.forEach(o=>o.visible=false)
       return}
@@ -1216,6 +1231,7 @@ export function expedition(
       }
     }
     let bank=0;
+    if(s.ride!=='ship'||s.flight!=='cruise'||s.sky.route||menu)s.sky.afterburner=0
     if (s.ride === 'ship' && !menu) {
       if (s.flight === 'park' && down('Space') && !lift&&!ark.inhibited) {
         if (api.obstructed()) {
@@ -1244,11 +1260,16 @@ export function expedition(
           ship.z += (landing.z - ship.z) * Math.min(1, dt * 4);
         }
         const d = Math.hypot(ship.x - landing.x, ship.z - landing.z);
+        const asteroid=landing.y>=fieldAltitude
         if(!climb){
-          const clearance=s.dock>=0&&d>14?landing.y+40:d>.4?Math.max(landing.y,support(ship.x,ship.z))+10:landing.y
+          // Only a shelf approach uses asteroid support. A planetary
+          // approach must stop at an intervening rock, never land on it.
+          const surface=asteroid||s.dock>=0?support(ship.x,ship.z):h(ship.x,ship.z)
+          const clearance=s.dock>=0&&d>14?landing.y+40:d>.4?Math.max(landing.y,surface)+10:landing.y
           ship.y=Math.max(clearance,landing.y+descentHeight(before.y-landing.y,dt))
         }
-        if(ark.aboveHull(ship)||world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,before)){
+        if(!asteroid&&ark.aboveHull(ship)||hullBlocked(place,before,ship,s.yaw,s.yaw,s.sky.asteroids)||
+           world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,before)){
           ship.copy(before)
           s.dock=-1
           landing=null
@@ -1256,8 +1277,9 @@ export function expedition(
         }else if(before.y-landing.y>brakingHeight&&ship.y-landing.y<=brakingHeight){
           sound.play('skyflare','vehicles',.46,1)
         }else if (d < 0.4 && ship.y <= landing.y) {
-          const afloat=s.dock<0&&!!waterPad(landing.x,landing.z)&&Math.abs(world.water(landing.x,landing.z)-landing.y)<1
-          if (afloat||(s.dock>=0?!padBusy(landing):clear(landing.x, landing.z) && Math.abs(h(landing.x, landing.z) - landing.y) < 0.8)) {
+          const afloat=!asteroid&&s.dock<0&&!!waterPad(landing.x,landing.z)&&Math.abs(world.water(landing.x,landing.z)-landing.y)<1
+          if (asteroid?landingDeck(place,landing,s.sky.asteroids)===landing.y&&!padBusy(landing):
+            afloat||(s.dock>=0?!padBusy(landing):clear(landing.x, landing.z) && Math.abs(h(landing.x, landing.z) - landing.y) < 0.8)) {
             s.sea.afloat=afloat
             ship.copy(landing);
             s.flight = 'park';
@@ -1269,11 +1291,12 @@ export function expedition(
           p.copy(ship);
           save();
         }
+        if(dt)flightSpeed=ship.distanceTo(before)/dt
         if(followHorizon)s.pitch=T.MathUtils.damp(s.pitch,Math.min(-.23,arrivalPitch(radii[place],Math.max(0,ship.y))),4,dt)
       } else if (s.flight !== 'park') {
         const before=ship.clone(),heading=s.yaw
         const closeBay=s.sky.meridian===place&&Math.abs(ship.y-FLOOR)<500&&ship.distanceTo(ark.entry)<1200
-          const orbitalGain=closeBay?(cruise?.45:.29):1+10*T.MathUtils.smoothstep(ship.y,2000,24000)
+        const orbitalGain=closeBay?(cruise?.45:.29):1
         const speed = cruise ? orbitalGain*(boost ? 390 : 185) * (1 + forward * 0.8) : (boost ? 147 : 64) * forward;
         s.velocity += (speed - s.velocity) * Math.min(1, dt * (cruise ? 2 : 7));
         if (cruise) s.view -= right * dt * 1.22;
@@ -1283,15 +1306,24 @@ export function expedition(
         s.yaw = s.view;
         s.velocity=clamp(s.velocity,-world.cutSpeed,world.cutSpeed)
         const side = cruise ? 0 : right * Math.min(world.cutSpeed,60);
-        const speedAlongSurface=s.velocity*(cruise?Math.cos(s.pitch):1)
+        const vertical=down('Space')-Math.max(down('ControlLeft'),down('KeyQ'))
+        const travel=cruise&&!vertical?
+          transit(place,ship,dt,s.velocity,s.pitch,s.sky.afterburner,FLOOR,boost,forward<0):
+          {speed:s.velocity,amount:0}
+        s.sky.afterburner=travel.amount
+        const speedAlongSurface=travel.speed*(cruise?Math.cos(s.pitch):1)
         const east = side*Math.cos(s.yaw)-speedAlongSurface*Math.sin(s.yaw)
         const south = -side*Math.sin(s.yaw)-speedAlongSurface*Math.cos(s.yaw)
         const cross=drift(world.seed(),radii[place],ship.x,ship.z,world.weatherTime(),closeBay?0:1,
           ship.y-Math.max(h(ship.x,ship.z),world.water(ship.x,ship.z)),ship.y)
-        const at=flightStep(ship.x,ship.z,(east+cross.x)*dt,(south+cross.z)*dt,radii[place],ship.y,s.view,settlement)
+        const climb=(cruise?travel.speed*Math.sin(s.pitch):0)+vertical*(boost?260:112)*orbitalGain
+        const scale=cruise&&!vertical?1:manualScale(place,ship,Math.hypot(east,south,climb))
+        const dx=(east*scale+cross.x)*dt,dz=(south*scale+cross.z)*dt
+        const at=ship.y>=fieldAltitude?
+          {...canonical(ship.x+dx,ship.z+dz,radii[place]),turn:Math.abs(ship.z+dz)>radii[place]*Math.PI/2?Math.PI-2*s.view:0}:
+          flightStep(ship.x,ship.z,dx,dz,radii[place],ship.y,s.view,settlement)
         ship.x=at.x;ship.z=at.z
         s.view+=at.turn;s.yaw=s.view
-        const climb=(cruise?s.velocity*Math.sin(s.pitch):0)+(down('Space')-Math.max(down('ControlLeft'),down('KeyQ')))*(boost?260:112)*orbitalGain
         const room=world.caves.roof(ship.x,ship.y,ship.z)
         const floor=world.caves.floor(ship.x,ship.z,ship.y)
         const buried=Number.isFinite(room)||Number.isFinite(world.caves.roof(before.x,before.y,before.z))||
@@ -1299,7 +1331,7 @@ export function expedition(
         const bed=Math.max(world.caves.level(ship.x,ship.y,ship.z)+5,floor+5,
           overFort(ship,12)&&(!s.sky.fortBay||before.y>=FLOOR)?fortress.root.position.y+fortress.deck+5:-Infinity,
           !buried&&!place && track(ship.x, ship.z).d < 60 ? 67 : -Infinity)
-        ship.y=clamp(ship.y+dt*clamp(climb,-world.cutSpeed,world.cutSpeed),bed,Math.min(CEILING,room-9))
+        ship.y=clamp(ship.y+dt*clamp(climb*scale,-world.cutSpeed,world.cutSpeed),bed,Math.min(CEILING,room-9))
         if(buried){
           // A proposed centre outside the gallery sees the mountaintop as
           // its floor. Resolve at the current height, never lift through it.
@@ -1317,13 +1349,17 @@ export function expedition(
             s.yaw=pose.yaw
           }
         }
-        if(world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,
+        if(hullBlocked(place,before,ship,heading,s.yaw,s.sky.asteroids)||
+           world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,
           {x:before.x,y:before.y,z:before.z,yaw:heading})){
           ship.copy(before)
-          s.velocity=0
+          s.velocity=s.sky.afterburner=0
           s.view=s.yaw=heading
         }
         ark.shipMove(before,!!down('KeyQ')||!!down('ControlLeft'))
+        if(dt&&ship.y>=ORBIT&&!ship.equals(before)){
+          flightSpeed=Math.hypot(dx,dz,ship.y-before.y)/dt
+        }
       }
       p.copy(ship);
       if (place) {
@@ -1369,16 +1405,14 @@ export function expedition(
       .set(place ? tint[place] : 0xffffff)
       .lerp(new T.Color(0xffffff), 0.42)
       .multiplyScalar(1 - high);
-    stars.visible = high > .01;
-    stars.material.transparent=true;stars.material.opacity=high;stars.material.depthWrite=false;
-    stars.position.copy(p);stars.scale.setScalar(Math.max(1,p.y/750));
+    stars(p,high)
     world.sky.position.y = Math.max(p.y-200,0)
     scene.background = new T.Color(tint[place]).lerp(new T.Color(0x030719),high);
     sky.material.color.lerp(new T.Color(0x04091a),high);
     if(scene.fog instanceof T.FogExp2){
      if(place)scene.fog.color.set(tint[place])
      const altitude=clamp((p.y-120)/960,0,1)
-     scene.fog.density=world.haze()*(1-altitude)+altitude*.000205-high*.000139
+     scene.fog.density=world.haze()*(1-altitude)+altitude*.000205-high*.000192
      scene.fog.color.lerp(new T.Color(0x427fb9),altitude*.7).lerp(new T.Color(0x030719),high)
     }
     if (s.ride && active) {
@@ -1405,7 +1439,14 @@ export function expedition(
         target.y+=reveal*22
       }
       if(riding)camera.lookAt(inside ? camera.position.clone().add(dir) : target.addScaledVector(dir, 18))
-      else camera.lookAt(ship.clone().add(new V(0,5,0)).addScaledVector(dir,26000))
+      else {
+        const pivot=ship.clone().add(new V(0,5,0))
+        if(ship.y>=fieldAltitude){
+          const hit=asteroidHit(place,pivot,camera.position,.5,s.sky.asteroids)
+          if(hit)camera.position.lerpVectors(pivot,camera.position,Math.max(0,hit.t-.02))
+        }
+        camera.lookAt(pivot.addScaledVector(dir,26000))
+      }
       if(!riding&&s.sky.route==='ship'&&!steady){
         const pull=T.MathUtils.smoothstep(ship.z,-1425,-1180)
         camera.position.x+=pull*28;camera.position.z+=pull*36
@@ -1523,7 +1564,7 @@ export function expedition(
     }
     const r = s.rail,
       { best, d } = near();
-    const target =
+    const target = p.y>=fieldAltitude&&!s.ride&&!s.sky.piloting&&ark.local()?ship:
       ark.inHall()?null:p.y>=ORBIT||s.sky.piloting&&s.sky.flying&&p.y>1050?
         (s.sky.meridian===place&&!s.sky.follow&&!landing?ark.entry:null):recall ??
       (place && best >= 0 && s.cargo.length < 3
@@ -1537,14 +1578,16 @@ export function expedition(
     pin.hidden = !target || !!menu || p.distanceTo(target) < 10 || !!s.sky.route||s.sky.piloting&&p.y<=1050||!ark.local()&&target===ship;
     if (!pin.hidden && target) {
       const dir = camera.getWorldDirection(new V());
-      const theta = rangeBearing(p.x,p.z,target.x,target.z,radii[place]).bearing - Math.atan2(dir.x, -dir.z);
+      const route=p.y>=fieldAltitude?{bearing:Math.atan2(target.x-p.x,p.z-target.z),
+        range:Math.hypot(target.x-p.x,target.z-p.z)}:rangeBearing(p.x,p.z,target.x,target.z,radii[place])
+      const theta = route.bearing - Math.atan2(dir.x, -dir.z);
       const angle = Math.atan2(Math.sin(theta), Math.cos(theta));
       pin.style.left = 'clamp(82px, '+(50 + clamp(angle * 53, -43, 43))+'%, max(54%, 100% - 294px))';
       pin.textContent =
         (angle < -0.3 ? '◀ ' : angle > 0.3 ? '▶ ' : '◆ ') +
         (target===ark.entry?'Hangar':recall ? 'Pickup' : target === ship ? 'Ship' : place ? 'Treasure' : 'Base') +
         ' ' +
-        Math.round(Math.hypot(rangeBearing(p.x,p.z,target.x,target.z,radii[place]).range,target.y-p.y)) +
+        Math.round(Math.hypot(route.range,target.y-p.y)) +
         ' m';
     }
     if (s.ride === 'train' && r.goal) dot(r.goal[0], r.goal[1], '#80ff98', 5);
@@ -1556,7 +1599,7 @@ export function expedition(
           : place
             ? 'All found!'
             : 'Base • ' + bearing(new V(42, 0, 62));
-    const railDistance = !place && s.ride !== 'ship' ? track(p.x, p.z).d : Infinity;
+    const railDistance = !place && p.y<ORBIT && s.ride !== 'ship' ? track(p.x, p.z).d : Infinity;
     el('travel-status').textContent =
       s.ride === 'ship'
         ? scan
@@ -1566,6 +1609,9 @@ export function expedition(
     el('mode-title').textContent =
       s.ride==='ship'&&landing
         ? worlds[place]+' / Landing • '+Math.round(ship.y)+' m • V Cancel'
+        : s.ride==='ship'&&ship.y>=ORBIT
+        ? worlds[place]+' / '+(s.sky.afterburner>.09?'Boost':s.flight)+
+          ' • '+Math.round(ship.y)+' m • '+Math.round(flightSpeed)+' m/s'
         : s.ride === 'ship'
         ? worlds[place] +
           ' / ' +
@@ -1631,6 +1677,7 @@ export function expedition(
   restore();
   const api = {
     get wingBump(){return wingBump},
+    parkedRelics(check:(index:number)=>boolean){storedRelic=check},
     construction:(_x:number,_z:number,_r:number)=>false,
     groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;landing=recall=null;lift=0;s.summon=null;s.dock=-1},
@@ -1675,6 +1722,7 @@ export function expedition(
       s.flight = 'hover';
       landing = null;
       notify('Pickup ahead • follow the beacon');
+      return true
     },
     key,
     step,

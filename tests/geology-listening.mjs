@@ -50,21 +50,47 @@ const x=-564.7432,z=475.53179,yaw=3.939954565
 const angle=(slab,y)=>Math.atan2(15*Math.tan(slab?-.02442042:.40465784)+35.06486-y,15)
 const falling=['rockchip','slabcrack','slabslide','slabland','slabsettle']
 const mining=['rockchip','rockbreak']
+async function watchFall(id){
+  await page.evaluate(id=>{
+    const scene=window.crewField?.().scene??window.cloudbreakQA.scene
+    const track=window.trackedFall={id,frames:0,gaps:0,finished:false}
+    function check(){
+      const g=scene.getObjectByName('Excavator · '+id)
+      if(g?.userData.harvestTarget)track.site??=g.userData.harvestTarget
+      if(track.site){
+        if(g?.userData.harvestTarget!==track.site||!g.children[0].visible||!g.children[2].visible)track.gaps++
+        else track.frames++
+        track.finished=!!g?.userData.harvestFinished
+      }
+      if(!track.finished)requestAnimationFrame(check)
+    }
+    requestAnimationFrame(check)
+  },id)
+}
+async function verifyFall(){
+  const trace=await page.evaluate(()=>window.trackedFall)
+  assert(trace.finished&&trace.frames>2&&trace.gaps===0,'Lost the slab beam '+JSON.stringify(trace))
+  console.log('One slab lock',trace)
+}
 const runoff=['bankrun','bankmud','bankdrift']
-async function soloCut(slab){
+async function soloCut(){
   const y=await page.evaluate(([x,z])=>cloudbreakQA.sample(x,z),[x,z])
-  await page.evaluate(args=>cloudbreakQA.jumpTo(...args),[x,y,z,yaw,angle(slab,y)])
+  await page.evaluate(args=>cloudbreakQA.jumpTo(...args),[x,y,z,yaw,angle(false,y)])
   await press('4')
   await delay(900)
-  const r=await listen(slab?'slab':'fall',slab?[...mining,'oregrab']:falling,async()=>{
-    await page.mouse.down()
-    try{
+  await watchFall('local')
+  const r=await listen('fall',[...falling,'rockbreak','oregrab','veinfinish'],async()=>{
+    await page.mouse.click(620,340)
+    for(const [cue,label] of [['slabcrack','falling'],['rockbreak','mined']]){
       await page.waitForFunction(key=>cloudbreakQA.audioReport().events.some(e=>e.key===key),
-        slab?'rockbreak':'slabcrack',{polling:35,timeout:5500})
-    }finally{await page.mouse.up()}
-    await shot(slab?'mined':'falling')
-  },slab?1350:3400)
-  assert.equal(r.events.filter(e=>e.key===(slab?'rockbreak':'slabcrack')).length,1)
+        cue,{polling:35,timeout:9000})
+      await shot(label)
+    }
+  },1350)
+  for(const key of ['linkpulse','slabcrack','rockbreak','oregrab','veinfinish'])
+    assert.equal(r.events.filter(e=>e.key===key).length,1,key)
+  assert(!r.events.some(e=>e.key==='linkoff'))
+  await verifyFall()
 }
 async function soloWeather(){
   // The Home seed has a rain front around the surveyed gate for these
@@ -123,14 +149,31 @@ async function familyCut(){
     const far=await listen('distance',[],()=>cut())
     assert(!far.events.some(e=>e.key==='rockchip'))
     await site(x+4,z-4)
-    const release=await listen('fall',falling,async()=>{
-      for(let i=0;i<3;i++)await cut()
-      await shot('falling')
-    },3050)
-    assert.equal(release.events.filter(e=>e.key==='slabland').length,1)
-    const mined=await listen('slab',mining,async()=>{
-      for(let i=0;i<4;i++)await cut(true)
-    })
+    const {cutterPose}=await import(process.env.QA_SERVER||'../dist-server/index.mjs')
+    const pitch=angle(false,other.y)
+    const target=w.prospect.target(cutterPose('Pilot',other,yaw,pitch),g.s.tick/20)
+    assert.equal(target?.rock,'formation')
+    const {eye,ray}=await page.evaluate(()=>crewReport())
+    const dx=eye[0]-target.x,dz=eye[2]-target.z
+    const movementX=Math.round((Math.atan2(-ray[0],-ray[2])-Math.atan2(dx,dz))/.0025)
+    const movementY=Math.round((Math.asin(ray[1])-Math.atan2(target.y-eye[1]-2,Math.hypot(dx,dz)))/.0025)
+    await page.locator('canvas').first().dispatchEvent('mousemove',{buttons:1,movementX,movementY})
+    await delay(450)
+    await watchFall(other.id)
+    const mined=await listen('fall',[...falling,...mining,'linkpulse','veinfinish'],async()=>{
+      const neutral={move:0,strafe:0,lift:0,yaw,pitch,cut:false}
+      act('input',{...neutral,cut:true,harvestOnly:true,lockHarvest:target.id,lockKind:target.kind})
+      act('input',neutral)
+      const heartbeat=setInterval(()=>act('input',neutral),75)
+      try{
+        await page.waitForFunction(()=>crewReport().audio.events.some(e=>e.key==='slabcrack'),null,{timeout:9000})
+        await shot('falling')
+        await page.waitForFunction(()=>window.trackedFall.finished,null,{timeout:9000})
+      }finally{clearInterval(heartbeat)}
+    },1500)
+    await verifyFall()
+    for(const key of ['linkpulse','slabland','rockbreak'])assert.equal(mined.events.filter(e=>e.key===key).length,1,key)
+    assert(!mined.events.some(e=>e.key==='linkoff'))
     assert(!mined.events.some(e=>e.key==='oregrab'))
     assert(other.stock.stone>0)
     // Advance the rainfall sampler on disposable terrain. The server still
@@ -222,7 +265,7 @@ try{
     if(localStorage.getItem('gelatin-mix-v1'))return
     localStorage.setItem('gelatin-mix-v1',JSON.stringify({music:level,previous:.56}))
     localStorage.setItem('gelatin-preferences-v1',JSON.stringify({quality:'balanced',drag:true,volume:.56}))
-    localStorage.setItem('crew-settings',JSON.stringify({quality:'balanced',master:.56}))
+    localStorage.setItem('crew-settings',JSON.stringify({quality:'balanced',master:.56,drag:true}))
   },musicLevel)
   family?await loadFamily():await loadSolo()
   await audioReady()
@@ -231,8 +274,7 @@ try{
     await familyCut()
     await familyCabin()
   }else{
-    await soloCut(false)
-    await soloCut(true)
+    await soloCut()
     assert((await stock()).stone>0)
     await soloWeather()
     await page.evaluate(()=>cloudbreakQA.save())

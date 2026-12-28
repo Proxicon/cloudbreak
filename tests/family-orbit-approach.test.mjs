@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 import {arrivalAltitude,descentHeight,descentDuration} from '../src/orbit-approach.ts'
+import {fields,slot} from '../src/asteroids.js'
 
 function crew(all=false){
   const state=firstWorld()
@@ -29,13 +30,13 @@ test('every free Kestrel transfer reaches the same orbit with crew, cargo and no
   assert.equal(cargo.length,4)
   for(const planet of [1,2,3,4,5,6,0]){
     const old=ship.epoch
-    Object.assign(ship,{velocity:220,vertical:-75,cruise:true,orbit:1,afloat:true,shield:true})
+    Object.assign(ship,{velocity:220,vertical:-75,cruise:true,orbit:1,pole:true,afloat:true,shield:true})
     act('warp',{planet})
     assert.equal(ship.epoch,old+1)
     assert.equal(ship.task,undefined)
     assert.equal(ship.velocity,0)
     assert.equal(ship.vertical,0)
-    assert.ok(ship.air&&!ship.cruise&&!ship.orbit&&!ship.afloat&&!ship.shield)
+    assert.ok(ship.air&&!ship.pole&&!ship.cruise&&!ship.orbit&&!ship.afloat&&!ship.shield)
     assert.equal(act('input',{epoch:old,move:1,lift:-1,strafe:0,yaw:0}),false)
     g.step()
     for(const q of [ship,p,r,...cargo]){
@@ -60,9 +61,9 @@ test('every free Kestrel transfer reaches the same orbit with crew, cargo and no
   }
 })
 
-test('descent from orbit preserves smooth braking across a saved approach',()=>{
+test('open orbit permits descent through the belt, with unbroken braking across a saved approach',()=>{
   const {g,p,r,ship,act}=crew()
-  Object.assign(ship,{x:-6000,z:4000,y:arrivalAltitude})
+  Object.assign(ship,{x:-6000,z:4000,y:37125})
   g.carry(ship)
   act('land')
   const {start,from,to,duration}=ship.task
@@ -87,6 +88,14 @@ test('descent from orbit preserves smooth braking across a saved approach',()=>{
   }
   assert.ok(resumed&&rate<=1.4&&!v.air&&!v.task)
   assert.equal(v.y,to.y)
+})
+
+test('a rock blocks planetary descent from above the shelf capture range',()=>{
+  const {g,ship,act}=crew(),giant=fields(0)[0].rocks[0]
+  Object.assign(ship,{x:giant.x,z:giant.z,y:giant.y+giant.r*slot.top+1100})
+  g.carry(ship)
+  assert.throws(()=>act('land'),/Clear the approach/)
+  assert.equal(ship.task,undefined)
 })
 
 test('late traffic aborts a soft landing without moving the other ship or its cargo',()=>{

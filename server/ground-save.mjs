@@ -1,5 +1,6 @@
 import {isRoad,profiles,validDrive} from '../src/driving.ts'
 import {isGarage} from '../src/garage.ts'
+import {orbitCeiling} from '../src/orbital-flight.js'
 
 // Garage ownership is implicit. An absent pilot/model key is an unused
 // vehicle, not a second copy waiting at Home.
@@ -7,7 +8,7 @@ export const garageId=(owner,kind)=>owner+'-'+kind
 const keys=Object.entries
 const check=ok=>{if(!ok)throw Error('Invalid ground fleet checkpoint')}
 const bounded=(n,bound)=>Number.isFinite(n)&&Math.abs(n)<=bound
-const pose=q=>q&&bounded(q.x,300000)&&bounded(q.z,300000)&&bounded(q.y,30000)&&Number.isFinite(q.yaw)
+const pose=q=>q&&bounded(q.x,300000)&&bounded(q.z,300000)&&bounded(q.y,orbitCeiling+50)&&Number.isFinite(q.yaw)
 const counter=n=>Number.isSafeInteger(n)&&n>=0
 
 // Also used by the background SQLite writer. Validate before starting the

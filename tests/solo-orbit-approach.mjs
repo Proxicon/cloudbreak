@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import {q} from './fixture.mjs'
+import {fields,slot} from '../src/asteroids.js'
 import {arrivalAltitude} from '../src/orbit-approach.ts'
 
 const {radii}=await import('./qa-globe.mjs')
@@ -26,6 +27,7 @@ for(const id of [1,2,3,4,5,6,0]){
   assert.equal(t.planet,id)
   assert.equal(t.state.flight,'hover')
   assert.equal(t.ship.y,18600)
+  assert.equal(t.state.sky.afterburner,0)
   assert.equal(t.descending,false)
   assert.ok(q.navigation.player.equals(t.ship))
   t.view(true,.04)
@@ -79,9 +81,14 @@ for(const id of [1,2,3,4,5,6,0]){
   console.log('Planet',id,t.state.sea.afloat?'water':'ground',time.toFixed(2)+' s',touchdown.toFixed(2)+' m/s')
 }
 
-// V must not tunnel through the station.
+// V must not tunnel through the station or a giant asteroid.
 Object.assign(t.state,{flight:'hover',dock:-1})
 t.ship.set(CX,arrivalAltitude,CZ)
 t.key('KeyV')
 assert.equal(t.descending,false)
+const b=fields(0)[0].rocks[0],top=b.y+b.r*slot.top
+t.ship.set(b.x-34,top+250,b.z)
+t.key('KeyV')
+for(let i=0;i<80&&t.descending;i++)tick()
+assert.ok(!t.descending&&t.ship.y>=top&&t.state.flight==='hover')
 console.log('Soft landing, cancellation, orbital horizon, reload and obstructed approaches passed')

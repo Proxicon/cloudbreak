@@ -7,6 +7,14 @@ export default {
   // Keep hashed worker bundles available for tabs open during an update.
   build: { emptyOutDir: false, rollupOptions: {input: {main:'index.html',crew:'crew.html'}} },
   plugins: [{
+    name:'cloudbreak-development-marker',
+    transformIndexHtml(html){
+      // A tab can outlive a switch back to an ordinary build. Check this
+      // live entry page before solo commands, never a retained hashed asset.
+      return process.env.VITE_CLOUDBREAK_DEBUG==='1'
+        ?html.replace('</head>','<meta name="cloudbreak-development" content="1"></head>'):html
+    }
+  },{
     name: 'cloudbreak-local-archive',
     transformIndexHtml(html) {
       return hasClassic ? html : html.replace('id="load-classic"', 'id="load-classic" hidden')

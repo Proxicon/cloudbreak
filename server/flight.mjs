@@ -1,17 +1,18 @@
 // All quantities in seconds and metres, on the family world's fixed clock.
 const dt=1/20
-const ramp=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)}
+import {transit} from '../src/orbital-flight.js'
+import {thrust} from '../src/drive.js'
 
-export {thrust} from '../src/drive.js'
-
-export function ascent(v,drive,base,deck,underground){
-  // Only the forward engine compresses orbital travel. Both vertical
-  // controls, neutral pitch and tunnels always disengage the acceleration.
-  const enabled=!underground&&v.cruise&&v.pitch>0&&!drive.lift&&v.y>1000
-  const envelope=enabled?ramp(v.velocity/140)*ramp((v.y-1000)/1700)*ramp((v.y-base)/400)*
-    ramp((Math.sin(v.pitch)-.24)/.56)*ramp((Math.abs(v.y-deck)-65)/1150):0
-  v.orbit=enabled?Math.min(envelope,(v.orbit||0)+dt*.35):0
-  return dt*v.orbit*2150
+export function flightMotion(v,drive,cruise,deck){
+  let climb=thrust(v,drive,cruise)
+  let speed=v.velocity
+  if(cruise&&!drive.lift&&v.y>1000){
+    const travel=transit(v.planet,v,dt,speed,v.pitch,v.orbit,deck,drive.boost,drive.move<0)
+    speed=travel.speed
+    v.orbit=travel.amount
+    climb=dt*speed*Math.sin(v.pitch)
+  }else v.orbit=0
+  return {climb,forward:speed*Math.cos(v.pitch)}
 }
 
 // Brake at a height determined by closing speed. Lift cancels the landing.

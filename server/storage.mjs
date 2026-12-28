@@ -23,8 +23,10 @@ export async function check(value,record){
 }
 
 import {validFluids} from '../src/planet-fluids.js'
+import {validBelt} from '../src/asteroids.js'
 function encode(world){
   const planets={...world.planets}
+  if(!validBelt(world.asteroids))throw Error('Invalid orbital checkpoint')
   for(const [id,p] of Object.entries(planets)){
     if(world.schema>=6&&!validGeology(p.geology))throw Error('Refusing an invalid geology checkpoint')
     if(p.fluids&&!validFluids(p.fluids))throw Error('Refusing to replace a checkpoint with invalid planetary fluids')
@@ -39,6 +41,7 @@ function encode(world){
 function decode(saved){
   if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
   const state=JSON.parse(saved.data)
+  if(!validBelt(state.asteroids))throw Error('Invalid orbital checkpoint')
   if(![1,2,3,4,5,6].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
   for(const p of Object.values(state.planets)){
     if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')

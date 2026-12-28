@@ -21,11 +21,11 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
  const dust=make(new T.IcosahedronGeometry(1,1),0xe4b383,.125,112),stones=make(new T.DodecahedronGeometry(1),0x7d6246,.9,60),
  waves=make(new T.CircleGeometry(1,8).rotateX(-Math.PI/2),0xb6e3e2,.26,220)
  const o=new T.Object3D(),last=new V()
- let clock=0,power=0,exhaust=0,nextWake=0
+ let clock=0,power=0,exhaust=0,nextWake=0,plume=0
  const add=(obj:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,l:number)=>{
   o.position.set(x,y,z);o.scale.set(w,h,l);o.updateMatrix();obj.setMatrixAt(obj.count++,o.matrix)
  }
- const tick=(dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number,accent='methane',spool=1)=>{
+ const tick=(dt:number,moving:boolean,boost:boolean,velocity:number,lifting:boolean,vehicle:T.Object3D|undefined,speed:number,heavy:boolean,budget:number,accent='methane',spool=1,afterburner=0)=>{
   clock+=dt
   const p=ship.position,ground=world.heightAt(p.x,p.z),level=world.water(p.x,p.z),alt=p.y-Math.max(level,ground)
   const dx=clamp((p.x-last.x)/Math.max(dt,.001),-150,150)
@@ -34,10 +34,11 @@ export function thrust(scene:T.Scene,ship:T.Group,world:ReturnType<typeof create
   last.copy(p)
   power=T.MathUtils.damp(power,(lifting?1.15:moving?.56+Math.abs(climb)*.005:0)*(.23+.77*(spool??1)),9,dt)
   exhaust=T.MathUtils.damp(exhaust,moving?.14+Math.min(1,Math.abs(velocity)/110)+(boost?.7:0):0,7,dt)
+  plume=T.MathUtils.damp(plume,moving?afterburner:0,8,dt)
   jets.forEach(({rear,fire},i)=>{
    const q=rear?exhaust:power
-   const kind=!rear?'hall':alt>1700?'vacuum':boost?'afterburner':'methalox'
-   fire(kind,clock+i,(rear?1.32:.74)*Math.min(1,q*3),q*(rear?7:3.6),accent)
+   const kind=!rear?'hall':plume>.12?'afterburner':alt>1700?'vacuum':boost?'afterburner':'methalox'
+   fire(kind,clock+i,(rear?1.32+.8*plume:.74)*Math.min(1,q*3),rear?7*q+21*plume:3.6*q,accent)
   })
   for(const obj of [dust,stones,waves])obj.count=0
   const pressure=power*clamp(1-alt/32,0,1)

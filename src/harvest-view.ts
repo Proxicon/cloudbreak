@@ -31,10 +31,11 @@ function readout(parent:HTMLElement){
     const {label,grade:wood,verb}=specimenName(hit)
     title.textContent=label
     grade.textContent=wood
-    const remaining=Math.max(0,(hit.health-1)*pulseSeconds-(active?age:0))
+    const interval=(hit as Harvest).interval??pulseSeconds
+    const remaining=Math.max(0,(hit.health-1)*interval-(active?Math.min(age,interval):0))
     action.textContent=active?hit.health===1?'Complete':verb+' · '+Math.floor(progress*100)+'%':
-      'Hold to '+verb.toLowerCase()
-    time.textContent=remaining>0?remaining.toFixed(1)+' s':active?'100%':'One hit'
+      'Click to '+verb.toLowerCase()
+    time.textContent=active&&hit.health>1?remaining.toFixed(1)+' s · Click to cancel':remaining>0?remaining.toFixed(1)+' s':active?'100%':'One hit'
     panel.dataset.kind=hit.kind
     bar.style.transform='scaleX('+progress+')'
   }
@@ -60,7 +61,7 @@ export function harvestView(scene:T.Scene,camera:T.Camera,parent:HTMLElement){
     const age=now-pulse.start
     // The first stroke lands immediately. Interpolate the remaining
     // intervals and reserve completion for the confirmed final strike.
-    const progress=hit.finished?1:Math.min(.99,(hit.max-hit.health+age/pulseSeconds)/(hit.max-1))
+    const progress=hit.finished?1:Math.min(.99,(hit.max-hit.health+Math.min(1,age/(hit.interval??pulseSeconds)))/(hit.max-1))
     if(mine){
       local=true
       hud(hit,progress,true,age)

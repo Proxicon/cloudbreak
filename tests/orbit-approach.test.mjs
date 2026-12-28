@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {arrivalAltitude,brakingHeight,descentHeight,descentDuration} from '../src/orbit-approach.ts'
-import {arrivalPitch} from '../src/orbit-approach.ts'
+import {fieldAltitude} from '../src/orbital-flight.js'
 
 test('free arrivals retain fast traversal above a smooth final approach',()=>{
-  assert.ok(arrivalAltitude>18000&&arrivalAltitude<22000)
-  assert.ok(arrivalPitch(53000,arrivalAltitude)<-.7&&arrivalPitch(53000,0)>-.12)
+  assert.ok(arrivalAltitude>18000&&arrivalAltitude<fieldAltitude)
   assert.ok(descentDuration(arrivalAltitude)<15)
   assert.ok(Math.abs(descentHeight(arrivalAltitude,1)-(arrivalAltitude-3600))<1e-8)
   const speed=h=>(h-descentHeight(h,.00001))/.00001

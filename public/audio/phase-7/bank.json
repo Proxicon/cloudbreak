@@ -1513,6 +1513,90 @@
    "loop": false,
    "score": false
   },
+  "starignite": {
+   "files": [
+    "starignite-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starburn": {
+   "files": [
+    "starburn-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "starbrake": {
+   "files": [
+    "starbrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starcrack": {
+   "files": [
+    "starcrack-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starcannon": {
+   "files": [
+    "starcannon-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "startractor": {
+   "files": [
+    "startractor-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "stardock": {
+   "files": [
+    "stardock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starsonar": {
+   "files": [
+    "starsonar-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starforge": {
+   "files": [
+    "starforge-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starengine": {
+   "files": [
+    "starengine-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "starlock": {
+   "files": [
+    "starlock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starrelease": {
+   "files": [
+    "starrelease-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
   "helioson": {
    "files": [
     "helioson-0.ogg"

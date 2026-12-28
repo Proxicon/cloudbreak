@@ -1,6 +1,8 @@
 import {parts} from './modules'
-import {buildCost,items,materials,recipes,worldsOf,total,manufactured,type Stock} from './industry'
+import {additives,buildCost,forgeRecipe,items,materials,recipes,worldsOf,total,manufactured,type Stock} from './industry'
 import {heliosPreview} from './helios-view'
+import {type YardView} from './shipyard'
+import {materialGuide,yardPanel,yardSelection} from './shipyard-ui'
 import {industrySound,industryWarm} from './industry-audio'
 import type {habitat} from './habitat'
 import type {Reading} from './prospect'
@@ -8,7 +10,7 @@ import type {Reading} from './prospect'
 type Point={x:number,y:number,z:number}
 type Store={id:string,name:string,stock:Stock,canShare?:boolean,shared?:boolean}
 export type Manifest={
-  stock:Stock,stores:Store[],station:boolean,scan?:Reading[],guide?:Reading[],
+  stock:Stock,stores:Store[],station:boolean,scan?:Reading[],guide?:Reading[],yard?:YardView,hold?:Stock,
   base?:{id:string,owner:string|null,canShare:boolean,shared:boolean,build:boolean}
 }
 type Options={
@@ -22,7 +24,7 @@ const icon=(id:string)=>{
   if(id==='helios')return '<img class="kitLamp" alt="" src="'+heliosPreview()+'">'
   const color='#'+(items[id]?.color??0x89dacc).toString(16).padStart(6,'0')
   const path=/timber|hardwood|exotic/.test(id)?'M2 20 20 9 29 13 11 25Z M2 17V10L20 1 29 5 11 15V22L29 12V5':
-    /Ore|stone|granite|basalt|obsidian|crystal/.test(id)?'M2 15 8 5 19 2 29 13 22 24 9 24Z M8 5 14 15 19 2 M2 15H14L22 24 M14 15 29 13':
+    /Ore|stone|granite|basalt|obsidian|crystal|iridium|vanadium/.test(id)?'M2 15 8 5 19 2 29 13 22 24 9 24Z M8 5 14 15 19 2 M2 15H14L22 24 M14 15 29 13':
     /Scanner/.test(id)?'M10 20 5 15 13 7 24 16 18 23Z M20 4Q28 4 28 11 M19 8Q23 8 23 12':
     'M2 16 6 9 19 3 27 6 30 14 15 23 2 19Z M6 9 15 12 27 6 M15 12V23'
   return '<svg aria-hidden="true" viewBox="0 0 32 27"><path stroke="#102127" stroke-width="1.3" stroke-linejoin="round" fill="'+color+'" d="'+path+'"/></svg>'
@@ -45,8 +47,14 @@ export function industryUI(o:Options){
   const tabs={pack:'Inventory',craft:'Smelt & craft',build:'Build',scan:'Survey'}
   let tab:keyof typeof tabs='pack',selected='',mat='timber',k=1,w=1,l=1,last='',timer=0
   let mark:Reading|undefined,world=-1,readings:Reading[]=[],msg=''
+  let shipyard=false,pick=yardSelection()
   function container(state:Manifest){return state.stores.find(v=>v.id===selected)}
   function bags(s=o.read()){const c=container(s);return c?[s.stock,c.stock]:[s.stock]}
+  const lightGuide='<small>On foot or by jetpack, press 6 and click rock within 24 m. Aim at your light and click to recover it.</small>'
+  function guideMarkup(id:string){
+    if(id==='helios')return '<div class="kitLampGuide"><img src="'+heliosPreview()+'" alt="Helios triple lens and swivel mount"><strong>Helios floodlight</strong>'+lightGuide+'</div>'
+    return materialGuide(id,icon)
+  }
   function render(force=false){
     if(!dialog.open)return
     const s=o.read(),c=container(s),p=o.position(),supply=bags(s)
@@ -64,7 +72,7 @@ export function industryUI(o:Options){
     const base=s.base
     const built=o.editor.save()
     const local=(part:number)=>built.some(m=>m.hp&&m.k===part&&Math.hypot(m.x-p.x,m.y-p.y,m.z-p.z)<65)
-    const next=!local(11)&&!s.station&&total(supply,'timber')<2?'Find a tree with Survey. Press 4 and hold the cutter on the trunk. Leave the stump to regrow.':
+    const next=!local(11)&&!s.station&&total(supply,'timber')<2?'Find a tree with Survey. Press 4 and click its trunk. Click again to cancel. Leave the stump to regrow.':
       !local(11)&&!s.station&&total(supply,'stone')<2?'Cut an exposed stone deposit or dig ground for stone.':
       !local(11)&&!s.station?'Choose Build and place a workbench on clear ground. Approach it to smelt.':
       !local(4)&&total(supply,'iron')<2&&total(supply,'ironOre')<4?'Mine the exposed iron near Beacon Falls. Return to the bench with 4 iron ore.':
@@ -76,10 +84,11 @@ export function industryUI(o:Options){
       !local(12)?'Build a storage crate in the next bay.':'Use Survey to track a new discovery.'
     const kitAction=total(supply,'timber')>=2&&total(supply,'stone')>=2&&!s.station?'<button data-station>Set up workbench</button>':'<button data-tab="scan">Find supplies</button>'
     const station=s.station?'Forge in reach':'No forge nearby'
-    const lightGuide='<small>On foot or by jetpack, press 6 and click rock within 24 m. Aim at your light and click to recover it.</small>'
-    let left='',right=''
+    let left='',right='',header=''
     if(tab==='pack'){
       left='<h3>Personal pack</h3>'+stacks(s.stock,false)+(s.stock.helios?lightGuide:'')
+      if(s.hold&&Object.keys(s.hold).length)left+='<h3>Ship hold</h3>'+Object.entries(s.hold).map(([id,n])=>
+        '<div class="kitLine">'+icon(id)+'<strong>'+name(id)+'</strong><b>'+n+'</b></div>').join('')+'<button data-yard>Deliver at Meridian</button>'
       right=c?'<h3>'+esc(c.name)+'</h3>'+stacks(c.stock,true)+(c.canShare?'<button data-share="store">'+(c.shared?'Make private':'Share locker with crew')+'</button>':''):
         '<h3>First shelter</h3><p>'+next+'</p>'+kitAction+'<p>Press 4 to mine. Use 5 for construction. Open this kit with I to check materials or track a signal.</p>'
       if(base)right+='<h3>Fortress '+esc(base.id.replace('base-','#'))+'</h3>'+(base.owner?'Raids only while the primary owner is online. Protection extends 12 m beyond the base.':'Protected until a parent assigns an owner.')+(base.canShare?
@@ -87,10 +96,17 @@ export function industryUI(o:Options){
     }else if(tab==='craft'){
       left=Object.entries(recipes).map(([id,r])=>{
         const ok=s.station&&Object.entries(r.cost).every(([a,n])=>total(supply,a)>=n)
-        return '<div class="kitLine">'+icon(id)+'<div><strong>'+name(id)+' × '+r.out[id]+'</strong><small>'+supplies(r.cost)+'</small></div><button data-recipe="'+id+'" '+(ok?'':'disabled')+'>'+(manufactured(id)?'Craft':'Smelt')+'</button></div>'
+        const boost=forgeRecipe(id,true)
+        const bonus=boost?'<button data-recipe="'+id+'" data-boost '+(ok&&total(supply,additives[id])?'':'disabled')+'>'+
+          'Use 1 '+name(additives[id])+' → '+boost.out[id]+' '+name(id)+'</button>':''
+        const ingredients=boost?Object.entries(r.cost).map(([key,n])=>
+          '<button class="kitCost" data-guide="'+key+'">'+icon(key)+' '+name(key)+' '+total(supply,key)+'/'+n+'</button>').join(' '):supplies(r.cost)
+        return '<div class="kitLine">'+icon(id)+'<div><button class="kitCost" data-guide="'+id+'">'+name(id)+' × '+r.out[id]+'</button><small>'+ingredients+'</small>'+bonus+'</div><button data-recipe="'+id+'" '+(ok?'':'disabled')+'>'+(manufactured(id)?'Craft':'Smelt')+'</button></div>'
       }).join('')
       right='<h3>'+station+'</h3><p>Use a workbench or board a fortress or mothership. Keep the scanner in your pack to use it.</p><p>'+supplies(buildCost(11,'timber'))+'</p><button data-station>Set up workbench</button><h3>Available</h3>'+Object.keys(items).filter(i=>total(supply,i)).map(i=>'<div>'+total(supply,i)+' × '+name(i)+'</div>').join('')
-      right='<div class="kitLampGuide"><img src="'+heliosPreview()+'" alt="Helios triple lens and swivel mount"><strong>Helios floodlight</strong>'+lightGuide+'</div>'+right
+      right='<div class="kitGuide">'+guideMarkup(pick.material)+'</div>'+right
+    }else if(tab==='build'&&shipyard&&s.yard){
+      ;({left,right,header}=yardPanel(s.yard,s.stock,s.hold,pick,esc,icon))
     }else if(tab==='build'){
       const fixed=k===11||k===12?'timber':k===3?'iron':''
       const id=fixed||mat,m=materials[id]
@@ -101,6 +117,7 @@ export function industryUI(o:Options){
         '<p>'+supplies(buildCost(k,id),w*l)+'</p><button id="kitDeploy" '+(o.canBuild()?'':'disabled')+'>Preview on site</button><p>'+(o.canBuild()?
           (k>=11?'Drag in 5 cm steps to position between trees. Release to place. Walk up and press E to use.':
           'Drag to extend. Release to pay and place. Match a damaged part to repair it or change material to upgrade.'):'Step out on foot to build.')+'</p><small>R rotate · PgUp / Dn height · 5 finish</small>'
+      if(s.yard)left='<button class="kitLine" data-yard><strong>Shipyard</strong><span>Mining ship · Meridian ›</span></button>'+left
     }else{
       readings=[...s.guide??[],...s.scan??[]]
       left='<h3>Field readings</h3>'+readings.map((v,i)=>'<button class="kitLine" data-pin="'+i+'">'+icon(v.item??'')+'<strong>'+(v.item?name(v.item):'Mineral signal')+'</strong><span>'+bearing(p,v)+' · '+surveyLabel(v)+'</span></button>').join('')
@@ -108,24 +125,46 @@ export function industryUI(o:Options){
         '<p>Handheld · 240 m<br>Vehicle · 820 m<br>Orbital · 5.2 km</p><small>Craft upgrades at a forge. Deep scanning identifies minerals and estimates size.</small>'
     }
     const html='<header><h2>Field kit</h2><span>'+station+'</span><button id="kitClose" aria-label="Close inventory">Close · I</button></header><nav>'+Object.entries(tabs).map(([id,t])=>'<button data-tab="'+id+'" aria-pressed="'+(tab===id)+'">'+t+'</button>').join('')+'</nav>'+
-      '<div class="kitSource"><label>Spend from <select id="kitStore"><option value="">Personal pack only</option>'+s.stores.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected?'selected':'')+'>Pack, then '+esc(v.name)+'</option>').join('')+'</select></label><span role="status">'+esc(msg)+'</span></div>'+
+      '<div class="kitSource">'+(header||'<label>Spend from <select id="kitStore"><option value="">Personal pack only</option>'+s.stores.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected?'selected':'')+'>Pack, then '+esc(v.name)+'</option>').join('')+'</select></label>')+'<span role="status">'+esc(msg)+'</span></div>'+
       '<div class="kitCols"><section>'+left+'</section><section>'+right+'</section></div>'
     if(html===last)return
     const scroll=Array.from(dialog.querySelectorAll('section'),v=>v.scrollTop)
     const old=document.activeElement as HTMLElement|null
     const focus=old?.outerHTML
     dialog.innerHTML=last=html
+    highlight(pick.material)
     if(!force){
       Array.from(dialog.querySelectorAll('section')).forEach((v,i)=>v.scrollTop=scroll[i]??0)
       Array.from(dialog.querySelectorAll<HTMLElement>('button,select')).find(v=>v.outerHTML===focus)?.focus({preventScroll:true})
     }
   }
+  function highlight(id:string){
+    const guide=dialog.querySelector('.kitGuide')
+    if(!guide)return
+    for(const b of dialog.querySelectorAll<HTMLElement>('[data-guide]'))b.classList.toggle('kitPicked',b.dataset.guide===id)
+    if(guide.getAttribute('data-item')!==id){
+      guide.setAttribute('data-item',id)
+      guide.innerHTML=guideMarkup(id)
+    }
+  }
+  function preview(e:Event){
+    const id=(e.target as Element).closest<HTMLElement>('[data-guide]')?.dataset.guide
+    if(id)highlight(id)
+  }
+  dialog.addEventListener('pointerover',preview)
+  dialog.addEventListener('focusin',preview)
+  dialog.addEventListener('pointerout',e=>{
+    if((e.target as Element).closest('[data-guide]'))highlight(pick.material)
+  })
   dialog.onchange=e=>{
     const el=e.target as HTMLSelectElement
     if(el.id==='kitStore')selected=el.value
     if(el.id==='kitMaterial')mat=el.value
     if(el.id==='kitWidth')w=+el.value
     if(el.id==='kitLength')l=+el.value
+    if(el.id==='kitOwner')pick.owner=el.value
+    if(el.id==='kitHold')pick.source=el.value
+    if(el.id==='kitHull')pick.target=el.value
     render()
   }
   dialog.onclick=e=>{
@@ -134,9 +173,13 @@ export function industryUI(o:Options){
     const d=btn.dataset,s=o.read(),base=s.base
     msg=''
     if(btn.id==='kitClose')return dialog.close()
-    if(d.tab){tab=d.tab as keyof typeof tabs;render(true);return}
+    if(d.tab){shipyard=false;tab=d.tab as keyof typeof tabs;if(tab==='craft')pick.material='helios';render(true);return}
     if(d.light!==undefined&&o.canLight()){o.equipLight();dialog.close();return}
-    if(d.recipe)o.command('craft',{recipe:d.recipe,container:selected})
+    if(d.yard!==undefined){tab='build';shipyard=true;pick=yardSelection();render(true);return}
+    if(d.guide){pick.material=d.guide;highlight(d.guide);return}
+    if(d.order==='recall'){o.command('recall',{target:d.ship});dialog.close();return}
+    if(d.order)o.command(d.order,{owner:d.owner,ship:d.ship,key:d.key})
+    if(d.recipe)o.command('craft',{recipe:d.recipe,container:selected,boost:d.boost!==undefined})
     if(d.move)o.command('transferStock',{item:d.move,amount:Number(d.n),take:d.take==='1',container:selected})
     if(d.share==='store')o.command('shareStore',{container:selected,shared:!container(s)?.shared})
     else if(d.share&&base)o.command('shareBase',{base:base.id,shared:d.share==='base'?!base.shared:base.shared,build:d.share==='build'?!base.build:base.build})
@@ -152,6 +195,8 @@ export function industryUI(o:Options){
     industryWarm();industrySound('inventory')
     if(o.editor.enabled){const a=o.editor.settings();k=a.k;mat=a.material;w=a.width;l=a.length}
     if(store!==undefined)selected=store
+    shipyard=false;pick=yardSelection()
+    if(section==='craft')pick.material='helios'
     msg='';last='';tab=section;dialog.showModal();o.editor.cancel();o.enter();render(true)
     dialog.querySelector('button')?.focus()
   }

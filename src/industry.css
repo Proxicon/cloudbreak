@@ -42,10 +42,24 @@
 #industry .kitLine button{font-size:13px;padding:7px 9px}
 #industry label{display:inline-flex;align-items:center;gap:6px;margin:2px;flex-wrap:wrap}
 #industry select{max-width:260px}
+#industry button[data-yard]{background:#164b50;border-color:#6ec9b6}
+#industry .kitMetal{font-variant-numeric:tabular-nums}
+#industry button.kitPicked{border-color:var(--sea);background:#153e44}
+#industry .kitGuide{border-bottom:1px solid var(--line);margin-bottom:14px}
+#industry .kitGuide strong,#industry .kitCost{display:inline-flex;align-items:center;gap:6px}
+#industry .kitGuide p{font-size:14px;margin:5px 0 13px}
+#industry .kitGuide svg,#industry .kitCost svg{width:22px;height:19px}
+#industry button.kitCost{min-height:28px;padding:4px;margin:2px 0;text-align:left}
+#industry .kitActions{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+#industry .kitActions button:enabled{background:var(--sea);color:#08262d}
+@media(min-width:681px) and (min-height:620px){
+  #industry .kitCols:has(.kitMetal) section{height:min(94dvh - 199px,560px)}
+}
 #kitPin{position:fixed;z-index:8;top:15%;left:50%;transform:translateX(-50%);padding:7px 14px;
   background:#071f2ae8;border:1px solid #92e0cf61;border-radius:20px;pointer-events:none;color:#aeffe7;font:600 14px system-ui}
 @media(max-width:680px),(max-height:500px){
   #industry .kitCols{display:flex;flex-direction:column-reverse}
+  #industry .kitCols:has(.kitMetal){flex-direction:column}
   #industry section{height:auto;overflow:visible}
   #industry :is(header,nav,.kitSource,section){padding:9px 13px}
 }

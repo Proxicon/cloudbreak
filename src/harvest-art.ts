@@ -243,7 +243,7 @@ export function harvestArt(scene:T.Scene,camera:T.Camera){
     if(!mine&&camera.position.distanceToSquared(hit)>120**2)return
     if(hit.shape.type==='stem')collar(hit,hit.shape,start,end,f,age)
     else extract(hit,start,end,f,age)
-    if(mine&&!hit.finished)outline(hit,pulls.get(hit.id))
+    if(mine&&!hit.finished&&!hit.slide)outline(hit,pulls.get(hit.id))
   }
   function end(selected?:Hit){
     if(selected)outline(selected,pulls.get(selected.id))

@@ -1048,6 +1048,23 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       rough=.73;
     }
 
+    if(kind==34.){
+      // Asteroid strata. Local variation at three scales keeps vertical
+      // cavern walls and the landing shelf readable across a long approach.
+      if(!front){n=-n;}
+      let pitch=vec2f(p.x+.53*p.y,p.z+.76*p.y);
+      let lod=log2(max(1.,dist*.019));
+      let stone=relief(pitch*.013,lod);
+      let cracks=relief(pitch*.072+.036*stone.gb,lod+2.);
+      let grit=relief(pitch*.65+.09*cracks.gb,lod+4.);
+      let stratum=abs(sin(p.y*.42+p.x*.073+p.z*.083+stone.r*3.+cracks.r*.6));
+      let lamina=smoothstep(.62,.93,stone.r*.61+.37*cracks.r+.21*stratum);
+      let seam=smoothstep(.49,.82,cracks.a+.21*stone.r);
+      let shade=.35+stone.r*.65+cracks.r*.44+grit.r*.4;
+      base*=mix(vec3f(.53,.61,.73),vec3f(1.23,1.12,.87),lamina)*shade*(1.-.56*seam);
+      n=normalize(n+vec3f(cracks.g-.5,stone.b-.5,cracks.b-.5)*.88+vec3f(grit.gb-.5,grit.r-.5)*.4);
+      rough=.83;
+    }
     if(kind==25.){
       let uv=(p.xz+vec2f(p.y*.56,p.y*.83));
       let grain=relief(uv*.35,log2(max(1.,dist*.17)));
