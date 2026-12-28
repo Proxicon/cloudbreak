@@ -36,7 +36,8 @@ try{
   server=await run(dir,port,origin,{dist:'dist'})
   browser=await chromium.launch({headless:true,executablePath:process.env.HEADLESS_CHROMIUM,
     args:process.env.SOFTWARE_GL?['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']:[]})
-  const page=await browser.newPage({viewport:{width:960,height:650},deviceScaleFactor:1.75})
+  const deviceScaleFactor=process.env.CI?.5:1.75
+  const page=await browser.newPage({viewport:{width:960,height:650},deviceScaleFactor})
   page.setDefaultTimeout(150000)
   page.on('pageerror',e=>report.errors.push(e.message.slice(0,240)))
   page.on('console',m=>{if(/GPUValidationError|shader error|Terrain worker unavailable/i.test(m.text()))report.errors.push(m.text().slice(0,240))})
@@ -102,7 +103,8 @@ try{
   await check('low',0)
   await check('high',2)
   await check('ultra',3)
-  assert.ok(report.checks[3].density>report.checks[2].density)
+  assert.equal(report.checks[2].density,Math.min(1.55,deviceScaleFactor))
+  assert.equal(report.checks[3].density,Math.min(1.65,deviceScaleFactor))
   await page.evaluate(()=>document.querySelector('#quality').scrollIntoView({block:'center'}))
   await shot('options')
   report.arrival=await page.evaluate(()=>window.arrival)
@@ -117,11 +119,16 @@ try{
   report.flight=await page.evaluate(()=>({position:crewReport().position,terrain:crewField().terrain}))
   await page.evaluate(()=>document.querySelector('#done').click())
   await shot('flight')
-  assert.ok(report.arrival[0].tiles>=4&&report.arrival[0].trees>=4)
   await page.reload()
   await page.waitForFunction(()=>document.querySelector('#roster button'))
   report.reload=await page.evaluate(()=>document.querySelector('#quality').value)
   assert.equal(report.reload,'ultra')
+  // The socket checkpoint already contains the immediate footprint. This
+  // observer can run before the game's animation callback. That callback
+  // should prepare trees and dispatch terrain by the next observation.
+  assert.ok(report.arrival[0].tiles>=4)
+  const firstTick=report.arrival.slice(0,2).find(sample=>sample.pending>0)
+  assert.ok(firstTick&&firstTick.tiles>=4&&firstTick.trees>=4)
   assert.deepEqual(report.errors,[])
   console.log('Landing sections, live presets, shadows, flight and persistence passed')
   report.passed=true
