@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {slabPosition} from './harvest.ts'
 import {makeDust,makeGlow} from './impact-textures.js'
 
 export function toolBar(parent){
@@ -148,12 +149,13 @@ export function beams(scene,sound,caves,camera,extraction){
     if(fx.contact)sound.play('cutfall','combat',.6,.82,fx.at,105,.4)
     fx.contact=false
   }
-  return (list,local,reduced=false,low=false,moving=undefined)=>{
+  return (list,local,reduced=false,low=false,moving=undefined,worldTime=0)=>{
     const live=new Set(),t=performance.now()*.001
     extraction.begin(t,reduced,low)
     for(const p of list){
       if(p.blocked)continue
       const id=p.id,at=id===local?undefined:p
+      const harvest=p.harvest?.slide?{...p.harvest,...slabPosition(p.harvest.slide,worldTime)}:p.harvest
       live.add(id)
       let fx=active.get(id)
       if(!fx){
@@ -162,6 +164,7 @@ export function beams(scene,sound,caves,camera,extraction){
         group.add(lance(),lance(),focus,corona)
         scene.add(group)
         fx={group,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at}
+        group.name='Excavator · '+id
         active.set(id,fx)
         if(!p.echo)sound.play('cuton','combat',.32,1,at,105)
       }
@@ -209,7 +212,7 @@ export function beams(scene,sound,caves,camera,extraction){
         if(!line.visible)continue
         const side=i?-spread:spread
         start.set(q.x-side*p.dz+nose*p.dx,q.y+h-(hand?0:Math.min(3.9,p.above*.27)),q.z+side*p.dx+nose*p.dz)
-        if(i===0&&p.harvest)extraction.draw(id,p.harvest,start,end,id===local)
+        if(i===0&&harvest)extraction.draw(id,harvest,start,end,id===local)
         delta.subVectors(end,start)
         line.position.lerpVectors(start,end,.5)
         line.scale.set(radius,delta.length(),radius)
@@ -220,6 +223,8 @@ export function beams(scene,sound,caves,camera,extraction){
         bolt.scale.set(2.1,.077,2.1)
       }
       fx.corona.visible=fx.focus.visible=(loaded||!!p.harvest)&&onFace
+      fx.group.userData.harvestTarget=harvest?.id
+      fx.group.userData.harvestFinished=harvest?.finished
       fx.corona.position.copy(end)
       fx.corona.scale.setScalar(radius*(48+15*pulse))
       fx.focus.position.copy(end)

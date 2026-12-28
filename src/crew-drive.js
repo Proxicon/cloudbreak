@@ -41,7 +41,8 @@ export function localDrive(){
     stats.depth=history.length
   }
   function input(seq,drive,now){
-    if(drive.cut&&!latest?.cut)press={seq,now}
+    if(drive.cancelHarvest)press={seq,now,cancelled:true}
+    else if(drive.cut&&!latest?.cut)press={seq,now,lock:!!drive.lockHarvest,drive}
     if(motion(drive)&&!motion(latest))start={drive,now}
     latest={...drive,seq,now}
     history.push(latest)
@@ -78,6 +79,7 @@ export function localDrive(){
       }
     }
     if(!press)return list
+    if(press.cancelled)return list.filter(c=>c.id!==id)
     const contact=list.find(c=>c.id===id&&c.press===press.seq&&c.epoch===v?.epoch)
     const hit=f.confirmed
     if(contact?.contact)lastHit=contact.hitTick
@@ -86,8 +88,9 @@ export function localDrive(){
       return [...list.filter(c=>c.id!==id),{...hit,echo:true}]
     }
     if(contact)return list
-    if(press.applied||now-press.now>350||!latest.cut&&now-press.now>80)return list.filter(c=>c.id!==id)
-    const pose=makePose(kind,t,latest.cutYaw??latest.yaw,latest.cutPitch??latest.pitch)
+    if(press.applied||now-press.now>350||!press.lock&&!latest.cut&&now-press.now>80)return list.filter(c=>c.id!==id)
+    const aim=press.lock?press.drive:latest
+    const pose=makePose(kind,t,aim.cutYaw??aim.yaw,aim.cutPitch??aim.pitch)
     if(!pose)return list
     stats.beams++
     return [...list.filter(c=>c.id!==id),{...pose,id,press:press.seq,ready:true,contact:false,preview:true}]

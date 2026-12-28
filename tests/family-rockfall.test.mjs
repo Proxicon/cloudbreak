@@ -14,6 +14,7 @@ registerHooks({
 })
 const {Prospect,validProspect}=await import('../src/prospect.ts')
 const {cutterPose}=await import('../src/cutter.ts')
+const {followHarvest,slabPosition,harvestTicks,miningTicks}=await import('../src/harvest.ts')
 const {TerrainData}=await import('../src/terrain-data.ts')
 const {homeElevations}=await import('../src/valley.ts')
 const {lithicForms}=await import('../src/outcrop-data.js')
@@ -34,6 +35,127 @@ const {MAX_STACK}=await import('../src/industry.ts')
 const {upgradeGround}=await import('../src/geology.js')
 const home=()=>new TerrainData(2841,homeElevations(2841).heights)
 const above=f=>cutterPose('Pilot',{x:f.x,y:f.y+6,z:f.z},0,-Math.PI/2)
+
+function handCutter(){
+  const g=new Game(firstWorld()),w=g.world(0),p=g.create('Cutter','#bb8855',0)
+  g.connect(p.id)
+  let seq=0
+  const act=(op,data)=>g.action(p.id,{op,seq:++seq,seat:null,planet:0,...data})
+  act('resume')
+  const input=data=>act('input',{move:0,strafe:0,lift:0,yaw:1.9,pitch:0,cut:false,...data})
+  const start=(hit,cutYaw,cutPitch)=>{
+    input({cut:true,cutYaw,cutPitch,harvestOnly:true,lockHarvest:hit.id,lockKind:hit.kind})
+    input() // release before the first tick and look away
+  }
+  const step=()=>{input();g.step();return g.cutters.find(c=>c.id===p.id)}
+  return {g,w,p,input,start,step}
+}
+
+test('one click stays on a trunk through mouse-up and rotation, never its stump',()=>{
+  const {g,w,p,start,step}=handCutter()
+  const tree=w.prospect.guide({x:0,y:0,z:0},0).find(t=>t.item==='timber')
+  Object.assign(p,{x:tree.x,y:tree.y,z:tree.z+4})
+  const hit=w.prospect.target(cutterPose('Pilot',p,0,0),0)
+  assert.equal(hit.kind,'tree')
+  start(hit,0,0)
+  for(let i=0;i<hit.health*harvestTicks;i++){
+    const beam=step()
+    assert.equal(beam?.harvest?.id,hit.id,'beam dropped at tick '+i)
+    assert.equal(beam.harvest.finished,i>=(hit.health-1)*harvestTicks)
+  }
+  for(let i=0;i<48;i++)assert.equal(step(),undefined)
+  assert.deepEqual(p.stock,{timber:hit.amount})
+  assert.ok(!w.p.prospect.trees.find(t=>t.id===hit.id).removed)
+  assert.equal(w.cells.size,0)
+  assert.equal(g.active.get(p.id).lockInput,undefined)
+})
+
+test('one click on ore handles cancellation before confirmation, loss of range and fresh input expiry',()=>{
+  const {g,w,p,start,input,step}=handCutter(),x=-38,z=-102
+  const place=()=>Object.assign(p,{x,y:w.floor(x,z)+3,z,vy:0})
+  place()
+  const target=()=>w.prospect.target(cutterPose('Pilot',p,0,-Math.PI/2),g.s.tick/20)
+  const hit=target()
+  assert.equal(hit.item,'ironOre')
+  start(hit,0,-Math.PI/2);input({cancelHarvest:true})
+  assert.equal(step(),undefined)
+  assert.equal(target().health,hit.health)
+  start(hit,0,-Math.PI/2)
+  assert.equal(step().harvest.id,hit.id)
+  p.x+=100
+  assert.equal(step(),undefined)
+  place()
+  for(let i=0;i<harvestTicks;i++)assert.equal(step(),undefined)
+  assert.equal(target().health,hit.health-1)
+  start(hit,0,-Math.PI/2);step()
+  for(let i=0;i<10;i++)g.step()
+  assert.equal(step(),undefined)
+  assert.equal(target().health,hit.health-2)
+  p.handGear={speed:true}
+  start(hit,0,-Math.PI/2)
+  assert.equal(step().harvest.interval,miningTicks(1.5)/20)
+  for(let i=0;i<20;i++)step()
+  assert.deepEqual(p.stock,{ironOre:hit.amount})
+  assert.equal(w.cells.size,0)
+})
+
+test('family beam follows the same falling formation to impact, with no interim or duplicate finish',()=>{
+  const {g,w,p,start,step}=handCutter(),q=w.prospect
+  const f=q.formations(-554,486,0)[0],pitch=Math.atan2(f.height*.82-1.73,15)
+  const pose=player(f)(f.height*.82)
+  Object.assign(p,{x:pose.x,y:pose.y,z:pose.z})
+  const hit=q.target(pose,0)
+  assert.equal(hit.rock,'formation')
+  start(hit,f.yaw,pitch)
+  let slide,first,landed
+  const receipts=new Set()
+  for(let i=0;i<250&&!p.stock.stone;i++){
+    const beam=step(),h=beam?.harvest
+    assert.equal(h?.id,hit.id,'beam dropped on tick '+i+' '+beam?.blocked)
+    for(const e of g.frame(p.id).industry.events)if(e.finished)receipts.add(e.id)
+    if(h.slide){
+      slide=h.slide
+      first??=slabPosition(slide,g.s.tick/20)
+      assert.equal(h.finished,false)
+      assert.equal(q.save().fractures[0].wear,4)
+      assert.equal(receipts.size,0)
+    }else if(slide&&!landed){
+      assert.ok(g.s.tick/20>=slide.start+slide.duration)
+      landed=slabPosition(slide,g.s.tick/20)
+      assert.equal(h.rock,'slab')
+    }
+  }
+  assert.ok(first&&landed&&first.y>landed.y)
+  assert.equal(receipts.size,1)
+  assert.deepEqual(p.stock,{stone:12})
+  assert.equal(w.cells.size,0)
+})
+
+test('solo beam keeps its target during the slide and resumes on the landed slab',()=>{
+  const d=home(),q=fixture(d),f=q.formations(-554,486,0)[0],aim=player(f)
+  const world={prospect:q,strikeResource:(hit,time)=>q.strike(hit,time),
+    excavate:()=>assert.fail('should not cut through a rock'),baseworks:{charge(){}},industryTime(){}}
+  const bag=soloIndustry(world,{}, {planet:()=>0,notice:()=>{}})
+  let now=0,last,falls=0
+  for(let i=0;i<8;i++){
+    const pose=aim(i?-15:f.height*.82)
+    if(last){
+      if(followHarvest(pose,last,now)==='falling'){
+        const remain=last.slide.start+last.slide.duration-now
+        bag.step(remain);now+=remain;falls++
+      }
+      assert.equal(followHarvest(pose,last,now),'ready')
+    }
+    assert.equal(bag.cut(pose,i===0,true,last),'cut')
+    if(last)assert.equal(pose.harvest.id,last.id)
+    last=pose.harvest
+    assert.equal(last.finished,i===7)
+    assert.equal(last.progress,(i+1)/8)
+    bag.step(.4);now+=.4
+  }
+  assert.equal(falls,1)
+  assert.deepEqual(bag.snapshot().stock,{stone:12})
+})
 
 test('every planet has supported, walkable landmarks away from protected sites',()=>{
   const seen=new Set()
@@ -162,6 +284,8 @@ test('solo cutter can detach, reload and mine a slab without fallback stone or o
   const slab=q.formations(f.x,f.z,8)[0]
   assert.ok(slab.fallen)
   const pitch=slab.y+.95-f.y
+  assert.equal(bag.cut(aim(pitch)),'Clear the fall zone')
+  bag.step(10)
   for(let i=0;i<3;i++)assert.equal(bag.cut(aim(pitch)),'cut')
   const state=bag.snapshot()
   assert.deepEqual(state.stock,{})
@@ -187,6 +311,8 @@ test('family last strike is atomic across both pilots, reconnect and a late join
   assert.ok(slab.fallen)
   assert.ok(g.ground({...slab,planet:0,y:slab.y+5})>slab.y+1.2)
   const pitch=slab.y+.95-f.y
+  assert.equal(cutResource(g,w,pilots[0],aim(pitch),{}),'Clear the fall zone')
+  g.s.tick+=Math.ceil(20*pose.harvest.slide.duration)
   for(let i=0;i<3;i++)assert.equal(cutResource(g,w,pilots[i%2],aim(pitch),{}),'cut')
   assert.deepEqual(pilots.map(p=>p.stock),[{},{}])
   assert.equal(g.frame(pilots[0].id).industry.prospect.fractures[0].wear,7)
