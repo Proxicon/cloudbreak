@@ -5,7 +5,8 @@ import {soloCellLimit,validGrades} from './cutter'
 import {journal} from './checkpoints'
 import {validStreams} from './headwaters'
 import {validateSky} from './orbital'
-import {validSupplies,validPlacement,maxHP,materials,type Supplies} from './industry'
+import {validSupplies,validPlacement,validStock,maxHP,materials,type Supplies} from './industry'
+import {validYard} from './shipyard'
 import {validGeology} from './geology.js'
 import {validProspect} from './prospect-save'
 export type Playground = {
@@ -40,6 +41,7 @@ export function valid(s: unknown): s is Playground {
   if (
     (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7 && a.version !== 8 && a.version !== 9 && a.version !== 10) ||
     (a.version===10&&!validSupplies(a.industry)) ||
+    (a.industry?.yard!==undefined&&(a.version!==10||!validYard(a.industry.yard,validStock))) ||
     !Number.isInteger(a.seed) ||
     (a.weatherTime!==undefined&&(!Number.isFinite(a.weatherTime)||a.weatherTime<0||a.weatherTime>1e10)) ||
     !Number.isFinite(a.hour) ||
@@ -87,7 +89,7 @@ export function valid(s: unknown): s is Playground {
     if (e.damage !== undefined && (!e.damage || typeof e.damage !== 'object' || Array.isArray(e.damage) ||
         Object.entries(e.damage).some(([key, hits]) =>
           !/^(?:guard\d{1,2}|-?\d{1,2}\/-?\d{1,2}):[012]$/.test(key) || (hits !== 1 && hits !== 2)))) return rejectField('damage map');
-    const items = [...e.cargo, ...e.gallery];
+    const items = [...e.cargo, ...e.gallery,...a.industry?.yard?.ships.flatMap(h=>h.relics??[])??[]];
     if (!items.every((i) => Number.isInteger(i) && i >= 0 && i < 18) || new Set(items).size !== items.length)
       return rejectField('duplicate treasure');
     if (!Array.isArray(e.sites) || e.sites.length !== (e.visit ? 3 : 0) || !e.sites.every(point))
@@ -137,7 +139,7 @@ export function valid(s: unknown): s is Playground {
         if(!/^[1-6]$/.test(k)||+k===place||!v?.ground||-v.ground.seed%10!==+k||!Number.isFinite(v.hour)||
            !Array.isArray(v.pads)||v.pads.length>2||!v.pads.every(point)||!Array.isArray(v.sites)||v.sites.length!==3||!v.sites.every(point)||
            !Array.isArray(v.visited)||!v.visited.every(n=>idx(n,0,255))||!v.damage||typeof v.damage!=='object'||
-           !valid({...a,version:2,world:v.ground,seed:v.ground.seed}))return rejectField('away terrain')
+           !valid({...a,version:2,industry:undefined,world:v.ground,seed:v.ground.seed}))return rejectField('away terrain')
       }
       if(a.version===10){
         const crates=new Set<string>()
@@ -186,7 +188,7 @@ export function valid(s: unknown): s is Playground {
       e.visit &&
       (e.ride === 'train' ||
         ![-1, -2, -3, -4, -5, -6].includes(e.visit.seed % 10) ||
-        !valid({ ...a, version: 2, world: e.visit, seed: e.visit.seed }))
+        !valid({ ...a, version: 2, industry:undefined, world: e.visit, seed: e.visit.seed }))
     )
       return rejectField('visit');
   }
@@ -361,6 +363,7 @@ export async function createSaves(status: (text: string) => void,practice=false)
   }
   return {
     async beforeWater(value:Playground){
+      if(!value.industry?.yard)await writeOnce('before-asteroid-mining',value)
       if(!(value.world as {geology?:unknown}).geology)await writeOnce('before-geology',value)
       if(value.version<10)await writeOnce('before-mining',value)
       if(value.version<9)await writeOnce('before-ground-fleet',value)

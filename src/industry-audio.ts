@@ -3,7 +3,7 @@ import type {Harvest} from './harvest'
 
 type Point = {x:number, y:number, z:number}
 const keys = [
-  'kitclick','oreping','orestrike','oreload','orecrack','oregrab',
+  'kitclick','oreping','orestrike','oreload','orecrack','oregrab','stardock','starforge',
   'woodstrike','woodfall','oreforge','panelset','panelmend','panelbreak',
   'rockchip','rockbreak','irisopen','irisclose','hoistride','denied',
   'linkpulse','fluxfield','veindraw','woodflux','veinfinish','cauterise','linkoff'
@@ -66,6 +66,7 @@ export function industrySound(action:string, point?:Point, local=true, material=
     if(!point&&!local)return
     sound.play(key,combat?'combat':'environment',gain,rate,operator?undefined:point,range,interval)
   }
+  if(action==='stardock'||action==='starforge')return ui(action,.65)
   const timber=/wood|timber|exotic/i.test(material)
   const pitch=material==='basalt'?.85:material==='granite'?.94:material==='obsidian'?1.13:1
   switch(action){

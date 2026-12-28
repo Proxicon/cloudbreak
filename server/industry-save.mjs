@@ -1,5 +1,6 @@
 import {validProspect} from '../src/prospect-save.ts'
 import {validStock,materials,maxHP} from '../src/industry.ts'
+import {validGear,validOrder} from '../src/shipyard.ts'
 import {members} from './bases.mjs'
 
 const validId=(s,prefix)=>typeof s==='string'&&new RegExp('^'+prefix+'-[1-9][0-9]{0,15}$').test(s)
@@ -18,7 +19,21 @@ export function industrySchema(s){
   const i=s.industry
   const pilot=id=>typeof id==='string'&&Object.hasOwn(s.players,id)
   check(object(i)&&object(i.bases)&&object(i.stores)&&object(i.history)&&Number.isSafeInteger(i.rev)&&i.rev>=0)
-  for(const p of Object.values(s.players))check(validStock(p.stock))
+  for(const p of Object.values(s.players))check(validStock(p.stock)&&(p.handGear===undefined||validGear(p.handGear)))
+  if(i.yard!==undefined){
+    const y=i.yard
+    check(y?.version===1&&object(y.holds)&&object(y.orders))
+    for(const [id,bag] of Object.entries(y.holds))check(s.fleet[id]?.kind==='Kestrel'&&validStock(bag))
+    for(const [id,paid] of Object.entries(y.orders))check(pilot(id)&&validOrder(paid))
+  }
+  for(const [id,v] of Object.entries(s.fleet)){
+    if(v.gear!==undefined)check(v.kind==='Kestrel'&&validGear(v.gear))
+    if(v.dockPilot!=null)check(v.kind==='Kestrel'&&pilot(v.dockPilot))
+    if(v.miner!==undefined)check(v.miner===true&&v.kind==='Kestrel'&&pilot(v.owner)&&v.id===id&&
+      Number.isInteger(v.serial)&&v.serial>=1&&v.serial<=63&&id===v.owner+'-Miner-'+v.serial)
+    if(v.carrier==='meridian'&&v.kind==='Kestrel')check(!v.driver&&!v.docked&&!v.task&&!v.lock&&
+      !Object.values(s.players).some(p=>p.seat===v.id)&&v.planet===s.fleet.meridian.planet)
+  }
   for(const [id,b] of Object.entries(i.bases))check(validId(id,'base')&&b?.id===id&&
     (b.owner===null||pilot(b.owner))&&typeof b.shared==='boolean'&&typeof b.build==='boolean'&&
     Number.isInteger(b.planet)&&s.planets[b.planet]&&Number(id.slice(5))<s.nextId)
