@@ -70,6 +70,46 @@ test('one click stays on a trunk through mouse-up and rotation, never its stump'
   assert.equal(g.active.get(p.id).lockInput,undefined)
 })
 
+test('a Kestrel can reach a distant face with its own upgrades and loses the lock at a seat change',()=>{
+  const g=new Game(firstWorld()),w=g.world(0),p=g.create('Sampler','#72e3cc',0)
+  g.connect(p.id)
+  const v=g.s.fleet[p.id+'-Kestrel'],x=-38,z=-102
+  Object.assign(p,{x:v.x,y:v.y,z:v.z})
+  g.board(p,v)
+  Object.assign(v,{x,y:w.floor(x,z)+45,z,vy:0,air:true,yaw:0})
+  g.carry(v)
+  const pose=cutterPose('Kestrel',v,0,-Math.PI/2)
+  assert.equal(w.prospect.target(pose,0),undefined)
+  pose.reach*=1.5
+  const hit=w.prospect.target(pose,0)
+  assert.equal(hit.item,'ironOre')
+  let seq=0
+  const act=(op,data)=>g.action(p.id,{op,seq:++seq,seat:v.id,epoch:v.epoch,planet:0,...data})
+  const send=data=>act('input',{move:0,strafe:0,lift:0,yaw:0,pitch:0,cut:false,...data})
+  const start=()=>send({cut:true,cutYaw:0,cutPitch:-Math.PI/2,harvestOnly:true,lockHarvest:hit.id,lockKind:hit.kind})
+  function step(){send();g.step();return g.cutters.find(c=>c.id===v.id)}
+  p.handGear={range:true,speed:true}
+  act('resume')
+  start()
+  assert.equal(step()?.harvest,undefined,'the handheld upgrade cannot extend ship range')
+  for(let n=0;n<harvestTicks;n++)step()
+  v.gear={range:true,speed:true}
+  start()
+  assert.equal(step().harvest.id,hit.id)
+  v.epoch++
+  for(let n=0;n<harvestTicks;n++)assert.equal(step(),undefined)
+  assert.deepEqual(p.stock,{})
+  start()
+  const interval=miningTicks(1.5)
+  for(let n=0;n<=(hit.health-2)*interval;n++){
+    const beam=step()
+    assert.equal(beam.harvest.id,hit.id)
+    assert.equal(beam.harvest.interval,interval/20)
+  }
+  assert.deepEqual(p.stock,{ironOre:hit.amount})
+  assert.equal(w.cells.size,0)
+})
+
 test('one click on ore handles cancellation before confirmation, loss of range and fresh input expiry',()=>{
   const {g,w,p,start,input,step}=handCutter(),x=-38,z=-102
   const place=()=>Object.assign(p,{x,y:w.floor(x,z)+3,z,vy:0})
