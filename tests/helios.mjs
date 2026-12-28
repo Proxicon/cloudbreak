@@ -48,7 +48,9 @@ async function startFamily(){
   const v=server.game.s.fleet.alpha
   Object.assign(pilot,{x:v.x,y:v.y+23.5,z:v.z})
   server.game.board(pilot,v)
-  await wait(()=>crewReport().industry.station)
+  // The initial on-foot snapshot can already be within forge range.
+  // Opening the kit before the seat arrives races the boarding reset.
+  await wait(()=>document.querySelector('#seat').textContent.includes('Alpha · Pilot')&&crewReport().industry.station)
 }
 async function play(){
   await wait(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled)
