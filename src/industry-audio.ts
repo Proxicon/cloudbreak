@@ -6,8 +6,15 @@ const keys = [
   'kitclick','oreping','orestrike','oreload','orecrack','oregrab',
   'woodstrike','woodfall','oreforge','panelset','panelmend','panelbreak',
   'rockchip','rockbreak','irisopen','irisclose','hoistride','denied',
-  'linkpulse','fluxfield','veindraw','woodflux','veinfinish','cauterise','linkoff'
+  'linkpulse','fluxfield','veindraw','woodflux','veinfinish','cauterise','linkoff',
+  'helioson','heliosoff','podlock','borespin','borecut','borestop'
 ]
+
+// The selector is local to the pilot. Only the physical cutter carries
+// across a gallery to other pilots.
+export function stationSound(mixer:Pick<typeof sound,'play'>){
+  mixer.play('podlock','interface',.63,1,undefined,110,.12)
+}
 
 export function industryWarm(){
   sound.warm(keys)
@@ -69,6 +76,8 @@ export function industrySound(action:string, point?:Point, local=true, material=
   const timber=/wood|timber|exotic/i.test(material)
   const pitch=material==='basalt'?.85:material==='granite'?.94:material==='obsidian'?1.13:1
   switch(action){
+    case 'mountLight': physical('helioson',.9,1,85);break
+    case 'recoverLight': physical('heliosoff',.79,1,72);break
     case 'doorOpen': physical('irisopen',.83,1,65);break
     case 'doorClose': physical('irisclose',.87,1,72);break
     case 'rideLift': physical('hoistride',.65,1,60);break

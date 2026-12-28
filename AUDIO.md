@@ -2,6 +2,19 @@
 
 Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
 
+## Cavern and flight sounds
+
+Seven locally generated Stable Audio 3 Small SFX recordings use the same master and channel controls in solo and family play.
+
+| Channel | Action | Cue |
+|---|---|---|
+| Interface | Enter or change a fortress excavation station | `podlock` |
+| Combat | Start, sustain and release a fortress cutter | `borespin`, `borecut`, `borestop` |
+| Environment | Mount or recover a Helios floodlight | `helioson`, `heliosoff` |
+| Vehicles | Touch rock with a Kestrel in a tunnel | `wingbump` |
+
+Only `borecut` loops. The beam grows louder under load and keeps the existing rock impact and fracture layers. Bystanders hear the operator's work in world space. The selector stays private. The forge retains its standard crafting sound. Mounted lights run silently. Wing sparks share the contact thud, and sustained contact stays quiet until the pilot pulls clear. Jetpack posture, deck attachment, strata and daylight add no extra voices.
+
 ## Ground fires and driving lights
 
 Five new mono clips come from local Stable Audio 3 Small SFX recordings. Listen in solo and family play.

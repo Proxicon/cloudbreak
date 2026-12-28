@@ -1512,6 +1512,55 @@
    ],
    "loop": false,
    "score": false
+  },
+  "helioson": {
+   "files": [
+    "helioson-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "heliosoff": {
+   "files": [
+    "heliosoff-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "podlock": {
+   "files": [
+    "podlock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "borespin": {
+   "files": [
+    "borespin-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "borecut": {
+   "files": [
+    "borecut-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "borestop": {
+   "files": [
+    "borestop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wingbump": {
+   "files": [
+    "wingbump-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

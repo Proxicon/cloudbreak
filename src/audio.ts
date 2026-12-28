@@ -7,6 +7,7 @@ type Voice={key:string,file:string,bus:Bus,source:AudioBufferSourceNode,level:Ga
   filter:BiquadFilterNode,dying:boolean,mark:number}
 const root='./audio/phase-7/', storeKey='gelatin-mix-v1', budget=96*1048576
 const common='menu click firecatch firebrush fireout firequench roadlight step grass steel paddle spark laser pulse splash scan rain thunder packfire packburn packbrake fanstart fanhover flyby vectorwash fanstop rampdrive fieldrise fieldhold fielddrop lampswitch rainfall iceburst packwater rockburst oreland packstep cruiserush runshift'.split(' ')
+common.push('wingbump')
 const clamp=(x:number)=>Math.min(1,Math.max(0,x))
 const size=(b:AudioBuffer)=>b.numberOfChannels*b.length*4
 function mix(){
