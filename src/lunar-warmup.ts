@@ -1,16 +1,17 @@
 import * as T from 'three'
 import {metal,Ti,windowBlue} from './forge'
 
-// The family fleet is created on demand. Keep just the carrier's two shader
-// variants for the lifetime of the renderer, sharing the forge texture maps.
-function carrierFinishes(){
-  return [Ti,windowBlue].map(color=>{
+// The family fleet is created on demand. Keep only its warmup finishes for
+// the lifetime of the renderer, sharing the forge texture maps.
+function fleetFinishes(){
+  const carrier=[Ti,windowBlue].map(color=>{
     const material=metal(color).clone()
     material.fog=false
     return material
   })
+  return {carrier,hull:[metal(Ti),new T.MeshStandardMaterial()]}
 }
-const carrierCache=new WeakMap<T.WebGLRenderer,ReturnType<typeof carrierFinishes>>()
+const fleetCache=new WeakMap<T.WebGLRenderer,ReturnType<typeof fleetFinishes>>()
 
 /** Prepare the WebGL programs used after leaving Home, without showing the
  * destination or changing any actual light, shadow, material or camera. */
@@ -44,10 +45,10 @@ export async function warmLunarFlight(renderer:T.WebGLRenderer,scene:T.Scene,cam
   const sky=scene.getObjectByName('Clouds, canyon haze and sky')
   if(sky)samples.children.push(sky)
   if(ship)samples.children.push(ship)
-  // Three includes the presence of a position attribute in the cache key.
-  // The globe's real buffers arrive from a worker only after launch.
-  const probe=new T.BufferGeometry()
-  probe.setAttribute('position',new T.Float32BufferAttribute([0,0,0],3))
+  // Match the position, normal and UV layout of the flight meshes. Three
+  // forces flat shading on a standard material without vertex normals, so
+  // a position-only placeholder would compile a different shader.
+  const probe=new T.BoxGeometry()
   const selected=new Set<T.Material>()
   let rock:T.Material|undefined
   scene.traverse(o=>{
@@ -69,15 +70,16 @@ export async function warmLunarFlight(renderer:T.WebGLRenderer,scene:T.Scene,cam
   })
   const ridge=rock?new T.InstancedMesh(probe,rock,1):undefined
   if(ridge){ridge.setColorAt(0,new T.Color());samples.add(ridge)}
-  // On family the real hulls are not present at login. The first liftoff
-  // exposes an instanced hull panel. Looking back at the belt exposes
-  // Meridian's unfogged metal and glazing, both under the orbital lights.
-  const panel=ship?undefined:new T.InstancedMesh(probe,metal(Ti),1)
-  if(panel){
-    samples.add(panel)
-    const finishes=carrierCache.get(renderer)??carrierFinishes()
-    carrierCache.set(renderer,finishes)
-    for(const finish of finishes)samples.add(new T.Mesh(probe,finish))
+  // On family the real hulls are not present at login. Liftoff exposes
+  // both plain and brushed instanced panels. Looking back at the belt
+  // exposes Meridian's unfogged metal and glazing.
+  const panels:T.InstancedMesh[]=[]
+  if(!ship){
+    const finishes=fleetCache.get(renderer)??fleetFinishes()
+    fleetCache.set(renderer,finishes)
+    for(const finish of finishes.hull)panels.push(new T.InstancedMesh(probe,finish,1))
+    samples.add(...panels)
+    for(const finish of finishes.carrier)samples.add(new T.Mesh(probe,finish))
   }
   try{
     const existing=new Set(renderer.info.programs)
@@ -91,5 +93,9 @@ export async function warmLunarFlight(renderer:T.WebGLRenderer,scene:T.Scene,cam
     // uniforms and attribute queries until first draw. Resolve only the new
     // flight programs here, while the loading screen is still visible.
     for(const program of renderer.info.programs??[])if(!existing.has(program))program.getUniforms()
-  }finally{panel?.dispose();ridge?.dispose();probe.dispose()}
+  }finally{
+    for(const panel of panels)panel.dispose()
+    ridge?.dispose()
+    probe.dispose()
+  }
 }
