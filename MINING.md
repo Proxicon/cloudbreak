@@ -2,11 +2,33 @@
 
 Open **I** or choose **Inventory**. The pack travels with your pilot. Survey, smelting and building each have a tab in the same kit. **Backslash** now breaches Beacon Dam. **R** aboard Bubble still scans wildlife.
 
+## Fly a mining run
+
+1. Board a Kestrel. In flight use **F** for cruise and pitch up. The afterburner starts beyond 1 km and eases near Meridian at 18 km. Continue above the hangar to reach the outer fields.
+2. Press **U** to scan. The three nearest contacts within range appear on the map and against the sky. Each row shows straight-line distance followed by how far above or below you the field lies. Clusters sit 25–40 km above each planet. Even an unmarked cluster slows cruise. Switch back to hover for the last approach.
+3. Choose **1** and fire plasma at an asteroid until it cracks. Choose **4**, move within 65 m and click a vein or drifting piece once. Click again to cancel. The beam follows the ore. A successful pull adds that piece to the ship's ore hold. Shattering a rock frees its remaining ore. It never creates a second vein.
+4. For rare minerals, hover above the level top of a large rock and press **L** to land. Exit with **E**. Follow the lit descent on the east side of the shelf into the chamber. Use the hand cutter within 24 m. On-foot ore goes into your pack. Board and lift off before trying to destroy the last section. A parked ship or a walker protects it until a fresh shot after departure.
+5. Use **M** to return to Meridian. Open **I → Build → Shipyard**. Select a pilot’s order and inspect any ingredient to see sources and refining instructions. The docking pilot can deliver from the hold, even on foot. **Deliver** uses available ingots and automatically processes pairs of ore. On the surface, refine at a workbench.
+
+| Starter miner | Refined requirement | Raw equivalent |
+| --- | ---: | ---: |
+| Iron | 28 | 56 |
+| Copper | 17 | 34 |
+| Titanium | 8 | 16 |
+
+Everyone can contribute to a shared order. The named pilot constructs the ship and owns the finished hull. The Kestrel keeps its remaining cargo and upgrades. Each additional miner requires another funded order. The shipyard also lets you fit upgrades to your hand tool or a specific hull. Vanadium and iridium can go toward those upgrades, an optional forge bonus or storage.
+
+The miner's twin fracture cannons break through faster. Select **4** and click once to start automatic fragment collection within 100 m. Four emitters refill independently as you manoeuvre. Aimed activation on a vein also cuts that vein. Switch to **1** to keep firing while the collectors work. Select **4** and click again, leave the area or disembark to stop.
+
+Small, medium and giant rocks replenish after 5, 10 and 15 minutes of simulation time. Rare veins take 20 minutes. Recovery waits for nearby visitors to clear the site. The family server runs that clock even when empty. Stopping the sun does not stop mining.
+
+For local testing, see [development controls](DEVELOPMENT.md).
+
 ## Start on Home
 
 1. Choose **Survey → Scan terrain**. Select a reading and follow its compass bearing, distance and vertical offset. The starter tips point to timber beyond the bare valley, stone and a shallow iron outcrop when available. Ordinary signals give approximate depth. Look for coloured faces in a cutting or cavern, too.
-2. Choose **4** and aim at a trunk or an exposed mineral. The outline and readout identify the target, hardness and time remaining. Hold fire to harvest. In family drag-look mode, hold the right mouse button. The beam draws in exposed ore and the pack receives it when the face is spent. Release and press again to start digging ordinary ground, which yields stone more slowly.
-3. Watch the beam close around the trunk. The cut leaves the original roots and bark in place. Different species yield timber, hardwood or exotic wood once per tree. The stump sprouts after 90 seconds and matures after ten minutes of simulation if it still has room. To clear that spot permanently, release and aim at the stump after the tree falls, then hold fire again.
+2. Choose **4** and aim at a trunk, rock formation or exposed mineral. The outline and readout identify the target, hardness and time remaining. Click once to lock the beam. Use a right click in family drag-look mode. The beam follows a falling slab and resumes cutting when it lands. Your pack receives the mineral when the face is spent. Click again to cancel, or walk out of reach. Aim at bare ground for a separate cut. Hold and sweep to dig a tunnel.
+3. Watch the ring close around the trunk. The cut leaves the original roots and bark in place. Different species yield timber, hardwood or exotic wood once per tree. The stump sprouts after 90 seconds and matures after ten minutes of simulation if it still has room. To clear that spot permanently, aim at the stump after the tree falls and click again.
 4. With **2 timber and 2 stone**, select **Build → Workbench → Preview on site**. Choose clear, level ground outside landing areas. Aim, hold the left button and drag to adjust the table in 5 cm steps. Press **R** before dragging to rotate it. Release to place. Walk up and press **E** to smelt or craft. Fortress and Meridian decks also have a forge.
 5. Smelt two iron ore per ingot. Keep an ingot for a blast door and one for a lamp. Walls and doors snap to bay edges. Give each bay a foundation, four sides and a ceiling. Place a storage crate where there is space, then press **E** beside it to open that crate. In both modes, **E** opens or closes the door. Step clear of the seal before closing it. For an airlock, walk inside and press **E** to seal the entry and equalise before the opposite door opens.
 

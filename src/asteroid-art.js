@@ -1,0 +1,210 @@
+import * as T from 'three'
+import {sequence,slot,cap,bottom,ramp} from './asteroids.js'
+import {minerals} from './relief.js'
+
+const V=T.Vector3
+function stoneMap(){
+  const {field,seam}=minerals(),n=256,rgba=new Uint8Array(4*n*n)
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const u=x/n,v=y/n,a=u+.05*field(u,v,8,2),b=v+.05*field(u,v,8,3)
+    const crack=Math.exp(-seam(a,b,8)*25)
+    const h=90+96*field(a,b,16,5)+68*field(a,b,128,6)-76*crack
+    rgba.set([h,h,h,255],(x+y*n)*4)
+  }
+  const map=new T.DataTexture(rgba,n,n)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter
+  map.generateMipmaps=true;map.needsUpdate=true
+  return map
+}
+// Angular faces, bands of exposed strata and thin metallic inclusions. Keep
+// terrain variation in colour on landable faces so the floor never swims.
+function finish(geo,seed,giant){
+  geo.computeVertexNormals()
+  const tint=new T.Color(),p=geo.getAttribute('position'),colors=[],uv=[]
+  for(let i=0;i<p.count;i+=3){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    const band=Math.sin((x+z)*5+seed)+Math.sin((y+.11*x)*21+seed)
+    const light=.92+.102*band+.07*Math.sin(57*x-32*z+seed)+.06*Math.cos(16*x-33*y)
+    const a=Math.abs(Math.sin(7*y+1.03*x+z+.31*Math.sin(x*5-z*2)+seed))
+    const cavern=giant&&Math.abs(z)<=.093&&y<.446&&x>=.029&&x<.68
+    tint.setHex(cavern?0x719397:a<.037?0xd7a977:band>1.25?0xb19689:0xa4a2ab)
+    tint.multiplyScalar(Math.max(.22,light))
+    for(let j=0;j<3;j++){
+      colors.push(tint.r,tint.g,tint.b)
+      const k=giant?11:1.7
+      uv.push((p.getX(i+j)+.53*p.getY(i+j))*k,(p.getZ(i+j)+.76*p.getY(i+j))*k)
+    }
+  }
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  return geo
+}
+export function stone(seed,lite){
+  const geo=new T.IcosahedronGeometry(1,lite?2:10),p=geo.getAttribute('position')
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    const h=1+.046*Math.sin(6*x+y+seed)*Math.cos(8*y-4*z)+.039*Math.sin(11*z-3*x+seed)+.021*Math.cos(22*x+27*y)
+    p.setXYZ(i,x*h,y*h*.86,z*h)
+  }
+  return finish(geo,seed,false)
+}
+export function giantStone(){
+  const a=[],step=2*Math.PI/76
+  function tri(p,q,r){a.push(...p,...q,...r)}
+  function quad(p,q,r,s){tri(p,q,r);tri(p,r,s)}
+  const ring=(rho,y,i)=>[rho*Math.cos(step*i),y,rho*Math.sin(step*i)]
+  const rings=[[0,bottom(0)]]
+  for(let j=1;j<=14;j++){
+    const r=Math.sin(Math.PI*.5*j/14)
+    rings.push([r,bottom(r)])
+  }
+  for(let i=0;i<=6;i++)rings.push([1-i*.05,cap(1-i*.05)])
+  for(let i=0;i<76;i++)for(let j=1;j<rings.length;j++){
+    const prev=rings[j-1],now=rings[j]
+    quad(ring(...prev,i),ring(...prev,i+1),ring(...now,i+1),ring(...now,i))
+  }
+  const {top,bed,back,lip,entry,half,roof}=slot
+  // Tile the flat shelf around the open end of the ramp. Cut a genuine
+  // aperture, with a solid ceiling only beyond the threshold.
+  const outline=Array.from({length:76},(_,i)=>new T.Vector2(Math.cos(step*i)*.7,Math.sin(step*i)*.7))
+  const hole=[[lip,-half],[entry,-half],[entry,half],[lip,half]].map(p=>new T.Vector2(...p))
+  const points=[...outline,...hole].map(v=>[v.x,top,v.y])
+  const split=(a,b,c,n)=>{
+    if(!n){tri(a,c,b);return}
+    const mid=(p,q)=>p.map((v,i)=>(v+q[i])/2)
+    const d=mid(a,b),e=mid(b,c),f=mid(c,a)
+    split(a,d,f,n-1);split(d,b,e,n-1);split(f,e,c,n-1);split(d,e,f,n-1)
+  }
+  for(const [i,j,k] of T.ShapeUtils.triangulateShape(outline,[hole]))split(points[i],points[j],points[k],3)
+  const span=(x,y,u,v)=>quad([x,y,-half],[x,y,half],[u,v,half],[u,v,-half])
+  span(back,bed,lip,bed);span(lip,bed,entry,ramp(entry))
+  span(back,roof,lip,roof);span(back,bed,back,roof);span(lip,roof,lip,top)
+  for(const z of [-half,half]){
+    quad([back,bed,z],[lip,bed,z],[lip,roof,z],[back,roof,z])
+    tri([lip,bed,z],[entry,top,z],[lip,top,z])
+  }
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(a,3))
+  return finish(geo,12,true)
+}
+export function orbitalArt(scene){
+  const root=new T.Group()
+  root.name='Orbital mining';scene.add(root)
+  const batches=[]
+  const make=(geo,mat,max)=>{
+    const mesh=new T.InstancedMesh(geo,mat,max)
+    mesh.count=0;mesh.frustumCulled=false
+    // Instances are authored in orbital coordinates. Their initially empty
+    // bounds would otherwise place the whole batch on the planet's surface.
+    mesh.userData.orbital=true
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    root.add(mesh);batches.push(mesh)
+    return mesh
+  }
+  const rock=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.89,metalness:.13,
+    emissive:0x161726,fog:false,map:stoneMap()})
+  rock.userData.surface=34
+  const big=make(giantStone(),rock,16)
+  const shapes=Array.from({length:8},(_,i)=>make(stone(i%4,i>=4),rock,96))
+  const lit=new T.MeshBasicMaterial({fog:false,toneMapped:false})
+  const shard=make(new T.OctahedronGeometry(1),lit,1152)
+  const crystal=make(new T.CylinderGeometry(.12,.65,1.8,5,1),new T.MeshStandardMaterial({
+    roughness:.21,metalness:.32,flatShading:true,emissive:0x373157,fog:false}),1024)
+  const crags=make(stone(17,true),rock,350)
+  const streak=make(new T.CylinderGeometry(1,1,1,8),lit,192)
+  const coil=make(new T.TorusGeometry(1,.038,6,32),lit,64)
+  const aura=make(new T.CylinderGeometry(1,1,1,8),new T.MeshBasicMaterial({transparent:true,opacity:.2,
+    blending:T.AdditiveBlending,depthWrite:false,fog:false}),48)
+  const cursor=new T.Object3D(),color=new T.Color(),up=new V(0,1,0),axis=new V()
+  const put=(batch,at,x,y,z,c,orient)=>{
+    if(batch.count>=batch.instanceMatrix.count)return
+    cursor.position.copy(at);cursor.scale.set(x,y,z)
+    cursor.quaternion.identity()
+    if(orient)orient(cursor)
+    cursor.updateMatrix()
+    if(c!==undefined)batch.setColorAt(batch.count,color.setHex(c))
+    batch.setMatrixAt(batch.count++,cursor.matrix)
+  }
+  const shaft=(batch,a,b,r,c)=>{
+    axis.subVectors(b,a)
+    const len=axis.length()
+    if(len>.01)put(batch,new V().lerpVectors(a,b,.5),r,len,r,c,o=>o.quaternion.setFromUnitVectors(up,axis.normalize()))
+  }
+  const burst=[]
+  return {
+    reset(){burst.length=0;root.visible=false},
+    begin(){
+      root.visible=true
+      for(const m of batches)m.count=0
+    },
+    body(b,d,face){
+      const giant=b.size==='giant',k=b.seed%4
+      put(giant?big:shapes[k+(d>b.r*17?4:0)],b,b.r,b.r,b.r,undefined,giant?null:o=>o.rotation.y=b.seed)
+      if(giant&&d<1600){
+        const rnd=sequence(b.seed)
+        for(const side of [-1,1])for(let j=0;j<55;j++){
+          const u=slot.back+(slot.lip-slot.back)*rnd(),h=rnd(),r=b.r*(.004+.016*rnd())
+          // Shallow broken rock and small stalactites around the vault edges.
+          const p=new V(b.x+b.r*u,b.y+b.r*(slot.bed+.094*h),b.z+side*b.r*(slot.half+.004))
+          if(j<19){p.x=b.x+b.r*(slot.back-.007);p.z=b.z+b.r*(rnd()-.5)*.19}
+          put(crags,p,r,r*(1.1+2*rnd()),r,undefined,o=>o.rotation.set(.14*rnd(),rnd()*3,.19*rnd()))
+        }
+        for(const side of [-1,1])for(let i=0;i<=12;i++){
+          const u=slot.back+.05*i
+          const p=new V(b.x+b.r*u,b.y+b.r*ramp(u)+.8,b.z+side*b.r*(slot.half-.008))
+          put(shard,p,.55,1.15,.55,i%3?0x8ddedd:0xffd58b)
+        }
+      }
+      if(!face||d>1400)return
+      const normal=new V().subVectors(face,b).normalize()
+      const tangent=new V().crossVectors(normal,Math.abs(normal.y)>.95?new V(1,0,0):up).normalize()
+      const random=sequence(b.seed)
+      for(let i=0;i<6;i++){
+        const line=tangent.clone().applyAxisAngle(normal,i*1.047)
+        let a=new V().copy(face).addScaledVector(normal,.03*b.r+.4)
+        for(let j=0;j<4;j++){
+          const next=a.clone().addScaledVector(line,b.r*.095).addScaledVector(tangent,(random()-.5)*.09*b.r)
+          if(!giant)next.sub(b).normalize().multiplyScalar(b.r*1.04).add(b)
+          shaft(streak,a,next,Math.min(.41,b.r*.009)*(1-j*.19),j<2?0xffebb0:0xed8e48)
+          a=next
+        }
+      }
+    },
+    gem(at,r,t,c,vein){
+      for(let i=0;i<(vein?9:3);i++){
+        const turn=t+i*2.4
+        const p=new V().copy(at).add(new V(Math.cos(turn)*r*.53,.23*r*Math.sin(i*5),Math.sin(turn)*r*.53))
+        const h=r*(.93+.36*Math.sin(i))
+        put(crystal,p,r*.68,h,r*.68,i%4===0?0xffeabd:c,o=>o.rotation.set(Math.sin(turn),turn,Math.cos(turn)))
+        put(shard,p,r*.18,h*.78,r*.18,i%4===0?0xfff4cf:c,o=>o.rotation.set(Math.sin(turn),turn,Math.cos(turn)))
+      }
+    },
+    beam(a,b,r,t){
+      shaft(streak,a,b,r,0xc7ffff);shaft(aura,a,b,r*3.8,0x48faff)
+      put(coil,b,r*6,r*6,r*6,0x69efff,o=>o.lookAt(a))
+      const q=new V().lerpVectors(b,a,t%1)
+      put(coil,q,r*3,r*3,r*3,0xffffff,o=>o.lookAt(a))
+    },
+    hit(at,time,heavy){
+      if(burst.length>=10)burst.shift()
+      burst.push({at,time,heavy})
+    },
+    end(now,reduced){
+      for(let i=burst.length-1;i>=0;i--){
+        const {at,time,heavy}=burst[i],t=(now-time)*.001
+        if(t>1.24){burst.splice(i,1);continue}
+        const rng=sequence(43)
+        for(let j=0;j<(reduced?9:30);j++){
+          const speed=8+23*rng()
+          const p=new V(rng()-.5,rng()-.5,rng()-.5).normalize().multiplyScalar(speed*t).add(at)
+          const s=(1-t/1.24)*(heavy?1.38:.8)
+          put(shard,p,s*.52,s*1.73,s*.52,j%2?0xf9bd83:0xc0f6fd,o=>o.rotation.set(t+j,2*j,t*3))
+        }
+      }
+      for(const m of batches)if(m.count){
+        m.instanceMatrix.needsUpdate=true
+        if(m.instanceColor)m.instanceColor.needsUpdate=true
+      }
+    }}
+}

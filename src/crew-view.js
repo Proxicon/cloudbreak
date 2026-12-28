@@ -1,8 +1,14 @@
 import {eyes,head,cutterPose} from './cutter'
+import {metrics} from './metrics.js'
 import {localDrive} from './crew-drive.js'
+import {asteroidHit,asteroidRoof} from './asteroids.js'
+import {fieldAltitude,hullBlocked,walkerBlocked} from './orbital-flight.js'
+import {orbitMix} from './orbital'
+import {orbitalStars} from './orbit'
 import {hitsTrunk,bounds} from './modules'
 import {industrySound,harvestSound} from './industry-audio'
 import {cutAim} from './cutter-sight'
+import {miningModifiers} from './shipyard'
 import {harvestView} from './harvest-view'
 import {beams} from './tool-view.js'
 import {weatherAudio} from './squall'
@@ -55,6 +61,8 @@ import {packLights} from './jet-light'
 import {thrusterLights} from './vehicle-light'
 import {groundFireView} from './ground-fire-view'
 import {sound} from './audio'
+import {orbitView} from './orbit-view.js'
+import {sight,rockAim} from './orbit-play.js'
 import {relic,group,piece} from './models'
 import {panel,Ti,Au,carbon,windowBlue,softCube} from './forge'
 
@@ -83,7 +91,9 @@ function constrainCamera(caves,pivot,eye){
 }
 export async function createView(settings={},send,notify,replaceCanvas){
   let renderer=await graphics()
+  const measure=metrics(document.getElementById('prefs'),true)
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
+  const orbit=orbitView(scene,camera)
   const jetLamps=packLights(scene)
   document.body.prepend(renderer.domElement)
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
@@ -98,6 +108,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
+  const stars=orbitalStars(scene),skyTint=new T.Color(0x04091a)
   const engines=thrusterLights(scene)
   const fires=groundFireView(scene,world,renderer instanceof WebGPURenderer)
   if(!renderer.engine)compatibilityFlight(scene)
@@ -122,6 +133,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const h=t.kind==='Kestrel'?9:t.kind?head(t.kind)?.[2]??4:1.8
     if(world.baseworks.blocked(x,y,z,w,h)||rock.solid(x,y+.05,z))return false
     if(t.kind==='Kestrel'&&(!t.air||t.orbit||y<world.water(x,z)+3))return false
+    if(y>=fieldAltitude&&state&&(t.kind==='Kestrel'?
+      hullBlocked(state.planet,t,{x,y,z},t.yaw,t.yaw,state.asteroids):
+      walkerBlocked(state.planet,x,y,z,w,h,state.asteroids)))return false
     if(t.kind==='ATV'&&world.water(x,z)>y+.2)return false
     if(!t.kind&&!t.swim&&world.water(x,z)>y+.7)return false
     for(const [u,v] of [[0,0],[w,0],[-w,0],[0,w],[0,-w]]){
@@ -364,6 +378,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     driver.observe(f,player,f.fleet.find(v=>v.id===player.seat))
     if(f.industry?.prospect)world.prospect.sync(f.industry.prospect)
     world.industryTime(f.tick/20)
+    if(state?.planet!==f.planet)orbit.reset()
+    if(f.orbital?.note&&f.orbital.note.tick!==state?.orbital?.note?.tick)notify(f.orbital.note.message)
     state=f;me=player
     const present=new Set()
     for(const q of [...f.pilots,...f.fleet,...f.guards]){
@@ -378,6 +394,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
       seen.add(e.id)
       if(seen.size>128)seen.delete(seen.values().next().value)
       if(e.type==='groundRift'){audio.groundRift(e);continue}
+      if(e.type==='asteroid'){bolts.retire(e.id);orbit.strike(e,e.heavy);continue}
+      if(e.type==='fractureCannon'){sound.play('starcannon','combat',.85,1,e,640);continue}
       if(e.type==='recallRift'){
         sound.play(e.entering?'arrive':'rift','vehicles',.65,1,point(e),1500)
         continue
@@ -427,6 +445,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
     if(!state)return
+    measure(measured*1000,state.tick,renderer)
     display(state,me,map)
     const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
     for(const [id,m] of moving)samplePose(m,time,dt,id===me.id||id===me.seat?world.caves:null)
@@ -513,7 +532,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(!me.transit&&(!inside||ship)&&range<200){
       const pivot=pos.clone()
       pivot.y+=ship?5:suit?5:crew?3:1.55
-      const clear=constrainCamera(world.caves,pivot,camera.position)
+      const hit=pivot.y>=fieldAltitude&&asteroidHit(state.planet,pivot,camera.position,.4,state.asteroids)
+      if(hit)camera.position.lerpVectors(pivot,camera.position,Math.max(0,hit.t-.02))
+      const clear=!hit&&constrainCamera(world.caves,pivot,camera.position)
       if(!clear&&inside)look.copy(camera.position).add(direction)
     }
     if(ship){
@@ -542,8 +563,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
     const kind=crew?.kind||'Pilot'
     focus.aim(excavator&&!shot&&!me.transit&&!world.baseworks.enabled&&(!crew||crew.driver===me.id)&&head(kind)?
-      cutAim(camera,world,kind,seat?.pos??pos).hit:undefined)
-    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving)
+      cutAim(camera,world,kind,seat?.pos??pos,miningModifiers(kind==='Pilot'?me.handGear:kind==='Kestrel'?crew.gear:undefined).reach).hit:undefined)
+    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving,t)
     pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     bolts.step(dt,low||quality<.72,settings.flashes)
@@ -583,14 +604,18 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
-    const covered=Number.isFinite(world.caves.roof(pos.x,pos.y+1,pos.z))
+    const covered=Number.isFinite(pos.y>=fieldAltitude?
+      asteroidRoof(state.planet,pos.x,pos.y+1,pos.z,state.asteroids):world.caves.roof(pos.x,pos.y+1,pos.z))
     shower(world.air(),camera.position,wet||covered||!!(inside&&crew)||world.baseworks.dry(pos.x,pos.y,pos.z))
     const headlamp=settings.torch&&(ship||suit)?{local:true,height:ship?5:6}:null
     subView.start(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
-    if(!wet&&scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)
+    const high=orbitMix(pos.y)
+    stars(pos,high)
+    world.sky.children[0].material.color.setScalar(1-high).lerp(skyTint,high)
+    if(!wet&&scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)*(1-high*.65)
     for(const e of state.events)if(e.type==='recallRift'){
       get('rift'+e.ship+e.entering,()=>recallRift(scene)).show(e,t-e.tick*.05,settings.flashes)
     }
@@ -660,7 +685,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.shield.grid.rotation.y=t*.044+a.charge*.65
         const fly=!!v.task||v.air||v.spool>0
         if(d<270||featured){
-          a.wash(dt,fly,!!v.boost&&!!(v.velocity||v.task),v.task?85:v.velocity||0,v.lifting||!!v.task||!!v.spool&&!v.air,undefined,0,false,d<80&&quality>.73?1:.32,v.accent,v.task||v.air?1:v.spool)
+          a.wash(dt,fly,!!v.boost&&!!(v.velocity||v.task),v.task?85:v.velocity||0,v.lifting||!!v.task||!!v.spool&&!v.air,undefined,0,false,d<80&&quality>.73?1:.32,v.accent,v.task||v.air?1:v.spool,v.orbit)
           if(fly&&d<strongest){strongest=d;wash=scene.userData.downwash}
         }else a.wash.hide()
         a.ramp.rotation.x=T.MathUtils.damp(a.ramp.rotation.x,landed?.135:-Math.PI/2,9,dt)
@@ -818,6 +843,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     for(const a of pool.values())if(!a.used){a.root.visible=false;a.wash?.hide();a.hardware?.(camera,dt,t,0,false,false,0)}
     engines(camera.position)
+    orbit.draw({planet:state.planet,belt:state.asteroids,at:moving.get(crew?.id)?.pos??pos,hand:!crew,ship,
+      ships:state.fleet.filter(v=>v.kind==='Kestrel'&&!v.carrier).map(v=>({
+        id:v.id,orbit:v.orbit,miner:v.miner,local:v===crew,pos:moving.get(v.id)?.pos??v,
+        hull:pool.get(v.id)?.hull,running:v.air})),gear:crew?crew.gear:me.handGear,
+      hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.reducedFlash,pulls:state.orbital?.pulls??[],
+      auto:state.orbital?.auto,resolve:id=>moving.get(id)?.pos})
     sound.end();renderer.render(scene,camera)
     if(warmFleet){
       // Only this first populated frame includes the actual fortress and
@@ -932,12 +963,16 @@ export async function createView(settings={},send,notify,replaceCanvas){
   },cutDirection(kind){
     const pos=moving.get(me?.seat||me?.id)?.pos
     if(shot||!pos||!head(kind))return
-    const {cutYaw,cutPitch,harvestOnly}=cutAim(camera,world,kind,pos)
-    return {cutYaw,cutPitch,harvestOnly}
+    const gear=kind==='Pilot'?me.handGear:kind==='Kestrel'?state.fleet.find(v=>v.id===me.seat)?.gear:undefined
+    const {cutYaw,cutPitch,harvestOnly,hit}=cutAim(camera,world,kind,pos,miningModifiers(gear).reach)
+    return {cutYaw,cutPitch,harvestOnly,lockHarvest:hit?.id,lockKind:hit?.kind}
+  },scanFields:orbit.scan,orbitAim(){
+    const pos=moving.get(me.seat||me.id)?.pos
+    if(pos&&state.asteroids)return sight(state.planet,state.asteroids,camera,pos,!me.seat)
   },aim(yaw,pitch){
     if(shot||!aimOrigin||aimSeat!==me.seat)return {yaw,pitch,focus:26000}
     const ray=camera.getWorldDirection(new T.Vector3())
-    const target=world.rayHit(camera.position,ray,26000)
+    const target=rockAim(state.planet,state.asteroids,camera,26000)??world.rayHit(camera.position,ray,26000)
     if(!target)return {yaw:Math.atan2(-ray.x,-ray.z),pitch:T.MathUtils.clamp(Math.asin(ray.y),-1.5,1.5),focus:26000}
     const delta=target.sub(aimOrigin)
     if(delta.dot(ray)<1)return {yaw,pitch,focus:12}

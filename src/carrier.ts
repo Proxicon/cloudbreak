@@ -1,4 +1,6 @@
 import {advance,radii} from './globe'
+import {asteroidHit} from './asteroids.js'
+import {fieldAltitude,manualScale} from './orbital-flight.js'
 import * as T from 'three'
 import type {State} from './expedition'
 import type {createWorld} from './world'
@@ -253,7 +255,8 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
    const target=new V(x,d>1?Math.max(body.y,hit.top+32,world.heightAt(body.x,body.z)+30):hit.y,z)
    const old=body.clone()
    const arrived=glide(body,target,d>1?73:clamp((body.y-hit.y)*.94,6,148),dt)
-   if(world.prospect.blocksHull('Fortress',body.x,body.y,body.z,f.root.rotation.y,old)){
+   if(old.y>=fieldAltitude&&asteroidHit(planet(),old,body,76,a.asteroids)||
+      world.prospect.blocksHull('Fortress',body.x,body.y,body.z,f.root.rotation.y,old)){
     body.copy(old);stop();notice('Approach blocked • climb and try again')
    }else if(arrived&&d<=1)land(hit)
    return
@@ -266,9 +269,10 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   const speed=near?48:fast?198:91
   thrust=T.MathUtils.damp(thrust,axis('KeyW','KeyS')*speed,3.4,dt)
   vertical=T.MathUtils.damp(vertical,input*(near?29:fast?170:86),3,dt)
-  const travel=advance(body.x,body.z,-Math.sin(yaw)*thrust*dt,-Math.cos(yaw)*thrust*dt,radii[planet()],body.y)
+  const elapsed=dt*manualScale(planet(),body,Math.hypot(vertical,thrust))
+  const travel=advance(body.x,body.z,-Math.sin(yaw)*thrust*elapsed,-Math.cos(yaw)*thrust*elapsed,radii[planet()],body.y)
   body.x=travel.x;body.z=travel.z;f.root.rotation.y+=travel.turn
-  body.y=Math.min(CEILING,body.y+vertical*dt)
+  body.y=Math.min(CEILING,body.y+vertical*elapsed)
   if(present()&&inside(old))body.y=Math.max(FLOOR+1,body.y)
   const reserve=state().reserve
   const collision=reserve&&reserve.place===planet()&&Math.abs(body.y-reserve.hull.position[1])<70&&
@@ -276,7 +280,8 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   if(collision||present()&&hullContact(body,true,door)){
    body.copy(old);vertical=thrust=0;notice('Hull • back away and align with the opening');return
   }
-  if(world.prospect.blocksHull('Fortress',body.x,body.y,body.z,f.root.rotation.y,
+  if(body.y>=fieldAltitude&&old.distanceTo(body)<512&&asteroidHit(planet(),old,body,76,a.asteroids)||
+     world.prospect.blocksHull('Fortress',body.x,body.y,body.z,f.root.rotation.y,
     {x:old.x,y:old.y,z:old.z,yaw:heading})){
    body.copy(old);f.root.rotation.y=heading;vertical=thrust=0;return
   }
@@ -454,6 +459,8 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   const title=document.getElementById('mode-title')!,guide=document.getElementById('key-guide')!,info=document.getElementById('travel-status')!
   if(s.ride==='ship'&&p.y>=ORBIT){
    guide.textContent=a.route==='ship'?'Automatic docking   X Cancel':a.shipBay?'E Step out   Space Launch   L Departure after launch':'M Dock   T Warp   F Cruise / Hover   Space ↑   Q ↓   Shift Boost   Right Drop   B Mode'
+   if(p.y>=fieldAltitude)guide.textContent=s.flight==='park'?'E Step out   Space Launch':
+     'U Scan   F Cruise / Hover   L Land on shelf   1 Plasma   4 Extract   M Dock'
    info.textContent=!present()?'Meridian • '+worlds[a.meridian]+' • T then M to summon':a.follow?'Meridian arriving • '+Math.ceil(a.follow)+' s':inside(p)?'02 • Q Land / L Depart':'Meridian • '+d+' m'
   }
   if(a.piloting){

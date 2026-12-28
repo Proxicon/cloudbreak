@@ -1,6 +1,10 @@
 import {cutAim} from './cutter-sight'
+import {metrics} from './metrics.js'
+import {command} from './development'
+import {developmentConsole} from './development-view'
 import {harvestView} from './harvest-view'
-import {pulseSeconds} from './harvest'
+import {followHarvest,miningTicks,pulseSeconds} from './harvest'
+import {miningModifiers,yardCommands} from './shipyard'
 import {soloRoads} from './solo-roads'
 import {poseGround,seatEye} from './ground-models'
 import {profiles,rollingSpeed,type Drive} from './driving'
@@ -19,6 +23,8 @@ import {sound} from './audio'
 import {weather} from './weather'
 import {explorer} from './explorer'
 import {packLights} from './jet-light'
+import {asteroidFloor,asteroidRoof} from './asteroids.js'
+import {fieldAltitude,walkerBlocked} from './orbital-flight.js'
 import {thrusterLights} from './vehicle-light'
 import {groundFireView} from './ground-fire-view'
 import {bootSurface,createGait,sampleGait,stride,type Stride} from './gait'
@@ -40,6 +46,7 @@ import { createBuilding } from './building';
 import { createVolume } from './volume';
 import { addOverlook, arrival, createNavigation } from './navigation';
 import {soloIndustry} from './solo-industry'
+import {localOrbit} from './orbit-play.js'
 import {hitsTrunk} from './modules'
 import {industryUI} from './industry-ui'
 import {industryWarm,harvestSound} from './industry-audio'
@@ -152,6 +159,8 @@ async function startGame() {
     return gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : 'Device name unavailable'
   }
   const graphics = (nativeWebGPU ? 'Gelatin WebGPU' : 'WebGL 2') + ' · ' + adapterLabel()
+  const measure=metrics(element('graphics-status').parentElement!,false)
+  let simulationSteps=0
   element('graphics-device').textContent = graphics
   // Same adapter request as play, with no writer, world, or save loaded.
   if (query.has('graphics-check')) {
@@ -185,7 +194,8 @@ async function startGame() {
   const engines=thrusterLights(scene)
   const fires=groundFireView(scene,valley,renderer instanceof WebGPURenderer)
   const navigation = createNavigation(
-    (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y),valley.ice.top(x,z)), (x,z,y)=>{
+    (x,z,y)=>Math.max(valley.caves.floor(x,z,y),valley.baseworks.floor(x,z,y),valley.ice.top(x,z),
+      y>=fieldAltitude?asteroidFloor(trip.planet,x,y+.65,z,trip.state.sky.asteroids):-Infinity), (x,z,y)=>{
       const rail=track(x,z)
       const station=x>=-128&&x<=-88&&z>=124&&z<=144
       const deck=station?Math.min(3,(z-124)*.3):rail.d<6&&Math.abs(x)<8705&&Math.abs(z)<7937?rail.y:-Infinity
@@ -220,13 +230,19 @@ async function startGame() {
   const waterAt=(x:number,y:number,z:number)=>habitat.waterLevel(x,y,z,valley.sampleWater(x,y,z).height)
   // Wheeled vehicles sample the individual ridge rocks, independent of the
   // loaded render chunks. Keep the mined faces solid for all travellers.
-  navigation.setModular((x,y,z,w,h,road)=>valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||
+  navigation.setModular((x,y,z,w,h,road)=>y>=fieldAltitude?
+    walkerBlocked(trip.planet,x,y,z,w,h,trip.state.sky.asteroids):
+    valley.ice.solid(x,y+h-.02,z)&&y<valley.ice.top(x,z)-.02||
     habitat.blocked(x,y,z,w,h)||(road?valley.prospect.obstructs(x,y,z,w,h):valley.ridge(x,y,z,w,h)))
-  navigation.setCeiling(valley.caves.roof)
+  function roof(x:number,y:number,z:number):number{
+    return y>=fieldAltitude?asteroidRoof(trip.planet,x,y+.65,z,trip.state.sky.asteroids):valley.caves.roof(x,y,z)
+  }
+  navigation.setCeiling(roof)
   let drilling=false,cutHeld=false,cutTime=0,cutSeat='',nextCut=0,contact='',coasting=0
   let toolYaw=0,toolPitch=0,toolCamera=''
   let strike:Pose['strike']
   let harvest:Pose['harvest']
+  let pressedSight:ReturnType<typeof cutAim>|undefined
   const extraction=harvestView(scene,camera,document.body)
   const equipment=toolBar(document.body),beamView=beams(scene,sound,valley.caves,camera,extraction)
   const pullAudio=harvestSound()
@@ -240,7 +256,7 @@ async function startGame() {
     return ['Anchor','Bubble','Sol','Nova','Pilot'][s.sea.pilot]||'Pilot'
   }
   function loadout(k:string){
-    return k==='Alpha'?weaponNames:k==='Rail'?['Pulse','Nova','Twin plasma']:
+    return k==='Kestrel'&&industry.miner?['Fracture cannon']:k==='Alpha'?weaponNames:k==='Rail'?['Pulse','Nova','Twin plasma']:
       k==='Sol'||k==='Nova'?['Twin pulse','Terrain cannon','Flame arc']:k==='Pilot'?['Laser']:['Plasma']
   }
   function currentTool(k:string){
@@ -261,27 +277,41 @@ async function startGame() {
     else if(k==='Pilot')trip.state.laser=wasCutting||!trip.state.laser
     sound.play('servo','interface',.32)
   }
+  const groundKit=(k:string)=>miningModifiers(k==='Pilot'?industry.handGear:k==='Kestrel'?industry.gear:undefined)
+  const cutOrigin=(k:string)=>k==='Alpha'?fortress.root.position:k==='ATV'?roads.root()!.position:player
+  function stopCutter(){
+    cutSeat='';cutHeld=false;harvest=pressedSight=undefined;coasting=0
+  }
   function updateTool(dt:number){
     const k=rig()
     valley.cutSpeed=Infinity
     emitter=undefined
     if(!started||paused||!k||trip.menu||ocean.holding||trip.warping||trip.wild.held){
-      cutSeat=''
+      stopCutter()
       extraction.clear()
       equipment([],0,false,'')
       return
     }
-    const at=k==='Alpha'?fortress.root.position:k==='ATV'?roads.root()!.position:player
-    const sight=drilling&&head(k)?cutAim(camera,valley,k,at):undefined
+    const at=cutOrigin(k),kit=groundKit(k)
+    const sight=drilling&&head(k)?pressedSight??cutAim(camera,valley,k,at,kit.reach):undefined
+    pressedSight=undefined
     extraction.aim(sight?.hit)
     if(cutSeat&&cutSeat===seat()&&sight){
       cutTime+=dt
       const {cutYaw,cutPitch}=sight
       const pose:Pose=cutterPose(k,at,cutYaw,cutPitch)
-      if(cutTime>=nextCut){
-        contact=industry.cut(pose,nextCut===0,sight.harvestOnly)
+      const expected=harvest??(nextCut===0?sight.hit:undefined)
+      if(expected)pose.reach*=kit.reach
+      const track=harvest?followHarvest(pose,harvest,valley.weatherTime()):'ready'
+      if(track==='lost'||harvest?.finished&&cutTime>=nextCut){
+        stopCutter()
+        return
+      }
+      if(cutTime>=nextCut&&track==='ready'){
+        const interval=miningTicks(kit.speed)/20
+        contact=industry.cut(pose,nextCut===0,sight.harvestOnly,expected,interval)
         harvest=pose.harvest
-        nextCut=cutTime+(harvest?pulseSeconds:.15)
+        nextCut=cutTime+(harvest?.finished?pulseSeconds:harvest?interval:.15)
         strike=pose.strike
         if(contact==='cut')coasting=cutTime+.5
       }
@@ -289,10 +319,11 @@ async function startGame() {
       if(blocked||cutTime<coasting||valley.bedAt(pose.x+pose.dx*pose.reach,pose.z+pose.dz*pose.reach)>pose.y-pose.below)
         valley.cutSpeed=blocked?0:pose.speed
       emitter={...pose,strike,harvest,id:'local',contact:contact==='cut',ready:true,blocked}
-      if(!cutHeld)cutSeat=''
-    }else cutSeat=''
+      if(expected&&blocked){notify(blocked);stopCutter()}
+      else if(!cutHeld&&!harvest)cutSeat=''
+    }else if(cutSeat)stopCutter()
     const cutting=emitter?.contact||coasting>0&&cutTime<coasting+(k==='Pilot' ? .22 : 0)
-    equipment(loadout(k),currentTool(k),true,drilling?(emitter?.blocked||(emitter?.ready?cutting?'Cutting':'Seeking rock':cutSeat?'Charging':'Click or hold')):currentTool(k)<0?'Hands free':'Scroll · Tools')
+    equipment(loadout(k),currentTool(k),true,drilling&&player.y>=22000?'Click to lock':drilling?(emitter?.blocked||(emitter?.ready?cutting?'Cutting':'Seeking rock':cutSeat?'Charging':'Click or hold')):currentTool(k)<0?'Hands free':'Scroll · Tools')
   }
 let walkPitch = 0.039;
   let gunYaw = baseYaw;
@@ -364,11 +395,36 @@ let walkPitch = 0.039;
   const atForge=()=>mode==='fortress'||trip.state.sky.piloting||ark.inHall()||ark.here()&&fortress.aboard(player)
   const industry=soloIndustry(valley,player,{
     planet:()=>trip.planet,notice:notify,save:()=>void saveGame(),selected:()=>kit?.selected??'',station:atForge,
-    vehicle:()=>trip.state.sky.piloting||ark.inHall()?'Meridian':atForge()?'Alpha':wheeled()?roads.state().rider||'ATV-'+vehicleSlot:
-      trip.state.ride==='ship'?'Kestrel':trip.state.ride?'Rail':['Anchor','Bubble','Sol','Nova'][trip.state.sea.pilot]??''
+    yardAccess(){
+      const s=trip.state,a=s.sky,seated=s.ride==='ship'
+      const ready=a.meridian===trip.planet&&!trip.warping&&!trip.closing&&!a.portal&&!a.route&&!a.dispatch&&!s.rescue
+      const parked=a.shipPlace===trip.planet&&a.shipBay&&s.flight==='park'
+      const present=ready&&(seated?parked:a.piloting||ark.inHall())
+      const docked=present&&parked
+      return {present,docked,seated,board:docked&&mode==='explore'&&!a.piloting&&s.sea.pilot===-1&&!trip.obstructed()}
+    },
+    relics:()=>trip.state.cargo,
+    board(cargo){
+      trip.state.cargo=cargo;trip.refresh()
+      kit?.reset();trip.board()
+    },
+    async commit(supplies,cargo){
+      if(practice)return true
+      const candidate=snapshot()
+      candidate.expedition={...candidate.expedition!,cargo}
+      return saves.save({...candidate,version:10,industry:supplies})
+    },
+    vehicle:()=>trip.state.ride==='ship'?'Kestrel':trip.state.sky.piloting||ark.inHall()?'Meridian':atForge()?'Alpha':
+      wheeled()?roads.state().rider||'ATV-'+vehicleSlot:trip.state.ride?'Rail':['Anchor','Bubble','Sol','Nova'][trip.state.sea.pilot]??''
   })
+  trip.parkedRelics(industry.storedRelic)
+  const orbit=localOrbit(scene,camera,trip,industry,player,rig,()=>drilling,notify,fortress)
+  orbs.space(orbit)
   kit=industryUI({editor:habitat,position:()=>player,planet:()=>trip.planet,read:industry.read,
-    command:(op,d)=>kit?.receipt(industry.execute(op,d)),
+    command(op,d){
+      if(yardCommands.has(op))void industry.order(op,d).then(message=>kit?.receipt(message))
+      else kit?.receipt(industry.execute(op,d))
+    },
     canBuild:()=>mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)&&!trip.warping,
     enter(){pressed.clear();cancelFire();dragActive=dropTap=false;if(document.pointerLockElement===canvas)document.exitPointerLock()},
     leave(){if(!started||paused)return;canvas.focus({preventScroll:true});ignoreClickUntil=performance.now()+160;capture()}
@@ -701,6 +757,7 @@ let walkPitch = 0.039;
     if (settings.open) return;
     ocean.closeBook();
     paused = true;
+    orbit.cancel()
     showGraphics()
     cancelFire(); fortress.park(); valley.pause(true); effects.audioSuspend(); void saveGame();
     pressed.clear();
@@ -1003,7 +1060,7 @@ let walkPitch = 0.039;
   }
 
   function cancelFire(){
-    cutHeld=false;cutSeat=''
+    stopCutter()
     dropTap=false
     repeating='';heldFire=false;launchTime=-1;effects.charge(0);complex.setCharge(0)
     fortress.complex.setCharge(0);orbs.charge(pulseFrom,0)
@@ -1047,7 +1104,7 @@ let walkPitch = 0.039;
   }
   let saveFailed=false
   async function saveGame(){
-    if(savingReset||roads.writing)return false
+    if(savingReset||roads.writing||industry.writing)return false
     if(practice){element('save-status').textContent='Free flight · Saving off';return true}
     let ok=false
     try{ok=await saves.save(snapshot())}catch(error){console.error(error)}
@@ -1194,6 +1251,36 @@ let walkPitch = 0.039;
   element('volume').addEventListener('input',updateSettings)
   for (const id of controlIds) element(id).addEventListener('change', updateSettings);
   for (const id of ['settings-button', 'time-button', 'intro-settings']) element(id).addEventListener('click', openMenu);
+  if(import.meta.env?.VITE_CLOUDBREAK_DEBUG==='1')developmentConsole({
+    after:element('time-button'),
+    enter(){
+      if(!started||paused||ocean.open||kit?.isOpen||trip.menu||trip.warping||roads.writing||industry.writing)return false
+      paused=true
+      cancelFire();pressed.clear();dragActive=dropTap=false
+      valley.pause(true);effects.audioSuspend()
+      if(document.pointerLockElement===canvas)document.exitPointerLock()
+      return true
+    },
+    leave:resume,
+    async run(line){
+      const current=await fetch('./index.html',{cache:'no-store'})
+      if(!current.ok||!(await current.text()).includes('name="cloudbreak-development"'))
+        throw Error('Development commands disabled · reload to update')
+      const s=trip.state,ship=s.ride==='ship'
+      const result=command(line,{
+        stock:industry.stock,planet:trip.planet,position:ship?trip.ship:player,yaw:ship?s.yaw:walkYaw,
+        prospect:valley.prospect,belt:s.sky.asteroids,miner:industry.spawnMiner,
+        obstructed:(q,r)=>!ship&&trip.ship.distanceTo(new THREE.Vector3(q.x,q.y,q.z))<r+60,
+        kestrel:()=>{
+          if(s.ride||s.sky.piloting||industry.miner||!trip.call(walkYaw+Math.PI,0))throw Error('Use open ground with your Kestrel active')
+        },
+        garage:kind=>{if(!roads.call(kind))throw Error('Vehicle busy · stand on open ground')}
+      })
+      industry.markChanged()
+      const saved=await saveGame()
+      return result+(practice?' · free flight, saving off':saved?' · saved':' · checkpoint pending')
+    }
+  })
   element('resume').addEventListener('click',resume)
   element('menu-inventory').addEventListener('click',()=>{continuePlay(false);openPack()})
   play.addEventListener('click',()=>{if(practice)location.search='';else resume()})
@@ -1315,6 +1402,11 @@ let walkPitch = 0.039;
     dragMoved=false
   if(habitat.enabled&&mode==='explore'){habitat.begin();return}
   if(drilling&&rig()){
+    if(orbit.click())return
+    if(cutSeat&&(pressedSight?.hit||harvest&&!harvest.finished)){stopCutter();return}
+    const kind=rig()
+    pressedSight=cutAim(camera,valley,kind,cutOrigin(kind),groundKit(kind).reach)
+    harvest=undefined
     cutSeat=seat();cutHeld=true;cutTime=coasting=nextCut=0;contact=''
     return
   }
@@ -1339,7 +1431,7 @@ let walkPitch = 0.039;
     }
     // Keep a quick click until its first simulation frame.
     cutHeld=false
-    if(nextCut>0)cutSeat=''
+    if(nextCut>0&&!harvest&&!pressedSight)cutSeat=''
     repeating=''
     if(heldFire&&(mode==='cannon'||mode==='fortress')&&launchTime>=0)launchPulse()
   })
@@ -1364,7 +1456,7 @@ let walkPitch = 0.039;
   });
   window.addEventListener('keydown', event => {
     const code = event.code;
-    if (paused || !started || roads.writing || (event.ctrlKey&&code!=='ControlLeft') || event.metaKey || event.altKey) return;
+    if (paused || !started || roads.writing || industry.writing || (event.ctrlKey&&code!=='ControlLeft') || event.metaKey || event.altKey) return;
     if(code==='KeyI'){if(!event.repeat)openPack();return}
     if(code==='Escape'&&habitat.dragging){habitat.cancel();event.preventDefault();return}
     if(code==='Tab')event.preventDefault()
@@ -1375,6 +1467,10 @@ let walkPitch = 0.039;
       return;
     }
     if(trip.warping){trip.key(code,true);return}
+    if(code==='KeyU'&&!trip.menu&&(rig()==='Kestrel'||player.y>=22000)){
+      if(!event.repeat)orbit.scan()
+      return
+    }
     if(trip.state.rescue&&code==='KeyY'){trip.key(code);return}
     if(code==='Escape'&&trip.menu){trip.key(code);return}
     if (code === 'Escape') {
@@ -1729,7 +1825,7 @@ let walkPitch = 0.039;
   }
 
   function frame(now: number) {
-    if(document.hidden||roads.writing){lastFrame=now;return;}
+    if(document.hidden||roads.writing||industry.writing){lastFrame=now;return;}
     if(!started&&!dirtyFrame&&valley.settled()){lastFrame=now;return;}
     if(paused&&!dirtyFrame){lastFrame=now;return;}
     dirtyFrame=false;
@@ -1749,7 +1845,8 @@ let walkPitch = 0.039;
     }
     if (element<HTMLInputElement>('run-clock').checked) setTime(hour + dt * (hour<5||hour>20?.083:.043));
     const waterDt=started&&!paused&&!trip.menu&&!ocean.open?Math.min(.25,elapsed/1000):0
-    industry.step(waterDt);kit?.step()
+    if(started&&!paused)measure(elapsed,waterDt?++simulationSteps:simulationSteps,renderer)
+    industry.step(waterDt);if(waterDt)orbit.step(waterDt);kit?.step()
     valley.update(dt,hour,quality(),prefs.fog/100,waterDt,lightEffects(),1,undefined,player,prefs.reducedFlash);
     volume?.update(hour, quality() === 'high' && !lightEffects(),prefs.fog/100);
     const night = 1 - THREE.MathUtils.smoothstep(Math.cos((hour - 12) * Math.PI / 12), -0.14, 0.3);
@@ -1881,7 +1978,7 @@ let walkPitch = 0.039;
     const jet=trip.state.sea.pilot===4
     const walking=(mode==='explore'||mode==='build')&&!trip.state.sky.piloting&&!trip.state.ride&&trip.state.sea.pilot<0
     const floor=walking?valley.caves.floor(player.x,player.z,player.y):-Infinity
-    const covered=(walking||jet)&&Number.isFinite(valley.caves.roof(player.x,player.y,player.z))
+    const covered=(walking||jet)&&Number.isFinite(roof(player.x,player.y,player.z))
     const swim=walking&&water-player.y>.85&&water-floor>1.08
     if(started&&!paused&&(mode==='explore'||mode==='build')&&(walking||jet)){
       if(bootPlanet!==trip.planet||lastBootPosition.distanceToSquared(player)>9){
@@ -1903,7 +2000,7 @@ let walkPitch = 0.039;
     const helmetPitch=helmetAim?.pitch??walkPitch
     const helmetOn=mode==='explore'&&(walking||jet)&&(water>player.y+1.5||covered)
     const heavy=mode==='fortress'
-    wash(dt,ark.local()&&(trip.state.flight!=='park'||trip.closing),pressed.has('ShiftLeft')||pressed.has('ShiftRight'),trip.state.velocity,trip.closing,heavy?fortress.root:undefined,Math.abs(heavy?fortress.speed():speed),heavy,prefs.quality==='low'?.3:1-budget.level*.16)
+    wash(dt,ark.local()&&(trip.state.flight!=='park'||trip.closing),pressed.has('ShiftLeft')||pressed.has('ShiftRight'),trip.state.velocity,trip.closing,heavy?fortress.root:undefined,Math.abs(heavy?fortress.speed():speed),heavy,prefs.quality==='low'?.3:1-budget.level*.16,undefined,1,trip.state.sky.afterburner)
     if(activeRescue)element('key-guide').textContent='ATV recovery • Y to board ship';else if(swim&&mode==='explore'&&!trip.state.ride)element('key-guide').textContent='WASD Swim   Q Dive   Space Rise   C Pickup   Y Rescue'
     ocean.render(dt,started&&!paused,lightEffects(),prefs.reducedFlash,prefs.reducedMotion,mode==='explore',
       inside&&wheeled()?roads.active()??undefined:undefined)
@@ -1921,9 +2018,10 @@ let walkPitch = 0.039;
       if(effects.inFlight())sound.flight(effects.inFlight())
       listen(dt,hour,mode,speed,pressed,false,()=>{
         valley.geologySound()
+        orbit.draw(prefs.reducedFlash)
         fires.audio()
         const active=emitter?[emitter]:[]
-        beamView(active,'local',prefs.reducedFlash,lightEffects())
+        beamView(active,'local',prefs.reducedFlash,lightEffects(),undefined,valley.weatherTime())
         pullAudio(active,'local')
       },
         roads.active(),roads.state().rider?'solo-'+roads.state().rider:vehicleSlot>=0?'atv-'+vehicleSlot:undefined,inside,gait)

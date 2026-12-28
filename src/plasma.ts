@@ -110,9 +110,10 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
   for(const mesh of layers)mesh.count=0
   sound.flight()
  }
+ let orbit:{aim:(range:number)=>T.Vector3|undefined,launch:(v:Volley)=>void,impact:(from:T.Vector3,to:T.Vector3,v:Volley)=>boolean}|undefined
  function aim(range=26000){
   const dir=camera.getWorldDirection(new V())
-  return world.rayHit(camera.position,dir,range)??camera.position.clone().addScaledVector(dir,range)
+  return orbit?.aim(range)??world.rayHit(camera.position,dir,range)??camera.position.clone().addScaledVector(dir,range)
  }
  function send(v:Volley,interval:number){
   if(v.family==='orbcast'){
@@ -124,6 +125,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    next=clock+interval
   }
   launches++
+  orbit?.launch(v)
   sound.play(v.family,'combat',.7+.16*(v.power??.5),v.arc?1.28:.95+Math.random()*.085,undefined,110,.055)
   for(let j=0;j<v.origins.length;j++){
    const from=v.origins[j],target=v.target.clone()
@@ -243,6 +245,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
    if(o.age<0)continue
    const speed=v.family==='orbcast'?Math.min(690,28+o.age*102):v.speed
    const move=Math.min(o.remaining,speed*Math.min(dt,o.age)),end=o.pos.clone().addScaledVector(o.dir,move)
+   if(orbit?.impact(o.pos,end,v)){dots.splice(i,1);continue}
    let hit=firstContact(world,o.pos,end,v.submerged)
    if(hit&&launching&&o.pos.distanceToSquared(hit.point)>.09){
     // Let point-blank shots appear in flight even on a long first frame.
@@ -290,7 +293,7 @@ export function plasma(scene:T.Scene,world:ReturnType<typeof createWorld>,camera
   draw(new V(),1,palette.wingorb)
   veil.setColorAt(0,tint.setHex(0xffffff));veil.count=1
  }
- return {contact,observe,splash(p:T.Vector3){
+ return {contact,observe,retire,space(hooks:typeof orbit){orbit=hooks},splash(p:T.Vector3){
    world.motion.hit(p.x,p.y,p.z,3.5)
    sound.play('vaporhit','combat',.88,1,p,1400)
    for(let i=0;i<(low?20:82);i++){
