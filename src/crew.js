@@ -295,8 +295,10 @@ function connect(id){
       digging=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
       station=bridgeView=undefined
       const gun=vehicle()
+      // A reconnect to a hovering ship is not a planetary transfer. With
+      // sight-directed thrust the arrival angle would point W at the ground.
       followHorizon=gun?.kind==='Kestrel'&&!gun.docked&&gun.air&&p.y>=1500&&
-        (previous?.planet!==f.planet||gun.task?.soft)
+        (previous&&previous.planet!==f.planet||gun.task?.soft)
       if(followHorizon)pitch=arrivalPitch(radii[f.planet],p.y)
       if(cabin&&isRoad(gun?.kind))pitch=-.045
       if(arsenal(gun)===siegeWeapons){
