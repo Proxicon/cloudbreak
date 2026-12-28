@@ -191,7 +191,8 @@ export class Extractors{
       if(!target)return 'Aim at rock within '+Math.round(range)+' m'
       if(actor.full?.(target))return 'Storage full'
       this.drills.set(owner,{owner,key:actor.key,source:actor.source,planet,slot:0,seq:++this.serial,
-        target,origin,yaw,pitch,held,start:state.time,seconds:cellSize/(6*actor.speed)})
+        // Planetary terrain cutters pulse once per three 20 Hz steps.
+        target,origin,yaw,pitch,held,start:state.time,seconds:.15/actor.speed})
       return 'Drilling · hold to tunnel'
     }
     if(p&&actor.full?.(p))return 'Storage full'
@@ -226,7 +227,7 @@ export class Extractors{
         d.start=s.time
       }
       d.target=target
-      if(s.time-d.start<d.seconds)continue
+      if(s.time+1e-8<d.start+d.seconds)continue
       const m=s.sites[target.host]??=emptySite()
       const cuts=m.cuts??[]
       const rock=findRock(d.planet,target.host,s)

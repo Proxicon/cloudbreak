@@ -8,10 +8,11 @@ const up=new Vector3(0,1,0)
 // the legs on contact. Keep the eye outside the surface even on a ceiling.
 export function surfaceView(){
   const rotation=new Quaternion(),offset=new Vector3(),pivot=new Vector3()
-  const view={rotation,offset,compression:0,touch:false}
+  const view={rotation,offset,compression:0,touch:false,surface:undefined}
   let id,started
   return function sample(n,now,dt,reduced){
     if(!n){id=undefined;rotation.identity();return}
+    view.surface=n
     view.touch=id!==n.id
     if(view.touch){id=n.id;started=now}
     const t=(now-started)/1000
@@ -28,6 +29,21 @@ export function surfaceCamera(camera,pose,feet,planet,belt,yaw,pitch,inside){
   camera.rotation.set(pitch,yaw,0,'YXZ')
   camera.quaternion.premultiply(q)
   const pivot=new Vector3(0,1.69-.075*pose.compression,0).applyQuaternion(q).add(feet).add(pose.offset)
+  // The smoothed turn onto a shaft wall swings the eye around the suit.
+  // Check that arc from the actual torso while the rotation catches up.
+  const n=pose.surface
+  if(n&&belt?.sites[n.id]?.cuts?.length){
+    if(pose.offset.lengthSq()>.0001){
+      const torso=new Vector3().copy(feet).addScaledVector(n,.99)
+      const hit=drillHit(planet,belt,torso,pivot)
+      if(hit)pivot.lerpVectors(torso,pivot,Math.max(0,hit.t-.45))
+    }
+    // A grazing step or a network correction can leave the visor closer
+    // to the wall than the camera's near clipping plane.
+    const ahead=pivot.clone().addScaledVector(camera.getWorldDirection(new Vector3()),.32)
+    const face=drillHit(planet,belt,pivot,ahead)
+    if(face)pivot.addScaledVector(face.normal,.32*(1-face.t))
+  }
   camera.position.copy(pivot)
   if(!inside){
     camera.position.add(new Vector3(0,.76,5.8).applyQuaternion(camera.quaternion))

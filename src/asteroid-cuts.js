@@ -90,41 +90,93 @@ function wall(lines,k,plane,side,lo,emit){
   }
 }
 
+// Index the immutable shell once, in metre coordinates relative to
+// the host. Keep only the latest scale and orientation per base geometry.
+// A new 4 m bite then visits the shortest matching slab of triangles
+// instead of clipping every triangle against the entire cut history.
+const indexes=new WeakMap()
+function indexShell(vertices,r,angle){
+  const prior=indexes.get(vertices)
+  if(prior?.r===r&&prior.angle===angle)return prior
+  const s=Math.sin(angle),c=Math.cos(angle),bins=axes.map(()=>new Map())
+  for(let i=0;i<vertices.count;i+=3){
+    const triangle=axes.map(j=>{
+      const x=vertices.getX(i+j)*r,z=vertices.getZ(i+j)*r
+      return [c*x+s*z,vertices.getY(i+j)*r,c*z-s*x]
+    })
+    triangle.start=i*3
+    for(const k of axes){
+      const a=triangle[0][k],b=triangle[1][k],d=triangle[2][k]
+      const low=Math.floor(Math.min(a,b,d)/cellSize),high=Math.floor(Math.max(a,b,d)/cellSize)
+      for(let j=low;j<=high;j++){
+        if(!bins[k].has(j))bins[k].set(j,[])
+        bins[k].get(j).push(triangle)
+      }
+    }
+  }
+  const index={r,angle,s,c,bins,planes:new Map(),walls:new Map(),history:[],clipped:new Map()}
+  indexes.set(vertices,index)
+  return index
+}
+
 export function carveShell(b,vertices,cuts){
-  const angle=b.size==='giant'?0:b.seed,s=Math.sin(angle),c=Math.cos(angle)
-  const triangles=[],points=[],planes=new Map(),removed=new Set(cuts.map(String))
+  const {s,c,bins,planes,walls,history,clipped}=indexShell(vertices,b.r,b.size==='giant'?0:b.seed)
+  const keys=cuts.map(String),removed=new Set(keys)
+  // Family snapshots replace the cut list. Reuse work only for an exact
+  // prefix, never for a restored save or a new tunnel after regrowth.
+  if(history.some((key,i)=>key!==keys[i])){
+    clipped.clear()
+    walls.clear()
+    history.length=0
+  }
+  const points=[]
   function emit(poly){
     for(let i=2;i<poly.length;i++)for(const [x,y,z] of [poly[0],poly[i-1],poly[i]]){
       points.push((x*c-z*s)/b.r,y/b.r,(x*s+z*c)/b.r)
     }
   }
   const boxes=cuts.map(q=>q.map(n=>n*cellSize))
-  for(let i=0;i<vertices.count;i+=3){
-    const triangle=axes.map(j=>{
-      const x=vertices.getX(i+j)*b.r,z=vertices.getZ(i+j)*b.r
-      return [c*x+s*z,vertices.getY(i+j)*b.r,c*z-s*x]
-    })
-    triangles.push(triangle)
-    let pieces=[triangle]
-    const min=axes.map(j=>Math.min(triangle[0][j],triangle[1][j],triangle[2][j]))
-    const max=axes.map(j=>Math.max(triangle[0][j],triangle[1][j],triangle[2][j]))
-    for(const box of boxes){
-      if(!pieces.length)break
-      if(axes.some(j=>min[j]>box[j]+cellSize||max[j]<box[j]))continue
+  for(let i=history.length;i<cuts.length;i++){
+    const cell=cuts[i]
+    history.push(keys[i])
+    const box=boxes[i]
+    let slab=bins[0].get(cell[0])??[]
+    for(const k of [1,2]){
+      const other=bins[k].get(cell[k])??[]
+      if(other.length<slab.length)slab=other
+    }
+    for(const triangle of slab){
+      if(axes.some(k=>triangle.every(p=>p[k]<box[k])||triangle.every(p=>p[k]>box[k]+cellSize)))continue
+      const pieces=clipped.get(triangle.start)??[triangle]
       const out=[]
       for(const poly of pieces)subtract(poly,box,out)
-      pieces=out
+      clipped.set(triangle.start,out)
     }
-    for(const p of pieces)emit(p)
   }
-  const exterior=points.length/3
+  for(const pieces of clipped.values())for(const p of pieces)emit(p)
+  const unchanged=vertices.count-3*clipped.size
+  const exterior=unchanged+points.length/3
   for(const [index,cell] of cuts.entries())for(const k of axes)for(const side of [-1,1]){
     const neighbor=cell.slice()
     neighbor[k]+=side
-    if(removed.has(String(neighbor)))continue
+    const id=index*6+2*k+Number(side>0)
+    if(removed.has(String(neighbor))){walls.delete(id);continue}
+    const prior=walls.get(id)
+    if(prior){for(const v of prior)points.push(v);continue}
     const plane=boxes[index][k]+(side>0?cellSize:0),key=k+'/'+plane+'/'+side
-    if(!planes.has(key))planes.set(key,slice(triangles,k,plane+side*1e-6))
+    if(!planes.has(key))planes.set(key,slice(bins[k].get(neighbor[k])??[],k,plane+side*1e-6))
+    const offset=points.length
     wall(planes.get(key),k,plane,side,boxes[index],emit)
+    walls.set(id,points.slice(offset))
   }
-  return {positions:new Float32Array(points),exterior}
+  const positions=new Float32Array(unchanged*3+points.length)
+  let start=0,at=0
+  for(const index of [...clipped.keys()].sort((a,b)=>a-b)){
+    positions.set(vertices.array.subarray(start,index),at)
+    at+=index-start
+    start=index+9
+  }
+  positions.set(vertices.array.subarray(start),at)
+  positions.set(points,unchanged*3)
+  return {positions,exterior}
 }

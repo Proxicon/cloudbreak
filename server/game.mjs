@@ -622,8 +622,11 @@ export class Game {
     }else if(m.op==='jet'&&!v){
       check(!p.swim,'Surface before using the jetpack')
       p.flare=0;p.jet=!p.jet;p.vy=0
-      if(p.bootSurface)Object.assign(p,releaseBoot(p,p.bootSurface))
-      else if(p.jet)p.y+=.45
+      if(p.bootSurface)Object.assign(p,releaseBoot(p,p.bootSurface,p.planet,s.asteroids))
+      else if(p.jet){
+        const roof=p.y>=fieldAltitude?asteroidRoof(p.planet,p.x,p.y+.1,p.z,s.asteroids):Infinity
+        p.y+=Math.max(0,Math.min(.45,roof-p.y-1.9))
+      }
     }else if(m.op==='portal'&&!v){
       const slot=p.points?.findIndex(q=>q&&distance(q,p)<4&&Math.abs(p.y-q.y)<4)??-1
       const to=p.points?.[1-slot]

@@ -160,7 +160,7 @@ const iron=()=>q.industry.stock.ironOre||0,start=iron()
 function drill(n){for(let i=0;i<n;i++)hand.step(.05)}
 assert.ok(hand.click());hand.release();drill(32)
 assert.equal(iron(),start+1)
-assert.ok(hand.click());drill(33)
+assert.ok(hand.click());drill(6)
 assert.equal(iron(),start+3)
 hand.release();drill(25)
 assert.equal(iron(),start+3)
@@ -274,4 +274,29 @@ t.state.sea.pilot=4
 p.y=FLOOR+116
 for(let i=0;i<22;i++)q.ocean.step(.05,new Set(['Space','ShiftLeft']))
 assert.equal(p.y,KEEL+149.5-1.75)
+// The Home giant is 104 m from field centre at the bottom of this shaft.
+// Start on the level deck and let real suit gravity follow the new cuts.
+t.state.sea.pilot=-1
+q.jumpTo(b.x-82,top,b.z+2)
+const prior=iron()
+function lookDown(){
+  q.camera.position.copy(p);q.camera.position.y+=1.69
+  q.camera.rotation.set(-Math.PI/2,0,0)
+}
+lookDown()
+assert.ok(hand.click())
+for(let i=1;i<=18;i++){
+  q.navigation.walk(.05,0,0,0,false)
+  lookDown()
+  hand.step(.05)
+  assert.equal(iron(),prior+Math.floor(i/3))
+}
+hand.release()
+for(let i=0;i<48;i++)q.navigation.walk(.05,0,0,0,false)
+for(let i=0;i<20;i++)q.navigation.walk(.05,0,0,1,true)
+assert.equal(t.state.sea.bootSurface?.id,b.id)
+assert.ok(Math.abs(p.y-26264)<.001&&p.x<b.x-80.25&&p.x>b.x-81)
+reload()
+assert.ok(Math.abs(p.y-26264)<.001&&t.state.sea.bootSurface?.id===b.id)
+assert.equal(iron(),prior+6)
 console.log('Solo boost, braking, landing, magnetic walking, hand boring, pickup, jet pitch, roof and hangar, save and return passed')

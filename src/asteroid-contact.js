@@ -52,6 +52,23 @@ export function drilledShell(b,cuts){
 }
 const a=new T.Vector3(),c=new T.Vector3(),d=new T.Vector3(),hit=new T.Vector3()
 const ray=new T.Ray(),normal=new T.Vector3()
+const triangle=new T.Triangle(a,c,d),plane=new T.Plane(),closest=new T.Vector3()
+// Every foot, helmet and beam probe shares this immutable position buffer.
+// Most of a giant's facets lie outside a single step, even in a long bore.
+const boxes=new WeakMap()
+function bounds(vertices){
+  let bounds=boxes.get(vertices)
+  if(!bounds){
+    const p=vertices.array
+    bounds=new Float32Array(vertices.count*2)
+    for(let i=0,j=0;i<p.length;i+=9,j+=6)for(let k=0;k<3;k++){
+      bounds[j+k]=Math.min(p[i+k],p[i+k+3],p[i+k+6])
+      bounds[j+k+3]=Math.max(p[i+k],p[i+k+3],p[i+k+6])
+    }
+    boxes.set(vertices,bounds)
+  }
+  return bounds
+}
 function sweep(b,from,to,radial,state){
   const turn=b.size==='giant'?0:b.seed
   const cuts=state?.sites?.[b.id]?.cuts,mesh=cuts?.length?drilledShell(b,cuts):undefined
@@ -64,12 +81,25 @@ function sweep(b,from,to,radial,state){
     ray.direction.copy(up)
   }else ray.direction.normalize()
   if(radial)length=1.5
+  const box=bounds(vertices),o=ray.origin,end=ray.at(length,hit)
+  const margin=mesh?2e-5/b.r:1e-8
+  const x0=Math.min(o.x,end.x)-margin,x1=Math.max(o.x,end.x)+margin
+  const y0=Math.min(o.y,end.y)-margin,y1=Math.max(o.y,end.y)+margin
+  const z0=Math.min(o.z,end.z)-margin,z1=Math.max(o.z,end.z)+margin
   let best=Infinity
-  for(let i=0;i<vertices.count;i+=3){
+  for(let i=0,j=0;i<vertices.count;i+=3,j+=6){
+    if(box[j]>x1||box[j+3]<x0||box[j+1]>y1||box[j+4]<y0||box[j+2]>z1||box[j+5]<z0)continue
     a.fromBufferAttribute(vertices,i)
     c.fromBufferAttribute(vertices,i+1)
     d.fromBufferAttribute(vertices,i+2)
-    if(!ray.intersectTriangle(a,c,d,false,hit))continue
+    if(!ray.intersectTriangle(a,c,d,false,hit)){
+      // A 4 m cut edge at an exact metre coordinate can round a few
+      // microns away in the unit Float32 mesh. Keep its floor closed.
+      if(!mesh)continue
+      triangle.getPlane(plane)
+      if(Math.abs(ray.direction.dot(plane.normal))<1e-9||!ray.intersectPlane(plane,hit))continue
+      if(triangle.closestPointToPoint(hit,closest).distanceToSquared(hit)>margin*margin)continue
+    }
     const along=hit.distanceToSquared(ray.origin)
     if(along>length*length||along>=best)continue
     best=along

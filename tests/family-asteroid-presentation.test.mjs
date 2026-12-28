@@ -5,8 +5,10 @@ import {asteroidCamera} from '../src/asteroid-camera.js'
 import {planAsteroidLanding,sampleAsteroidLanding} from '../src/asteroid-landing.js'
 import {newBelt,asteroidHit,fields} from '../src/asteroids.js'
 import {frameWrist,surfaceCamera,surfaceView} from '../src/surface-view.js'
-import {rockContact,rockSweep} from '../src/asteroid-contact.js'
+import {giantGeometry,rockContact,rockSweep} from '../src/asteroid-contact.js'
+import {carveShell} from '../src/asteroid-cuts.js'
 import {dive,soloLamps} from '../src/dive.js'
+import {releaseBoot} from '../src/asteroid-boots.js'
 
 test('camera tracks the Kestrel round the rim, pans to touchdown and returns to the pilot',()=>{
   const camera=new PerspectiveCamera(56,1.75,.16,4e5),belt=newBelt()
@@ -46,6 +48,26 @@ test('boots settle once and camera stays outside even under the asteroid',()=>{
     if(i===49)assert.ok(new Vector3(0,1,0).applyQuaternion(camera.quaternion).dot(n)>.999)
   }
   assert.equal(stance(null,1050,.02,false),undefined)
+})
+
+test('a wall landing next to a tunnel roof keeps the turning camera and released jet below the roof',()=>{
+  const b=fields(0)[0].rocks[0],belt=newBelt()
+  belt.sites[b.id]={cuts:[[-21,16,0]]}
+  const p={x:b.x-82,y:b.y+67.65,z:b.z+2}
+  const wall=rockSweep(b,p,{...p,x:p.x+4},belt)
+  const n={id:b.id,...wall.normal},camera=new PerspectiveCamera(),view=surfaceView()
+  assert.ok(n.x<-.99)
+  for(let i=0;i<12;i++){
+    const pose=view(n,i*20,.02,false)
+    surfaceCamera(camera,pose,wall,0,belt,0,0,true)
+    assert.ok(camera.position.y<b.y+68,'eye behind the ceiling')
+  }
+  const jet=releaseBoot(wall,n,0,belt)
+  assert.ok(jet.jet&&!jet.bootSurface&&jet.y+1.75<b.y+68&&jet.y>b.y+64)
+  const floor={x:wall.x-.05,y:b.y+64,z:p.z}
+  const upright=view({id:b.id,x:0,y:1,z:0},400,.05,true)
+  surfaceCamera(camera,upright,floor,0,belt,-Math.PI/2,0,true)
+  assert.ok(camera.position.x<wall.x-.25,'near plane must not cut through the wall')
 })
 
 test('the call camera looks over the shoulder at the wrist on a shelf and in free space',()=>{
@@ -97,4 +119,20 @@ test('the excavated mesh has a real opening and an inward-facing tunnel floor',(
   assert.ok(floor.normal.y>.999)
   const wall=rockSweep(b,{...a,y:top-5},{...a,x:a.x+5,y:top-5},state)
   assert.ok(wall.normal.x<-.999&&Math.abs(wall.x-(b.x-4))<.001)
+})
+
+test('incremental cuts preserve the same visible shell as a fresh draw, including after regrowth',()=>{
+  const b=fields(0)[0].rocks[0],base=giantGeometry(b.seed).attributes.position
+  const cuts=Array.from({length:6},(_,i)=>[-21,21-i,0])
+  carveShell(b,base,cuts.slice(0,3))
+  const shaft=carveShell(b,base,cuts)
+  const edge={x:b.x-80,y:b.y+65,z:b.z+2}
+  const floor=rockSweep(b,edge,{...edge,y:b.y+63},{sites:{[b.id]:{cuts}}})
+  assert.ok(floor?.normal.y>.99&&Math.abs(floor.y-26264)<.001)
+  const wider=[...cuts,[-20,16,0],[-20,16,1]]
+  const expanded=carveShell(b,base,wider)
+  assert.deepEqual(expanded,carveShell(b,giantGeometry(b.seed).attributes.position,wider))
+  assert.notEqual(shaft.exterior,shaft.positions.length/3)
+  assert.deepEqual(carveShell(b,base,cuts),shaft)
+  assert.deepEqual(carveShell(b,base,[]).positions,base.array)
 })

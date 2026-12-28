@@ -4,12 +4,29 @@ import {rockContact,rockSweep,surfaceRotation} from './asteroid-contact.js'
 import {giantHeights} from './giant-rock.js'
 
 const offset=(p,n,d)=>({x:p.x+n.x*d,y:p.y+n.y*d,z:p.z+n.z*d})
+const up={x:0,y:1,z:0}
 const dot=(a,b,n)=>(b.x-a.x)*n.x+(b.y-a.y)*n.y+(b.z-a.z)*n.z
 const free=(p,jet=true,vy=0)=>({x:p.x,y:p.y,z:p.z,jet,vy,bootSurface:undefined})
 
-// Leave room for the helmet when the suit returns to world-up under a rock.
-export function releaseBoot(from,surface){
-  return free(offset(from,surface,.8+Math.max(0,-surface.y)*1.9))
+// Leave room for the helmet when the suit returns to world-up. On a
+// tunnel wall the feet can be centimetres below a ceiling. Lower them
+// before straightening up, without passing through the opposite wall.
+export function releaseBoot(from,surface,planet,state){
+  const p=offset(from,surface,.8+Math.max(0,-surface.y)*1.9)
+  if(state?.sites?.[surface.id]?.cuts?.length){
+    const b=findRock(planet,surface.id,state)
+    if(b&&present(b,state)){
+      const stay=()=>({...free(from,false),bootSurface:surface})
+      if(rockSweep(b,offset(from,surface,.01),p,state))return stay()
+      const roof=rockSweep(b,p,offset(p,up,2.1),state)
+      if(roof){
+        const lower={...p,y:roof.y-2.1}
+        if(rockSweep(b,p,lower,state))return stay()
+        return free(lower)
+      }
+    }
+  }
+  return free(p)
 }
 
 // The cave, natural clearings and gentle path around the entrance use
@@ -46,7 +63,7 @@ function stand(b,p,n,drive,previous){
 
 function walk(planet,state,from,surface,drive,dt){
   const b=findRock(planet,surface.id,state)
-  if(!b||!present(b,state)||drive.jet||drive.lift>0&&!surface.up)return releaseBoot(from,surface)
+  if(!b||!present(b,state)||drive.jet||drive.lift>0&&!surface.up)return releaseBoot(from,surface,planet,state)
   const origin=surface.centre
   const p=origin?{x:from.x+b.x-origin.x,y:from.y+b.y-origin.y,z:from.z+b.z-origin.z}:from
   const cut=state?.sites?.[b.id]?.cuts?.length
@@ -55,26 +72,37 @@ function walk(planet,state,from,surface,drive,dt){
   const c=Math.cos(yaw),s=Math.sin(yaw)
   const rate=dt*(drive.boost?8.25:5)/Math.max(1,Math.hypot(move,strafe))
   const delta=new Vector3(c*strafe-s*move,0,-s*strafe-c*move).applyQuaternion(surfaceRotation(surface))
-  const q=offset(p,delta,rate)
+  let q=offset(p,delta,rate)
   // A short foot probe preserves the actual stance through small changes
   // of slope, including the tunnel floor. Never use a radial snap to the
   // outer shell when a pilot has just drilled out the floor beneath them.
-  let next=rockSweep(b,offset(q,surface,.62),offset(q,surface,-1.05),state)
-  if(next&&new Vector3().copy(next.normal).dot(surface)<0)next=undefined
+  function support(at){
+    const hit=rockSweep(b,offset(at,surface,.62),offset(at,surface,-1.05),state)
+    if(hit&&new Vector3().copy(hit.normal).dot(surface)>0)return hit
+  }
+  let next=support(q)
   if(!next&&!cut){
     next=rockContact(b,q,state)
     if(next&&distance(next,q)>2)next=undefined
   }
-  if(!next)return free(q,surface.y<.6,surface.y<.6?0:-1)
-  if(!cut&&next.normal.y>.78&&deck(b,next))return free(next,false)
-  // Stop the pilot's torso at a wall even when the floor continues.
+  // A foot probe beyond the end of a drilled shaft finds no floor because
+  // it starts inside the wall. Sweep the body before deciding to fall, and
+  // keep the visor back from the wall even at a slow walk. Recheck the old
+  // footing too, since a drill may have removed it during this very step.
   if(cut&&(move||strafe)){
-    for(const height of [.26,1.7]){
-      const start=offset(p,surface,height),end=offset(next,next.normal,height)
+    delta.normalize()
+    for(const height of [.12,.9,1.75]){
+      const start=offset(p,surface,height),end=offset(offset(next??q,next?.normal??surface,height),delta,.36)
       const wall=rockSweep(b,start,end,state)
-      if(wall&&dot(start,end,wall.normal)<0)return stand(b,p,surface,drive)
+      if(wall&&dot(start,end,wall.normal)<0){
+        q=p
+        next=support(p)
+        break
+      }
     }
   }
+  if(!next)return surface.y<.6?releaseBoot(q,surface,planet,state):free(q,false,-1)
+  if(!cut&&next.normal.y>.78&&deck(b,next))return free(next,false)
   return stand(b,next,next.normal,drive,surface)
 }
 
@@ -88,6 +116,14 @@ export function bootStep(planet,state,from,to,surface,drive,dt){
   let host,contact,exterior=false
   for(const b of nearby(planet,from,span+3,state)){
     const cut=state?.sites?.[b.id]?.cuts?.length
+    // The first bite switches a giant from deck walking to mesh contact.
+    // A foot already resting on the deck may start just below a rounded
+    // triangle. Acquire its support before applying a sideways step.
+    if(cut&&!drive.jet&&to.y<=from.y){
+      const floor=rockSweep(b,offset(from,up,.04),offset(from,up,-.04),state)
+      if(floor?.normal.y>.6)
+        return walk(planet,state,floor,{id:b.id,...floor.normal},drive,dt)
+    }
     const walking=!cut&&deck(b,from)
     if(walking&&deck(b,to))continue
     exterior=true

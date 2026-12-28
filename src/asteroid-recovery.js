@@ -1,5 +1,6 @@
 import {asteroidSolid,distance,findRock,nearby,slot} from './asteroids.js'
 import {rockContact,rockSweep} from './asteroid-contact.js'
+import {cellSize} from './asteroid-cuts.js'
 import {planAsteroidLanding} from './asteroid-landing.js'
 import {fieldAltitude,hullBlocked,landingDeck} from './orbital-flight.js'
 
@@ -50,6 +51,30 @@ function walker(planet,p,n,jet,state){
   return {...xyz(hit),jet:false,bootSurface,vy:0}
 }
 
+// A missing wall check could leave an old suit inside an excavated
+// asteroid. Confirm that both rays leave solid rock at torso height.
+// Inside a valid tunnel or cavern the first crossings face the other way.
+function recoverTunnel(planet,p,n,state){
+  if(p.y<fieldAltitude)return
+  const b=nearby(planet,p,2,state).find(b=>state.sites[b.id]?.cuts?.length)
+  if(!b)return
+  const torso=shift(p,n??up,.9)
+  for(const sign of [-1,1]){
+    const end=shift(torso,up,sign*3*b.r)
+    const hit=rockSweep(b,torso,end,state)
+    if(!hit||hit.normal.y*sign<=0||distance(torso,hit)<.04)return
+  }
+  // Every saved cut is a 4 m cube of free space. Return to the nearest
+  // open cell with room for a world-up suit, preserving ore and cuts.
+  let at,best=Infinity
+  for(const [i,j,k] of state.sites[b.id].cuts){
+    const q={x:b.x+(i+.5)*cellSize,y:b.y+(j+.5)*cellSize-.9,z:b.z+(k+.5)*cellSize}
+    const d=distance(p,q)
+    if(d<best){best=d;at=q}
+  }
+  return {...at,jet:true,bootSurface:undefined,vy:0}
+}
+
 function vessel(planet,p,yaw,parked,state,occupied){
   const b=giant(planet,p,state)
   if(!b)return
@@ -73,7 +98,11 @@ function vessel(planet,p,yaw,parked,state,occupied){
 const close=(p,q,r)=>p&&p.planet===q.planet&&Math.abs(p.y-q.y)<12&&Math.hypot(p.x-q.x,p.z-q.z)<r
 export function recoverFamilyAsteroids(g){
   const state=g.s.asteroids
-  if(state.shape!==undefined)return
+  if(state.shape!==undefined){
+    for(const p of Object.values(g.s.players))if(!p.seat)
+      Object.assign(p,recoverTunnel(p.planet,p,p.bootSurface,state))
+    return
+  }
   repairFaces(state)
   const fleet=Object.values(g.s.fleet),walkers=Object.values(g.s.players).filter(p=>!p.seat)
   for(const p of walkers)Object.assign(p,walker(p.planet,p,p.bootSurface,p.jet,state))
@@ -100,17 +129,20 @@ export function recoverFamilyAsteroids(g){
 
 export function recoverSoloAsteroids(s,planet,p,ship){
   const state=s.sky.asteroids
-  if(!state||state.shape!==undefined)return
-  repairFaces(state)
+  if(!state)return
+  const legacy=state.shape===undefined
+  if(legacy)repairFaces(state)
   const walking=!s.ride&&(s.sea.pilot===-1||s.sea.pilot===4)
   if(walking){
-    const next=walker(planet,p,s.sea.bootSurface,s.sea.pilot===4,state)
+    const next=legacy?walker(planet,p,s.sea.bootSurface,s.sea.pilot===4,state):
+      recoverTunnel(planet,p,s.sea.bootSurface,state)
     if(next){
       p.copy(next)
       s.sea.bootSurface=next.bootSurface
       s.sea.pilot=next.jet?4:-1
     }
   }
+  if(!legacy)return
   function restore(place,position,flight){
     const next=vessel(place,position,flight.yaw,flight.flight==='park',state,
       q=>walking&&planet===place&&distance(p,q)<24)

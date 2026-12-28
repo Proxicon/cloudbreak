@@ -126,6 +126,36 @@ test('solo preserves a drilled interior wall, moves the old ship and leaves a mi
   assert.deepEqual(ship.toArray(),xyz(oldBerth()))
 })
 
+test('current saves recover embedded suits without moving valid tunnel walkers or restoring mined cells',()=>{
+  const g=new Game(firstWorld()),state=g.s.asteroids
+  const cuts=Array.from({length:6},(_,i)=>[-21,21-i,0])
+  state.sites[b.id]={hits:0,mask:0,open:0,until:0,rare:0,cuts}
+  const fallen={x:b.x-79.9,y:b.y+63.6,z:b.z+2},floor={x:b.x-82,y:b.y+64,z:b.z+2}
+  const bad=g.create('Falling','#55aadd',0),safe=g.create('Grounded','#dd9955',1)
+  Object.assign(bad,fallen,{vy:-5,stock:{ironOre:6}})
+  Object.assign(safe,floor,{bootSurface:{id:b.id,x:0,y:1,z:0}})
+  const copy=new Game(structuredClone(g.snapshot()))
+  const pilot=copy.connect(bad.id),walker=copy.connect(safe.id)
+  assert.equal(pilot.jet,true)
+  assert.equal(pilot.vy,0)
+  assert.ok(distance(pilot,floor)<2&&pilot.y>=floor.y)
+  assert.deepEqual(pilot.stock,bad.stock)
+  assert.deepEqual(xyz(walker),xyz(safe))
+  assert.deepEqual(walker.bootSurface,safe.bootSurface)
+  assert.deepEqual(copy.s.asteroids,state)
+
+  const s={sky:{asteroids:state},sea:{pilot:-1},ride:''}
+  const p=new Vector3().copy(fallen)
+  recoverSoloAsteroids(s,0,p,new Vector3())
+  assert.deepEqual(p.toArray(),xyz(pilot))
+  assert.equal(s.sea.pilot,4)
+  p.copy(floor)
+  Object.assign(s.sea,{pilot:-1,bootSurface:safe.bootSurface})
+  recoverSoloAsteroids(s,0,p,new Vector3())
+  assert.deepEqual(p.toArray(),xyz(floor))
+  assert.equal(s.sea.pilot,-1)
+})
+
 test('legacy walkers reattach to the changed outer face and seated pilots follow their relocated ship',()=>{
   const pose=oldBerth(),p=new Vector3().copy(pose),ship=new Vector3(0,100,0)
   const s={sky:{shipPlace:0,asteroids:oldBelt()},sea:{pilot:-1},flight:'park',ride:'',yaw:0}

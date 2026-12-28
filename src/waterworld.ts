@@ -1,5 +1,5 @@
 import {visibility} from './dive.js'
-import {asteroidFloor,asteroidHit} from './asteroids.js'
+import {asteroidFloor,asteroidHit,asteroidRoof} from './asteroids.js'
 import {bootStep,releaseBoot} from './asteroid-boots.js'
 import {jetMotion} from './drive.js'
 import {fieldAltitude,orbitCeiling} from './orbital-flight.js'
@@ -579,11 +579,14 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(id===-1){
    if(waterAt(p.x,p.y,p.z)<p.y+.65&&(code==='KeyJ'||code==='Space'&&time-lastJump<.36)){
     if(a.bootSurface){
-     move(pt(releaseBoot(p,a.bootSurface)))
+     const release=releaseBoot(p,a.bootSurface,trip.planet,trip.state.sky.asteroids)
+     if(!release.jet){notice('Not enough jetpack clearance');return true}
+     move(pt(release))
      a.bootSurface=undefined;a.pilot=4;drive=0;state.laser=false;yaw=angle;pitch=lookPitch
      sound.play('boost','vehicles',.37,1.5);return true
     }
-    const lift=Math.min(1.9,w.caves.roof(p.x,p.y,p.z)-p.y-1.8)
+    const roof=p.y>=fieldAltitude?asteroidRoof(trip.planet,p.x,p.y+.1,p.z,state.sky.asteroids):w.caves.roof(p.x,p.y,p.z)
+    const lift=Math.min(1.9,roof-p.y-1.8)
     if(lift<=0){notice('Not enough jetpack clearance');return true}
     a.pilot=4;drive=0;state.laser=false;yaw=angle;pitch=lookPitch
     if(p.y<fieldAltitude||!obstacle(p.x,p.y+lift,p.z,4))p.y+=lift
