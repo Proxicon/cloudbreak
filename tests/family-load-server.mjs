@@ -2,12 +2,15 @@
 // tokens and pins cross the parent IPC pipe. Never print or persist them.
 import {randomInt} from 'node:crypto'
 import {largeWorld} from './large-world.mjs'
+import {readShape} from './family-load-shape.mjs'
 import {validFluids} from '../src/planet-fluids.js'
 import {cellId} from '../src/cave-water.ts'
 import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {store,pinHash,token} from '../server/storage.mjs'
 const [dir,origin,mode,count,size]=process.argv.slice(2)
 const s=firstWorld()
+const four=process.env.LOAD_FOUR==='1'
+const prime=process.env.LOAD_SHAPE?readShape(process.env.LOAD_SHAPE,s):undefined
 s.planets[4]={id:4,seed:-84477234,changes:[],buildings:[],ice:structuredClone(s.planets[0].ice),revision:0}
 const large=process.env.LOAD_LARGE_WORLD==='1'
 if(large){
@@ -41,7 +44,13 @@ const db=store(dir,{admin:await pinHash(token()),world:s})
 for(const r of roster){db.approve(r.dev,'Rig');db.save(s,{id:r.id,pin:await pinHash(r.pin)})}
 db.close()
 const server=await run(dir,+new URL(origin).port,origin,{dist:'dist'})
+const shape=prime?.(server.game)
 const g=server.game,w=g.world(0),v=g.world(4)
+if(shape)for(const r of roster){
+ const p=g.s.players[r.id]
+ p.y=w.terrain.height(p.x,p.z)+.2
+}
+const offset=w.p.caves?.length??0
 const water=[],mouth=[],shafts=[]
 for(let i=0;i<=50;i++)for(let k=-2;k<=2;k++){
  const x=160+k,z=946-i
@@ -64,7 +73,8 @@ if(mode!=='inferno'){
 const cold=large?g.world(2):undefined
 if(cold)largeWorld(w,cold)
 let begin,river,closing=false
-const samples=[],steps=[],publications=[[],[]],front=[]
+const samples=[],steps=[],publications=[[],[]],front=[],intervals=[],gauges=[]
+let lastStep
 let filled,volume=0,below=0
 function monitor(){
  const levels=shafts.map(i=>Math.max(0,water[i][3]+12))
@@ -86,23 +96,39 @@ function mark(){
   // Include waiting for the next game step, even when the hydrology
   // worker published between poses.
   wetAt=Math.max(begin??0,w.waterSample?.at??Date.now())
-  if(begin){publications[0].push([prior,wetAt]);monitor()}
+  if(begin){
+   publications[0].push([prior,wetAt])
+   if(four)gauges.push([prior,...shafts.map(i=>water[i][3])])
+   monitor()
+  }
  }
  if(heat!==v.local.tick){
   heat=v.local.tick;heatAt=Date.now()
   if(begin)publications[1].push([heat,heatAt])
  }
 }
-g.step=()=>{const at=performance.now(),value=step();mark();if(begin)steps.push(performance.now()-at);return value}
+g.step=()=>{
+ const at=performance.now(),value=step()
+ if(begin){
+  steps.push(performance.now()-at)
+  if(lastStep!==undefined)intervals.push(at-lastStep)
+  lastStep=at
+ }
+ mark()
+ return value
+}
 g.frame=(id,sharedFleet)=>{
  mark()
  const f=frame(id,sharedFleet)
  f.probe={v:f.planet?heat:prior,t:f.planet?heatAt:wetAt,b:begin}
+ if(four)f.probe.sent=Date.now()
  return f
 }
 function stats(){
  const solver=w.solver?.stats(),mem=Math.round(process.memoryUsage().rss/1048576)
- const frost=cold?.solver?.stats(),pending=Math.max(solver?.pending??0,frost?.pending??0)
+ const frost=cold?.solver?.stats()
+ const solvers=four?[...g.land.values()].flatMap(o=>o.solver?[o.solver.stats()]:[]):undefined
+ const pending=Math.max(solver?.pending??0,frost?.pending??0,...(solvers??[]).map(o=>o.pending))
  high=Math.max(high,mem)
  if(begin)maxPending=Math.max(maxPending,pending)
  else coldPending=Math.max(coldPending,pending)
@@ -118,7 +144,7 @@ function stats(){
   if(!river)throw Error('Lost the 200 m gauge')
  }
  const data={at:Date.now(),range,tick:g.s.tick,water:solver?.completed??w.waterTick,cave:solver?.pressureSteps??Math.floor(w.waterTick/2),
-  lava:v.local.tick,mem,pending,cold:frost,warm:large?solver:undefined,arrivals,depth:river?.depth,u:river?.u,active:g.active.size,
+  lava:v.local.tick,mem,pending,cold:frost,warm:large?solver:undefined,solvers,arrivals,depth:river?.depth,u:river?.u,active:g.active.size,
   inputs:roster.map(r=>g.active.get(r.id)?.applied?.seq??0)}
  if(begin)samples.push(data)
  return data
@@ -163,7 +189,8 @@ process.on('message',async msg=>{
  }else if(msg==='end'){
   const end=stats()
   steps.sort((a,b)=>a-b)
-  process.send({end,samples,publications,front,below,filled,volume,high,maxPending,coldPending,stepP95:steps[Math.floor(.95*steps.length)],maxStep:steps.at(-1)})
+  process.send({end,samples,publications,front,below,filled,volume,high,maxPending,coldPending,stepP95:steps[Math.floor(.95*steps.length)],maxStep:steps.at(-1),
+   gauges:four?gauges:undefined,intervals:four?intervals:undefined})
  }else if(msg==='close'&&!closing){
   closing=true;clearInterval(interval)
   await server.close()
@@ -174,4 +201,4 @@ process.on('message',async msg=>{
   process.disconnect()
  }
 })
-process.send({roster,shafts})
+process.send({roster,shafts:shafts.map(i=>i+offset),shape})

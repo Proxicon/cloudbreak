@@ -1,6 +1,10 @@
 // Run after a build. Each invocation starts its own loopback server with
 // a private temporary directory. LOAD_SIZE=223 adds 1,939,496 wet cells.
 // RTT here is an ordered application delay, not TCP-level packet loss.
+// LOAD_FOUR=1 node tests/family-load.mjs runs the 65 s, four-socket test.
+// For a larger test, set LOAD_SHAPE to an absolute numerical JSON path
+// (see family-load-shape.mjs). Set WWQA to an existing evidence directory
+// and LOAD_LABEL to a distinct report name for each run.
 import {fork} from 'node:child_process'
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -8,19 +12,23 @@ import {join} from 'node:path'
 import {once} from 'node:events'
 import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import {chromium} from 'playwright'
 import WebSocket from 'ws'
+import {checkWave,gaugeReader} from './family-load-wave.mjs'
 import {receiveWater} from '../src/crew-water.js'
 import {receiveFleet} from '../src/crew-fleet.js'
 import {receiveNearby} from '../src/fluid-link.js'
 import {PlanetFluids} from '../src/planet-fluids.js'
-const mode=process.env.LOAD_WORLD||'home',count=+(process.env.LOAD_COUNT||16)
-const duration=+(process.env.LOAD_SECONDS||600),browsers=+(process.env.LOAD_BROWSERS??2)
-const rtts=(process.env.LOAD_RTT||'50,100,150').split(',').map(Number)
+const four=process.env.LOAD_FOUR==='1',shape=!!process.env.LOAD_SHAPE
+const mode=process.env.LOAD_WORLD||'home',count=+(process.env.LOAD_COUNT||(four?4:16))
+const duration=+(process.env.LOAD_SECONDS||(four?65:600)),browsers=+(process.env.LOAD_BROWSERS??(four?0:2))
+const rtts=(process.env.LOAD_RTT||(four?'50,100,150,100':'50,100,150')).split(',').map(Number)
 const origin='http://127.0.0.1:'+(process.env.FAMILY_PORT||4293)
-const size=+(process.env.LOAD_SIZE??22),warm=+(process.env.LOAD_WARM??12)
+const size=+(process.env.LOAD_SIZE??(shape?0:22)),warm=+(process.env.LOAD_WARM??(shape?48:12))
 const ports=Number(process.env.LOAD_CLIENT_PORT||0)
 assert(['home','mixed','inferno'].includes(mode)&&count>=3&&count<=16&&duration>=10)
+if(four)assert(count===4&&!browsers&&mode==='home'&&Number.isInteger(duration)&&duration>=30,
+ 'LOAD_FOUR requires four Home sockets and at least 30 measured seconds')
+if(shape)assert(four&&!size&&process.env.LOAD_LARGE_WORLD!=='1','LOAD_SHAPE requires LOAD_FOUR=1 and LOAD_SIZE=0')
 const dir=mkdtempSync(join(tmpdir(),'family-load-'))
 // Match the dedicated server's runtime heap budget. Forcing a 5.6 GiB
 // heap here delays collection while the physics workers need the same RAM.
@@ -61,9 +69,10 @@ async function bot(index,r,rtt){
  const login=await fetch(origin+'/api/login',{method:'POST',headers:{origin,cookie:'device='+r.dev,'content-type':'application/json'},body:JSON.stringify({id:r.id,pin:r.pin,version:'local'})})
  assert.equal(login.status,200)
  const cookie='device='+r.dev+'; '+login.headers.get('set-cookie').split(';')[0]
- const s={index,planet:r.planet,rtt,samples:[],gaps:[],wire:0,inputs:0,resets:0}
+ const s={index,planet:r.planet,rtt,samples:[],gaps:[],wire:0,inputs:0,resets:0,delivery:[],controls:[],joins:[]}
  clients.push(s)
  async function connect(){
+  const started=Date.now(),reader=four?gaugeReader(answers.shafts):undefined,pending=[]
   const localPort=ports?ports+2*index+Number(!!s.ws):undefined
   const ws=new WebSocket(origin.replace('http:','ws:')+'/play?v=local',{origin,headers:{cookie},localPort})
   s.ws=ws
@@ -90,9 +99,10 @@ async function bot(index,r,rtt){
     strafe=clamp((Math.cos(yaw)*x-Math.sin(yaw)*z)/50)
     lift=clamp((180-vehicle.y)/30)
    }
+   if(four&&answers.begin)pending.push([seq+1,Date.now()])
    send({op:'input',seq:++seq,move,strafe,lift,yaw,pitch:-.45,boost:false,
     // Preserve the two observation shafts in bot-only runs too.
-    cut:!vehicle&&index>=2&&t%180<14&&index%3===1,seat:p.seat,epoch:vehicle?.epoch})
+    cut:!vehicle&&index>=2&&t%180<14&&(four?index===2:index%3===1),seat:p.seat,epoch:vehicle?.epoch})
    s.inputs++
   }
   ws.on('error',()=>errors.push('socket '+index))
@@ -106,6 +116,9 @@ async function bot(index,r,rtt){
    if(f.waterEnd&&f.probe)f.probe.v=firstPart
    const ack=water(f,p)
    if(!ack){errors.push('water base '+index);return}
+   let levels
+   try{levels=reader?.(f)}catch(e){errors.push('pressure '+index+' '+e.message);return}
+   if(!prev)s.joins.push(Date.now()-started)
    if(!prev)send({op:'resume',seq:++seq,protocol:2,seat:p.seat,epoch:f.fleet.find(v=>v.id===p.seat)?.epoch})
    prev=f
    if(f.streamReset)s.resets++
@@ -118,7 +131,11 @@ async function bot(index,r,rtt){
    if(f.probe?.b){
     if(last)s.gaps.push(Date.now()-last)
     last=Date.now()
-    if(r.planet?f.fluids:f.waterHeads)s.samples.push([f.probe.v,last])
+    if(four){
+     s.delivery.push(last-f.probe.sent)
+     while(pending.length&&pending[0][0]<=f.ack)s.controls.push(last-pending.shift()[1])
+    }
+    if(r.planet?f.fluids:f.waterHeads)s.samples.push([f.probe.v,last,levels])
    }
   },rtt/2))
   await once(ws,'message')
@@ -215,7 +232,10 @@ async function viewer(i,r,rtt){
 try{
  const roster=await until('roster')
  console.log('Ready',mode,count,browsers,duration,size,'server process',child.pid)
- if(browsers)browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chromium',args:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']})
+ if(browsers){
+  const {chromium}=await import('playwright')
+  browser=await chromium.launch({channel:process.platform==='win32'?'msedge':'chromium',args:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']})
+ }
  for(let i=0;i<count;i++){
   const rtt=rtts[i%rtts.length]
   if(i<browsers)await viewer(i,roster[i],rtt)
@@ -243,7 +263,16 @@ try{
  for(let n=1;n<=duration;n++){
   await wait(Math.max(0,begin+1000*n-Date.now()))
   if(child.exitCode!==null)throw Error('Test server stopped at '+n+' s')
-  if(n===Math.floor(duration*.35)&&!slow){clients.at(-1).delay=500;slow=true}
+  if(n===Math.floor(duration*.35)&&!slow){
+   const reader=clients.at(-1)
+   if(four){
+    // Stop reading the real TCP stream, then resume its ordered backlog.
+    const at=Date.now()
+    reader.ws.pause()
+    setTimeout(()=>{reader.ws.resume();reader.paused=Date.now()-at},750)
+   }else reader.delay=500
+   slow=true
+  }
   if(n===Math.floor(duration*.35)+2)clients.at(-1).delay=0
   if(n===Math.floor(duration*.7)&&!rejoin){rejoin=true;await clients[0].reconnect()}
   if((n===12||n===40)&&process.env.WWQA){
@@ -270,7 +299,9 @@ try{
    }
    else missing++
   }
-  return {index,planet,rtt,updates:samples.length,delay:report(times),minutes:byMinute.map(report),missing,gaps:report(gaps)}
+  const extra=four?{...checkWave(samples,answers.gauges,answers.begin),delivery:report(s.delivery),
+   controls:report(s.controls),joins:s.joins,paused:s.paused}:undefined
+  return {index,planet,rtt,updates:samples.length,delay:report(times),minutes:byMinute.map(report),missing,gaps:report(gaps),...extra}
  }
  for(const p of pages){
   const data=await p.page.evaluate(()=>{const {driver,backend}=crewReport();return {...window.runStats,driver,backend}})
@@ -291,12 +322,25 @@ try{
   rates.push(rate)
  }
  const {front,below,filled,volume}=answers
- const results={mode,count,duration,size,front,below,filled,volume,high,maxPending,coldPending,stepP95,maxStep,start,end,viewers,samples,rates,errors:errors.slice(0,10)}
+ const seconds=(end.at-start.at)/1000
+ const measured=four?{seconds,tickHz:(end.tick-start.tick)/seconds,waterHz:(end.water-start.water)/seconds,
+  pressureHz:(end.cave-start.cave)/seconds,stepInterval:report(answers.intervals),shape:answers.shape}:undefined
+ const results={mode,count,duration,size,front,below,filled,volume,high,maxPending,coldPending,stepP95,maxStep,start,end,viewers,samples,rates,measured,errors:errors.slice(0,10)}
  if(process.env.WWQA)writeFileSync(join(process.env.WWQA,process.env.LOAD_LABEL+'.json'),JSON.stringify(results))
  console.log('ticks',end.tick-start.tick,'water',end.water-start.water,'cave',end.cave-start.cave,'step P95 ms',stepP95,'longest',maxStep,'peak MiB',high,'errors',errors.slice(0,3))
  for(const v of viewers)console.log(v.index,v.backend||'ws',v.rtt,'updates',v.updates,'delay',v.delay.p95,v.delay.max,'missing',v.missing,'arrival',v.arrivals?.at(-1))
  assert.equal(errors.length,0)
  assert.equal(end.active,count)
+ if(four){
+  console.log('Measured',measured)
+  for(const v of viewers){
+   assert(v.matched&&!v.mismatched&&v.allTransitions,'Pressure mismatch on socket '+v.index)
+   assert(v.arrivals[5]>=5000&&v.arrivals[5]<=10000,'200 m gauge on socket '+v.index+': '+v.arrivals[5]+' ms')
+   assert(v.delivery.p95<=250&&v.controls.n,'Unresponsive socket '+v.index)
+  }
+  assert(viewers[0].joins.length===2&&viewers.at(-1).paused>=700,'Reconnect or slow reader missing')
+  assert(measured.tickHz>=19.8&&measured.waterHz>=9.9&&measured.pressureHz>=4.95,'Simulation behind elapsed time')
+ }
  for(let i=0;i<count;i++){
   const distance=Math.max(...samples.map(s=>s.range[i]))
   assert(distance<=(roster[i].planet?430:1300),'pilot '+i+' left the observation area at '+distance+' m')
