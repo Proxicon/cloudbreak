@@ -182,10 +182,11 @@ async function handle(message){
   for(let i=0;i<message.jobs.length;i++){
     const job=message.jobs[i],next=message.jobs[i+1]
     // Pass two moves water only between caves. Give the coordinator
-    // the final surface debits after pass one. A plain surface step in
-    // this same batch can run alongside pass two, then collects the heads
-    // before any topology change, publication or checkpoint.
-    if(pool&&job.cave&&next&&!next.cave&&!next.parts&&!next.runs&&!next.edits&&!next.ramps)job.overlap=true
+    // the final surface debits after pass one. The next surface step
+    // can start even when it too needs pressure (catch-up). Each lane
+    // serializes requests and keeps its dirty heads until the last join
+    // before a topology change, publication or checkpoint.
+    if(pool&&job.cave&&next&&!next.parts&&!next.runs&&!next.edits&&!next.ramps)job.overlap=true
     await advance(job)
     // Each pressure request contains one job. The next request is queued
     // behind this handler, so it cannot read the graph mid-pass.

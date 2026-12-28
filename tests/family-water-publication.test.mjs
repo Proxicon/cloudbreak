@@ -76,3 +76,28 @@ test('passive shelter walls keep pressure parallel until a room needs a common p
     assert.deepEqual(b.p.modules.map(m=>m.fill),a.p.modules.map(m=>m.fill))
   }
 })
+
+test('back-to-back pressure jobs publish all heads before new passages and checkpoints',async t=>{
+  const ref=new Game(firstWorld()).world(0),worker=new Game(firstWorld()).world(0)
+  for(const w of [ref,worker]){
+    const rows=[]
+    for(const x of [160,230,300])for(let z=970;z>944;z--)
+      rows.push([x,-1,z,z===970?-1:-10000])
+    w.append(rows)
+  }
+  worker.solver=waterJobs(worker,3,false)
+  t.after(()=>worker.solver.close())
+  for(const w of [ref,worker])for(let n=0;n<12;n++){
+    // Simulate samples that each carry an outstanding pressure pass,
+    // without relying on scheduling delays to trigger coalescing.
+    w.waterTick=2*n
+    if(n===8)w.append([[160,-1,944,-10000]])
+    w.step()
+    w.cavesStep()
+  }
+  await worker.solver.idle()
+  assert.equal(worker.solver.stats().pressureSteps,12)
+  assert.ok(ref.p.caves.some((c,i)=>i%26!==0&&c[3]>-4))
+  assert.deepEqual(worker.p.caves,ref.p.caves)
+  assert.deepEqual(worker.flow.snapshot(),ref.flow.snapshot())
+})
