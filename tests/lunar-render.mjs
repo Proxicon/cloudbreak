@@ -2,6 +2,7 @@
 // the loopback index URL and WWQA to an empty evidence directory. FULL=1
 // leaves the crossing entirely on the game clock instead of seeking ahead.
 import {chromium} from 'playwright'
+import {lunarSoak,repeats} from './lunar-soak.mjs'
 import {installIndustryTap,startIndustryTap,stopIndustryTap} from './industry-audio.mjs'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -53,7 +54,7 @@ try{
     assert.equal(data.backend,{native:'WebGPUBackend',compat:'WebGLBackend',webgl:'WebGLRenderer'}[backend])
     return data
   }
-  if(FULL)await installIndustryTap(page)
+  if(FULL&&!repeats)await installIndustryTap(page)
   async function point(yaw,pitch){
     const [dx,dy]=await page.evaluate(([yaw,pitch])=>{
       const s=cloudbreakQA.trip.state
@@ -77,6 +78,11 @@ try{
   await page.goto(GAME+'?qa&renderer='+backend)
   await wait(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled)
   await page.click('#play')
+  if(repeats){
+    await lunarSoak(page,{tag,backend,miner,quality:ORBIT_QUALITY,errors})
+    await page.close()
+    continue
+  }
   const aim=lunarAim(0,{x:0,y:0,z:0},0,0)
   if(FULL&&!miner)await point(aim.yaw,aim.pitch)
   else await page.evaluate(({yaw,pitch})=>{

@@ -5,15 +5,19 @@ import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
+import {lunarSoak,repeats} from './lunar-soak.mjs'
 import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {token,pinHash,store} from '../server/storage.mjs'
 import {BELT,MOON,CROSSING,lunarAim} from '../src/lunar.js'
 import {installIndustryTap,startIndustryTap,stopIndustryTap} from './industry-audio.mjs'
+import {checkFamilySound} from './family-lunar-sound.mjs'
 
 const {WWQA,FAMILY_RENDERER='webgl',LUNAR_PORT='4897',LUNAR_AUDIO}=process.env
 assert(WWQA,'Set WWQA to a new evidence directory')
 mkdirSync(WWQA,{recursive:true})
-const miner=process.argv.includes('miner'),prefix='family-moon-'+FAMILY_RENDERER+(miner?'-miner':'')
+const soundCheck=process.argv.includes('--sound-check')
+assert(!soundCheck||!repeats,'Use --sound-check separately from LUNAR_SOAK')
+const miner=process.argv.includes('miner'),prefix='family-moon-'+FAMILY_RENDERER+(miner?'-miner':'')+(soundCheck?'-sound':'')
 const dir=mkdtempSync(join(tmpdir(),'cloudbreak-moon-')),origin='http://127.0.0.1:'+LUNAR_PORT
 const errors=[],samples=[],angles=lunarAim(0,{x:0,y:BELT,z:0},0,0)
 let server,browser,page,ship,game
@@ -81,18 +85,38 @@ try{
     if(frame.error&&errors.length<5)errors.push(frame.error)
   }))
   page.on('pageerror',e=>{if(errors.length<5)errors.push(e.stack?.slice(0,360)??e.message)})
-  if(LUNAR_AUDIO)await installIndustryTap(page)
+  if(soundCheck||LUNAR_AUDIO&&!repeats)await installIndustryTap(page)
   await page.addInitScript(()=>{
     localStorage.setItem('crew-settings',JSON.stringify({quality:'balanced',drag:true,master:.52}))
     localStorage.setItem('gelatin-mix-v1',JSON.stringify({music:0,previous:.52}))
   })
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
   await page.goto(origin+'/?qa&renderer='+FAMILY_RENDERER)
-  await page.getByRole('button',{name:'Traveller',exact:true}).click()
-  await page.fill('#pin',pin)
-  await page.click('#join')
-  await page.waitForFunction(()=>window.crewReport?.().position&&document.querySelector('canvas')?.dataset.fps,null,{timeout:120000})
-  check()
+  async function login(){
+    assert.equal(new URL(page.url()).origin,origin)
+    await page.getByRole('button',{name:'Traveller',exact:true}).click()
+    await page.fill('#pin',pin)
+    await page.click('#join')
+    await page.waitForFunction(()=>window.crewReport?.().position&&document.querySelector('canvas')?.dataset.fps,null,{timeout:120000})
+    check()
+  }
+  await login()
+  if(repeats)await lunarSoak(page,{tag:join(WWQA,prefix),backend:FAMILY_RENDERER,miner,errors,game,ship,pilot:p.id})
+  else if(soundCheck)await checkFamilySound({page,game,ship,pilot:p.id,until,check,login,samples,prefix,
+    aim:()=>aimUp(Math.round(angles.pitch/.0025))})
+  else await flight(p)
+}catch(error){
+  console.log('Flight failed',errors,{planet:ship?.planet,leg:ship?.lunar?.leg,paused:ship?.lunar?.paused,y:ship?.y})
+  if(!repeats)await page?.screenshot({path:join(WWQA,prefix+'-failed.png'),timeout:5000}).catch(()=>{})
+  throw error
+}finally{
+  if(!repeats)writeFileSync(join(WWQA,prefix+'.json'),JSON.stringify({errors,samples},null,2))
+  await browser?.close()
+  await server?.close()
+  rmSync(dir,{recursive:true,force:true})
+}
+
+async function flight(p){
   await page.evaluate(()=>{
     window.lunarFrames=[]
     window.lunarStalls=[]
@@ -172,13 +196,4 @@ try{
   await capture('returned')
   check()
   console.log('Flight, landing, return and crew continuity passed',seconds)
-}catch(error){
-  console.log('Flight failed',errors,{planet:ship?.planet,leg:ship?.lunar?.leg,paused:ship?.lunar?.paused,y:ship?.y})
-  await page?.screenshot({path:join(WWQA,prefix+'-failed.png'),timeout:5000}).catch(()=>{})
-  throw error
-}finally{
-  writeFileSync(join(WWQA,prefix+'.json'),JSON.stringify({errors,samples},null,2))
-  await browser?.close()
-  await server?.close()
-  rmSync(dir,{recursive:true,force:true})
 }
