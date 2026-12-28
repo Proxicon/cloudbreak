@@ -288,8 +288,8 @@ export async function run(dir,port,origin,options={}){
       frames.set(planet,publicFleet)
     }
     const land=game.world(p.id),pilot=game.s.players[ws.id]
-    const travel=ws.planet!==p.id
-    const reset=force||travel||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    const travel=ws.planet!==p.id,high=pilot.y>=6000
+    const reset=force||travel||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)||ws.grades>(p.ramps?.length??0)
     // A full anchor list on join, travel or revision only. Absolute times
     // keep unchanged patches ageing without per-frame particle traffic.
     if(!reset&&ws.fireRevision===land.fires.revision)delete f.fires
@@ -306,7 +306,10 @@ export async function run(dir,port,origin,options={}){
     if(!reset&&ws.resources===resources)delete f.industry.prospect
     else ws.resources=resources
     ws.fleet(f,reset,publicFleet?.wire)
-    if(reset||ws.rev!==p.revision){
+    // Terrain revisions keep advancing in orbit. The cave cursors describe
+    // the prefix actually delivered, so descent resumes even on a quiet map.
+    const catchUp=!reset&&!high&&ws.deferred
+    if(reset||ws.rev!==p.revision||catchUp){
       const {flood,caves=[],ramps=[],streams,fluids,prospect,...full}=p
       // Skip unrelated map and building work only if every revision since
       // this socket's last delivery was an append. Mixed changes stay atomic.
@@ -324,8 +327,6 @@ export async function run(dir,port,origin,options={}){
       if(delta)f.caveOnly=true
       ws.appended=land.appended
       const gradeOffset=reset?0:ws.grades||0
-      if(ramps.length>gradeOffset)map.ramps=ramps.slice(gradeOffset)
-      ws.grades=ramps.length
       const offset=reset?0:ws.caves||0
       if(!reset){
         f.editOffset=ws.edits
@@ -333,19 +334,29 @@ export async function run(dir,port,origin,options={}){
       }
       ws.edits=p.changes.length
       f.offset=offset
-      if(caves.length-offset>(delta?12:1024)){
-        const runs=packCaves(caves,offset)
+      // Avoid collecting or encoding any underground rows on orbital join
+      // or travel. On descent bound both expanded cells and sparse runs per
+      // frame. Ordinary ground joins and live cuts retain their atomic base.
+      ws.grades=high?gradeOffset:catchUp?Math.min(gradeOffset+4096,ramps.length):ramps.length
+      if(ws.grades>gradeOffset)map.ramps=ramps.slice(gradeOffset,ws.grades)
+      let end=high?offset:catchUp?Math.min(offset+49152,caves.length):caves.length
+      if(end-offset>(delta?12:1024)){
+        const runs=packCaves(caves,offset,false,end,catchUp?4096:Infinity)
+        if(catchUp){
+          end=offset
+          for(let i=4;i<runs.length;i+=5)end+=runs[i]
+        }
         const columns=runs.length>5000&&caveColumns(runs)
         if(columns)f.caveColumns=columns
         else f.caveRuns=runs
-      }else f.excavations=caves.slice(offset)
-      ws.caves=caves.length
+      }else f.excavations=caves.slice(offset,end)
+      ws.caves=end
+      ws.deferred=end<caves.length||ws.grades<ramps.length
       f.map=map
       ws.planet=p.id;ws.rev=p.revision
     }
     // Keep the terrain and controls independent of each viewer's bulk
     // credit. A map replacement supersedes partial data in both streams.
-    const high=pilot.y>=6000
     if(reset||high!==ws.high){
       if(ws.window||travel||high!==ws.high)ws.wet.clear()
       ws.melt.clear()
@@ -370,7 +381,7 @@ export async function run(dir,port,origin,options={}){
     if(reset)ws.hydroTick=f.tick
     if(!high&&ws.wet.available(ws.window)){
       ws.water??=waterStream()
-      ws.water(f,land,pilot,reset,ws.window)
+      ws.water(f,land,pilot,reset,ws.window,!ws.deferred)
       if(f.flood||f.waterHeads||f.waterPart||f.tributaries){
         f.waterBase=ws.wet.base
         const size=JSON.stringify([f.flood,f.spills,f.waterPart,f.waterHeads,f.waterRuns,f.tributaries]).length

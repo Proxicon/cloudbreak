@@ -264,8 +264,11 @@ export function waterStream(){
     pending=pending.slice(waterBudget)
     if(!pending)frame.waterEnd=true
   }
-  return (frame,land,pilot,reset,fast=false)=>{
+  return (frame,land,pilot,reset,fast=false,cavesReady=true)=>{
     tributaries(frame,land.streams,pilot)
+    // A descent starts a fresh stream. Pressure uses absolute row indices,
+    // but the river and nearby surface can arrive ahead of the cave tail.
+    if(!cavesReady)return surface(frame,land,pilot,reset,fast)
     if(pending&&land.p.revision!==revision){
       // A receipt window may span several map packets. Use the same
       // append-only invariant as sendState, including revisions we skipped.

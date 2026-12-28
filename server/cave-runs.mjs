@@ -1,15 +1,15 @@
 // A bore visits successive heights within each column. Preserve insertion
 // order exactly because live water updates address cells by absolute index.
 // Format is [x, firstY, z, waterHead, count, ...]. No head quantization.
-export function packCaves(rows,start=0,transfer=false){
+export function packCaves(rows,start=0,transfer=false,end=rows.length,maxRuns=Infinity){
   // Write straight into transferable storage for the checkpoint worker.
   // Only the used prefix is read. WebSocket and SQLite use plain arrays.
-  const runs=transfer?new Float64Array((rows.length-start)*5):[]
+  const runs=transfer?new Float64Array((end-start)*5):[]
   let n=0
-  for(let i=start;i<rows.length;){
+  for(let i=start;i<end&&n<maxRuns*5;){
     const c=rows[i]
     let j=i+1
-    for(;j<rows.length;j++){
+    for(;j<end;j++){
       const b=rows[j]
       if(b[0]!==c[0]||b[1]!==c[1]+(j-i)||b[2]!==c[2]||b[3]!==c[3])break
     }
