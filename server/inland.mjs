@@ -10,6 +10,9 @@ export function inlandKernel(){
   if(!compiled)return
   let core,plan,bed,d,h,q,capacity=0,count=0,onEdge,kind,links
   let keys,spills,limit,memory,parallel=false,helper,order,planned=0,localCount=0,otherCount=0
+  const events=new Float64Array(new SharedArrayBuffer(320*5*8))
+  const rows=[],localDrops=[]
+  let linear=0
   const done=new Int32Array(new SharedArrayBuffer(4))
   // A receiver can move off the coordinator only if all four donors
   // already have permanent, fully linked rows. Sources, dry fringes and
@@ -20,7 +23,7 @@ export function inlandKernel(){
       const i=plan[n*5]
       if(i>=0)remote[i]=1
     }
-    const stop=Math.floor(count*.68)
+    const stop=Math.floor(count*.57)
     for(let n=0;n<count;n++){
       const j=n*5,i=plan[j]
       if(i>=0&&n<stop&&remote[plan[j+1]]&&remote[plan[j+2]]&&remote[plan[j+3]]&&remote[plan[j+4]])remote[i]=2
@@ -38,25 +41,57 @@ export function inlandKernel(){
     }
     planned=count
     if(otherCount&&!helper){
-      helper=new Worker(new URL('./inland-lane.mjs',import.meta.url),{workerData:{memory,compiled,done}})
+      helper=new Worker(new URL('./inland-lane.mjs',import.meta.url),{workerData:{memory,compiled,done,events}})
     }
+  }
+  function join(){
+    // Only the dedicated hydrology worker waits. Do not expose partial
+    // credits to the serial tail, pressure, checkpoints or the game.
+    Atomics.wait(done,0,0,30000)
+    const result=Atomics.load(done,0)
+    if(result<1)throw Error('Incomplete inland water step')
+    return result-1
   }
   function advance(capture){
     if(parallel&&count>=131072){
       if(!planned||count-planned>planned/8)partition()
       while(planned<count){order[localCount++]=planned++}
     }
-    const args=[plan.byteOffset,d.byteOffset,h.byteOffset,q.byteOffset]
-    const split=otherCount>0
-    const first=core.advance(count,keys.length,plan.byteOffset,bed.byteOffset,d.byteOffset,h.byteOffset,q.byteOffset,capture,+split)
-    if(!split||first===count)return
+    const args=[plan.byteOffset,bed.byteOffset,d.byteOffset,h.byteOffset,q.byteOffset]
+    const budget=capture?Math.ceil((limit-spills.length)/4)*5:0
+    if(!otherCount||budget>events.length){
+      core.prepare(0,keys.length,bed.byteOffset,d.byteOffset,h.byteOffset)
+      core.advance(count,...args,capture)
+      return
+    }
+    const mid=keys.length>>>1
     Atomics.store(done,0,0)
-    helper.postMessage([order.byteOffset+capacity*4,otherCount,first,...args])
-    core.lane(order.byteOffset,localCount,first,...args)
-    // This wait is on the hydrology worker only. Never expose partial
-    // credits to the serial tail, pressure, checkpoint or game thread.
-    Atomics.wait(done,0,0,30000)
-    if(Atomics.load(done,0)!==1)throw Error('Incomplete inland water step')
+    helper.postMessage(['prepare',0,mid,keys.length,bed.byteOffset,d.byteOffset,h.byteOffset])
+    core.prepare(0,mid,bed.byteOffset,d.byteOffset,h.byteOffset)
+    join()
+    const out=spills
+    if(capture){
+      rows.length=localDrops.length=0
+      spills=localDrops
+    }
+    Atomics.store(done,0,0)
+    helper.postMessage(['lane',budget,order.byteOffset+capacity*4,otherCount,...args,capture,0])
+    core.lane(order.byteOffset,localCount,...args,capture,1)
+    const end=join()
+    if(!capture)return
+    // Merge only the visible prefix. A shared face reports on the
+    // coordinator, so equal row numbers can only occur in one list.
+    let a=0,b=0
+    while((a<rows.length||b<end)&&out.length<limit){
+      if(b===end||a<rows.length&&rows[a]<events[b]){
+        const start=a++*4
+        out.push(spills[start],spills[start+1],spills[start+2],spills[start+3])
+      }else{
+        out.push(keys[events[b+1]],keys[events[b+2]],events[b+3],events[b+4])
+        b+=5
+      }
+    }
+    spills=out
   }
 
   function record(n,i){
@@ -67,7 +102,8 @@ export function inlandKernel(){
     // every neighbour is flooded. Keys encode z in 4 m steps.
     if(!kind[i]&&south(keys[i])>=3380)plan[a+1]=coastMarker
   }
-  function spill(i,j,head,amount){
+  function spill(n,i,j,head,amount){
+    if(spills===localDrops)rows.push(n)
     spills.push(keys[i],keys[j],head,amount)
     return +(spills.length<limit)
   }
@@ -75,6 +111,7 @@ export function inlandKernel(){
     // Only linked rows enter the kernel. A fringe can turn into an
     // interior cell, but an already tracked neighbour stays tracked.
     onEdge(i,spills)
+    if(spills===localDrops)while(rows.length*4<spills.length)rows.push(n)
     if(kind[i])record(n,i)
     return +(!!spills&&spills.length<limit)
   }
@@ -90,12 +127,12 @@ export function inlandKernel(){
     plan=new Int32Array(memory.buffer,start,capacity*5)
     const field=n=>new Float64Array(memory.buffer,start+capacity*(20+8*n),capacity)
     bed=field(0);d=field(1);h=field(2);q=field(3)
-    count=planned=otherCount=0
+    linear=count=planned=otherCount=0
   }
   return {
     parallel(){if(core)throw Error('Enable parallel flow before binding');parallel=true},
     async close(){if(helper)await helper.terminate()},
-    reset(){count=planned=otherCount=0},
+    reset(){linear=count=planned=otherCount=0},
     bind(target,used,depth,floor,change){
       // Before memory.grow detaches any view, preserve the entire live
       // prefix, including pending source and spill credits for this pass.
@@ -109,7 +146,12 @@ export function inlandKernel(){
       return {depth:d,floor:bed,change:q}
     },
     commit(end){
-      return core.commit(end,plan.byteOffset,d.byteOffset,q.byteOffset)
+      const args=[linear,plan.byteOffset,d.byteOffset,q.byteOffset]
+      if(!otherCount)return core.commit(0,end,...args)
+      const mid=end>>>1
+      Atomics.store(done,0,0)
+      helper.postMessage(['commit',0,mid,end,...args])
+      return core.commit(0,mid,...args)+join()
     },
     run(wet,interior,neighbors,fringe,ids,drops,max){
       // A new cut first visits the JS linker. Never let a callback
@@ -117,6 +159,7 @@ export function inlandKernel(){
       if(neighbors[4*wet[0]]===-1)return 0
       onEdge=fringe;kind=interior;links=neighbors;keys=ids
       while(count<wet.length&&neighbors[wet[count]*4]!==-1){
+        if(count===linear&&wet[count]===count)linear++
         record(count,wet[count])
         count++
       }

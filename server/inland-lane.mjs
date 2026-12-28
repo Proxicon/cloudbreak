@@ -1,14 +1,25 @@
 import {parentPort,workerData} from 'node:worker_threads'
 
-// Only finite, linked rows reach this worker. The coordinator handles
-// every fringe, source and spill in its original order.
-const {memory,compiled,done}=workerData
+// Only finite, linked rows reach this worker. Each worker collects at
+// most the visible budget in journal order. Indices refer to the owner's
+// key table, which never needs to cross a worker boundary.
+const {memory,compiled,done,events}=workerData
+let used=0,budget=0
 function invalid(){throw Error('Unexpected fringe in the inland worker')}
-const core=new WebAssembly.Instance(compiled,{env:{memory,edge:invalid,spill:invalid}}).exports
-parentPort.on('message',args=>{
+function spill(n,i,j,head,amount){
+  events[used++]=n
+  events[used++]=i
+  events[used++]=j
+  events[used++]=head
+  events[used++]=amount
+  return +(used<budget)
+}
+const core=new WebAssembly.Instance(compiled,{env:{memory,edge:invalid,spill}}).exports
+parentPort.on('message',([op,max,...args])=>{
   try{
-    core.lane(...args)
-    Atomics.store(done,0,1)
+    used=0;budget=max
+    const moved=core[op](...args)
+    Atomics.store(done,0,1+(op==='lane'?used:moved??0))
   }catch(error){
     Atomics.store(done,0,-1)
     throw error
