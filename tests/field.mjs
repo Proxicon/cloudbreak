@@ -338,6 +338,17 @@ console.log('open lanes and closed doors')
     assert(crest>39&&crest<44,'deep lip retains its curved profile across camera changes')
     assert.equal(surface.level(cell(660,0)),57)
   }
+  // Replay a family return with the cave map arriving before the river.
+  for(const head of [-10000,-25]){
+    surface.init({vertex:()=>-3},true)
+    const opening=shaft.map(([x,y,z])=>[x,y,z,head])
+    deep.restore(opening)
+    assert.equal(surface.count(),0)
+    surface.prepareRiver(false)
+    surface.draw(640,0)
+    assert.equal(owners(),0,'late river geometry respects an exposed shaft at '+head)
+    assert.equal(surface.level(cell(660,0)),.6)
+  }
   surface.dispose()
 }
 {

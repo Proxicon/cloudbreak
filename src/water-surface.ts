@@ -258,12 +258,25 @@ export function waterSurface(group:T.Group,material:T.Material) {
     for(let b=(z-4)>>7;b<=z>>7;b++)
       for(let a=(x-4)>>7;a<=x>>7;a++)patches.get(cell(a*128,b*128))?.mark(true)
   }
+  const gap=(z:number)=>z>=-4890&&z< -2016||z>3970
+  // A family cave checkpoint can arrive before its river rows. Resolve
+  // the same natural channel vertices on demand so dry shafts and wet
+  // edges keep ownership when the distant river mesh catches up.
+  function inletPoint(k:number){
+    const p=points.get(k)
+    if(p||riverRow>=8448)return p
+    const z=south(k)
+    for(const row of [z,z-4]){
+      if(row<riverRow||row>=8448||gap(row))continue
+      if(Math.abs(k-cell(channel(row),z))<=9)return sample(k)
+    }
+  }
   const inlets:Inlets={
     // A dry shaft has no pool mesh to claim its quad. Defer the check
     // until the entire column and its ramp have arrived, in either order.
     columnChanged(x,z){
       if(Math.abs(x)>9216||Math.abs(z)>8448)return
-      const p=points.get(cell(x,z))
+      const p=inletPoint(cell(x,z))
       if(p?.river&&z<shore(x)-26)cuts.add(p)
     },
     start(tile){
@@ -279,7 +292,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
     join(x,z,h,owner){
       if(Math.abs(x)>9216||Math.abs(z)>8448)return false
       const k=cell(x,z)
-      const p=points.get(k)
+      const p=inletPoint(k)
       if(!p||owner&&p.inlet)return false
       // A bore can place the pool many metres below an unedited river.
       // Join only its exposed head, never a lower, roofed passage.
@@ -292,7 +305,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
         }
       }
       for(const delta of [0,1,stride,stride+1]){
-        const q=points.get(k+delta)
+        const q=inletPoint(k+delta)
         if(q&&q.y> -999&&q.y>=q.floor-.04&&Math.abs(h-q.y)<6&&h>=q.floor-4){
           if(owner){p.inlet=true;linked.add(p)}
           return true
@@ -301,7 +314,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       return false
     },
     edge(x,z,h,bed,owner){
-      const p=points.get(cell(x,z))
+      const p=inletPoint(cell(x,z))
       if(!p)return h
       // At a common wetted edge the river controls the upper lip. Away
       // from the aperture keep the actual underground pressure surface.
@@ -326,7 +339,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       if(distant&&riverRow%16===0&&performance.now()>=deadline)break
       const z=riverRow
       riverRow+=4
-      if(z>=-4890&&z< -2016||z>3970)continue
+      if(gap(z))continue
       const start=cell(channel(z),z)
       for(let n=-9;n<=8;n++)add(start+n)
     }
