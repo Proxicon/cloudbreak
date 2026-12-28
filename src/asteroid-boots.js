@@ -1,6 +1,7 @@
 import {Quaternion,Vector3} from 'three'
 import {distance,findRock,nearby,present,slot} from './asteroids.js'
 import {rockContact,rockSweep,surfaceRotation} from './asteroid-contact.js'
+import {giantHeights} from './giant-rock.js'
 
 const offset=(p,n,d)=>({x:p.x+n.x*d,y:p.y+n.y*d,z:p.z+n.z*d})
 const dot=(a,b,n)=>(b.x-a.x)*n.x+(b.y-a.y)*n.y+(b.z-a.z)*n.z
@@ -11,10 +12,23 @@ export function releaseBoot(from,surface){
   return free(offset(from,surface,.8+Math.max(0,-surface.y)*1.9))
 }
 
-// The level shelf and its ramp already have supporting floors, a ceiling,
-// ship boarding and ordinary jumps. Use magnetic boots on the exterior.
+// The cave, natural clearings and gentle path around the entrance use
+// ordinary gravity and jumps. Measure the path's actual grade so the
+// steep shoulders beyond it can still take a magnetic step.
 function deck(b,p){
-  return b.size==='giant'&&p.y>b.y&&Math.hypot(p.x-b.x,p.z-b.z)<.699*b.r
+  if(b.size!=='giant'||p.y<=b.y)return false
+  const u=(p.x-b.x)/b.r,v=(p.z-b.z)/b.r
+  if(u>=slot.back&&u<=slot.entry&&Math.abs(v)<=slot.half)return true
+  const h=giantHeights(b,u,v)[1]
+  if(!Number.isFinite(h))return false
+  if(Math.abs(h-slot.top)<=1e-6)return true
+  if(u<-.58||u>slot.entry+.06||Math.abs(v)>.24)return false
+  const delta=.8/b.r
+  for(const d of [-delta,delta]){
+    if(!(Math.abs(giantHeights(b,u+d,v)[1]-h)<=delta*.6&&
+         Math.abs(giantHeights(b,u,v+d)[1]-h)<=delta*.6))return false
+  }
+  return true
 }
 function stand(b,p,n,drive,previous){
   const bootSurface={id:b.id,x:n.x,y:n.y,z:n.z}
@@ -52,7 +66,7 @@ function walk(planet,state,from,surface,drive,dt){
     if(next&&distance(next,q)>2)next=undefined
   }
   if(!next)return free(q,surface.y<.6,surface.y<.6?0:-1)
-  if(!cut&&deck(b,next)&&next.normal.y>.99)return free({...next,y:b.y+b.r*slot.top},false)
+  if(!cut&&next.normal.y>.78&&deck(b,next))return free(next,false)
   // Stop the pilot's torso at a wall even when the floor continues.
   if(cut&&(move||strafe)){
     for(const height of [.26,1.7]){
@@ -74,7 +88,8 @@ export function bootStep(planet,state,from,to,surface,drive,dt){
   let host,contact,exterior=false
   for(const b of nearby(planet,from,span+3,state)){
     const cut=state?.sites?.[b.id]?.cuts?.length
-    if(!cut&&deck(b,from)&&deck(b,to))continue
+    const walking=!cut&&deck(b,from)
+    if(walking&&deck(b,to))continue
     exterior=true
     for(const h of [0,.9,1.75]){
       const a={x:from.x,y:from.y+h,z:from.z},c={x:to.x,y:to.y+h,z:to.z}
@@ -83,11 +98,11 @@ export function bootStep(planet,state,from,to,surface,drive,dt){
       host=b
       contact=hit
     }
-    // Walking off the flat deck onto the rim starts in tangential motion,
-    // so a sweep alone may never cross the shell.
-    if(!contact&&!cut&&deck(b,from)&&!deck(b,to)&&!drive.jet&&Math.abs(from.y-b.y-b.r*slot.top)<.1){
-      const rim=rockContact(b,to,state)
-      if(rim&&distance(to,rim)<2)return stand(b,rim,rim.normal,drive)
+    // Stepping downhill off a clearing can miss the shell entirely.
+    // Probe just below the next foot, never radially through the cave.
+    if(!contact&&walking&&!drive.jet&&to.y<=from.y&&from.y-to.y<.1){
+      const rim=rockSweep(b,{...to,y:from.y+.62},{...to,y:from.y-1.05},state)
+      if(rim&&rim.normal.y>0)return stand(b,rim,rim.normal,drive)
     }
   }
   if(contact)return stand(host,contact,contact.normal,drive)

@@ -1,6 +1,7 @@
 import {distance,fields,lerpPoint,nearby,slot} from './asteroids.js'
 import {clearance,fieldAltitude,hullBlocked,landingDeck,orbitCeiling} from './orbital-flight.js'
 import {rockSweep} from './asteroid-contact.js'
+import {clearings,giantHeights} from './giant-rock.js'
 
 const capture=900
 export const orbitalPickupAltitude=18000
@@ -59,8 +60,8 @@ export function sampleAsteroidLanding(route,elapsedSeconds){
   return {...route.to}
 }
 
-// A berth must support the skids, wings, ramp and dismount on the level
-// cap, not the slope or the floor of a giant's access tunnel.
+// These are candidate centres only. Each ship must fit on the actual
+// triangles, clear of the cave, mined cells and any reserved berths.
 export function planAsteroidLanding(planet,p,state,occupied=(_point)=>false,requestedId){
   const target=asteroidApproach(planet,p,state,requestedId)
   if(!target?.rock)return target
@@ -98,23 +99,36 @@ export function planAsteroidLanding(planet,p,state,occupied=(_point)=>false,requ
     if(clear(over,to))pads.push({to,over})
   }
   // Keep an unobstructed vertical descent exactly under the pilot.
-  if(r<.7*b.r&&p.y>=top){
+  if(p.y>=top){
     pad({...from,y:top})
     if(pads.length&&clear(from,pads[0].to)){
       const {to,over}=pads[0]
       return route(b.id,from,p.y>over.y?[over]:[],to)
     }
   }
-  // Prefer the near side of the cap. Try other berths if a crew member
-  // or a ship already occupies this side, or the slot splits it.
-  for(let i=0;i<12;i++){
-    const turn=Math.ceil(i/2)*(i%2?1:-1)
-    pad(point(heading+turn*Math.PI/6,.48*b.r,top))
-  }
-  pad(point(heading,0,top))
+  // Keep the closest reachable clearing. From underneath, approach the
+  // near side of the rim before crossing the rock.
+  const approach=p.y<top?point(heading,b.r,top):from
+  for(const [u,v] of clearings)pad({x:b.x+b.r*u,z:b.z+b.r*v,y:top,yaw,planet})
+  pads.sort((a,b)=>distance(approach,a.to)-distance(approach,b.to))
   if(!pads.length)return {reason:traffic?'Landing shelf occupied':'No level shelf for this ship'}
   for(const {to,over} of pads){
     if(clear(from,over))return route(b.id,from,[over],to)
+  }
+  // Only climb above the broken skyline if a ridge obstructs the short
+  // glide. Keep the final flare vertical over the selected clearing.
+  const high=b.y+1.13*b.r+12
+  function cross(at,path){
+    const above={...at,y:Math.max(at.y,high)}
+    if(above.y!==at.y&&!clear(at,above))return
+    for(const {to,over} of pads){
+      const gate={...over,y:above.y}
+      if(clear(above,gate)&&clear(gate,over))return route(b.id,from,[...path,above,gate,over],to)
+    }
+  }
+  if(p.y>=top){
+    const up=cross(from,[])
+    if(up)return up
   }
   // From underneath, head out beyond the wingspan, climb outside the
   // rim and glide inward. Probe alternate bearings around nearby rocks.
@@ -130,6 +144,8 @@ export function planAsteroidLanding(planet,p,state,occupied=(_point)=>false,requ
     for(const {to,over} of pads){
       if(clear(gate,over))return route(b.id,from,[...path,over],to)
     }
+    const up=cross(gate,path)
+    if(up)return up
   }
   return {reason:traffic?'Traffic blocks the shelf approach':'Approach blocked · move clear of the surrounding rocks'}
 }
@@ -145,19 +161,19 @@ export function canBoardInOrbit(planet,p,ship,state){
   return !nearby(planet,p,d+4,state).some(b=>rockSweep(b,a,hatch,state))
 }
 
-// Recall opens the existing rift outside the ship's final approach. A
-// pilot on the flat cap gets a landed craft, other pilots a nearby hover.
+// A pilot on a ridge can still board from a neighbouring clearing if
+// there is a clear path. Otherwise the ship hovers outside the rock.
 export function planAsteroidRecall(planet,p,state,occupied=(_point)=>false){
   if(p.y<orbitalPickupAltitude)return
   const yaw=p.yaw??0,n=p.bootSurface
   const shelf=!p.jet&&nearby(planet,p,1,state).find(b=>b.size==='giant'&&
-    Math.abs(p.y-b.y-b.r*slot.top)<.65&&Math.hypot(p.x-b.x,p.z-b.z)<.71*b.r)
+    Math.abs(p.y-b.y-b.r*giantHeights(b,(p.x-b.x)/b.r,(p.z-b.z)/b.r)[1])<.65)
   const open=(a,b)=>!occupied(a)&&!occupied(b)&&!hullBlocked(planet,a,b,a.yaw,b.yaw,state)
   if(shelf){
     const y=shelf.y+shelf.r*slot.top
-    for(let i=0;i<16;i++){
+    for(const radius of [25,19])for(let i=0;i<16;i++){
       const angle=yaw+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/8
-      const to={x:p.x-25*Math.sin(angle),y,z:p.z-25*Math.cos(angle),planet,yaw:angle}
+      const to={x:p.x-radius*Math.sin(angle),y,z:p.z-radius*Math.cos(angle),planet,yaw:angle}
       if(landingDeck(planet,to,state)!==y||!canBoardInOrbit(planet,p,to,state))continue
       const from={...to,y:y+40},over={...to,y:y+hover}
       if(open(from,to))return {...route(shelf.id,from,[over],to),hover:false}

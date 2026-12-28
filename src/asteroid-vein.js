@@ -8,7 +8,7 @@ const up=new V(0,1,0)
 
 // Shots hit the simulation shell. Find the corresponding facet on this
 // particular rock, including the underside, landing shelf and cavern walls.
-function facet(positions,impact){
+function facet(positions,impact,giant){
   const triangle=new T.Triangle(),point=new V(),center=new V(),normal=new V()
   let best=Infinity
   for(let i=0;i<positions.count;i+=3){
@@ -22,7 +22,7 @@ function facet(positions,impact){
     center.copy(point)
     triangle.getNormal(normal)
   }
-  if(normal.dot(center)<0)normal.negate()
+  if(!giant&&normal.dot(center)<0)normal.negate()
   return {center,normal}
 }
 
@@ -32,7 +32,7 @@ export function fracturedStone(source,b,face,ore,spent){
   const giant=b.size==='giant',turn=giant?0:b.seed
   const hit=new V().subVectors(face,b).divideScalar(b.r).applyAxisAngle(up,-turn)
   const {position,color}=source.attributes
-  const {center,normal}=facet(position,hit)
+  const {center,normal}=facet(position,hit,giant)
   const random=sequence(b.seed)
   const along=new V().crossVectors(Math.abs(normal.y)>.95?new V(1,0,0):up,normal)
     .normalize().applyAxisAngle(normal,(random()-.5)*1.65)

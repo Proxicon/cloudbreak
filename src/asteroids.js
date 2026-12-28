@@ -1,4 +1,6 @@
 import {rockSweep} from './asteroid-contact.js'
+import {giantHeights,slot,ramp,rampEdge} from './giant-rock.js'
+export {slot,ramp}
 // All orbital coordinates are in metres. Store only departures from this seeded layout.
 // The first cluster is near the starter ascent, with a clear flight lane above Meridian.
 const charts=new Map()
@@ -94,22 +96,19 @@ export function nearby(planet,at,range,state,includeSpent=false){
   if(state?.extra)for(const b of state.extra)if(b.planet===planet)visit(b)
   return out
 }
-// The giant's slot has an open ramp at +X and a covered chamber inboard.
-// Heights and widths are normalized to radius so the visible mesh and footing agree.
-export const slot={back:.03,lip:.36,entry:.68,half:.092,bed:.31,roof:.404,top:.45}
-export function ramp(u){return slot.bed+(.45-slot.bed)*Math.max(0,Math.min(1,(u-slot.lip)/(slot.entry-slot.lip)))}
-export function cap(rho){return rho<=.7?.45:Math.max(.08,.45-(rho-.7)*1.22)}
-export function bottom(rho){return -.77*Math.sqrt(Math.max(0,1-rho*rho))-.07}
 function surfaces(b,x,z){
-  const u=(x-b.x)/b.r,v=(z-b.z)/b.r,rho=Math.hypot(u,v)
-  if(rho>1)return []
+  const u=(x-b.x)/b.r,v=(z-b.z)/b.r
   if(b.size!=='giant'){
+    const rho=Math.hypot(u,v)
+    if(rho>1)return []
     const h=b.r*.86*Math.sqrt(Math.max(0,1-rho*rho))
     return [b.y-h,b.y+h]
   }
-  const y=k=>b.y+k*b.r,lo=y(bottom(rho)),hi=y(cap(rho))
+  const heights=giantHeights(b,u,v)
+  if(!heights.length)return []
+  const y=k=>b.y+k*b.r,lo=y(heights[0]),hi=y(heights[1])
   if(Math.abs(v)>slot.half||u<slot.back||u>=slot.entry)return [lo,hi]
-  if(u>=slot.lip)return [lo,y(ramp(u))]
+  if(u>=slot.lip)return [lo,Math.abs(v)<=Math.abs(rampEdge(u,v))?y(ramp(u)):hi]
   return [lo,y(slot.bed),y(slot.roof),hi]
 }
 function column(planet,x,y,z,state,side){
@@ -117,7 +116,7 @@ function column(planet,x,y,z,state,side){
   if(y<23500&&!state?.extra?.length)return side?best:false
   for(const b of nearby(planet,{x,y,z},700,state)){
     const cuts=state?.sites?.[b.id]?.cuts
-    if(cuts?.length&&Math.hypot(x-b.x,z-b.z)<=b.r*1.12){
+    if(cuts?.length&&Math.hypot(x-b.x,z-b.z)<=b.r*1.15){
       const from={x,y,z},to={x,y:y+(side===1?-1:1)*(b.r*2.5+700),z}
       const contact=rockSweep(b,from,to,state)
       if(!contact)continue
@@ -163,10 +162,8 @@ export function asteroidHit(planet,from,to,radius=0,state){
     let [t,end]=segment
     if(giant){
       const inside=u=>{
-        const a=lerpPoint(from,to,u),dx=a.x-b.x,dz=a.z-b.z,mag=Math.hypot(dx,dz)
-        const scale=mag>b.r?(b.r-.0001)/mag:1
-        if(mag>b.r+radius)return false
-        const bounds=surfaces(b,b.x+dx*scale,b.z+dz*scale)
+        const a=lerpPoint(from,to,u)
+        const bounds=surfaces(b,a.x,a.z)
         for(let i=0;i<bounds.length;i+=2)if(a.y>=bounds[i]-radius&&a.y<=bounds[i+1]+radius)return true
         return false
       }
@@ -180,11 +177,11 @@ export function asteroidHit(planet,from,to,radius=0,state){
   }
   return first
 }
-export const newBelt=()=>({version:1,time:0,sites:{},extra:[],serial:0})
+export const newBelt=()=>({version:1,shape:1,time:0,sites:{},extra:[],serial:0})
 const numeric=(n,max)=>Number.isFinite(n)&&n>=0&&n<=max
 export function validBelt(s){
   if(s===undefined)return true
-  if(!s||s.version!==1||!numeric(s.time,1e12)||!Number.isSafeInteger(s.serial)||s.serial<0||!Array.isArray(s.extra)||s.extra.length>150||
+  if(!s||s.version!==1||s.shape!==undefined&&s.shape!==1||!numeric(s.time,1e12)||!Number.isSafeInteger(s.serial)||s.serial<0||!Array.isArray(s.extra)||s.extra.length>150||
       !s.sites||typeof s.sites!=='object'||Array.isArray(s.sites)||Object.keys(s.sites).length>20000)return false
   const ids=new Set()
   for(const b of s.extra){

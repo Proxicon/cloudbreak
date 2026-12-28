@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 import {distance,fields,newBelt,slot} from '../src/asteroids.js'
 import {landingDeck} from '../src/orbital-flight.js'
-import {rockContact} from '../src/asteroid-contact.js'
+import {rockContact,rockSweep} from '../src/asteroid-contact.js'
+import {clearings,giantHeights,giantSupport} from '../src/giant-rock.js'
 import {spawnRock} from '../src/space-mining.js'
 import {bootStep} from '../src/asteroid-boots.js'
 
@@ -60,11 +61,58 @@ test('jet enters the drilled opening and the boots stay on the tunnel floor, wal
   assert.equal(falling.y,p.y)
 })
 
+test('giant silhouettes have relief on both sides and every landing clearing supports the wings',()=>{
+  const profiles=new Set()
+  for(let seed=0;seed<4;seed++){
+    const b={...fields(0)[0].rocks[0],seed},upper=[],lower=[]
+    for(let i=0;i<64;i++){
+      const angle=(i+.5)*Math.PI/32,u=.62*Math.cos(angle),v=.62*Math.sin(angle)
+      const [lo,hi]=giantHeights(b,u,v)
+      assert.ok(hi>lo)
+      upper.push(hi)
+      lower.push(lo)
+      // Outside the cave, flight height queries and the foot-contact
+      // mesh must agree from either direction, including steep ridges.
+      if(i%4!==1)continue
+      const p={x:b.x+b.r*u,z:b.z+b.r*v,y:b.y}
+      for(const [side,height] of [[1,hi],[-1,lo]]){
+        const hit=rockSweep(b,{...p,y:b.y+side*b.r*1.4},p)
+        assert.ok(hit&&hit.normal.y*side>0)
+        assert.ok(Math.abs(hit.y-(b.y+height*b.r))<.001)
+      }
+    }
+    for(const profile of [upper,lower])assert.ok(Math.max(...profile)-Math.min(...profile)>.08)
+    assert.ok(upper.filter(h=>h===slot.top).length<upper.length/2)
+    profiles.add(upper.join(','))
+    for(const [x,z] of clearings)assert.ok(giantSupport(b,x,z,22/b.r))
+  }
+  assert.equal(profiles.size,4)
+})
+
+test('steep giant ridges catch a descending pilot on the outward face across all planets',()=>{
+  const state=newBelt()
+  for(let planet=0;planet<7;planet++){
+    const b=fields(planet)[0].rocks[0]
+    for(const [u,v] of [[-.3,-.33],[.64,-.34]]){
+      const y=b.y+b.r*giantHeights(b,u,v)[1]
+      const from={x:b.x+b.r*u,y:y+5,z:b.z+b.r*v},to={...from,y:y-2}
+      const hit=rockSweep(b,from,to,state)
+      assert.ok(hit.normal.y>0&&Math.abs(hit.y-y)<.001)
+      const p=bootStep(planet,state,from,to,undefined,{jet:true,lift:-1},.05)
+      assert.equal(p.bootSurface?.id,b.id)
+      assert.ok(distance(hit,p)<.001&&distance(hit.normal,p.bootSurface)<.001)
+      assert.equal(landingDeck(planet,{...from,y:b.y+b.r},state),-Infinity)
+    }
+  }
+})
+
 test('family underside grip, heading and on-foot support survive a held lift, observer and reconnect',()=>{
   const g=new Game(firstWorld()),p=g.create('Pilot','#88aacc',0),guest=g.create('Guest','#dd8833',1)
   const b=fields(0)[0].rocks[0]
   g.connect(p.id);g.connect(guest.id)
-  Object.assign(p,{x:b.x+12,y:b.y-b.r*.9,z:b.z-4,jet:true})
+  const below={x:b.x+12,y:b.y-b.r*1.2,z:b.z-4}
+  const surface=rockSweep(b,below,{...below,y:b.y})
+  Object.assign(p,{x:below.x,y:surface.y-12,z:below.z,jet:true})
   let seq=0
   const act=(op,data={})=>g.action(p.id,{seq:++seq,op,planet:0,seat:null,...data})
   const advance=(n,data)=>{for(let i=0;i<n;i++){
@@ -74,7 +122,8 @@ test('family underside grip, heading and on-foot support survive a held lift, ob
   act('resume')
   advance(18,{lift:1})
   assert.equal(p.bootSurface?.id,b.id)
-  assert.ok(!p.jet&&p.bootSurface.y<-.9)
+  assert.ok(!p.jet&&p.bootSurface.y<0)
+  assert.ok(distance(p,surface)<.001&&distance(p.bootSurface,surface.normal)<.001)
   const initial={...p}
   advance(12,{strafe:1})
   assert.ok(distance(p,initial)>2.5)

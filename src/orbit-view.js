@@ -100,7 +100,7 @@ function navigation(camera){
       const q=aimOre(planet,belt,camera.position,to,surveyRange,hand)
       const b=hit?.rock,ore=q?.item||b?.item
       if(ore){
-        const what=q?{fragment:'Fragment',vein:'Vein',rare:'Cavern'}[q.kind]:b.size==='giant'?'Landing shelf':'Rock'
+        const what=q?{fragment:'Fragment',vein:'Vein',rare:'Cavern'}[q.kind]:b.size==='giant'?'Giant asteroid':'Rock'
         const d=q?distance(q,emitter(at,hand)):Math.max(0,distance(b,at)-b.r)
         const range=beamRange(hand,ships.some(s=>s.local&&s.miner),mods)
         line=what+'   '+label(d)+'\n'+items[ore].name

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {sequence,slot,ramp,faceAt} from './asteroids.js'
+import {rampEdge} from './giant-rock.js'
 import {stoneGeometry,giantGeometry,drilledShell} from './asteroid-contact.js'
 import {minerals} from './relief.js'
 import {fracturedStone} from './asteroid-vein.js'
@@ -24,21 +25,42 @@ function stoneMap(){
 function finish(geo,seed,giant){
   geo.computeVertexNormals()
   const tint=new T.Color(),p=geo.getAttribute('position'),colors=[],uv=[]
+  let facet=1
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    // Weathering continues across the low ridges where a ship can land.
+    // Sample the whole facet so adjacent triangles sharing a corner differ.
+    if(giant&&!(i%3)){
+      const u=x+p.getX(i+1)+p.getX(i+2),v=z+p.getZ(i+1)+p.getZ(i+2)
+      const layer=Math.sin(24*u+17*v+4*Math.sin(8*v+seed)+7*y)
+      facet=.81+.15*layer+.13*Math.sin(98*u-32*v+seed)
+    }
     const fold=y+.11*x+.044*Math.sin(9*x+6*z+seed)+.033*Math.cos(13*z-3*y)
     const band=Math.sin((x+z)*5+seed)+Math.sin(fold*21+seed)
     const light=.94+.084*band+.052*Math.sin(57*x-32*z+seed)+.06*Math.cos(16*x-33*y)
     const cavern=giant&&Math.abs(z)<=.093&&y>=slot.bed-.001&&y<.446&&x>=.029&&x<.68
     tint.setHex(cavern?0x719397:0xa4a2ab)
     if(!cavern)tint.lerp(oxide,T.MathUtils.smoothstep(band,.48,1.96)*.66)
-    tint.multiplyScalar(Math.max(.22,light))
+    tint.multiplyScalar(Math.max(.22,light)*facet)
     colors.push(tint.r,tint.g,tint.b)
     const k=giant?11:1.7
     uv.push((x+.53*y)*k,(z+.76*y)*k)
   }
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  return giant?rockProjection(geo):geo
+}
+// Project each triangle onto its broadest plane. One fixed oblique
+// projection smears the grain into long streaks on vertical faces.
+function rockProjection(geo){
+  const {position:p,normal:n,uv}=geo.attributes
+  for(let i=0;i<p.count;i+=3){
+    const x=Math.abs(n.getX(i)),y=Math.abs(n.getY(i)),z=Math.abs(n.getZ(i))
+    for(let j=i;j<i+3;j++){
+      const u=x>y&&x>z?p.getZ(j):p.getX(j),v=y>=x&&y>=z?p.getZ(j):p.getY(j)
+      uv.setXY(j,11*u,11*v)
+    }
+  }
   return geo
 }
 const oxide=new T.Color(0xc39474)
@@ -60,7 +82,7 @@ function nugget(seed){
   return geo
 }
 export const stone=(seed,lite)=>finish(stoneGeometry(seed,lite),seed,false)
-export const giantStone=()=>finish(giantGeometry(),12,true)
+export const giantStone=(seed=0)=>finish(giantGeometry(seed),12+seed%4,true)
 export function orbitalArt(scene){
   const root=new T.Group()
   root.name='Orbital mining';scene.add(root)
@@ -78,7 +100,7 @@ export function orbitalArt(scene){
   const rock=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.89,metalness:.13,
     emissive:0x161726,fog:false,map:stoneMap()})
   rock.userData.surface=34
-  const big=make(giantStone(),rock,16)
+  const big=Array.from({length:4},(_,k)=>make(giantStone(k),rock,16))
   const shapes=Array.from({length:8},(_,i)=>make(stone(i%4,i>=4),rock,96))
   const lit=new T.MeshBasicMaterial({fog:false,toneMapped:false})
   const shard=make(new T.OctahedronGeometry(1),lit,1152)
@@ -139,14 +161,15 @@ export function orbitalArt(scene){
         const stamp=JSON.stringify([site.offset??site.face,site.cuts])
         if(!f||f.spent!==spent||f.stamp!==stamp){
           if(f)remove(b.id,f)
-          let shell=(giant?big:shapes[k]).geometry
+          let shell=(giant?big[k]:shapes[k]).geometry
           if(cuts){
             const {vertices,exterior}=drilledShell(b,site.cuts)
-            shell=finish(new T.BufferGeometry().setAttribute('position',vertices),giant?12:k,giant)
+            shell=finish(new T.BufferGeometry().setAttribute('position',vertices),giant?12+k:k,giant)
             const tone=shell.attributes.color
             for(let i=exterior;i<tone.count;i++)tone.setXYZ(i,tone.getX(i)*.78,tone.getY(i)*.68,tone.getZ(i)*.59)
           }
           const {geo,anchor}=face?fracturedStone(shell,b,face,ore,spent):{geo:shell}
+          if(giant&&face)rockProjection(geo)
           if(cuts&&face)shell.dispose()
           const mesh=new T.Mesh(geo,rock)
           mesh.name='Fractured asteroid '+b.id
@@ -161,7 +184,7 @@ export function orbitalArt(scene){
         f.mesh.position.copy(b)
         f.anchor?.copy(f.offset).add(b)
         f.used=true
-      }else put(giant?big:shapes[k+(d>b.r*17?4:0)],b,b.r,b.r,b.r,undefined,giant?null:o=>o.rotation.y=b.seed)
+      }else put(giant?big[k]:shapes[k+(d>b.r*17?4:0)],b,b.r,b.r,b.r,undefined,giant?null:o=>o.rotation.y=b.seed)
       if(giant&&d<1600){
         const rnd=sequence(b.seed)
         for(const side of [-1,1])for(let j=0;j<55;j++){
@@ -173,7 +196,7 @@ export function orbitalArt(scene){
         }
         for(const side of [-1,1])for(let i=0;i<=12;i++){
           const u=slot.back+.05*i
-          const p=new V(b.x+b.r*u,b.y+b.r*ramp(u)+.8,b.z+side*b.r*(slot.half-.008))
+          const p=new V(b.x+b.r*u,b.y+b.r*ramp(u)+.8,b.z+b.r*(rampEdge(u,side)-side*.008))
           put(shard,p,.55,1.15,.55,i%3?0x8ddedd:0xffd58b)
         }
       }

@@ -10,6 +10,7 @@ import {flightStep,canonical,radii,rangeBearing,homeRegion} from './globe'
 import {flightPitch} from './drive.js'
 import {hoverChase} from './crew-camera.js'
 import {asteroidFloor,asteroidHit} from './asteroids.js'
+import {recoverSoloAsteroids} from './asteroid-recovery.js'
 import {canBoardInOrbit,orbitalPickupAltitude,planAsteroidLanding,planAsteroidRecall,sampleAsteroidLanding} from './asteroid-landing.js'
 import {fieldAltitude,hullBlocked,landingDeck,transit,manualScale} from './orbital-flight.js'
 import {arrivalAltitude,arrivalPitch,brakingHeight,descentHeight} from './orbit-approach'
@@ -429,6 +430,7 @@ export function expedition(
     sites();
     wild.reset(!!s.visit);
     ship.fromArray(s.ship);ark.reset();
+    recoverSoloAsteroids(s,place,p,ship)
     m.ramp.rotation.x = s.flight === 'park' ? 0.135 : -Math.PI / 2;
     if (s.summon) recall = vec(s.summon);
     if(s.sky.shipPlace!==s.sky.fortPlace||(!recall&&s.flight!=='park'))s.dock=-1

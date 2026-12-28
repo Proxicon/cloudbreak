@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {slot,cap,bottom,ramp} from './asteroids.js'
+import {giantShape} from './giant-rock.js'
 import {carveShell} from './asteroid-cuts.js'
 
 // One unit shell for both the renderer and the boots on the dedicated server.
@@ -12,44 +12,8 @@ export function stoneGeometry(seed,lite){
   }
   return geo
 }
-export function giantGeometry(){
-  const a=[],step=2*Math.PI/76
-  function tri(p,q,r){a.push(...p,...q,...r)}
-  function quad(p,q,r,s){tri(p,q,r);tri(p,r,s)}
-  const ring=(rho,y,i)=>[rho*Math.cos(step*i),y,rho*Math.sin(step*i)]
-  const rings=[[0,bottom(0)]]
-  for(let j=1;j<=14;j++){
-    const r=Math.sin(Math.PI*.5*j/14)
-    rings.push([r,bottom(r)])
-  }
-  for(let i=0;i<=6;i++)rings.push([1-i*.05,cap(1-i*.05)])
-  for(let i=0;i<76;i++)for(let j=1;j<rings.length;j++){
-    const prev=rings[j-1],now=rings[j]
-    quad(ring(...prev,i),ring(...prev,i+1),ring(...now,i+1),ring(...now,i))
-  }
-  const {top,bed,back,lip,entry,half,roof}=slot
-  // Tile the flat shelf around the open end of the ramp. Cut a genuine
-  // aperture, with a solid ceiling only beyond the threshold.
-  const outline=Array.from({length:76},(_,i)=>new T.Vector2(Math.cos(step*i)*.7,Math.sin(step*i)*.7))
-  const hole=[[lip,-half],[entry,-half],[entry,half],[lip,half]].map(p=>new T.Vector2(...p))
-  const points=[...outline,...hole].map(v=>[v.x,top,v.y])
-  const split=(a,b,c,n)=>{
-    if(!n){tri(a,c,b);return}
-    const mid=(p,q)=>p.map((v,i)=>(v+q[i])/2)
-    const d=mid(a,b),e=mid(b,c),f=mid(c,a)
-    split(a,d,f,n-1);split(d,b,e,n-1);split(f,e,c,n-1);split(d,e,f,n-1)
-  }
-  for(const [i,j,k] of T.ShapeUtils.triangulateShape(outline,[hole]))split(points[i],points[j],points[k],3)
-  const span=(x,y,u,v)=>quad([x,y,-half],[x,y,half],[u,v,half],[u,v,-half])
-  span(back,bed,lip,bed);span(lip,bed,entry,ramp(entry))
-  span(back,roof,lip,roof);span(back,bed,back,roof);span(lip,roof,lip,top)
-  for(const z of [-half,half]){
-    quad([back,bed,z],[lip,bed,z],[lip,roof,z],[back,roof,z])
-    tri([lip,bed,z],[entry,top,z],[lip,top,z])
-  }
-  const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.Float32BufferAttribute(a,3))
-  return geo
+export function giantGeometry(seed=0){
+  return new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(giantShape(seed).vertices,3))
 }
 
 const up=new T.Vector3(0,1,0)
@@ -58,7 +22,7 @@ export function surfaceRotation(normal){
   return normal.spin?q.multiply(new T.Quaternion().setFromAxisAngle(up,normal.spin)):q
 }
 
-// At most five immutable near meshes. Intersect in unit coordinates to
+// Four variants per size class. Intersect in unit coordinates to
 // avoid losing precision on the far side of a planet. Each ray can meet
 // two surfaces (more in the ramp), so take the nearest hit in travel order.
 const shells=new Map()
@@ -67,8 +31,8 @@ const drilled=new WeakMap()
 // Reuse the most recent shells across packets without retaining a world.
 const recent=new Map()
 function shell(b){
-  const key=b.size==='giant'?4:b.seed%4
-  if(!shells.has(key))shells.set(key,(key===4?giantGeometry():stoneGeometry(key,false)).attributes.position)
+  const key=(b.size==='giant'?4:0)+b.seed%4
+  if(!shells.has(key))shells.set(key,(key>=4?giantGeometry(key):stoneGeometry(key,false)).attributes.position)
   return shells.get(key)
 }
 export function drilledShell(b,cuts){
@@ -110,7 +74,9 @@ function sweep(b,from,to,radial,state){
     if(along>length*length||along>=best)continue
     best=along
     T.Triangle.getNormal(a,c,d,normal)
-    if((!mesh||i<mesh.exterior)&&normal.dot(hit)<0)normal.negate()
+    // A steep ridge or cave wall can face back toward the centre.
+    // Its winding, not the radial direction, identifies the free side.
+    if(b.size!=='giant'&&(!mesh||i<mesh.exterior)&&normal.dot(hit)<0)normal.negate()
   }
   if(best===Infinity)return
   const distance=Math.sqrt(best)

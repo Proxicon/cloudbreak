@@ -1,6 +1,6 @@
 import {q} from './fixture.mjs'
-import {fields,slot,newBelt} from '../src/asteroids.js'
-import {rockContact,surfaceRotation} from '../src/asteroid-contact.js'
+import {distance,fields,slot,newBelt} from '../src/asteroids.js'
+import {rockContact,rockSweep,surfaceRotation} from '../src/asteroid-contact.js'
 import {emitter,spawnRock} from '../src/space-mining.js'
 import {localOrbit} from '../src/orbit-play.js'
 import assert from 'node:assert/strict'
@@ -104,7 +104,7 @@ for(const host of [b,fields(0)[0].rocks[1],fields(0)[0].rocks[4]]){
   for(let i=0;i<20&&sea().pilot===4;i++)q.ocean.step(.04,new Set(['Space']))
   const n=sea().bootSurface
   assert.equal(n?.id,host.id,'attached beneath '+host.id+' at '+p.toArray())
-  assert.ok(n.y<-.5)
+  assert.ok(n.y<0&&distance(n,beneath.normal)<.001)
   assert.equal(sea().pilot,-1)
   assert.ok(p.distanceTo(beneath)<.05)
   const expected=p.clone().set(0,1.55,0).applyQuaternion(surfaceRotation(n)).add(p)
@@ -133,11 +133,16 @@ for(const host of [b,fields(0)[0].rocks[1],fields(0)[0].rocks[4]]){
 }
 // A horizontal jet approach must hit the far wall, not the ship hull
 // ellipsoid or the cap above it. Space hops back into flight.
-q.jumpTo(b.x,b.y,b.z+b.r+12)
+const wall=[0,.9,1.75].map(h=>{
+  const eye={x:b.x,y:b.y+1.9+h,z:b.z+b.r*1.2}
+  return rockSweep(b,eye,{...eye,z:b.z})
+}).sort((a,b)=>b.z-a.z)[0]
+q.jumpTo(b.x,b.y,wall.z+12)
 assert.ok(q.ocean.action('KeyJ','explore',0))
 for(let i=0;i<60&&t.state.sea.pilot===4;i++)q.ocean.step(.04,new Set(['KeyW']))
 assert.equal(t.state.sea.bootSurface?.id,b.id)
-assert.ok(t.state.sea.bootSurface.z>.5)
+assert.ok(wall.normal.z>0&&p.distanceTo(wall)<.001)
+assert.ok(distance(t.state.sea.bootSurface,wall.normal)<.001)
 q.navigation.jump()
 q.navigation.walk(.04,0,0,0,false)
 assert.equal(t.state.sea.pilot,4)

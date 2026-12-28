@@ -149,10 +149,10 @@ A free Kestrel jump ends in a hover 18.6 km above the destination. Press **V** t
 
 ### Visiting an asteroid
 
-- **V** selects a landing shelf within 900 m of a giant asteroid, even from underneath. The Kestrel flies around the rim and settles on a clear pad. Press **V** again to abort. If no shelf is available, leave the field before asking for a planetary landing.
+- Press **V** within 900 m of a giant asteroid to land. The Kestrel can descend vertically over clear, level rock. Otherwise it looks for a nearby clearing with room for both wings and checks the route around the ridges. Press **V** again to abort. Leave the field before requesting a planetary landing.
 - Use **L** in family play or **Shift+L** in solo to illuminate rock ahead of your ship. Solo retains **L** as an alternate landing key.
 - **W/S** fly along your view in a jetpack. **A/D** strafe, **Space/Q** control height. Approach any exposed asteroid face to plant your boots. Walk around the surface or press **J** to push off. You can also touch down on Meridian’s exterior roof.
-- Hold **C** in family play or press **C** in solo to hail your Kestrel. It lands beside you on a clear shelf or hovers within boarding distance in open space. Use **E** to board an orbital pickup.
+- Hold **C** in family play or press **C** in solo to hail your Kestrel. It lands beside you on level rock or hovers within boarding distance in open space. Use **E** to board an orbital pickup.
 - Use **4** on foot to drill a 4 m cell. Hold to keep boring, then step or fly into the opening. Cavern crystals still use a single extraction lock. The limit is 512 drilled cells per body. The field regenerates after pilots and ships leave the area.
 - Keep firing plasma to split an unoccupied giant into five medium rocks. A medium rock splits into four small ones. Each is solid and mineable. Exposed ore and loose pieces can still be collected separately.
 

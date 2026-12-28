@@ -1062,9 +1062,10 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
 
     if(kind==34.){
       // Asteroid strata. Local variation at three scales keeps vertical
-      // cavern walls and the landing shelf readable across a long approach.
+      // cavern walls and broken ridges readable across a long approach.
       if(!front){n=-n;}
-      let pitch=vec2f(p.x+.53*p.y,p.z+.76*p.y);
+      let axis=abs(n);
+      let pitch=select(select(p.xy,p.zy,axis.x>axis.z),p.xz,axis.y>=max(axis.x,axis.z));
       let lod=log2(max(1.,dist*.019));
       let stone=relief(pitch*.013,lod);
       let cracks=relief(pitch*.072+.036*stone.gb,lod+2.);

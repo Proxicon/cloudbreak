@@ -1,5 +1,6 @@
 import {fields,asteroidHit,asteroidRoof,asteroidSolid,nearby,slot,distance} from './asteroids.js'
 import {cellSize} from './asteroid-cuts.js'
+import {giantSupport} from './giant-rock.js'
 
 export const orbitCeiling=45000
 export const fieldAltitude=22000
@@ -44,21 +45,25 @@ export function transit(planet,p,dt,speed,pitch,previous,deck,boost,brake){
 
 // A circular footprint protects the skids, wing tips, ramp and dismount.
 // A tunnel below intact support can pass underneath the landing area.
+const padRadius=22
 export function cutsPad(b,cell,p){
   if(b.size!=='giant'||p.planet!==undefined&&p.planet!==b.planet)return false
   const top=b.y+b.r*slot.top,low=b.y+cell[1]*cellSize
   if(Math.abs(p.y-top)>.2||low>=top||low+cellSize<top)return false
   const gap=(x,i)=>Math.max(0,Math.abs(x-(i+.5)*cellSize)-cellSize*.5)
-  return Math.hypot(gap(p.x-b.x,cell[0]),gap(p.z-b.z,cell[2]))<=22
+  return Math.hypot(gap(p.x-b.x,cell[0]),gap(p.z-b.z,cell[2]))<=padRadius
 }
 export function landingDeck(planet,p,state){
   if(p.y<fieldAltitude)return -Infinity
   for(const b of nearby(planet,p,800,state)){
     if(b.size!=='giant')continue
     const x=p.x-b.x,z=p.z-b.z,top=b.y+b.r*slot.top
-    if(p.y<top-.1||p.y-top>800||Math.hypot(x,z)+22>.699*b.r)continue
+    if(p.y<top-.1||p.y-top>800)continue
     // Distance to the rectangular ramp opening, including its corners.
-    if(Math.hypot(Math.max(0,slot.lip*b.r-x,x-slot.entry*b.r),Math.max(0,Math.abs(z)-slot.half*b.r))<=22)continue
+    if(Math.hypot(Math.max(0,slot.lip*b.r-x,x-slot.entry*b.r),Math.max(0,Math.abs(z)-slot.half*b.r))<=padRadius)continue
+    // A level centre can straddle a ridge or a drop. Check every triangle
+    // beneath the full footprint before reserving this clearing.
+    if(!giantSupport(b,x/b.r,z/b.r,padRadius/b.r))continue
     const pad={x:p.x,y:top,z:p.z}
     if(state?.sites?.[b.id]?.cuts?.some(cell=>cutsPad(b,cell,pad)))continue
     const centre={...pad,y:top+6}

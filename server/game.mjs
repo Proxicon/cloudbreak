@@ -9,6 +9,7 @@ import {sweep} from '../src/swell.ts'
 import {dryLedge} from '../src/bubble.ts'
 import {flightMotion,flare} from './flight.mjs'
 import {asteroidFloor,asteroidRoof} from '../src/asteroids.js'
+import {recoverFamilyAsteroids} from '../src/asteroid-recovery.js'
 import {bootStep,releaseBoot} from '../src/asteroid-boots.js'
 import {canBoardInOrbit,orbitalPickupAltitude} from '../src/asteroid-landing.js'
 import {meridianCeiling,meridianRoof,onMeridianRoof} from '../src/meridian-roof.js'
@@ -111,6 +112,7 @@ export class Game {
       const v=state.fleet[p.seat]
       if(v&&isGarage(v.kind))p.seatUntil??=state.tick+300
     }
+    recoverFamilyAsteroids(this)
   }
   snapshot(){
     for(const w of this.land.values())w.snapshot()
