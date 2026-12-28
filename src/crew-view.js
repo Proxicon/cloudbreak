@@ -2,6 +2,7 @@ import {eyes,head,cutterPose} from './cutter'
 import {wingContact} from './wing-clearance'
 import {stations as mounts,gallery as bore,isFortress} from './bore-stations.js'
 import {metrics} from './metrics.js'
+import {familyGraphics,graphicsChoice} from './crew-graphics.js'
 import {localDrive} from './crew-drive.js'
 import {asteroidHit,asteroidRoof} from './asteroids.js'
 import {fieldAltitude,hullBlocked,walkerBlocked} from './orbital-flight.js'
@@ -91,14 +92,27 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const jetLamps=packLights(scene)
   document.body.prepend(renderer.domElement)
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
-  const low=(new URLSearchParams(location.search).get('quality')||settings.quality)==='low'
-  renderer.shadowMap.enabled=!low;renderer.shadowMap.type=T.PCFShadowMap
+  let preset=graphicsChoice(new URLSearchParams(location.search).get('quality'),graphicsChoice(settings.quality))
+  let low=preset==='low',profile
+  renderer.shadowMap.type=T.PCFShadowMap
   let quality=low?.65:1,urgentDetail=false
   function resize(){
-    camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.25,Math.sqrt(2100000/(innerWidth*innerHeight)))*quality)
+    profile=familyGraphics(preset,innerWidth*innerHeight,devicePixelRatio)
+    renderer.shadowMap.enabled=!low
+    camera.aspect=innerWidth/Math.max(1,innerHeight);camera.updateProjectionMatrix()
+    renderer.setPixelRatio(profile.density*quality)
     renderer.setSize(innerWidth,innerHeight)
   }
+  function setGraphics(value){
+    preset=graphicsChoice(value)
+    low=preset==='low'
+    quality=low?.65:1
+    urgentDetail=false
+    elapsed=frames=0
+    resize()
+    applyDetail()
+  }
+  document.getElementById('quality').value=preset
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
@@ -114,6 +128,24 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const wind=slipstream(scene),lights=bayLighting(scene)
   let cells=[],waterRuns=[],hour
   const explosions=createEffects(scene,()=>{},world.bedAt)
+  const sunlight=world.sky.children.find(o=>o.userData.sun)
+  let reducedFlash
+  function syncEffects(){
+    reducedFlash=settings.flashes
+    explosions.setOptions({volume:settings.master,quality:profile.world,reducedFlash})
+  }
+  function applyDetail(){
+    // WebGL uses the Three shadow camera. Gelatin reads its own detail
+    // level when choosing the ocean grid and shader branches.
+    if(renderer.isWebGLRenderer&&sunlight){
+      const shadow=sunlight.shadow
+      if(low&&shadow.map){shadow.map.dispose();shadow.map=null}
+      if(!low)shadow.mapSize.setScalar(profile.shadowSide)
+    }
+    world.refreshShadows()
+    syncEffects()
+  }
+  applyDetail()
   const scrapes=wingSparks(scene,sound)
   const bolts=projectiles(scene,world,camera,explosions.burst,()=>{})
   const audio=crewSound()
@@ -330,7 +362,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         hydro=m.hydro
         const data=new TerrainData(m.seed,world.homeData(),m.geology)
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth,e.drift)
-        world.restore({geology:m.geology,ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
+        world.restore({geology:m.geology,ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits},player)
         if(hydro){sea.hydro=hydro;world.hydro(hydro)}
       }
       if(!f.caveOnly){
@@ -604,12 +636,14 @@ export async function createView(settings={},send,notify,replaceCanvas){
     cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving,t,pod)
     pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
+    if(settings.flashes!==reducedFlash)syncEffects()
     bolts.step(dt,low||quality<.72,settings.flashes)
     explosions.step(dt)
     scrapes.step(dt,settings.flashes)
     rubble.draw(t)
     if(runoffSound){sound.erosion(runoffSound.bank,runoffSound.bar,runoffSound.volume);runoffSound=undefined}
-    world.tick(pos.x,pos.z);world.lightFocus(pos)
+    if(pos.y<7500)world.tick(pos.x,pos.z,camera)
+    world.lightFocus(pos)
     // Submit the same ocean meshes as solo play. Only the server routes water.
     dock.step(sea,state.planet,dt,0,true)
     trackRoot.visible=!state.planet
@@ -639,7 +673,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const targetHour=hourAt(state.sky,t*20)
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
-    world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
+    world.update(dt,hour,profile.world,settings.fog/100,dt,quality<.85,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
     clouds(camera,dt,hour,settings.weatherQuality,wet)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
@@ -650,7 +684,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const headlamp=settings.torch&&(ship||suit)?{local:true,height:ship?5:6,orbital:ship&&pos.y>=fieldAltitude}:null
     subView.start(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
-      renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
+      renderer.world=state.planet;renderer.time=t;renderer.detail=profile.detail;renderer.submerged=wet
     }
     const high=orbitMix(pos.y)
     stars(pos,high)
@@ -784,7 +818,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     fires.update(state.fires,t,camera,low||quality<.85,settings.flashes)
     fires.audio()
     world.landscapes(camera,dt,low,quality<.85,walkers,
-      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgentDetail)
+      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgentDetail,profile.foliage)
     for(const p of state.pilots)if(p.transit){
       const a=get('pod'+p.id,()=>railPod(scene))
       a.root.position.copy(moving.get(p.id).pos);a.root.rotation.y=p.yaw
@@ -938,7 +972,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(Math.abs(a[i+12]-x)<.002&&Math.abs(a[i+14]-z)<.002)return a[i+13]
       return null
     }
-    window.crewField=()=>({scene,quality,render:renderer.info.render,memory:renderer.info.memory})
+    window.crewField=()=>({scene,quality,preset,detail:renderer.engine?renderer.detail:profile.detail,
+      shadows:renderer.shadowMap.enabled,shadowSize:renderer.isWebGLRenderer&&!low?sunlight?.shadow.mapSize.x:undefined,
+      density:renderer.getPixelRatio(),terrain:world.stats(),
+      render:renderer.info.render,memory:renderer.info.memory})
     function shotReport(){
       if(!shot)return
       const {kind,phase,weight,ship,cargo}=shot
@@ -1002,6 +1039,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         active.domElement.replaceWith(next.domElement)
         renderer=next
         resize()
+        applyDetail()
         scene.userData.nativeOcean=false
         compatibilityFlight(scene)
         subView=dive(scene,world,next)
@@ -1021,7 +1059,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     })
   }else watchContext(renderer.domElement)
   renderer.setAnimationLoop(draw)
-  return {driver,hail:hail.begin,helios:world.helios,finishHarvest(e,local){
+  return {driver,setGraphics,hail:hail.begin,helios:world.helios,finishHarvest(e,local){
     pullAudio.finish(e,local)
     focus.finish(e)
   },stationTarget(v,index,pan,pitch){

@@ -6,6 +6,7 @@ import { treeVariants } from './tree-models'
 import { rootSink } from './tree-section'
 import { flightProjection } from './projection'
 import { key, planet, type TerrainData } from './terrain-data'
+import {streamDistance} from './terrain-stream'
 
 type Instance = {
   tree: ForestTree
@@ -13,7 +14,7 @@ type Instance = {
   tint: T.Color
   level: 0 | 1 | 2
 }
-type Tile = {cx:number, cz:number, trees:Instance[], bounds:T.Sphere}
+type Tile = {cx:number, cz:number, trees:Instance[], bounds:T.Sphere,arrival?:number}
 type Scar = {x:number,z:number,t:number}
 type Cover = {x:number,y:number,z:number,r:number}
 type Reservation = {x:number,z:number,r:number}
@@ -30,7 +31,8 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
   const models=treeBatches(scene,modern)
   const cards=createImpostors(scene,modern)
   const sphere=new T.Sphere(),eye=new T.Vector3()
-  const queue:{cx:number,cz:number,d:number}[]=[]
+  const queue:{cx:number,cz:number,urgent:boolean,score:number}[]=[]
+  let viewX=0,viewZ=0,clock=0
   let homeX=Infinity,homeZ=Infinity,world=-1,dirty=true
   const scars=new Map<string,Scar[]>()
   let reservations:Reservation[]=[]
@@ -47,6 +49,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
     buildings=[]
     for(const key of Object.keys(stats) as (keyof typeof stats)[])stats[key]=0
     queue.length=0
+    clock=viewX=viewZ=0
     dirty=true
     homeX=homeZ=Infinity
     world=-1
@@ -99,7 +102,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
     probes.set(id,tile)
     return tile
   }
-  function sample(data:TerrainData,cleared:ReadonlySet<string>,cx:number,cz:number){
+  function sample(data:TerrainData,cleared:ReadonlySet<string>,cx:number,cz:number):Tile{
     const trees:Instance[]=[]
     let floor=Infinity,top=-Infinity
     for(const tree of forestTile(data,cx,cz,cleared,exclude)){
@@ -115,12 +118,13 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
     return {cx,cz,trees,bounds}
   }
   let plantings:ReturnType<typeof planted>
-  function step(x:number,z:number,data:TerrainData,cleared:ReadonlySet<string>){
+  function step(x:number,z:number,data:TerrainData,cleared:ReadonlySet<string>,view={x:0,z:0}){
     world=planet(data.seed)
     if(plantings!==planted(data)){plantings=planted(data);invalidateTerrain()}
     if(!plantings&&(world===1||world===2||world===4))return
     const cx=Math.floor(x/128),cz=Math.floor(z/128)
-    if(dirty||cx!==homeX||cz!==homeZ){
+    if(dirty||cx!==homeX||cz!==homeZ||queue.length&&(viewX-view.x)**2+(viewZ-view.z)**2>.8){
+      viewX=view.x;viewZ=view.z
       homeX=cx;homeZ=cz;dirty=false
       queue.length=0
       for(const [id,tile] of tiles){
@@ -128,18 +132,24 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
       }
       for(let i=-15;i<=15;i++)for(let j=-15;j<=15;j++){
         const d=i*i+j*j
-        if(d<=225&&!tiles.has(key(cx+i,cz+j)))queue.push({cx:cx+i,cz:cz+j,d})
+        if(d>225||tiles.has(key(cx+i,cz+j)))continue
+        const dx=cx+i+.5-x/128,dz=cz+j+.5-z/128
+        // Include the diagonal tile beside a pilot standing at a corner.
+        const urgent=Math.max(Math.abs(dx),Math.abs(dz))<.68
+        queue.push({cx:cx+i,cz:cz+j,urgent,score:urgent?-1:streamDistance(dx,dz,view)})
       }
-      queue.sort((a,b)=>b.d-a.d)
+      queue.sort((a,b)=>b.score-a.score)
     }
     // Keep the landing tile ready. Bound work on a fast flight or a large cut.
     const until=performance.now()+1.4
     for(let n=0;n<18&&queue.length;n++){
       const p=queue[queue.length-1]
-      if(n>0&&p.d>1&&performance.now()>=until)break
+      if(n>0&&!p.urgent&&performance.now()>=until)break
       queue.pop()
       const id=key(p.cx,p.cz)
-      tiles.set(id,probes.get(id)??sample(data,cleared,p.cx,p.cz))
+      const tile=probes.get(id)??sample(data,cleared,p.cx,p.cz)
+      tile.arrival=clock
+      tiles.set(id,tile)
       probes.delete(id)
     }
     stats.tiles=tiles.size
@@ -186,15 +196,16 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
   }
   const pose={} as ForestTree
   function draw(camera:T.Camera,frustum:T.Frustum,cleared:ReadonlySet<string>,time:number,
-                low:boolean,light:boolean,branches:Cover[],rain:boolean){
+                low:boolean,light:boolean,branches:Cover[],rain:boolean,foliage=1,dt=1/60){
+    clock+=dt
     eye.copy(camera.position)
     const native=!!scene.userData.nativeOcean
     const [radius,,limit]=flightProjection(eye.y)
     const bend=T.MathUtils.smoothstep(eye.y,55,260)
-    const range=low?1190:light?1430:1790
+    const range=low?1190:light&&foliage===1?1430:1790
     // Vertical screen fraction remains meaningful looking directly down.
     const focal=camera.projectionMatrix.elements[5]*.5
-    const budget=low?.67:light?.81:1
+    const budget=foliage*(low?.67:light?.81:1)
     stats.close=stats.play=stats.coarse=stats.distant=stats.landmarks=0
     models.begin(time,world===3,low)
     cards.begin(camera)
@@ -208,6 +219,9 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
         sphere.radius+=bend*horizontal/(1.8*radius)
         if(!frustum.intersectsSphere(sphere))continue
       }
+      // Blend in newly streamed stands using the existing coverage mask.
+      // Never hide a reachable trunk or an obstacle on a landing approach.
+      const arrival=horizontal<320*320?1:T.MathUtils.smoothstep(clock-(tile.arrival??0),0,.32)
       for(const inst of tile.trees){
         const t=inst.tree,dx=t.x-eye.x,dz=t.z-eye.z,flat=dx*dx+dz*dz
         const d2=flat+(t.y+t.height*.5-eye.y)**2
@@ -247,7 +261,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
         const variant=inst.variant
         // A landmark keeps its individual silhouette deeper into the view.
         const card=T.MathUtils.smoothstep(.063-coverage,0,.019)
-        const horizon=1-T.MathUtils.smoothstep(d,far*.82,far)
+        const horizon=arrival*(1-T.MathUtils.smoothstep(d,far*.82,far))
         // One scratch pose. The receiving batches copy its fields immediately.
         pose.x=native?t.x:x;pose.y=native?t.y-sink:y;pose.z=native?t.z:z
         pose.height=h;pose.yaw=t.yaw;pose.species=t.species;pose.habitat=t.habitat
@@ -261,7 +275,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
         }
         const level=coverage>(inst.level===0?.26:.31)?0:coverage>(inst.level===2?.092:.077)?1:2
         inst.level=level
-        const fade=Math.max(state?.fade??0,useCard?card:1-horizon)
+        const fade=Math.max(state?.fade??0,useCard?card:0,1-horizon)
         const drawn=models.add(pose,variant,level,inst.tint,fade,state?.tilt,state?.angle,state?.flatten,state?.crown)
         if(drawn===0)stats.close++
         else if(drawn===1)stats.play++

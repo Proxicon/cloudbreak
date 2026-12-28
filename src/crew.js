@@ -24,6 +24,7 @@ import {drawDial,drawSelection} from './crew-dial'
 import {receiveFleet} from './crew-fleet.js'
 import {receiveWater} from './crew-water.js'
 import {developmentConsole} from './development-view'
+import {graphicsChoice} from './crew-graphics.js'
 
 const $=id=>document.getElementById(id)
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value}
@@ -32,6 +33,7 @@ const lessMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
 const settings={weatherQuality:'medium',alwaysRun:true,quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:lessMotion,reducedMotion:lessMotion,master:sound.previous}
 try{Object.assign(settings,JSON.parse(localStorage.getItem('crew-settings')))}catch{}
 if(!['low','medium','high'].includes(settings.weatherQuality))settings.weatherQuality='medium'
+settings.quality=graphicsChoice(settings.quality)
 const mix=mountMixer($('master'))
 for(const key of Object.keys(settings)){
   const el=$(key)
@@ -40,6 +42,7 @@ for(const key of Object.keys(settings)){
   el[prop]=settings[key]
   el.oninput=()=>{
     settings[key]=el[prop]
+    if(key==='quality')view?.setGraphics(settings.quality)
     if(key==='drag')$('capture').hidden=settings.drag||locked()
     if(key==='weatherQuality')sound.play('skyselect','interface',.56)
     if(key==='alwaysRun')sound.play('runshift','interface',.55,settings.alwaysRun?1.1:.9)
