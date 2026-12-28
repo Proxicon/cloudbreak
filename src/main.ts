@@ -1525,7 +1525,7 @@ let walkPitch = 0.039;
       return;
     }
     if(trip.warping){trip.key(code,true);return}
-    if(code==='KeyU'&&!trip.menu&&(rig()==='Kestrel'||player.y>=22000)){
+    if(code==='KeyU'&&trip.planet!==7&&!trip.state.lunar&&!trip.menu&&(rig()==='Kestrel'||player.y>=22000)){
       if(!event.repeat)orbit.scan()
       return
     }
@@ -1553,7 +1553,7 @@ let walkPitch = 0.039;
     if(code==='KeyK'&&wheeled()&&!drilling){cab=!cab;pan=elevation=0;cameraInitialized=false;return}
     if(['KeyE','KeyY','KeyC','KeyP','KeyJ','KeyM','KeyT','KeyL','KeyV','KeyR','KeyH','Digit1','Digit2','Digit3'].includes(code)&&mode==='explore')cancelFire()
     if(mode==='explore'&&!trip.menu&&!ocean.open&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)){
-    if(habitat.key(code)){event.preventDefault();return}
+    if(trip.planet!==7&&habitat.key(code)){event.preventDefault();return}
     if(habitat.enabled&&code==='KeyX'){habitat.place(player,notify,true);void saveGame();return}
     if(code==='KeyE'&&trip.state.sea.pilot===-1&&!trip.wild.held&&!trip.state.rescue){
       const use=moduleAction()

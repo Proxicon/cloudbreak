@@ -782,8 +782,9 @@ function menu(){
     choose(me.jet?'Pack off':'Jetpack','deploy','Space climbs, Q descends. Hold Shift to '+(settings.alwaysRun?'slow down.':'boost.'),'jet',{},'J · Toggle'),
     utilities,
     choose('Dig','dig','Excavate ahead or break through sea ice.','dig',{},'G · 9 m radius'),
-    choose('Build','build','Spend 1 stone on a four-metre foundation six metres ahead.','build'),
-    choose('Undo','undo','Remove your latest nearby foundation.','undo'),
+    ...(me.planet===7?[]:[
+      choose('Build','build','Spend 1 stone on a four-metre foundation six metres ahead.','build'),
+      choose('Undo','undo','Remove your latest nearby foundation.','undo')]),
     choose('Journal','journal','Fish, planets and collected relics.',browse,{},'N · '+me.discoveries.length+' found'),
     sub('Navigation','nav','Set a beacon or save two local warp points.',()=>[
       choose('Beacon','beacon','Set a rescue beacon. Select again beside it to remove it.','beacon'),
@@ -792,7 +793,7 @@ function menu(){
       ...(frame.shuttle?[sub('Hangar pod','nav','Choose a pickup point.',shuttle)]:!me.planet?[choose('Call train','radio','Meet the empty train at the nearest track.','trainCall')]:[]),
       ...(frame.ramp?[ramp]:[]),
       ...(frame.dam?[sub('Beacon Dam','gate','Operate nearby controls.',damActions)]:[]),
-      choose('Habitat','build','Choose and rotate building parts.',()=>view.editor.key('Digit5'),{},'5 · Editor')])]
+      ...(me.planet===7?[]:[choose('Habitat','build','Choose and rotate building parts.',()=>view.editor.key('Digit5'),{},'5 · Editor')])])]
   const exit=choose('Exit','exit','Step out here. The pack catches you in open air.','exit',{},'E · Leave seat')
   if(v.driver!==me.id)return [...(!v.driver?[choose('Take helm','helm','Volunteer after the 15-second pilot hold.','take')]:[]),exit,rescue]
   const guns=arsenal(v)
@@ -912,11 +913,11 @@ addEventListener('keydown',e=>{
   const v=vehicle()
   if(e.code==='Comma')return panel()
   if(e.code==='KeyN')return browse()
-  if(e.code==='KeyU'&&(v?.kind==='Kestrel'||me.y>=22000))return view.scanFields()
+  if(e.code==='KeyU'&&me.planet!==7&&!v?.lunar&&(v?.kind==='Kestrel'||me.y>=22000))return view.scanFields()
   if(me.transit)return
   if((canIlluminate(v)||canDriveLights(v))&&e.code==='KeyL')return toggleTorch()
   if(!v&&e.code==='Digit6')return view.helios.active?view.helios.arm(false):equipLight()
-  if(!v&&view.editor.key(e.code)){shooting=false;controls(true);return}
+  if(!v&&me.planet!==7&&view.editor.key(e.code)){shooting=false;controls(true);return}
   if(!v&&view.editor.enabled&&['KeyX','KeyZ'].includes(e.code))return send(e.code==='KeyZ'?'undoModule':'removeModule',view.editor.target)
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')
   if(!v&&e.code==='KeyB')send('useModule')

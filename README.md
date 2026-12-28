@@ -51,6 +51,20 @@ Approach the vehicle and press **E**. Use **W/S** to drive or reverse, **A/D** t
 
 Start on **Balanced**. If the default Gelatin renderer fails, try [compatibility mode](http://127.0.0.1:4173/?renderer=compat) or [WebGL 2](http://127.0.0.1:4173/?renderer=webgl). These use simpler water shading. The 40–60 FPS target depends on resolution, hardware and scene.
 
+### Fly to the Moon
+
+From Home, look for two bright crater rims on the Moon. Aiming at it displays the distance, even on foot. In either the Kestrel or the miner, use **Space** to lift off, point at the Moon and press **F**. If you are already cruising, center the Moon for a second. Clear your mining lock and any rock in the way first.
+
+The crossing takes about a minute **after the last asteroids**. The climb and braking take extra time. Press **F** to hover midway. Aim at either world and press **F** again to resume or turn back. The ship hands control back 1.5 km above the crater floor. Use **V** to land, then **E** to explore.
+
+Select **4**. Hold on bare rock to excavate, or click an exposed deposit to extract it. Click again to stop. The Kestrel works one face at a time. The miner can work four visible faces independently. Ship tools fill that hull’s hold and hand tools fill your pack. Violet ilmenite refines into titanium at one ingot per unit. At Meridian, the shipyard spends ingots first, then paired ordinary ore, then ilmenite. Docking alone spends nothing.
+
+Excavations and partly worked seams persist. After 20 minutes of game time, a depleted deposit can be replaced in untouched ground elsewhere. Solar lighting and the mineral timers are independent. Family pilots share their Moon and can work there while others stay at Home.
+
+To return, lift off, aim at Home and press **F**. On the far side, follow the bearing cue until the marker is centered. Guidance flies around the Moon and stops just outside Home’s belt. **Y** can rescue a stranded solo explorer to Home. Press **C** at Home in solo to recall an unoccupied ship with its hold intact. Family pilots can hold **C** for the Kestrel or choose a miner from the personal fleet. A blocked pickup leaves it waiting outside the belt. The seven warp destinations stay unchanged.
+
+Keep a pre-trip export for downgrades. Versions before lunar travel may reject the new location or inventory. Use disposable profiles and worlds for testing. Run `node tests/solo-lunar.mjs`, `node --test tests/lunar-surface.test.mjs tests/family-lunar.test.mjs tests/family-moon-mining.test.mjs` and the browser checks in `tests/lunar-render.mjs`, `tests/family-lunar-browser.mjs` and `tests/moon-mining-browser.mjs`. Set `GAME` to the staged index URL and `WWQA` to a fresh evidence folder. Use `FULL=1` and `ORBIT_RENDERER=native` with `node tests/lunar-render.mjs return` to fly from the starting point without position or time skips.
+
 ## A flight through the Riverlands
 
 Take the Kestrel north along the river towards Beacon Reservoir. Look for reed beds at shallow bends and lilies near the reservoir margins. Follow the woods towards open ground, then descend over the flowers. At low hover the six lift jets bend the grass outwards. Fly on to leave a trail for about thirteen seconds. A jetpack leaves a smaller trace for about four seconds and walking parts the stems briefly.

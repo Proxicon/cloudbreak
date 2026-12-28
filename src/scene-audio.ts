@@ -64,7 +64,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     const height=unit(1-(p.y-ground)/230),speed01=unit(Math.abs(ocean.speed)/18)
     const drowned=water>p.y+.08
     orbit=p.y>=(orbit?1465:1500)
-    sound.begin(n,eye,m[0],m[2],under?.81+depth/110:cab?.62:tunnel?.49:0)
+    sound.begin(n,eye,m[0],m[2],under?.81+depth/110:cab?.62:tunnel?.49:0,!!s.lunar)
     if(changed){motorId='';tracking=false;sound.warm(['roadgate','wheelstart','pwrstart','trackbrake'])}
     const next=drive?(vehicleId||drive.kind):''
     if(motorId&&next!==motorId)ignition(kind,false)

@@ -108,7 +108,7 @@ export function localOrbit(scene,camera,trip,industry,player,rig,cutting,notify,
     draw(reduced){
       sync()
       const ship=rig()==='Kestrel'
-      const craft={id:'craft',pos:trip.ship,orbit:trip.state.sky.afterburner,miner:industry.miner,hull:trip.hull,
+      const craft={id:'craft',pos:trip.ship,orbit:trip.state.lunar?0:trip.state.sky.afterburner,miner:industry.miner,hull:trip.hull,
         running:trip.state.flight!=='park',local:ship}
       view.draw({planet:trip.planet,belt,at:ship?trip.ship:player,ships:[craft],local:'solo',hand:!ship,ship,
         gear:ship?industry.gear:industry.handGear,hold:industry.hold,cutting:cutting(),reduced,

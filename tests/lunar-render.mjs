@@ -2,6 +2,7 @@
 // the loopback index URL and WWQA to an empty evidence directory. FULL=1
 // leaves the crossing entirely on the game clock instead of seeking ahead.
 import {chromium} from 'playwright'
+import {installIndustryTap,startIndustryTap,stopIndustryTap} from './industry-audio.mjs'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
@@ -52,11 +53,33 @@ try{
     assert.equal(data.backend,{native:'WebGPUBackend',compat:'WebGLBackend',webgl:'WebGLRenderer'}[backend])
     return data
   }
+  if(FULL)await installIndustryTap(page)
+  async function point(yaw,pitch){
+    const [dx,dy]=await page.evaluate(([yaw,pitch])=>{
+      const s=cloudbreakQA.trip.state
+      const [a,b]=s.ride?[s.view,s.pitch]:cloudbreakQA.snapshot().look
+      return [Math.atan2(Math.sin(a-yaw),Math.cos(a-yaw)),b-pitch].map(n=>Math.round(n/.0024))
+    },[yaw,pitch])
+    const parts=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/210))
+    for(let i=0;i<parts;i++){
+      await page.mouse.move(460,370)
+      await page.mouse.down({button:'right'})
+      await page.mouse.move(460+Math.round(dx/parts),370+Math.round(dy/parts),{steps:4})
+      await page.mouse.up({button:'right'})
+    }
+  }
+  async function launch(){
+    await page.keyboard.down('Space')
+    await wait(()=>cloudbreakQA.trip.state.flight==='hover',8000)
+    await page.waitForTimeout(330)
+    await page.keyboard.up('Space')
+  }
   await page.goto(GAME+'?qa&renderer='+backend)
   await wait(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled)
   await page.click('#play')
   const aim=lunarAim(0,{x:0,y:0,z:0},0,0)
-  await page.evaluate(({yaw,pitch})=>{
+  if(FULL&&!miner)await point(aim.yaw,aim.pitch)
+  else await page.evaluate(({yaw,pitch})=>{
     const q=cloudbreakQA
     document.querySelector('#run-clock').checked=false
     q.setTime(22)
@@ -65,22 +88,37 @@ try{
   await wait(()=>cloudbreakQA.scene.children.some(o=>o.visible&&o.name.startsWith('Moon •')))
   const sky=await shot('ground')
   assert(sky.bodies[0].heading>.99&&sky.hud.includes('MOON'))
-  await page.evaluate(({yaw,pitch,miner,BELT})=>{
-    const q=cloudbreakQA,t=q.trip
-    if(miner){
-      q.industry.spawnMiner()
-      const saved=q.industry.snapshot()
-      saved.yard.active=1
-      q.industry.restore(saved)
-    }
-    q.setTime(13)
-    document.querySelector('#run-clock').checked=true
-    t.board()
-    Object.assign(t.state,{flight:'hover',pitch,view:yaw,yaw,velocity:0,dock:-1})
-    t.ship.set(5100,BELT,0)
-  },{...aim,miner,BELT})
-  await shot('belt')
-  await page.keyboard.press('f')
+  if(FULL&&!miner){
+    await page.keyboard.press('y')
+    await wait(()=>cloudbreakQA.trip.state.ride==='ship',8000)
+    await launch()
+    await point(aim.yaw,aim.pitch)
+    await shot('launch')
+    await startIndustryTap(page)
+    await page.keyboard.press('f')
+    await wait(()=>cloudbreakQA.trip.state.lunar?.leg==='climb',3000)
+    await page.waitForTimeout(5600)
+    await stopIndustryTap(page,'solo-lift',['lunarLock','lunarBurn','lunarIgnite'])
+    await wait(()=>cloudbreakQA.trip.state.lunar?.leg==='cross',125000)
+    await shot('belt')
+  }else{
+    await page.evaluate(({yaw,pitch,miner,BELT})=>{
+      const q=cloudbreakQA,t=q.trip
+      if(miner){
+        q.industry.spawnMiner()
+        const saved=q.industry.snapshot()
+        saved.yard.active=1
+        q.industry.restore(saved)
+      }
+      q.setTime(13)
+      document.querySelector('#run-clock').checked=true
+      t.board()
+      Object.assign(t.state,{flight:'hover',pitch,view:yaw,yaw,velocity:0,dock:-1})
+      t.ship.set(5100,BELT,0)
+    },{...aim,miner,BELT})
+    await shot('belt')
+    await page.keyboard.press('f')
+  }
   await wait(()=>cloudbreakQA.trip.state.lunar?.meters>1800,18000)
   const cross=async meters=>{
     if(!FULL)await page.evaluate(m=>{cloudbreakQA.trip.state.lunar.meters=m},meters)
@@ -90,11 +128,16 @@ try{
   const burn=await shot('burn')
   assert(burn.bodies[0].heading>.99&&burn.bodies[2].visible)
   await cross(CROSSING-6400)
+  if(FULL)await startIndustryTap(page)
   await shot('inbound')
   await wait(()=>cloudbreakQA.trip.planet===7,35000)
   await shot('descent')
   await wait(()=>cloudbreakQA.trip.planet===7&&!cloudbreakQA.trip.state.lunar,65000)
   const hover=await shot('hover')
+  if(FULL){
+    const sound=await stopIndustryTap(page,'solo-arrival',['lunarBrake','lunarArrive'])
+    assert(!sound.events.some(e=>['warp','rift','starignite'].includes(e.key)))
+  }
   assert.equal(hover.planet,7)
   assert(!hover.bodies[0].visible&&!hover.bodies[2].visible)
   if(process.argv.includes('presets')){
@@ -111,18 +154,27 @@ try{
     }
     await page.evaluate(()=>{cloudbreakQA.setTime(13);document.querySelector('#run-clock').checked=true})
   }
-  await page.evaluate(()=>{
+  if(FULL)await point(0,1.54)
+  else await page.evaluate(()=>{
     const q=cloudbreakQA
     Object.assign(q.trip.state,{yaw:0,view:0,pitch:1.54})
   })
   const home=await shot('home')
   assert(home.bodies[1].visible&&home.bodies[1].heading>.99)
-  await page.evaluate(()=>{Object.assign(cloudbreakQA.trip.state,{yaw:0,view:0,pitch:-.4})})
+  if(FULL)await point(0,-.4)
+  else await page.evaluate(()=>{Object.assign(cloudbreakQA.trip.state,{yaw:0,view:0,pitch:-.4})})
   await page.keyboard.press('v')
   await wait(()=>cloudbreakQA.trip.state.flight==='park',65000)
   await shot('landing')
   if(process.argv.includes('return')){
-    await page.evaluate(()=>{
+    if(FULL){
+      await page.keyboard.press('e')
+      await wait(()=>!cloudbreakQA.trip.state.ride,6000)
+      await page.keyboard.press('e')
+      await wait(()=>cloudbreakQA.trip.state.ride==='ship',6000)
+      await launch()
+      await point(0,1.55)
+    }else await page.evaluate(()=>{
       const t=cloudbreakQA.trip
       Object.assign(t.state,{flight:'hover',view:0,yaw:0,pitch:1.55})
       t.ship.set(0,1564,0)

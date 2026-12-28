@@ -375,7 +375,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(f.flood)world.receiveFlood(f.flood,f.spills??world.spills())
     if(f.tributaries)world.receiveStreams(f.tributaries)
     f.fires??=state?.planet===f.planet?state.fires:[]
-    if(state&&state.planet!==f.planet)arrival=true
+    if(state&&state.planet!==f.planet)arrival=!f.fleet.find(v=>v.id===player.seat)?.lunar
     if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&!(player.vy< -7)&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
     sea.journal=[...(player.journal||[])]
     trip.planet=f.planet;trip.away=!!f.planet
@@ -596,7 +596,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const {x:cx,y:cy,z:cz}=camera.position
     const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
     const listener=shot?camera.rotation.y:pod?Math.atan2(-pod.dx,-pod.dz):heading
-    sound.begin(state.planet,camera.position,Math.cos(listener),-Math.sin(listener),wet?1:0)
+    sound.begin(state.planet,camera.position,Math.cos(listener),-Math.sin(listener),wet?1:0,!!crew?.lunar)
     if(contact?.touch)sound.play('starboots','vehicles',.84,1)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
     const kind=crew?.kind||'Pilot'
@@ -908,7 +908,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     engines(camera.position)
     orbit.draw({planet:state.planet,belt:state.asteroids,at:moving.get(crew?.id)?.pos??pos,hand:!crew,ship,
       ships:state.fleet.filter(v=>v.kind==='Kestrel'&&!v.carrier).map(v=>({
-        id:v.id,orbit:v.orbit,miner:v.miner,local:v===crew,pos:moving.get(v.id)?.pos??v,
+        id:v.id,orbit:v.lunar?0:v.orbit,miner:v.miner,local:v===crew,pos:moving.get(v.id)?.pos??v,
         hull:pool.get(v.id)?.hull,running:v.air})),gear:crew?crew.gear:me.handGear,
       hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.reducedFlash,pulls:state.orbital?.pulls??[],
       auto:state.orbital?.auto,resolve:id=>moving.get(id)?.pos})

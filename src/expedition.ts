@@ -1774,10 +1774,10 @@ export function expedition(
       for(let i=0;i<80;i++)for(let j=0;j<50;j++){
         const u=(i-39.5)*half/40,v=(j-24.5)*half/50
         const y=h(u,v)
-        const land=place?tint[place]:y>125?'#aea686':'#6c986d'
+        const land=place===MOON?'#8997ae':place?tint[place]:y>125?'#aea686':'#6c986d'
           const shade=clamp(.55+y/420,.5,1.14)
           const color=parseInt(land.slice(1),16)
-          ctx.fillStyle=y<.6?'#13617a':'rgb('+[16,8,0].map(k=>Math.min(255,Math.round(((color>>k)&255)*shade))).join(',')+')'
+          ctx.fillStyle=place!==MOON&&y<.6?'#13617a':'rgb('+[16,8,0].map(k=>Math.min(255,Math.round(((color>>k)&255)*shade))).join(',')+')'
         ctx.fillRect(i*2,24+j*2,2,2)
       }
       }

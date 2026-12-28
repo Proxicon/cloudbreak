@@ -2,6 +2,20 @@
 
 Join [Cloudbreak Ford](https://game.example.invalid/). A click unlocks browser sound. Use **Options** to set overall volume and individual channels.
 
+## Moon flight and excavation
+
+The Moon shares the existing orbital score. There is no local weather bed. New local Stable Audio 3 Small effects are in the phase 7 bank. The vehicle cues represent machinery heard in the cockpit or through a suit. Target markers and passing dust are silent.
+
+| Event | Local cues | Mix |
+| --- | --- | --- |
+| Assisted course and remote recall | `lunarLock`, `lunarRecall` | Interface confirmation for the pilot |
+| Engine spool, sustained burn, braking and arrival | `lunarIgnite`, `lunarBurn`, `lunarBrake`, `lunarArrive` | Vehicles, one loop per ship, pitch and gain follow thrust |
+| Exposed ore lock, contact and release | `lunarBeamStart`, `lunarBeamLoop`, `lunarBeamHit`, `lunarBeamStop` | Combat, one working sound per tool even with four beams |
+
+An assisted crossing keeps the engine loop and score through the change of terrain. The warp sequence and normal orbital afterburner attack are suppressed during guidance. Pausing the crossing stops the loop. A ship losing its last mining target releases its working sound. Remote tools use their hull position.
+
+To check the mix, use isolated Edge profiles and disposable family worlds. Set `GAME` and `WWQA` as in the flight guide. Run the full solo trip with `FULL=1` and `node tests/lunar-render.mjs return`. Use `LUNAR_AUDIO=1` with `node tests/family-lunar-browser.mjs`. Run `node tests/moon-mining-browser.mjs` for the miner, then repeat with `kestrel`, `family`, `family kestrel` and `family remote`. Inspect the master captures for clipping, repeated ignition, abrupt cutoff, masked impacts and any loop remaining after landing or dismount.
+
 ## Cavern and flight sounds
 
 Seven locally generated Stable Audio 3 Small SFX recordings use the same master and channel controls in solo and family play.

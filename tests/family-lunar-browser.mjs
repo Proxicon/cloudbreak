@@ -33,12 +33,13 @@ async function capture(label){
   check()
   const info=await page.evaluate(()=>{
     const {tick,ray,position,eye,backend,audio}=window.crewReport()
+    const range=document.querySelector('#lunar-range')
     const deltas=window.lunarFrames.splice(0).sort((a,b)=>a-b)
     const q=value=>deltas[Math.floor(value*deltas.length)]
     return {tick,ray,position,eye,backend,location:document.querySelector('#location').textContent,
       timing:{count:deltas.length,median:q(.5),p95:q(.95),max:deltas.at(-1)},
       burn:audio.loops.some(key=>key.startsWith('moon-')),
-      fps:document.querySelector('canvas').dataset.fps,range:document.querySelector('#lunar-range')?.innerText}
+      fps:document.querySelector('canvas').dataset.fps,range:range&&!range.hidden?range.innerText:''}
   })
   assert.ok([...info.ray,...info.position,...info.eye].every(Number.isFinite))
   assert.ok(Math.abs(Math.hypot(...info.ray)-1)<.001)

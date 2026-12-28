@@ -211,8 +211,10 @@ function mix(){
     theme=start(phrase,file,b,'music',.4,1,0,false,false,performance.now())
     if(theme){alt=!alt;musicAt=t+b.duration+15+Math.random()*25}
   }
-  function begin(n:number,point:Point,rightX:number,rightZ:number,depth:number){
-    if(n!==world){if(world!==-1)clear();world=n}
+  function begin(n:number,point:Point,rightX:number,rightZ:number,depth:number,guided=false){
+    // Keep the ship and its mixer voices through a continuous approach.
+    // The normal end-of-frame sweep still retires sounds left on the surface.
+    if(n!==world){if(world!==-1&&!guided)clear();world=n}
     mark++;eye=point;rx=rightX;rz=rightZ;wet=clamp(depth)
     if(ctx&&duckUntil&&ctx.currentTime>=duckUntil){duckUntil=0;gains()}
     if(projectile)bed('orbrush','combat',.24,1.03,projectile,380,true,'trail')
