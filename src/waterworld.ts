@@ -966,12 +966,13 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    el('mode-title').textContent=(fleetNames[id]||'Plasma pack')+'   •   '+(id===1?'◆ '+trip.state.cargo.length+'/3':id===0?Math.round(Math.abs(drive)*3.6)+' km/h':id===4?Math.round(p.y-h(p.x,p.z))+' m':modes[a.mode])
    el('key-guide').textContent=id===4?'WASD Fly   Space ↑   Q Land   J Fold   Y Rescue':(id===1?'Space ↑   Q Dive   R Scan   F Find   ':id===0?'WASD Sail   H Recover   F Follow   K View   Hold left   ':'Space ↑   Q Land   K View   1–3 Tools   Hold left   ')+(life.collect>=0?'E Collect   ':id<2&&Math.abs(p.z-damZ)<155&&!trip.away?'E Lock   ':'E Exit   ')+'C Return with vehicle   P Park here   Y Rescue'
   }
-  if(shipRide)el('mode-title').textContent=worlds[trip.planet]+' / '+trip.state.flight+' · '+Math.round(ship.y)+' m · '+counts(trip.state)+' · B '+(trip.state.deep?'Seabed':'Surface')+(trip.state.charges.length?' · Falling '+trip.state.charges.length:'')
+  if(shipRide&&!trip.descending)el('mode-title').textContent=worlds[trip.planet]+' / '+trip.state.flight+' · '+Math.round(ship.y)+' m · '+counts(trip.state)+' · B '+(trip.state.deep?'Seabed':'Surface')+(trip.state.charges.length?' · Falling '+trip.state.charges.length:'')
   if(a.afloat&&shipRide&&ship.y>water(ship.x,ship.z)+.5)el('key-guide').textContent='Landing on water  •  Space to cancel'
   else if(a.afloat&&shipRide)el('key-guide').textContent='Floating   •   E Swim   Space Lift off   K Camera   H Transfer'
   const nearbyId=nearby(p,10)
   const prompt=job?(job.stage==='surface'?'Surfacing':job.stage==='rise'?'Rising for deployment':job.stage==='align'?'Matching speed':'Ship approaching '+names[job.id]+' · '+Math.round(distanceXZ(ship,xy(job.id)))+' m')+'   X Cancel':to?(to.load?'Lifting ':'Deploying ')+(to.playerOnly?'pilot':names[to.id])+'   X Cancel':lock?['','Matching level','Entering','Closing gates','Changing depth','Leaving'][l.phase]+'   •   '+Math.round(l.height)+' m   •   Y Rescue':id===1&&life.alarm?life.alarm+(life.collect>=0?'   •   E Collect':''):id===1&&auto===3?'Surfacing…':auto?'Pilot assist   •   F Cancel':!trip.away&&(d.repair>0||d.gate||Math.abs(p.z-damZ)<165&&Math.abs(p.x-damX)<190)?(d.repair?'Repair '+Math.ceil(d.repair)+' s':'Sluices '+d.gate+'/3')+'   U Gates   \\ Breach   O Pump':shipRide?'K View   •   H Transport':id===-1&&!trip.state.ride&&nearbyId>=0?'E '+(nearbyId===0&&a.craft[0].place===-2?'Launch boat':fleetNames[nearbyId]):id===-1&&!trip.state.ride?'J Jetpack':''
   msg.textContent=job||to?prompt:(prompt?prompt+'   /   ':'')+'Tab Fleet   N Journal';msg.hidden=!!trip.menu||!!book||!exploring
+  if(shipRide&&trip.descending)msg.textContent='Soft landing   •   V Cancel   •   K View'
   const pane=el('ocean-book');pane.hidden=!book
   const transport=book==='KeyH'||book==='full'||book==='KeyG'
   pane.classList.toggle('transport',transport)

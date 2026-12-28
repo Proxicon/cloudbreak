@@ -8,6 +8,7 @@ import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.
 import {sweep} from '../src/swell.ts'
 import {dryLedge} from '../src/bubble.ts'
 import {thrust,ascent,flare} from './flight.mjs'
+import {arrivalAltitude,descentDuration} from '../src/orbit-approach.ts'
 import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
@@ -25,7 +26,7 @@ import {bootSurface,packStride,stride} from '../src/gait.ts'
 import {dives} from '../src/tides.ts'
 import {voidKey} from '../src/excavation.ts'
 import {volley} from './weapons.mjs'
-import {advance,approach,cancel,dock,hangar,heavy,local,mech,openPad,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
+import {advance,approach,cancel,dock,hangar,heavy,landingBusy,local,mech,openPad,pickup,relative,retrieve,startBeam,transport} from './operations.mjs'
 import {patrol,hitGuard,guarded} from './patrol.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
 import {Land,planet} from './land.mjs'
@@ -525,6 +526,12 @@ export class Game {
       return true
     }
     if(m.op==='cancel'&&v?.driver===id){
+      if(v.kind==='Kestrel'&&v.task?.kind==='land'&&!v.task.dock){
+        delete v.task
+        hover(v)
+        v.air=true
+        return true
+      }
       const ship=v.lock?s.fleet[v.lock]:v
       check(ship?.task?.cargo,'No transfer in progress')
       cancel(this,ship)
@@ -641,21 +648,28 @@ export class Game {
           transport(this,carrier,before)
         }else{
           const q=this.freePort(m.planet)
-          hover(v);Object.assign(v,q)
+          // Reserve the usual clear arrival column, but leave the pilot
+          // in orbit. Everyone aboard and all stored craft follow below.
+          hover(v)
+          Object.assign(v,q,{y:arrivalAltitude,air:true,afloat:false,shield:false})
         }
         carrier.transfer=s.nextId++;carrier.epoch++;this.carry(carrier)
       }else if(m.op==='land'&&(v.kind==='Kestrel'||mech(v.kind)||fortress(v))){
         check(!v.docked,'Already in the hangar')
-        const q=pos(v)
-        q.y=Math.max(w.passage(v.x,v.y,v.z)?.water??w.water(v.x,v.z),v.kind==='Kestrel'||mech(v.kind)?this.ground(v):w.floor(v.x,v.z))
-        if(v.kind==='Kestrel'&&w.passage(v.x,v.y,v.z)){
+        const q=pos(v),ship=v.kind==='Kestrel'
+        const room=w.passage(v.x,v.y,v.z)
+        q.y=Math.max(room?.water??w.water(v.x,v.z),ship||mech(v.kind)?this.ground(v):w.floor(v.x,v.z))
+        if(ship&&room){
           q.y=landingFloor(w,v,q.y)
           check(q.y<=v.y+.1&&clearPath(w,v,q,0,0),'Clear both wings before landing')
         }
         check(!w.prospect.blocksHull(v.kind,q.x,q.y,q.z,q.yaw,v),'Clear the rock formation before landing')
-        check(!values(s.fleet).some(o=>o!==v&&!o.carrier&&!fortress(o)&&distance(v,o)<12&&Math.abs(o.y-q.y)<10),'Landing area occupied')
+        check(!landingBusy(this,v,q),'Landing area occupied')
         check(!mech(v.kind)||this.ground(q)>=q.y-1,'Land on solid ground')
-        approach(this,v,q,'land',1.6+Math.min(6,Math.abs(v.y-q.y)/85))
+        if(ship){
+          check(q.y<=v.y+.1,'Clear the approach before landing')
+          approach(this,v,q,'land',Math.max(.05,descentDuration(v.y-q.y)),{soft:true})
+        }else approach(this,v,q,'land',1.6+Math.min(6,Math.abs(v.y-q.y)/85))
       }else if((m.op==='load'||m.op==='deploy')&&v.kind==='Kestrel'){
         // A never-used personal vehicle has a dedicated slot but no world
         // entity. Materialise it only if the first drop can actually start.

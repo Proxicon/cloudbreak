@@ -280,3 +280,7 @@ The geology update adds 17 mono Ogg edits under 11 keys. The source was generate
 Weathering without displaced material, protected sites, settled blocks and background erosion on empty planets are silent. Loading a saved slab does not repeat its fall. The existing cutter ignition, load, beam and release remain on the Combat channel.
 
 Run `node --test tests/geology-audio.mjs` for timing, positions, clearance and cleanup. For listening, build both clients, set `WWQA` to a fresh evidence folder and `GAME` to the local preview index. Run `node tests/geology-listening.mjs` and `node tests/geology-listening.mjs family`, then repeat with `MUSIC=1`. Family uses a disposable server on loopback port 4935 by default. Listen to the captured stereo WAVs alongside the mixer reports. The Home gate falls through normal cutter input. The cabin and Frostfall checks stage impact events on the test server because natural slides seek safe dry footing.
+
+## Orbital approach
+
+The Kestrel braking thrusters use the new single take `skyflare` on Vehicles. The downward crossing of 1,500 m above the chosen landing site triggers it once. Solo uses the piloted ship, and family uses the server landing task and the ship's position for remote listeners. A transfer still uses `warp` and a completed landing retains its contact cue.

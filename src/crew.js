@@ -1,6 +1,8 @@
 import {industryUI} from './industry-ui'
 import {industrySound,industryWarm,stationSound} from './industry-audio'
 import {isFortress,stations as mounts,nextStation,limitPan} from './bore-stations.js'
+import {radii} from './globe'
+import {arrivalPitch} from './orbit-approach'
 import {items} from './industry'
 import './tools.css'
 import {toolBar,cycle} from './tool-view.js'
@@ -217,6 +219,7 @@ let retry=0,yaw=0,pitch=-.24,callTimer,callStart
 const equipment=toolBar($('hud'))
 let digging=false,chosen=0
 let station,bridgeView
+let followHorizon=false
 let firstPerson=true,diveEyes=false,cabin=false,lastJump=-1000,shooting=false,nextShot=0
 function camera(stepping=false){
   if(station!==undefined)yaw=limitPan(yaw)
@@ -285,6 +288,9 @@ function connect(id){
       digging=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
       station=bridgeView=undefined
       const gun=vehicle()
+      followHorizon=gun?.kind==='Kestrel'&&!gun.docked&&gun.air&&p.y>=1500&&
+        (previous?.planet!==f.planet||gun.task?.soft)
+      if(followHorizon)pitch=arrivalPitch(radii[f.planet],p.y)
       if(cabin&&isRoad(gun?.kind))pitch=-.045
       if(arsenal(gun)===siegeWeapons){
         const flight=gun.kind!=='Base'&&p.entry&&Math.hypot(p.entry.x-34.44,p.entry.z+29)<6
@@ -296,9 +302,16 @@ function connect(id){
     }
     if(f.waterUpdate||f.fluidUpdate)send('waterAck',{protocol:2,update:f.waterUpdate,fluid:f.fluidUpdate,...receipt})
     const v=vehicle()
+    if(followHorizon&&v?.kind==='Kestrel'){
+      if(!v.air||v.cruise||v.docked||v.task&&v.task.kind!=='land')followHorizon=false
+      else if(v.task?.soft){
+        pitch=arrivalPitch(radii[f.planet],p.y)
+        camera(true)
+      }
+    }
     text('location',worlds[p.planet]+'  /  '+Math.round(p.y)+' m')
     const tool=station===undefined?arsenal(v)?.[v?.tool||0]:mounts[station].name+' excavator'
-    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(isRoad(v.kind)?' · '+Math.round(Math.abs(v.drive?.speed||0)*3.6)+' km/h'+(v.drive?.speed<-.2?' R':''):tool?' · '+tool:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))
+    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(isRoad(v.kind)?' · '+Math.round(Math.abs(v.drive?.speed||0)*3.6)+' km/h'+(v.drive?.speed<-.2?' R':''):tool?' · '+tool:v.kind==='Kestrel'?' · '+(landing(v)?'Landing':v.cruise?'Cruise':v.air?'Hover':v.afloat?'Afloat':'Landed')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))
     text('crew',f.pilots.map(q=>q.name).join('  •  '))
     $('upgrade').hidden=!f.queued
     if(f.queued){
@@ -317,15 +330,15 @@ function connect(id){
     const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · C View · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
       'W/S Drive or reverse · A/D Steer · Space Brake · L Lights · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
-      'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V Land · E Exit':
+      'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V '+(landing(v)?'Cancel':'Land')+' · E Exit':
       (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
     const ark=f.fleet.find(o=>o.kind==='Meridian')
     const atLift=ark&&!v&&Math.hypot(p.x-ark.x-116,p.z-ark.z-233)<12&&p.y>ark.y&&p.y<ark.y+150
     const job=v?.task||frame.fleet.find(o=>o.id===v?.lock)?.task, cargo=f.pickups.map(id=>f.fleet.find(o=>o.id===id)?.kind)
     const atPortal=p.points?.some(q=>q&&q.planet===p.planet&&dist(q)<4&&Math.abs(p.y-q.y)<4)
-    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
+    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?'Landing · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
       v?.docked?'M Launch · T Jump with Meridian · E Hangar':
-      ['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
+      ['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(v.kind==='Kestrel'&&v.driver===id?'V Land · ':'')+(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
       cargo.length?'X Pick up '+cargo[0]:!v&&atPortal?'V Use linked portal':
       !v&&personal?.task?.kind==='recall'?'Approaching · '+Math.round(Math.hypot(dist(personal),personal.y-p.y))+' m':
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · V Land':
@@ -528,17 +541,20 @@ function bindMouse(canvas,replacing=false){
   document.addEventListener('mousemove',e=>{
     if(kit?.isOpen||view.editor.drag(e.movementX,e.movementY))return
     if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==view.canvas)))return
+    if(e.movementX||e.movementY)followHorizon=false
     yaw-=e.movementX*.0025*settings.sensitivity;pitch=clampPitch(pitch-e.movementY*.0025*settings.sensitivity)
     camera()
   })
 }
 const movement=/^(Key[WASDQ]|Space|ShiftLeft|ShiftRight)$/
+const landing=v=>v?.kind==='Kestrel'&&v.task?.kind==='land'&&!v.task.dock
 function controls(edge=false){
   const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
   if(!frame||!$('wheel').hidden||document.hidden||logbook.open||suspended)return
   if(!edge&&shooting&&!charging(vehicle())&&locked()&&performance.now()>=nextShot)shoot()
   if(!edge&&keys.has('ArrowLeft'))yaw+=.095
   if(!edge&&keys.has('ArrowRight'))yaw-=.095
+  if(keys.has('ArrowUp')||keys.has('ArrowDown')||keys.has('ArrowLeft')||keys.has('ArrowRight'))followHorizon=false
   const v=vehicle()
   if(!edge)pitch=clampPitch(pitch+.07*axis('ArrowUp','ArrowDown'))
   const strafe=axis('KeyD','KeyA')
@@ -709,7 +725,8 @@ function menu(){
   if(v.kind==='Kestrel')list.push(
     choose('Surface','surface','Right click to drop. Explodes on first contact.','arm',{mode:'surface'},'Contact fuse · 70 m'),
     choose('Seabed','depth','Right click to drop. Breaks through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
-    choose('Land','land','Touch down on clear ground or water below.','land',{},'V · Land'),
+    landing(v)?choose('Cancel landing','land','Stop the approach and hover here.','cancel',{},'V · Cancel'):
+      choose('Land','land','Descend to clear ground or water. Brake over the last 1,500 m.','land',{},'V · Land'),
     sub('Bays','bays','Deploy, enter or pick up a vehicle.',bays),meridian())
   if(['Alpha','Bravo','Delta','Sol','Nova'].includes(v.kind)&&!canDriveLights(v))list.push(choose('Land','land','Descend to the surface.','land',{},canIlluminate(v)?'V · Land':'L · Land'))
   if(['Alpha','Bravo','Delta'].includes(v.kind))list.push(meridian())
@@ -858,6 +875,7 @@ addEventListener('keydown',e=>{
     if(e.code==='KeyM'&&['Alpha','Bravo','Delta'].includes(v.kind))send(meridian().op)
     if(v.kind==='Kestrel'&&e.code==='KeyY')send('shield')
     if(!isRoad(v.kind)&&v.kind!=='Rail'&&e.code===(canIlluminate(v)?'KeyV':'KeyL')){
+      if(landing(v))return send('cancel')
       const ark=frame.fleet.find(o=>o.kind==='Meridian')
       send(v.kind==='Bubble'?'lights':v.docked?'dock':ark&&['Alpha','Bravo','Delta','Kestrel'].includes(v.kind)&&padded(v,ark)?'berth':'land')
     }

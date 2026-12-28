@@ -80,7 +80,9 @@ export function recordPose(old,q,seat,tick,cutting=false){
   const last=old?.path.at(-1)
   const jump=vehicle.task?.jump&&vehicle.task.crossAt*step
   const span=last?at-last.at:0
-  const limit=ship?Math.max(365,span*3):rail?Math.max(96,span*.27):Math.max(42,span*.22)
+  // The automated orbital approach reaches 3,600 m/s. Keep interpolating
+  // those packets even when two simulation updates arrive together.
+  const limit=ship?Math.max(365,span*(vehicle.task?.soft?3.61:3)):rail?Math.max(96,span*.27):Math.max(42,span*.22)
   if(!last||span<0||span>500||old.seat!==q.seat||old.epoch!==vehicle.epoch||
     (last.boots&&sample.boots&&last.boots.epoch!==sample.boots.epoch)||
     (jump&&last.at<jump&&at>=jump)||pos.distanceToSquared(last.pos)>limit*limit){

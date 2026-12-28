@@ -86,7 +86,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     }else tracking=false
     phases(w.fluids(),p,dt,under,!under&&height>.8&&water===.6&&water-ground<4&&water-ground>-.3)
     shower(w.air(),eye,under||cab||tunnel||Number.isFinite(w.caves.roof(eye.x,eye.y,eye.z))||w.baseworks.dry(eye.x,eye.y,eye.z))
-    if(!s.sky.follow&&p.y>930)bed('cathedral','environment',s.sky.level?.19:.46,s.sky.level?.79:1,trip.ark.entry,3500)
+    if(s.sky.meridian===trip.planet&&!s.sky.follow&&p.y>930)bed('cathedral','environment',s.sky.level?.19:.46,s.sky.level?.79:1,trip.ark.entry,3500)
     if(trip.ark.here()){
       const pos=s.sky.piloting?undefined:fort.root.position
       if(s.sky.flying||s.sky.ignition)bed('fusion','vehicles',s.sky.ignition?.23:.56,keys.has('Space')?1.11:.87,pos,1150)

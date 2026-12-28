@@ -42,5 +42,19 @@ export function landingFloor(w,v,base){
 }
 
 export function clearPath(w,v,q,dx,dz){
+  // A straight descent spans one vertical interval at each hull station.
+  // Probe the highest support in that interval once, including the lips
+  // of opened shafts. Sampling every metre from orbit stalls the host.
+  if(!dx&&!dz&&v.yaw===q.yaw&&v.y>q.y){
+    const c=Math.cos(v.yaw),s=Math.sin(v.yaw)
+    for(const [side,aft,low,high] of hullStations){
+      const x=v.x+side*c+aft*s,z=v.z+aft*c-side*s
+      const top=v.y+high+.02,foot=q.y+low+.02
+      const room=w.passage(x,top,z)
+      const floor=room?.bottom??Math.max(w.terrain.height(x,z),w.local.rock.floor(x,z,top),w.prospect.floor(x,z,top))
+      if(floor>=foot)return false
+    }
+    return true
+  }
   return !wingContact(w.solid.bind(w),v,{x:v.x+dx,z:v.z+dz,y:q.y,yaw:q.yaw})
 }

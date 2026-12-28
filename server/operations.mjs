@@ -1,6 +1,7 @@
 // Timed manoeuvres are part of the saved world. One ship owns a transfer
 // until the final tick. Cargo stays attached until touchdown.
 import {isRoad} from '../src/driving.ts'
+import {descentHeight} from '../src/orbit-approach.ts'
 import {liftOpening} from '../src/bubble.ts'
 import {moduleBlocked} from '../src/modules.ts'
 import {heavyBays,isGarage} from '../src/garage.ts'
@@ -122,6 +123,10 @@ export function cancel(g,v){
   if(v.task.kind!=='deploy'){Object.assign(o,v.task.site);g.carry(o)}
   delete o.lock;delete v.task
 }
+export function landingBusy(g,v,to){
+  return values(g.s.fleet).some(o=>o!==v&&!o.carrier&&!fort(o.kind)&&
+    range(o,to)<12&&Math.abs(o.y-to.y)<10)
+}
 // Manual approaches, recalls and automatic docking reserve the same space
 // from the first tick of a manoeuvre until departure.
 export function openPad(g,v,q){
@@ -221,7 +226,17 @@ export function advance(g,v){
     // ticks and settle vertically. A low cave or hangar can cap the rise.
     const hover=Math.round(t.duration*.65),elapsed=g.s.tick-t.start
     const height=to.y+Math.min(15,t.jump?t.jump.y-to.y:15)
-    if(t.jump){
+    if(kind==='land'&&t.soft){
+      // One fixed clock for pilot, observers and a resumed checkpoint.
+      // Landings saved before this profile keep their original timeline.
+      next.y=to.y+descentHeight(from.y-to.y,elapsed/20)
+      // Traffic can arrive in the time it takes to descend from orbit.
+      if(next.y<to.y+25&&landingBusy(g,v,to)){
+        delete v.task
+        v.air=true
+        return true
+      }
+    }else if(t.jump){
       if(crossing)Object.assign(next,t.jump)
       const leave=t.crossAt-t.start+10
       next.y=lerp(t.jump.y,height,ease((elapsed-leave)/(hover-leave)))

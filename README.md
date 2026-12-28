@@ -142,7 +142,9 @@ On the game LAN, open [Home Fleet](https://game.example.invalid/). The dedicated
 
 Click once for mouse control. **Esc** releases the cursor. Start on foot facing the Home stairs. Tap **C** to switch views, hold **C** or press **H** to call the Kestrel. Use **E** to board or exit locally. Other players nearby can pick **Tab → Board** and choose your ship. **K** switches vehicle cameras.
 
-Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggles Kestrel cruise. Steer with the mouse, roll with **Z/C** above 18 m and land with **L**. Left click fires, right click drops a bomb and **B** toggles surface or seabed mode. **H** opens cargo. **X** picks up a highlighted vehicle. At 1,500 m, **M** docks with Meridian. Use **T** to travel.
+Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggles Kestrel cruise. Steer with the mouse and roll with **Z/C** above 18 m. Left click fires, right click drops a bomb and **B** toggles surface or seabed mode. **H** opens cargo. **X** picks up a highlighted vehicle. At 1,500 m, **M** docks with Meridian. Use **T** to travel.
+
+A free Kestrel jump ends in a hover 18.6 km above the destination. Look around and line up a clear landing. Press **V** to descend, or press it again to cancel and hover. The ship brakes over the last 1,500 m above the landing site. A Kestrel aboard Meridian stays in its berth. In solo, **L** also activates landing assist.
 
 ### Heavy EVA suits
 

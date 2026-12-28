@@ -95,7 +95,7 @@ const renderer=process.argv[2]||'',name=renderer||'native'
  await ev(async()=>{if(!await cloudbreakQA.save())throw Error('save')})
  await p.reload();await until(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled)
  const load=await ev(()=>[cloudbreakQA.trip.planet,cloudbreakQA.trip.ship.y,cloudbreakQA.trip.bank])
- log({load});assert.deepEqual(load,[6,1645,0])
+ log({load});assert.deepEqual(load,[6,18600,0])
  await p.click('#play');await wait(600);await key('n');await until(()=>cloudbreakQA.ocean.open)
  await key('Escape');await until(()=>!cloudbreakQA.ocean.open&&!cloudbreakQA.state().paused)
  await key('Escape');await p.waitForSelector('#menu[open]');await p.click('#resume')

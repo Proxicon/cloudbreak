@@ -1561,6 +1561,13 @@
    ],
    "loop": false,
    "score": false
+  },
+  "skyflare": {
+   "files": [
+    "skyflare-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

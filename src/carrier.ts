@@ -29,6 +29,8 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
  const local=()=>sky().shipPlace===planet()
  const present=()=>sky().meridian===planet()
  const inHall=()=>present()&&(sky().level>0||inside(p))
+ // The keel spans every vertical approach lane, including the open bays.
+ const aboveHull=(q:T.Vector3)=>present()&&q.y>=FLOOR-90&&hullContact(new V(q.x,FLOOR-1,q.z),false,0)
  let door=0,opening=false,time=0,arrival=0,vertical=0,thrust=0,locked=false,stationCam=0,camPitch=.27
  let check:ReturnType<typeof landingSite>|undefined
  const cue=(k:string,g=.7,pos?:T.Vector3,r=500)=>sound.play(k,'vehicles',g,1,pos,r)
@@ -479,11 +481,13 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   ctx.beginPath();ctx.arc(x(p.x),z(p.z),3.5,0,Math.PI*2);ctx.fill()
   ctx.restore()
  }
- function hud(){
+ function hud(descending=false){
   const a=sky(),s=state(),d=Math.round(p.distanceTo(entry))
   const title=document.getElementById('mode-title')!,guide=document.getElementById('key-guide')!,info=document.getElementById('travel-status')!
   if(s.ride==='ship'&&p.y>=ORBIT){
-   guide.textContent=a.route==='ship'?'Automatic docking   X Cancel':a.shipBay?'E Step out   Space Launch   L Departure after launch':'M Dock   T Warp   F Cruise / Hover   Space ↑   Q ↓   Shift Boost   Right Drop   B Mode'
+   const dock=present()?'M Dock':'T then M Summon'
+   guide.textContent=a.route==='ship'?'Automatic docking   X Cancel':a.shipBay?'E Step out   Space Launch   L Departure after launch':
+     descending?'Soft landing   V Cancel':'V Soft landing   '+dock+'   T Warp   F Cruise / Hover   Space ↑   Q ↓   Shift Boost'
    info.textContent=!present()?'Meridian • '+worlds[a.meridian]+' • T then M to summon':a.follow?'Meridian arriving • '+Math.ceil(a.follow)+' s':inside(p)?'02 • Q Land / L Depart':'Meridian • '+d+' m'
   }
   if(a.piloting){
@@ -501,7 +505,7 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
    }
   }
  }
- const api={face:(_yaw:number,_pitch:number)=>{},step,reset,syncStation,key,view,interaction,hud,deckMap,floor,blocked,here,local,rescue,inHall,shipMove,station:()=>station(f),entry,
+ const api={face:(_yaw:number,_pitch:number)=>{},step,reset,syncStation,key,view,interaction,hud,deckMap,floor,blocked,here,local,rescue,inHall,aboveHull,shipMove,station:()=>station(f),entry,
   blocker:()=>'',busy:(_at:T.Vector3,_r=18)=>false,occupants:()=>[] as T.Vector3[],
   look(x:number,y:number){stationCam-=x;camPitch=clamp(camPitch+y,-.14,.47)},
   get inhibited(){return locked},get door(){return door}}

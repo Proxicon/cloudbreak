@@ -1430,7 +1430,7 @@ let walkPitch = 0.039;
     if(code==='Digit6'&&canLight())return valley.helios.active?valley.helios.arm(false):equipLight()
     if(code==='KeyX'&&roads.cancel())return
     if(code==='KeyK'&&wheeled()&&!drilling){cab=!cab;pan=elevation=0;cameraInitialized=false;return}
-    if(['KeyE','KeyY','KeyC','KeyP','KeyJ','KeyM','KeyT','KeyL','KeyR','KeyH','Digit1','Digit2','Digit3'].includes(code)&&mode==='explore')cancelFire()
+    if(['KeyE','KeyY','KeyC','KeyP','KeyJ','KeyM','KeyT','KeyL','KeyV','KeyR','KeyH','Digit1','Digit2','Digit3'].includes(code)&&mode==='explore')cancelFire()
     if(mode==='explore'&&!trip.menu&&!ocean.open&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)){
     if(habitat.key(code)){event.preventDefault();return}
     if(habitat.enabled&&code==='KeyX'){habitat.place(player,notify,true);void saveGame();return}
@@ -1959,7 +1959,7 @@ let walkPitch = 0.039;
     fires.update(valley.fires.records,valley.fires.now,camera,prefs.quality==='low'||lightEffects(),prefs.reducedFlash)
     if(started&&!paused){
       if(mode==='explore'&&!trip.menu&&!ocean.open){
-       ark.hud()
+       ark.hud(trip.descending)
        const construction=habitat.update(player,camera.getWorldDirection(pulseDirection),valley.caves.floor)
        if(construction)element('key-guide').textContent=construction
        else if(!trip.state.ride&&[-1,1,2,3].includes(trip.state.sea.pilot)&&!element('key-guide').textContent?.includes('5 Modules'))element('key-guide').textContent+='   4 Excavator   5 Modules'

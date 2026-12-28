@@ -1,4 +1,5 @@
 import {phaseSound} from './phase-sound.js'
+import {brakingHeight} from './orbit-approach'
 import {strongest} from './scene-audio'
 import {sound} from './audio'
 import {suitContact,warmSuit} from './suit-audio'
@@ -23,7 +24,7 @@ export function crewSound(){
       if(isRoad(kind))warmGround(kind)
       else sound.warm(['roadgate','wheelstart','pwrstart','trackbrake'])
       const bank=({Sol:'mech servo jet boost titanorb flare',Nova:'mech servo jet boost titanorb flare',
-        Anchor:'boat anchororb wake',Kestrel:'lift hover landing boost wingorb orbcast orbfall',
+        Anchor:'boat anchororb wake',Kestrel:'lift hover landing boost wingorb warp skyflare rift arrive orbcast orbfall',
         Bubble:'trimvalve trimpump trimwash trimstop scan wingorb',Rail:'horn brake clack railorb',ATV:'quad brake wingorb',
         Meridian:'ignite arrive rift skylock'})[kind]||(kind?'gate servo ignite fortorb whine brake':'steel grass jet')
       sound.warm((bank+' vaporhit earthhit blast orbrush').split(' '))
@@ -53,6 +54,8 @@ export function crewSound(){
         play('trackbrake','vehicles',.58,.94,emitter,185)
       if(v.kind==='Kestrel'){
         const at=v.id===me.seat?undefined:v
+        if(v.task?.soft&&q.y-v.task.to.y>brakingHeight&&v.y-v.task.to.y<=brakingHeight)
+          play('skyflare','vehicles',.46,1,at,420)
         if(!!v.shield!==!!q.shield)play(v.shield?'fieldrise':'fielddrop','vehicles',.9,1,at,245)
         if(powered(v)!==powered(q)){
           play(powered(v)?'fanstart':'fanstop','vehicles',.95,.94,at,530)
