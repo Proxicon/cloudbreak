@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import {q} from './fixture.mjs'
 import {MOON,BELT,lunarAim,MOON_SEED,validLunar} from '../src/lunar.js'
 
+const {cutterPose}=await import('./qa-cutter.mjs')
+const {followHarvest}=await import('./qa-harvest.mjs')
 const t=q.trip,p=q.navigation.player
 function step(n,...codes){
   const keys=new Set(codes)
@@ -66,13 +68,41 @@ t.key('KeyE')
 assert.equal(t.state.ride,'ship')
 step(14,'Space')
 assert.equal(t.state.flight,'hover')
+// Work part of a natural seam. Keep this test on the same expedition and
+// the same hull through Home, a second lunar visit and unattended recall.
+const site=q.valley.prospect.deposits(2,-90,0).find(d=>d.id==='0,-2')
+t.ship.set(2,site.y+25,-90)
+step(1)
+let pulse
+for(let i=0;i<12&&!q.industry.hold.ilmenite;i++){
+  const pose=cutterPose('Kestrel',t.ship,0,-Math.PI/2)
+  if(pulse)assert.equal(followHarvest(pose,pulse,0),'ready')
+  const hit=q.valley.prospect.target(pose,0)
+  assert.equal(hit?.item,'ilmenite')
+  assert.equal(q.industry.cut(pose,!pulse,true,hit),'cut')
+  pulse=pose.harvest
+}
+const haul=q.industry.hold.ilmenite
+assert.ok(haul>0&&haul<site.patches.reduce((n,part)=>n+part.amount,0))
+const remaining=structuredClone(q.valley.prospect.save().ore)
+assert.ok(remaining.length>0)
+const checkHaul=()=>{
+  assert.equal(q.industry.hold.ilmenite,haul)
+  assert.equal(q.industry.stock.ilmenite,undefined)
+}
+checkHaul()
+reload()
+checkHaul()
 look(0);t.key('KeyF')
 fly()
 assert.equal(t.planet,0)
 assert.equal(t.ship.y,BELT)
 reload()
+checkHaul()
 look(MOON);t.key('KeyF');fly()
 assert.equal(t.planet,MOON)
+assert.deepEqual(q.valley.prospect.save().ore,remaining)
+checkHaul()
 t.key('KeyV')
 for(let i=0;i<1800&&t.descending;i++)step(1)
 t.key('KeyE')
@@ -91,5 +121,6 @@ assert.equal(t.state.lunarRecall,null)
 assert.equal(t.state.sky.shipPlace,0)
 assert.equal(t.state.flight,'park')
 reload()
-console.log('Solo Moon flight, landing, recovery, save and recall passed')
+checkHaul()
+console.log('Solo Moon flight, partial seam, recovery, save and recall passed with',haul,'ilmenite')
 process.exit(0)
