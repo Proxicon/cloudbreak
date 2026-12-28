@@ -39,7 +39,11 @@ export function surfaceLink(){
     if(!land.flow)return
     const {x,z}=pilot,edits=land.p.changes.length
     const moved=!patch||Math.abs(x-patch.x)>640||Math.abs(z-patch.z)>640
-    if(moved||edits!==patch.edits||f.tick-patch.tick>=(fast&&offset<0?4:40)){
+    // A receipt can arrive before the next solver publication. The close
+    // sample below stays live, but there is no new outer bank to scan.
+    const unchanged=land.solver&&land.waterSample&&patch?.sample===land.waterSample&&
+      patch.x===x&&patch.z===z&&offset<0
+    if(moved||edits!==patch.edits||!unchanged&&f.tick-patch.tick>=(fast&&offset<0?4:40)){
       const {cells,ticks}=land.flow.nearby(x,z)
       for(const r of rows.values()){r.before=r.now;r.now=0}
       const rings=new Map(),changes=land.p.changes
@@ -86,7 +90,7 @@ export function surfaceLink(){
       const spills=nearbySpills(land.spills,x,z)
       if(!patch||spills.length||hadSpills)f.spills=spills
       hadSpills=!!spills.length
-      patch={x,z,edits,ticks,tick:f.tick,nearby}
+      patch={x,z,edits,ticks,tick:f.tick,nearby,sample:land.waterSample}
     }
     const cells=[]
     function put(k,d){

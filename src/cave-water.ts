@@ -27,12 +27,13 @@ export function waterSurface(cells:Map<number,VoidCell>,c:VoidCell){
   }
   return h
 }
-const edge=(x:number,y:number,z:number,axis:number)=>[x,y,z,axis].join()
 
 // Label the positive face of each 4 m cell whose centre-to-centre segment
 // crosses a solid panel. Exact ties belong to the cell on the positive side.
 function walls(parts:Module[]){
-  const blocked=new Set<string>()
+  // Separate by axis so every key remains an exact integer. Testing
+  // millions of faces on startup should not allocate one string per face.
+  const blocked=[new Set<number>(),new Set<number>(),new Set<number>()]
   for(const m of parts){
     if(!m.hp||m.open||[3,7,8,9,11,12].includes(m.k))continue
     const cap=m.k===0||m.k===2
@@ -41,7 +42,7 @@ function walls(parts:Module[]){
     const centre=[m.x+(cap?0:6*dx),m.y+(cap?(m.k===2?6:0):3),m.z+(cap?0:6*dz)]
     const lo=centre.map((c,i)=>Math.ceil((c-2-(i===axis?0:i===1?3:6))/4)-(i===axis?1:0))
     const hi=centre.map((c,i)=>Math.ceil((c-2+(i===axis?0:i===1?3:6))/4))
-    for(let x=lo[0];x<hi[0];x++)for(let y=lo[1];y<hi[1];y++)for(let z=lo[2];z<hi[2];z++)blocked.add(edge(x,y,z,axis))
+    for(let x=lo[0];x<hi[0];x++)for(let y=lo[1];y<hi[1];y++)for(let z=lo[2];z<hi[2];z++)blocked[axis].add(cellId(x,y,z))
   }
   return blocked
 }
@@ -91,7 +92,8 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   }
   const beds:number[]=[],source:number[]=[]
   const heights=new Map<number,number>()
-  let parent=new Int32Array(list.length),active=new Int32Array(list.length)
+  let parent=new Int32Array(list.length).fill(-1),active=new Int32Array(list.length)
+  let priorActive=0
   // One bit per wet cell or submerged inlet. Walk set bits in the same
   // order as the save, including when a previously dry room opens.
   let candidates=new Uint32Array(Math.ceil(list.length/32))
@@ -221,12 +223,12 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     heights.set(col,h)
     mark(i)
     if(list[i][3]>bases[i])loose++
-    outlet(i,(y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))
+    outlet(i,(y+1)*4>=h&&!blocked[1].has(id))
     for(let a=0;a<3;a++)for(let d=-1;d<=1;d+=2){
       const u=x+(a===0?d:0),v=y+(a===1?d:0),w=z+(a===2?d:0)
-      const j=index.get(cellId(u,v,w))
+      const other=cellId(u,v,w),j=index.get(other)
       if(j===undefined||j===i)continue
-      if(blocked.size&&blocked.has(d>0?edge(x,y,z,a):edge(u,v,w,a)))continue
+      if(blocked[a].size&&blocked[a].has(d>0?id:other))continue
       addFace(i,j);addFace(j,i)
       if(owners[j]){
         const basin=basins.get(owner(j))!
@@ -256,7 +258,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       const h=beds[i]=heights.get(col)!
       source[i]=dry
       mark(i)
-      outlet(i,(y+1)*4>=h&&(!blocked.size||!blocked.has(edge(x,y,z,1))))
+      outlet(i,(y+1)*4>=h&&!blocked[1].has(cellId(x,y,z)))
       settled=false
     }
   }
@@ -282,7 +284,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     const i=list.push(c)-1
     if(i>=parent.length){
       const size=Math.max(64,list.length*2)
-      parent=new Int32Array(size);active=new Int32Array(size)
+      parent=new Int32Array(size).fill(-1);active=new Int32Array(size);priorActive=0
       const retained=new Int32Array(size);retained.set(owners);owners=retained
       const bits=new Uint32Array(Math.ceil(size/32));bits.set(candidates);candidates=bits
     }
@@ -327,7 +329,10 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   function advance(exchange:Exchange|undefined,supply:boolean){
     // Only flooded cells, submerged mouths and their immediate frontier
     // participate. Dry rock galleries must not allocate one basin per cell.
-    parent.fill(-1)
+    // All parent entries originate in the active list. In deep, mostly
+    // dry worlds this avoids clearing millions of untouched rows per pass.
+    if(priorActive>parent.length/8)parent.fill(-1)
+    else for(let n=0;n<priorActive;n++)parent[active[n]]=-1
     let count=0
     for(let word=0;word<candidates.length;word++)for(let bits=candidates[word];bits;bits&=bits-1){
       const i=word*32+31-Math.clz32(bits&-bits)
@@ -371,6 +376,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         if(a!==b)parent[a]=b
       }
     }
+    priorActive=count
     const groups=new Map<number,number[]>()
     for(let n=0;n<count;n++){
       const i=active[n],r=root(i)

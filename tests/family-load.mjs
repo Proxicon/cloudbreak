@@ -42,8 +42,10 @@ const startup=[]
 child.on('message',m=>{
  Object.assign(answers,m)
  if(m.stats&&!answers.begin&&process.env.WWQA){
-  const {at,tick,active,water,cave,pending,mem,warm,cold}=m.stats
-  startup.push({at,tick,active,water,cave,pending,mem,homePending:warm?.pending,
+  const {at,tick,active,water,cave,pending,mem,solvers}=m.stats
+  const warm=m.stats.warm??solvers?.find(w=>w.planet===0)
+  const cold=m.stats.cold??solvers?.find(w=>w.planet===2)
+  startup.push({at,tick,active,water,cave,pending,mem,solvers,homePending:warm?.pending,
    frostWater:cold?.completed,frostPressure:cold?.pressureSteps,frostPending:cold?.pending})
   if(startup.length%10===0)recordStartup()
  }

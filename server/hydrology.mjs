@@ -13,7 +13,15 @@ import {pressurePool} from './pressure-pool.mjs'
 // current water levels and returns only the amounts actually exchanged.
 const pressure=workerData?.pressure
 const cells=[],changed=new HeadChanges(),transfers=[]
-let land,parts=[],pool,shore
+let land,parts=[],pool,shore,publishDepths
+// Only living foundations and cycling airlocks use floodRooms' cross-column
+// sample/transfer callbacks. Passive panels still block pressure faces, but
+// can be replicated to the disjoint solvers without a second full cell map.
+let rooms=false
+// Cumulative coordinator wall times. Sample differences across a window
+// so cold graph construction stays separate from steady-state physics.
+// Shore work runs concurrently. Only its remaining wait is charged here.
+const cost={prepareMs:0,surfaceMs:0,shoreWaitMs:0,pressureMs:0,publishMs:0}
 // Large Home worlds have two disjoint grids. Advance the offshore grid
 // while the coordinator routes the river. Join before pressure or pumps.
 // Replay the previous step's committed offshore debits before any new edit.
@@ -63,6 +71,7 @@ function exchange(x,z,request,head){
   return q
 }
 async function advance(job){
+  const start=performance.now()
   const {hydro,cave,edits,runs,parts:updated,reset,surface}=job
   if(reset){cells.length=0;land.cells.clear();land.graph=undefined}
   if(updated){
@@ -70,7 +79,8 @@ async function advance(job){
     land.graph=undefined
     // Only the room solver calls passage(). Avoid a second coordinate
     // map for millions of rows on planets with no pumps or doors.
-    if(!parts.length)land.cells.clear()
+    rooms=parts.some(m=>m.hp&&(m.k===0||m.k===6&&(m.cycle||m.leaf)))
+    if(!rooms)land.cells.clear()
     else if(!pressure&&!land.cells.size)for(const c of cells)land.cells.set(cellId(...c),c)
   }
   if(job.cuts){land.p.ice.cuts=job.cuts;land.iceNodes?.clear()}
@@ -84,11 +94,13 @@ async function advance(job){
   if(runs)for(let n=0;n<runs.length;n+=5){
     for(let j=0;j<runs[n+4];j++){
       const row=[runs[n],runs[n+1]+j,runs[n+2],runs[n+3]]
-      if(!pressure&&parts.length)land.cells.set(cellId(...row),row)
+      if(!pressure&&rooms)land.cells.set(cellId(...row),row)
       if(land.graph)land.graph.append(row)
       else cells.push(row)
     }
   }
+  const ready=performance.now()
+  cost.prepareMs+=ready-start
   const offshore=shore?.step(job)
   if(pressure){
     if(job.offshore)receivePressure(land.local,job.offshore)
@@ -120,20 +132,25 @@ async function advance(job){
       land.surfaceStep()
     }
   }
+  const surfaceDone=performance.now()
+  cost.surfaceMs+=surfaceDone-ready
   if(offshore)await offshore
+  const joined=performance.now()
+  cost.shoreWaitMs+=joined-surfaceDone
   // Pumps and airlocks may transfer across a lane boundary. Use the
   // coordinator's current heads for a single writer in these worlds.
-  if(pool&&parts.length){await pool.close();pool=undefined}
-  if(!pressure&&cave&&parts.length){
+  if(pool&&rooms){await pool.close();pool=undefined}
+  if(!pressure&&cave&&rooms){
     // The surface and room transfer must be part of the same worker step.
     floodRooms(parts,(x,y,z)=>land.passage(x,y,z)?.water??land.water(x,z),undefined,
       (x,y,z,q)=>land.graph?.transfer(x,y,z,q)??land.exchange(x,z,q))
   }
-  if(pool)return pool.advance(job,land,cells,changed)
-  if(cave){
+  if(pool)await pool.advance(job,land,cells,changed)
+  else if(cave){
     land.graph??=network(cells,land.terrain,parts,i=>changed.add(i),land.ramps)
     land.graph.tick((x,z)=>land.water(x,z,true),exchange,pressure&&job.overlap?sendDebits:undefined)
   }
+  cost.pressureMs+=performance.now()-joined
 }
 function sendDebits(heads=new Float64Array(0)){
   const amounts=Float64Array.from(transfers)
@@ -150,6 +167,7 @@ async function handle(message){
     if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
     land=new Land(message.initial,{mirror:true})
     if(workerData?.shore)land.flow=land.streams=undefined
+    if(!pressure)publishDepths=land.flow?.publishDepths()
     if(message.parallelShore&&land.flow&&land.local.water.size)shore=shoreLane(message.initial)
     // The worker owns mutable grids now. Never retain a second startup snapshot.
     delete land.p.flood;delete land.p.fluids;delete land.p.streams
@@ -169,15 +187,16 @@ async function handle(message){
     // behind this handler, so it cannot read the graph mid-pass.
     if(pressure&&job.overlap)return
   }
+  const publishing=performance.now()
   const heads=changed.pack(cells)
   if(pressure)sendDebits(heads)
   else{
     const buffers=[heads.buffer]
     const local=localPacket(land.local,message.shore),editsThrough=message.jobs.at(-1).editsThrough
     if(local)buffers.push(local.rows.buffer)
-    const flood=land.flow?.mirrorPacket(message.surface)
+    const flood=publishDepths?.(message.surface)
     if(flood){
-      buffers.push(flood.cells.buffer)
+      buffers.push(flood.cells.buffer,flood.added.buffer)
       // An older reply can be overtaken by a dig on the main thread.
       // Resend the ordered boundary on the batch that catches that dig,
       // even when the dig was offshore and left the basin unchanged.
@@ -191,6 +210,7 @@ async function handle(message){
       streams.pump=pump
       buffers.push(streams.rows.buffer)
     }
-    parentPort.postMessage({heads,local,editsThrough,flood,streams,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
+    cost.publishMs+=performance.now()-publishing
+    parentPort.postMessage({heads,local,editsThrough,flood,streams,cost,parallel:!!pool,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
 }

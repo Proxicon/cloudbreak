@@ -79,6 +79,12 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     const x=east(k),z=south(k)
     slots.set(k,i)
     if(native&&i>=depth.length)reserve(i+1)
+    else if(!native&&depth instanceof Float64Array&&i>=depth.length){
+      // A family mirror can discover a new cell from a local edit before
+      // the matching worker publication arrives. Keep that slot writable.
+      const next=new Float64Array(Math.max(64,i+(i>>>3)+1))
+      next.set(depth);depth=next
+    }
     keys.push(k)
     coastalCell.push(z>=3380)
     floor[i]=bed(x,z)
@@ -534,6 +540,43 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
   const bounds:{left:number,right:number,near:number,far:number}[]=[]
   let indexed=0
   let mirror=water
+  // The dedicated surface worker is seeded from packet() in journal order.
+  // Only new cells need coordinates after that handoff. Map the sender's
+  // order independently, since a cut can reach the game before a wave.
+  function publishDepths(){
+    let offset=water.length,linear=0
+    return (reuse?:Float64Array)=>{
+      const n=water.length,cells=mirrorStorage(n,reuse)
+      const added=new Float64Array(n-offset)
+      for(let j=offset;j<n;j++)added[j-offset]=keys[water[j]]
+      while(linear<n&&water[linear]===linear)linear++
+      if(depth instanceof Float64Array)cells.set(depth.subarray(0,linear))
+      else for(let j=0;j<linear;j++)cells[j]=depth[j]
+      for(let j=linear;j<n;j++)cells[j]=depth[water[j]]
+      offset=n
+      return {ticks,inflow,outflow,cells,added}
+    }
+  }
+  function subscribeDepths(){
+    const order=water.slice()
+    let linear=0
+    if(!native&&Array.isArray(depth))depth=Float64Array.from(depth)
+    return (packet:{ticks:number,inflow:number,outflow:number,cells:Float64Array,added:Float64Array})=>{
+      const {cells,added}=packet
+      if(order.length+added.length!==cells.length)throw Error('Out-of-order surface journal')
+      ticks=packet.ticks;inflow=packet.inflow;outflow=packet.outflow
+      resumeAll()
+      for(const key of added){
+        const i=slot(key)
+        fill(i,cells[order.length])
+        order.push(i)
+      }
+      while(linear<order.length&&order[linear]===linear)linear++
+      if(depth instanceof Float64Array)depth.set(cells.subarray(0,linear))
+      else for(let j=0;j<linear;j++)depth[j]=cells[j]
+      for(let j=linear;j<order.length;j++)depth[order[j]]=cells[j]
+    }
+  }
   function restore(s:Flood) {
     kernel?.reset()
     native=false;unlinked=0;depth=[];floor=[];change=[]
@@ -549,7 +592,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     recoverColumns()
   }
   return {
-    push,step,breach,restore,kernel,
+    push,step,breach,restore,kernel,publishDepths,subscribeDepths,
     get wakeRevision(){return wakeRevision},
     sourceKeys:()=>[...sources],
     syncSources(keys:number[]){
