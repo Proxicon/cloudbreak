@@ -576,7 +576,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       t-(approach?.start??0)/20,now,settings.reducedMotion)??
       cinema.draw(camera,state.fleet,me,crew,moving,t*20,now,clip,settings.reducedMotion)
     if(shot){inside=false;dashboard=false}
-    hud.classList.toggle('cinematic',!!shot)
+    hud.classList.toggle('cinematic',!!shot||!!call)
     hud.classList.toggle('inbound',shot?.kind==='recall')
     camera.updateMatrixWorld()
     if(inside&&crew&&!ship){

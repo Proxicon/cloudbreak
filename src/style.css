@@ -38,6 +38,7 @@ input[type=checkbox] { accent-color:var(--mint); }
 .key-guide { color:#e2f8f0; display:flex; flex-wrap:wrap; column-gap:.75rem; row-gap:.25rem; font-size:.77rem; }
 kbd { font:650 .72rem/1.4 "Segoe UI",sans-serif; background:#122e32da; color:#edfff9; border:1px solid #b3ddce6c; border-radius:4px; padding:.12rem .35rem; margin-right:.15rem; white-space:nowrap; }
 .reticle { position:absolute; pointer-events:none; inset:50% auto auto 50%; translate:-50% -50%; width:21px; height:21px; filter:drop-shadow(0 1px 3px #183237); z-index:2; }
+.reticle.hailing { visibility:hidden; }
 .reticle::before, .reticle::after { content:""; position:absolute; background:#f0fff7; }
 .reticle::before { width:15px; height:1px; top:10px; left:3px; }
 .reticle::after { width:1px; height:15px; left:10px; top:3px; }

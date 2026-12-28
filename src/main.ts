@@ -2122,6 +2122,7 @@ let walkPitch = 0.039;
     }
     // Use the eye actually rendering this frame, including the jetpack chase view.
     const call=hail.draw(camera,now,mode==='explore'&&(walking||jet),walking)
+    aim.classList.toggle('hailing',!!call)
     if(call&&jet&&!prefs.reducedMotion)frameWrist(camera,player,contact,ocean.aim.yaw,call.lift,trip.planet,trip.state.sky.asteroids,valley.caves)
     scene.userData.swimmer=scout(dt,player,riding,helmetAim?.yaw??walkYaw,mode==='explore'&&(walking||jet),
       jet?THREE.MathUtils.clamp(ocean.speed/30,-1,1):gait.weight,axis('KeyA','KeyD'),water,swim,
