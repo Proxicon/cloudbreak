@@ -1,3 +1,4 @@
+import {lunarAudio} from './lunar-audio.js'
 import {phaseSound} from './phase-sound.js'
 import type {Camera} from 'three'
 import type {createWorld} from './world'
@@ -15,7 +16,7 @@ import type {Gait} from './gait'
 import type {Drive,RoadKind} from './driving'
 import {contactSound,driveSound,ignition,trackSound} from './drive-sound'
 
-const themes=['home','ember','frost','lumina','inferno','verdara','ocean']
+const themes=['home','ember','frost','lumina','inferno','verdara','ocean','orbit']
 const unit=(v:number)=>Math.max(0,Math.min(1,v))
 const dam={x:damX,z:damZ}
 const factory={x:0,z:0}
@@ -43,6 +44,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
   const shower=weatherAudio(sound),phases=phaseSound(sound)
   const {play,bed}=sound
   let motorId='',kind:RoadKind='ATV',tracking=false
+  const moonSound=lunarAudio(sound)
   const contacts={speed:0,land:0,bump:0,rock:0,boulder:0,trunk:0,sapling:0}
   return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void,
     drive?:Drive|null,vehicleId?:string,inside=false,gait?:Gait)=>{
@@ -263,6 +265,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     if(titan&&same&&air!==airborne)play(airborne?'boost':stroke?'splash':'mech','vehicles',.74,.78)
     const held=ocean.life.held
     if(same&&assist&&!held)play('shield','interface',.41,1.3)
+    moonSound('pilot',s.lunar,trip.ship,ship)
     sound.score(orbit?'orbit':themes[n],ship&&s.flight!=='park',diving,dt)
     tools?.()
     sound.end()

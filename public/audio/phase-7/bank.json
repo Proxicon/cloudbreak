@@ -1673,6 +1673,76 @@
    ],
    "loop": false,
    "score": false
+  },
+  "lunarLock": {
+   "files": [
+    "lunarLock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBurn": {
+   "files": [
+    "lunarBurn-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "lunarIgnite": {
+   "files": [
+    "lunarIgnite-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBrake": {
+   "files": [
+    "lunarBrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarArrive": {
+   "files": [
+    "lunarArrive-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBeamStart": {
+   "files": [
+    "lunarBeamStart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBeamLoop": {
+   "files": [
+    "lunarBeamLoop-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "lunarBeamStop": {
+   "files": [
+    "lunarBeamStop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBeamHit": {
+   "files": [
+    "lunarBeamHit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarRecall": {
+   "files": [
+    "lunarRecall-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

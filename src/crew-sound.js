@@ -7,7 +7,7 @@ import {isRoad} from './driving'
 import {warmGround,groundRiftSound,contactSound,driveSound,ignition,trackSound} from './drive-sound'
 import {damX,damZ,riverX,shore,biome} from './terrain-data'
 
-const themes=['home','ember','frost','lumina','inferno','verdara','ocean']
+const themes=['home','ember','frost','lumina','inferno','verdara','ocean','orbit']
 const dam={x:damX,y:10,z:damZ}
 const {bed,play}=sound
 const powered=v=>!v.docked&&!!(v.task||v.air||v.spool)
