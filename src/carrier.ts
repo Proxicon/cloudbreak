@@ -6,6 +6,7 @@ import {ORBIT,setStation,CX,CZ,FLOOR,CEILING,bay,inBay,heights,liftX,liftZ,berth
 import {mothership} from './mothership'
 import {station,landingSite,liftHardware,status,hullContact,type Fort} from './launch'
 import {clamp} from './terrain-data'
+import {fitsGallery} from './bore-stations.js'
 import {sound} from './audio'
 
 const V=T.Vector3, entry=new V(CX,FLOOR+32,CZ+519),padPoint=new V(...pad),park=new V(...berth)
@@ -186,12 +187,16 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   }
   return true
  }
- function sample(x:number,z:number){
+ function inCut(){
+  const surface=world.heightAt(body.x,body.z)
+  return body.y<surface+40&&world.caves.floor(body.x,body.z,body.y)<surface-.05
+ }
+ function sample(x:number,z:number,underground=inCut()){
   const s=state()
   return landingSite(world,x,z,f.root.rotation.y,!planet(),(u,y,v)=>{
    if(local()&&s.dock<0&&Math.abs(ship.y-y)<32&&Math.hypot(u-ship.x,v-ship.z)<22)return true
    return obstacle(new V(u,y,v))||s.sea.craft.some(q=>q.place===planet()&&Math.hypot(q.x-u,q.z-v)<14)
-  })
+  },underground?body.y:undefined)
  }
  function assist(){
   const a=sky()
@@ -199,9 +204,12 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   park.x=CX+(state().bravo?300:0)
   if(present()&&inside(body)){if(distance(body,park)<7&&body.y>FLOOR+8){a.route='depart';a.leg=0;cue('servo')}else approach(false);return}
   if(Math.abs(body.y-FLOOR)<1800&&distance(body,entry)<1900&&body.z>CZ+500){approach(false);return}
-  for(let i=0;i<157;i++){
+  // In a cut the surrounding surface can be hundreds of metres overhead.
+  // Restrict landing assist to a vertical descent inside this room.
+  const buried=inCut()
+  for(let i=0;i<(buried?1:157);i++){
    const r=Math.sqrt(i)*20,x=body.x+r*Math.sin(i*2.4),z=body.z+r*Math.cos(i*2.4)
-   const hit=sample(x,z)
+   const hit=sample(x,z,buried)
    if(hit.kind<2){
     a.goal=[x,hit.y,z];a.route='landing';thrust=vertical=0
     notice(status[hit.kind]+' • landing assist   X Cancel');cue('servo');return
@@ -235,7 +243,9 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
    if(!a.ignition&&f.rampProgress()>.02){a.ignition=.08;return}
    if(!a.ignition){
     a.flying=true;a.floating=false;a.fortBay=false;f.orbit(false)
-    a.route='launch';a.goal=[body.x,body.y+(inside(body)?31:39),body.z]
+    a.route='launch'
+    const roof=world.caves.roof(body.x,body.y,body.z)
+    a.goal=[body.x,Math.min(body.y+(inside(body)?31:39),Math.max(body.y,roof-38)),body.z]
     vertical=2
    }
    return
@@ -243,7 +253,7 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   if(!a.flying)return
   if(a.route==='launch'&&a.goal){
    vertical=Math.min(20,vertical+dt*6);body.y+=vertical*dt
-   if(body.y>=a.goal[1]){stop();vertical=0;notice(inside(body)?'S Reverse out • L Departure assist':'Space Climb • Shift Boost • L Assist')}
+   if(body.y>=a.goal[1]){body.y=a.goal[1];stop();vertical=0;notice(inside(body)?'S Reverse out • L Departure assist':'Space Climb • Shift Boost • L Assist')}
    return
   }
   if(a.route==='landing'&&a.goal){
@@ -259,13 +269,18 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
    return
   }
   const old=body.clone(),near=distance(body,entry)<560&&Math.abs(body.y-FLOOR)<360
-  const fast=!near&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
+  const buried=inCut()
+  const fast=!near&&!buried&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
   const input=axis('Space','KeyQ')-Number(keys.has('ControlLeft')&&!keys.has('KeyQ'))
   const heading=f.root.rotation.y
   const yaw=f.root.rotation.y+=axis('KeyA','KeyD')*dt*.66
-  const speed=near?48:fast?198:91
+  const speed=buried?22:near?48:fast?198:91
   thrust=T.MathUtils.damp(thrust,axis('KeyW','KeyS')*speed,3.4,dt)
   vertical=T.MathUtils.damp(vertical,input*(near?29:fast?170:86),3,dt)
+  if(buried||world.cutSpeed<Infinity){
+   const feed=Math.min(22,world.cutSpeed)
+   thrust=clamp(thrust,-feed,feed);vertical=clamp(vertical,-feed,feed)
+  }
   const travel=advance(body.x,body.z,-Math.sin(yaw)*thrust*dt,-Math.cos(yaw)*thrust*dt,radii[planet()],body.y)
   body.x=travel.x;body.z=travel.z;f.root.rotation.y+=travel.turn
   body.y=Math.min(CEILING,body.y+vertical*dt)
@@ -288,7 +303,20 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
    return
   }
   if(body.y<world.heightAt(body.x,body.z)+225||body.y<225){
-   const hit=sample(body.x,body.z)
+   // Stay in the same passage while crossing its mouth. A surface-height
+   // probe in a neighbouring solid column must never lift us through rock.
+   if(buried||inCut()){
+    const roof=world.caves.roof(body.x,old.y,body.z)
+    body.y=Math.min(body.y,Math.max(old.y,roof-38))
+    const hit=sample(body.x,body.z,true)
+    if(hit.top>old.y+3||!fitsGallery(old,heading,body,f.root.rotation.y,world.caves.solid)){
+     body.copy(old);f.root.rotation.y=heading;vertical=thrust=0;return
+    }
+    if(body.y<=hit.top+2&&input<0&&hit.kind<2)land(hit)
+    else if(body.y<hit.top+2){body.y=hit.top+2;vertical=0}
+    return
+   }
+   const hit=sample(body.x,body.z,false)
    if(body.y<=hit.top+2&&input<0)land(hit)
    else if(body.y<hit.top+2){body.y=hit.top+2;vertical=0}
   }
@@ -405,7 +433,9 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
   craft.root.position.y=FLOOR-20+ (inbound?Math.pow(a.follow/3.5,2)*4800:0)
   craft.show(p,door,present(),a.portal||a.reserveETA,arrival,time)
   const localFort=f.root.visible
-  const water=world.water(body.x,body.z),bed=world.heightAt(body.x,body.z)
+  const buried=localFort&&inCut()
+  const water=buried?world.caves.level(body.x,body.y,body.z):world.water(body.x,body.z)
+  const bed=buried?world.caves.floor(body.x,body.z,body.y):world.heightAt(body.x,body.z)
   check=a.flying&&a.piloting&&body.y<Math.max(260,bed+220)?sample(body.x,body.z):undefined
   hardware(camera,dt,time,a.ignition?(2-a.ignition)*.39:a.flying?1:0,localFort,a.floating||water>bed,Math.max(bed,water),check)
   if(a.level===2&&(a.portal||a.route==='return')){

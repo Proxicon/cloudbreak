@@ -1,4 +1,5 @@
 import {profiles} from './driving'
+import {stations,stationEye} from './bore-stations.js'
 import {lithicForms} from './outcrop-data.js'
 import type {Formation} from './outcrops'
 
@@ -6,6 +7,7 @@ import type {Formation} from './outcrops'
 // The low central gear can land with both wings above the same ledge.
 type Section=[width:number,length:number,low:number,high:number,x:number,z:number]
 const fortress:Section[]=[[47.04,46,.1,16,-3.36,10]]
+for(const {x,z} of stations)fortress.push([3.7,3.7,stationEye-3.6,stationEye+3.6,x,z])
 const titan:Section[]=[[4.4,4.4,.27,12.2,0,0]]
 const sections:Record<string,Section[]>={
   Pilot:[[.4,.4,.27,1.7,0,0]],

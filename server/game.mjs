@@ -12,10 +12,11 @@ import {exhaustColour,flameNames} from '../src/ignition.js'
 import {drift} from '../src/fronts.js'
 import {adjustSky,morning} from '../src/sky-clock.js'
 import {clearPath,divePath,landingFloor} from './clearance.mjs'
+import {steerGallery} from '../src/wing-clearance.ts'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
 import {migrate} from './bases.mjs'
 import {industrySchema} from './industry-save.mjs'
-import {industryAction,industryFrame,cutResource,intercept} from './industry.mjs'
+import {industryAction,industryFrame,cutResource,intercept,recoverLooseLights} from './industry.mjs'
 import {moduleFloor,moduleBlocked} from '../src/modules.ts'
 import {stationAction,deckAt,moveDeck,damAccess,rampOccupied,rampStation,lockStep,railStep} from './stations.mjs'
 import {freshRail} from '../src/tracks.ts'
@@ -31,6 +32,7 @@ import {Land,planet} from './land.mjs'
 import {worlds} from '../src/orbital.ts'
 import {canonical,radii} from '../src/globe.ts'
 import {deckFloor,rampFit} from '../src/deck.ts'
+import {findBerth} from '../src/deck-berths.js'
 
 const publicSelf=({stock,...pilot})=>pilot
 const values=Object.values
@@ -39,6 +41,7 @@ const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
 const point=(x,z,planet=0,y=0)=>({x,z,planet,y,yaw:0})
 const maxSeats={Kestrel:5,Bubble:5,Sol:2,ATV:2,Meridian:5,Alpha:5,Bravo:5,Rail:5,Delta:5,Base:1,Anchor:5,Nova:2}
 import {cutterPose,head} from '../src/cutter.ts'
+import {stations,fitsGallery} from '../src/bore-stations.js'
 import {harvestTicks} from '../src/harvest.ts'
 import {displacement} from '../src/drive.js'
 for(const kind of garageKinds)maxSeats[kind]=profiles[kind].seats
@@ -461,23 +464,34 @@ export class Game {
       check(m.torch===undefined||typeof m.torch==='boolean','Invalid torch')
       if(a.held||v&&v.driver!==id||m.planet!==undefined&&m.planet!==p.planet)return false
       const cut=m.cut===true&&!!head(v?.kind||'Pilot')&&!p.transit&&!v?.task&&!v?.carrier&&!v?.docked&&!v?.lock&&!v?.inLock
+      if(m.station!==undefined)check(v&&fortress(v)&&Number.isInteger(m.station)&&m.station>=0&&m.station<stations.length,'Invalid excavator station')
+      // An older client can only use the bow. Neither client supplies an
+      // origin or a reach, and a station change never resets nextCut.
+      const station=v&&fortress(v)?m.station??(cut?0:undefined):undefined
       if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
       // Expiry stops the beam and clears stale contacts. Only an actual
       // release or a changed driver context can rearm a mined face.
       const expired=a.until<s.tick
       if(expired)a.contact=undefined
       const pressed=cut&&(!a.input?.cut||(expired&&a.miningPress!==a.input.press)||a.input.seat!==p.seat||
-        a.input.epoch!==v?.epoch||a.input.planet!==p.planet)
+        a.input.epoch!==v?.epoch||a.input.planet!==p.planet||a.input.station!==station)
       a.until=s.tick+7
       a.cruiseUntil=s.tick+25
-      if(cut)a.charge=null
+      if(cut||station!==undefined)a.charge=null
       a.input={seq:m.seq,press:cut?(pressed?m.seq:a.input.press):undefined,cut,brake:m.brake===true||m.lift>0,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
       if(!v&&!p.transit){
         a.torch=m.torch===true
         a.pitch=Math.round(a.input.pitch*10000)/10000
       }
       // Camera parallax can change the firing angle without turning the hull.
-      if(cut&&m.cutYaw!==undefined){
+      if(station!==undefined){
+        a.input.station=station
+        if(m.station===undefined){
+          const delta=(m.cutYaw??m.yaw)-v.yaw
+          a.input.yaw=Math.atan2(Math.sin(delta),Math.cos(delta))
+          if(m.cutYaw!==undefined)a.input.pitch=clamp(m.cutPitch,-1.5,1.5)
+        }
+      }else if(cut&&m.cutYaw!==undefined){
         a.input.cutYaw=m.cutYaw%(2*Math.PI)
         a.input.cutPitch=clamp(m.cutPitch,-Math.PI/2,Math.PI/2)
       }
@@ -685,7 +699,7 @@ export class Game {
     if(!input?.cut||a.held||a.until<this.s.tick||t.planet!==input.planet||
       (t.kind?(input.seat!==t.id||t.epoch!==input.epoch):input.seat!==null))return
     const kind=t.kind||'Pilot',w=this.world(t.planet)
-    const pose=cutterPose(kind,t,input.cutYaw??input.yaw,input.cutPitch??input.pitch)
+    const pose=cutterPose(kind,t,input.cutYaw??input.yaw,input.cutPitch??input.pitch,input.station,t.yaw)
     // The first eligible step cuts immediately. Tapping, releasing or
     // switching seats cannot bypass the tool's repeat interval.
     if(tap){a.contact=undefined;a.harvest=undefined}
@@ -707,7 +721,7 @@ export class Game {
     }
     this.cutters.push(cutter)
     if(blocked)return 0
-    const ahead=w.terrain.height(t.x+pose.dx*pose.reach,t.z+pose.dz*pose.reach)
+    const ahead=w.terrain.height(pose.x+pose.dx*pose.reach,pose.z+pose.dz*pose.reach)
     if(ahead>t.y-pose.below||this.s.tick-a.lastCut<8||w.passage(t.x,t.y,t.z))return ready?pose.speed:0
   }
   motion(p,v,a){
@@ -719,6 +733,19 @@ export class Game {
       a.applied={seq:drive.seq,tick:this.s.tick}
     }
     if(v?.kind==='Base'){v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation;return}
+    // A landed ship rides moveDeck, including during a descent over water.
+    // Leave the ordinary spool and flight solver in charge of takeoff.
+    if(v?.kind==='Kestrel'&&!v.air&&!v.cruise&&!drive.move&&!drive.strafe&&drive.lift<=0){
+      const pad=findBerth(values(this.s.fleet),v)
+      if(pad){
+        hover(v)
+        v.y=this.s.fleet[pad.deck].y+pad.y
+        v.afloat=false
+        this.excavate(t,a)
+        this.carry(v)
+        return
+      }
+    }
     const steering=v&&fortress(v)
     const tracked=steering&&!v.air&&drive.lift<=0&&w.water(t.x,t.z)-w.floor(t.x,t.z)<=1.35
     if(steering&&(!tracked||drive===neutral||v.ramp||v.rampUntil>this.s.tick))v.trackSpeed=0
@@ -805,12 +832,35 @@ export class Game {
       const ark=this.s.fleet.meridian
       climb+=ascent(v,drive,base,ark.planet===v.planet?ark.y+20:18000,underground)
       q.y=clamp(t.y+climb,base+clearance,Math.min(22000,roof-9))
-      if(underground&&(dx||dz||q.y!==t.y||yaw!==t.yaw)&&!clearPath(w,v,q,dx,dz)){
-        if(dx||dz||climb<=0||q.yaw===t.yaw)return
-        q.yaw=t.yaw
-        if(!clearPath(w,v,q,0,0))return
-      }
       if(t.y<=base+.3&&!clearance&&drive.lift<=0)q.y=base
+      if(underground){
+        v.bank=0
+        if(dx||dz||q.y!==t.y||yaw!==t.yaw){
+          const collision=steerGallery(w.solid.bind(w),v,q)
+          if(collision){
+            const {pose,hit}=collision
+            if(a){
+              if(this.s.tick-(a.wallTick??-Infinity)>7)
+                this.events.push({...hit,type:'wingBump',planet:v.planet,ship:v.id,id:this.s.nextId++,tick:this.s.tick})
+              a.wallTick=this.s.tick
+            }
+            // Cancel only the rejected momentum. The pilot can back off
+            // immediately or continue parallel to the wall while cutting.
+            if(q.x!==pose.x||q.z!==pose.z){
+              const x=(pose.x-v.x)/dt,z=(pose.z-v.z)/dt
+              v.side=c*x-sn*z
+              v.velocity=-(sn*x+c*z)
+            }
+            if(q.y!==pose.y)v.vertical=0
+            Object.assign(q,pose)
+            if(q.x!==t.x+dx||q.z!==t.z+dz){
+              const room=w.passage(q.x,q.y,q.z)
+              base=Math.max(this.ground(q),w.roomWater(q.x,q.y,q.z,room?.water??w.water(q.x,q.z)))
+              if(q.y<base-.01)return
+            }
+          }
+        }
+      }
       // Commit flight state together with the pose, after collision tests.
       q.air=q.y>base+.35
       if(!q.air&&!clearance&&drive.lift<=0&&!drive.move&&!drive.strafe&&!v.cruise){
@@ -840,7 +890,7 @@ export class Game {
       q.y=powered?clamp(t.y+drive.lift*dt*(fortress(v)?48:22),base,20000):base
       q.air=q.y>base+.08
       v.lifting=drive.lift>0
-      v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation
+      if(drive.station===undefined){v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation}
     }else if(!v){
       const bed=tunnel?.bottom??w.terrain.height(q.x,q.z)
       const under=p.swim&&water-bed>1&&t.y<water-2&&floor>bed
@@ -886,6 +936,11 @@ export class Game {
         Object.assign(q,pos(v))
         if(!climb||!divePath(w,v,q,climb,this.s.tick))return
       }
+    }else if(steering&&underground){
+      // Keep the antenna and bridge inside the excavated void. Never
+      // lower an old parked vehicle to make it fit a legacy ceiling.
+      q.y=Math.min(q.y,Math.max(t.y,roof-38))
+      if((dx||dz||q.y!==t.y||q.yaw!==t.yaw)&&!fitsGallery(t,t.yaw,q,q.yaw,(x,y,z)=>w.rock(x,y,z)))return
     }else if(Number.isFinite(roof)&&!air){
       q.y=Math.min(q.y,roof-(v?9:2))
     }
@@ -1096,6 +1151,7 @@ export class Game {
       this.events.push({type:'collapse',planet:w.p.id,id:this.s.nextId++,tick:this.s.tick,blocks})
     }
     for(const id of this.scars)if(!this.s.bombs.some(b=>b.salvo===id))this.scars.delete(id)
+    recoverLooseLights(this)
     const industry=this.industryDirty
     if(industry)this.industryTick=this.s.tick
     this.industryDirty=false

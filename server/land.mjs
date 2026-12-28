@@ -5,6 +5,7 @@ import {members,shield,trace} from './bases.mjs'
 import {HeadChanges} from './cave-runs.mjs'
 import {excavationMemory} from './excavation-memory.mjs'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
+import {recheckRadius} from '../src/bore-stations.js'
 import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms} from '../src/modules.ts'
 import {bore,passage,openDrop} from '../src/excavation.ts'
@@ -306,7 +307,7 @@ export class Land {
     if(this.p.id===4)this.local.rock.cut(rows,profiles)
     this.append(rows)
     if(rows.length)this.collapse(rows)
-    this.recheck(pose.strike[0],pose.strike[2],pose.width*1.6+10)
+    this.recheck(pose.strike[0],pose.strike[2],recheckRadius(pose))
     if(this.graph&&profiles.length&&this.knownHeads.length)this.wetRevision++
     return 'cut'
   }

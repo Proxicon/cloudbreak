@@ -80,6 +80,8 @@ pnpm start
 
 ### Family caverns and Frostfall
 
+- Tap **4** aboard a fortress to cycle through four excavation pods. Press **6** on foot or in a jetpack to mount crafted Helios floodlights. See the [gallery controls and recipe](MINING.md#lighting-and-excavating-a-gallery).
+
 - Use **J** for the jetpack, **Space** and **Q** for height and **Shift** for boost. Personal shots cut a small passage. Wing guns and heavy artillery open larger galleries. Protected pads and tracks remain intact.
 - In Bubble, tunnel under a roof from a flooded passage and aim the excavator upward. Newly cut space above the submerged approach traps air. Surface and use **E** beside a dry ledge. Breaking through the roof vents the pocket and lets the water rise. With enough sky clearance, use **C** from Bubble for retrieval or **H** on foot to call the Kestrel.
 - Use **K** in a vehicle for the cockpit. Bubble shows depth below the local surface and distance to the floor. Ground vehicles show bank and the number of wheels in contact.

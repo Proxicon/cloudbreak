@@ -1,4 +1,5 @@
 import {cellId,trappedAir} from './cave-water'
+import {gallery,isFortress,stationPose} from './bore-stations.js'
 import type {VoidCell} from './caverns'
 import type {TerrainData} from './terrain-data'
 
@@ -40,18 +41,20 @@ export function solidAt(cells:Map<number,VoidCell>,ramps:Map<number,Grade>,x:num
 const sizes:Record<string,number[]>={
   Pilot:[1.6,0,3.4,6], ATV:[4,0,5,9], Sol:[5,0,11,8], Nova:[6,0,12,8],
   Kestrel:[21,6,16,14], Bubble:[8,4,5,7], Anchor:[21,5,21,8], Rail:[6,0,10,8],
-  Alpha:[59,0,41,6],Bravo:[59,0,41,6],Delta:[59,0,41,6]
+  ...Object.fromEntries(['Alpha','Bravo','Delta'].map(kind=>[kind,[gallery.halfWidth,gallery.below,gallery.above,6]]))
 }
 export function head(kind:string){return sizes[kind]}
 type Point={x:number,y:number,z:number}
 // Eye heights are measured from the authoritative actor, not the emitter.
 // Chase cameras converge on the reticle by sending angles only.
 export const eyes:Record<string,number>={Pilot:1.73,Kestrel:6.5,Sol:9,Nova:9,Anchor:4.8,Bubble:1.1,ATV:2.3,Alpha:34,Bravo:34,Delta:34,Rail:7}
-export const cutRange=(kind:string)=>Math.max(24,sizes[kind][0]+20)
-export function cutterPose(kind:string,p:Point,yaw:number,pitch:number){
+export const cutRange=(kind:string)=>isFortress(kind)?gallery.reach:Math.max(24,sizes[kind][0]+20)
+export function cutterPose(kind:string,p:Point,yaw:number,pitch:number,station?:number,heading=0){
   const [width,below,above,speed]=sizes[kind]
-  return {kind,x:p.x,y:p.y,z:p.z,dx:-Math.sin(yaw),dz:-Math.cos(yaw),
-    flat:Math.cos(pitch),dy:Math.sin(pitch),eye:eyes[kind],width,below,above,speed,reach:cutRange(kind)}
+  const ray=station===undefined?{x:p.x,y:p.y,z:p.z,dx:-Math.sin(yaw),dz:-Math.cos(yaw),
+    flat:Math.cos(pitch),dy:Math.sin(pitch),eye:eyes[kind],station:undefined}:
+    stationPose(p,heading,station,yaw,pitch)
+  return {kind,...ray,width,below,above,speed,reach:cutRange(kind)}
 }
 export type Pose=ReturnType<typeof cutterPose>&{strike?:[number,number,number],harvest?:import('./harvest').Harvest}
 
@@ -96,10 +99,16 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
   // Its near and far planes turn with the sight, even for a vertical shaft.
   // Leave space for the trailing wing when the first hit is closer
   // than a hull length. A vertical cut only extends into the target.
-  const near=hit-width*flat
+  const heavy=p.station!==undefined
+  // Widen the approach as well as the face. The cutter sits outside the
+  // deck, so leave one cell of overlap at the mount, not a hull behind it.
+  const near=heavy?-4*flat:hit-width*flat
   // A horizontal Kestrel cut needs the original 28 m clearance beyond
   // contact so its nose clears a sloping lip as the beam exits into air.
-  const far=hit+Math.max(6,width*.55,p.kind==='Kestrel'?(width+7)*flat:0)
+  const far=hit+(heavy?gallery.depth:Math.max(6,width*.55,p.kind==='Kestrel'?(width+7)*flat:0))
+  // Bound an oblique gallery including the approach and cell rounding.
+  // Retain the normal per-tool budget and both save guards.
+  const budget=heavy?32_000:sweepBudget
   const half=2*(Math.abs(dx)+Math.abs(dz))
   // Ease into a walkway where the beam meets the floor. A grazing
   // shot should remove a shallow slice, not leave an eye-high step.
@@ -189,7 +198,7 @@ export function section(land:TerrainData,cells:Map<number,VoidCell>,p:Pose,ramps
     for(let j=start;j<=last;j++){
       if(j>start&&cells.has(first+j-low))continue
       rows.push([i,j,k,j>=air?trappedAir:-10000])
-      if(rows.length>sweepBudget){reason='Section too large';break footprint}
+      if(rows.length>budget){reason='Section too large';break footprint}
     }
   }
   if(reason){p.strike=undefined;return {rows:[],profiles:[],reason}}

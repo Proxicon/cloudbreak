@@ -1,5 +1,6 @@
 import {industryUI} from './industry-ui'
-import {industrySound,industryWarm} from './industry-audio'
+import {industrySound,industryWarm,stationSound} from './industry-audio'
+import {isFortress,stations as mounts,nextStation,limitPan} from './bore-stations.js'
 import {items} from './industry'
 import './tools.css'
 import {toolBar,cycle} from './tool-view.js'
@@ -215,9 +216,11 @@ $('entry').onsubmit=async e=>{
 let retry=0,yaw=0,pitch=-.24,callTimer,callStart
 const equipment=toolBar($('hud'))
 let digging=false,chosen=0
+let station,bridgeView
 let firstPerson=true,diveEyes=false,cabin=false,lastJump=-1000,shooting=false,nextShot=0
 function camera(stepping=false){
-  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson,stepping,digging)
+  if(station!==undefined)yaw=limitPan(yaw)
+  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson,stepping,digging,station)
 }
 function changeView(){
   if(vehicle()){
@@ -280,6 +283,7 @@ function connect(id){
     if(change){
       $('port').hidden=true;$('hud').hidden=false
       digging=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
+      station=bridgeView=undefined
       const gun=vehicle()
       if(cabin&&isRoad(gun?.kind))pitch=-.045
       if(arsenal(gun)===siegeWeapons){
@@ -293,7 +297,8 @@ function connect(id){
     if(f.waterUpdate||f.fluidUpdate)send('waterAck',{protocol:2,update:f.waterUpdate,fluid:f.fluidUpdate,...receipt})
     const v=vehicle()
     text('location',worlds[p.planet]+'  /  '+Math.round(p.y)+' m')
-    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(isRoad(v.kind)?' · '+Math.round(Math.abs(v.drive?.speed||0)*3.6)+' km/h'+(v.drive?.speed<-.2?' R':''):arsenal(v)?' · '+arsenal(v)[v.tool||0]:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))
+    const tool=station===undefined?arsenal(v)?.[v?.tool||0]:mounts[station].name+' excavator'
+    text('seat',v?v.kind+' · '+(v.driver===p.id?'Pilot':v.driver?'Passenger':v.claimAt>f.tick?'Held '+Math.ceil((v.claimAt-f.tick)/20)+' s':'Take controls')+(isRoad(v.kind)?' · '+Math.round(Math.abs(v.drive?.speed||0)*3.6)+' km/h'+(v.drive?.speed<-.2?' R':''):tool?' · '+tool:v.kind==='Kestrel'?' · '+(v.cruise?'Cruise':'Hover')+' · '+v.mode+' · '+v.items.length+'/3 relics':''):p.name+(p.jet?' · Jetpack':p.swim?' · Swimming':p.vy< -7?' · Skydiving · '+Math.round(-p.vy)+' m/s':' · On foot'))
     text('crew',f.pilots.map(q=>q.name).join('  •  '))
     $('upgrade').hidden=!f.queued
     if(f.queued){
@@ -332,7 +337,7 @@ function connect(id){
     const cut=f.cutters?.find(c=>c.id===(v?.id||p.id))
     if(!cut||change)contactUntil=-Infinity
     if(cut?.contact)contactUntil=f.tick+(v?7:14)
-    const enabled=!p.transit&&!view.editor.enabled&&(!v||v.driver===p.id)
+    const enabled=!p.transit&&!view.editor.enabled&&!view.helios.active&&(!v||v.driver===p.id)
     equipment(enabled?arsenal(v)||['Plasma']:[],digging?3:chosen,!!head(v?.kind||'Pilot'),
       digging?(cut?.blocked||(cut?.ready?(f.tick<=contactUntil?'Cutting':'Seeking rock'):shooting?'Charging':'Click or hold')):'Tab · Actions')
     text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab Actions · Esc Cursor')
@@ -352,12 +357,19 @@ const vehicle=()=>me?.seat?frame?.fleet.find(x=>x.id===me.seat):null
 const outstanding=[]
 let lastInput=-Infinity,lastSync=-Infinity,contactUntil=-Infinity
 let kit,lastEvent=0,kitFocus=false
-const paid=new Set(['craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore'])
+const paid=new Set(['craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore','mountLight','recoverLight'])
+function equipLight(){
+  if(vehicle()||me.transit)return
+  if(view.editor.enabled)view.editor.key('Digit5')
+  shooting=digging=false;controls(true);industryWarm()
+  view.helios.arm(true)
+}
 function bindIndustry(){
   kit=industryUI({
     editor:view.editor,position:()=>vehicle()||me,planet:()=>frame?.planet,
     read:()=>frame?.industry||{stock:{},stores:[],station:false},
     command:send,canBuild:()=>!vehicle()&&!me?.transit,
+    canLight:()=>!vehicle()&&!me?.transit,equipLight,
     enter(){kitFocus=locked();suspend();releaseMouse()},
     leave(){if(!frame||leaving)return;resume();if(kitFocus&&!settings.drag)captureMouse()}
   })
@@ -367,7 +379,7 @@ function bindIndustry(){
 function showIndustry(f,old,change){
   const s=f.industry
   if(!s)return
-  if(change){kit?.reset();view.editor.cancel()}
+  if(change){kit?.reset();view.editor.cancel();view.helios.arm(false)}
   const say=t=>kit?.isOpen?kit.receipt(t):notify(t)
   if(old&&s.receipt&&s.receipt.cmd!==old.industry?.receipt?.cmd)say(s.receipt.message)
   if(old&&s.scanTick&&s.scanTick!==old.industry?.scanTick){
@@ -415,12 +427,23 @@ function send(op,data={},edge=false){
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
 function selectTool(i){
+  view.helios.arm(false)
   if(i===3)industryWarm()
   const v=vehicle()
   if(me.transit||view.editor.enabled||v&&v.driver!==me.id)return
   if(i===3?!head(v?.kind||'Pilot'):i>=(arsenal(v)?.length||1))return
   shooting=false
   digging=i===3
+  if(digging&&isFortress(v?.kind)){
+    bridgeView??={yaw,pitch,cabin}
+    station=nextStation(station??-1)
+    yaw=pitch=0;cabin=true
+    stationSound(sound)
+  }else if(bridgeView){
+    ;({yaw,pitch,cabin}=bridgeView)
+    station=bridgeView=undefined
+  }
+  camera()
   if(!digging){
     chosen=i
     if(arsenal(v))send('tool',{tool:i})
@@ -429,7 +452,7 @@ function selectTool(i){
   equipment(arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?'Click or hold':'Tab · Actions')
 }
 function shoot(){
-  if(digging)return
+  if(digging||view.helios.active)return
   send('fire',vehicle()?view.aim(yaw,pitch):{yaw,pitch})
   const v=vehicle()
   nextShot=performance.now()+(arsenal(v)===mechWeapons&&v.tool===2?485:v?845:385)
@@ -471,6 +494,12 @@ function bindMouse(canvas,replacing=false){
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
     if(!frame||logbook.open||kit?.isOpen||!$('wheel').hidden)return
+    if(view.helios.active&&(locked()||settings.drag)){
+      if(suspended)resume()
+      const target=view.helios.command
+      if(target&&e.button===(locked()?0:2))send(target.op,{yaw:target.yaw,pitch:target.pitch})
+      return
+    }
     if(!vehicle()&&view.editor.enabled&&(locked()||settings.drag)&&e.button===0){
       if(suspended)resume()
       view.editor.begin();return
@@ -517,7 +546,9 @@ function controls(edge=false){
   const boost=settings.alwaysRun&&(!v||v.kind==='Kestrel')?!shift:shift
   if(!edge&&v?.cruise&&v.driver===me.id)yaw-=strafe*.05*1.22
   const cut=digging&&shooting&&!view.editor.enabled
-  const aim=cut?view.cutDirection(v?.kind||'Pilot'):undefined
+  if(station!==undefined)yaw=limitPan(yaw)
+  const aim=station!==undefined?{station,harvestOnly:cut&&view.stationTarget(v,station,yaw,pitch)}:
+    cut?view.cutDirection(v?.kind||'Pilot'):undefined
   if(!v||v.driver===me.id&&!v.inLock)send('input',{cut,...aim,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,torch:v?undefined:!!settings.torch},edge)
   camera(!edge)
 }
@@ -784,6 +815,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyN')return browse()
   if(me.transit)return
   if((canIlluminate(v)||canDriveLights(v))&&e.code==='KeyL')return toggleTorch()
+  if(!v&&e.code==='Digit6')return view.helios.active?view.helios.arm(false):equipLight()
   if(!v&&view.editor.key(e.code)){shooting=false;controls(true);return}
   if(!v&&view.editor.enabled&&['KeyX','KeyZ'].includes(e.code))return send(e.code==='KeyZ'?'undoModule':'removeModule',view.editor.target)
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')

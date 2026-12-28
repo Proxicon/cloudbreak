@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {createComplex} from './complex';
 import {fitRoadLights} from './road-lights'
+import {fitExcavators} from './fortress-pods'
 import {deckFloor,rampFit} from './deck'
 import {trackStep} from './driving'
 import {LIMITS,riverX} from './terrain-data';
@@ -65,6 +66,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     box(side*40,11.02,56.1,9,2.5,.58,rubber)
   }
   fitRoadLights(root,'Fortress')
+  const pods=fitExcavators(root)
   for(let z=-30;z<53;z+=7){
     if(z<20)box(-4,14.2,z,92,1.4,1.2,steel);
     else{box(-45,14.2,z,25,1.4,1.2,steel);box(16,14.2,z,66,1.4,1.2,steel);}
@@ -506,7 +508,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     return waiting;
   }
   tracks();rotateWheels();step(0,0,0,true,0);
-  return {root,follow,door:ramp,complex,toWorld,floorAt,blocked,overHull,aboard,pad,rampTip,
+  return {root,follow,...pods,door:ramp,complex,toWorld,floorAt,blocked,overHull,aboard,pad,rampTip,
     effectsStats:()=>({prints:Math.min(cursor,limit),marks:splats.filter(s=>s.mesh.visible).length,drops:drops.filter(d=>d.age<1.1).length,mud}),
     step,orbit(value:boolean){inHangar=value;if(value&&rampOpen){fitRamp();poseRamp()}},park(){speed=load=0;},speed:()=>speed,load:()=>load,
     console:()=>toWorld(26.4,deck+10,-6),entry:()=>toWorld(-25,3,54),

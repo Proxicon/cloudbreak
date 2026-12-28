@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {makeDust,makeGlow} from './impact-textures.js'
+import {stationPose,lens} from './bore-stations.js'
 
 export function toolBar(parent){
   const bar=document.createElement('div')
@@ -148,7 +149,7 @@ export function beams(scene,sound,caves,camera,extraction){
     if(fx.contact)sound.play('cutfall','combat',.6,.82,fx.at,105,.4)
     fx.contact=false
   }
-  return (list,local,reduced=false,low=false,moving=undefined)=>{
+  return (list,local,reduced=false,low=false,moving=undefined,localPod)=>{
     const live=new Set(),t=performance.now()*.001
     extraction.begin(t,reduced,low)
     for(const p of list){
@@ -161,13 +162,19 @@ export function beams(scene,sound,caves,camera,extraction){
         const corona=new T.Sprite(halo)
         group.add(lance(),lance(),focus,corona)
         scene.add(group)
-        fx={group,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at}
+        fx={group,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at,heavy:p.station!==undefined}
         active.set(id,fx)
-        if(!p.echo)sound.play('cuton','combat',.32,1,at,105)
+        if(!p.echo){
+          if(fx.heavy)sound.play('borespin','combat',.67,1,at,240)
+          else sound.play('cuton','combat',.32,1,at,105)
+        }
       }
       fx.at=at
       const gain=p.width>10?.88:1
-      if(p.ready&&!p.harvest)sound.bed('cutbeam','combat',.19,gain,at,130,!!at,'coil'+id)
+      if(p.ready&&!p.harvest){
+        if(fx.heavy)sound.bed('borecut','combat',p.contact?.73:.37,p.contact?.94:1.07,at,240,!!at,'bore'+id)
+        else sound.bed('cutbeam','combat',.19,gain,at,130,!!at,'coil'+id)
+      }
       if(p.contact&&p.strike){
         fx.hit.fromArray(p.strike)
         fx.lastRock=p.harvest?-Infinity:t
@@ -177,14 +184,17 @@ export function beams(scene,sound,caves,camera,extraction){
       const loaded=p.ready&&t-fx.lastRock<(p.kind==='Pilot'?.72:.37)
       if(loaded){
         if(!fx.contact)sound.play('cutstone','combat',.56,gain,at,115,.35)
-        sound.bed('cutload','combat',.66,gain,at,125,!!at,'rock'+id)
+        sound.bed('cutload','combat',fx.heavy?.42:.66,gain,at,fx.heavy?190:125,!!at,'rock'+id)
         if(t>=fx.next){
           debris.burst(t,p,fx.hit,low,reduced,caves.floor)
           fx.next=t+.084
         }
       }else fall(fx)
       fx.contact=loaded
-      const q=moving?.get(id)?.pos??p,hand=p.kind==='Pilot'
+      const track=moving?.get(id),hand=p.kind==='Pilot'
+      const pod=p.station===undefined?undefined:id===local&&localPod?localPod:track?
+        stationPose(track.pos,track.yaw,p.station,p.pan,p.pitch):p
+      const q=pod??track?.pos??p
       const h=hand?1.23:p.above*.38,d=p.reach
       const pulse=reduced?.4:.5+.5*Math.sin(74*t)
       const radius=Math.min(.086,.014+p.width*.003)*(loaded||p.harvest ? .85+.38*pulse : .55)
@@ -199,16 +209,22 @@ export function beams(scene,sound,caves,camera,extraction){
         onFace=onFace&&(!!p.harvest||delta.dot(viewRay)>.998*delta.length())
         const ahead=delta.set(q.x,q.y+p.eye,q.z).sub(camera.position).dot(viewRay)
         end.copy(camera.position).addScaledVector(viewRay,Math.max(1,ahead+d))
-      }else end.set(q.x+p.dx*p.flat*d,q.y+p.eye+p.dy*d,q.z+p.dz*p.flat*d)
+      }else {
+        const ray=pod??p
+        end.set(q.x+ray.dx*ray.flat*d,q.y+ray.eye+ray.dy*d,q.z+ray.dz*ray.flat*d)
+      }
       if(onFace)end.copy(fx.hit)
-      const spread=hand?.34:Math.min(9,p.width*.5)
+      const spread=pod?lens.spread:hand?.34:Math.min(9,p.width*.5)
       const nose=hand?.38:p.width*.62
       for(let i=0;i<2;i++){
         const line=fx.group.children[i]
         line.visible=p.ready&&(!hand||!i)
         if(!line.visible)continue
         const side=i?-spread:spread
-        start.set(q.x-side*p.dz+nose*p.dx,q.y+h-(hand?0:Math.min(3.9,p.above*.27)),q.z+side*p.dx+nose*p.dz)
+        if(pod){
+          const forward=lens.nose*pod.flat+lens.drop*pod.dy
+          start.set(q.x-side*pod.dz+forward*pod.dx,q.y+pod.eye+lens.nose*pod.dy-lens.drop*pod.flat,q.z+side*pod.dx+forward*pod.dz)
+        }else start.set(q.x-side*p.dz+nose*p.dx,q.y+h-(hand?0:Math.min(3.9,p.above*.27)),q.z+side*p.dx+nose*p.dz)
         if(i===0&&p.harvest)extraction.draw(id,p.harvest,start,end,id===local)
         delta.subVectors(end,start)
         line.position.lerpVectors(start,end,.5)
@@ -228,7 +244,8 @@ export function beams(scene,sound,caves,camera,extraction){
     for(const [id,fx] of active)if(!live.has(id)){
       scene.remove(fx.group)
       fall(fx)
-      sound.play('cutoff','combat',.21,1,fx.at,100)
+      if(fx.heavy)sound.play('borestop','combat',.34,.84,fx.at,220)
+      else sound.play('cutoff','combat',.21,1,fx.at,100)
       active.delete(id)
     }
     debris.step(t)

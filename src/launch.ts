@@ -14,12 +14,14 @@ export const station=(f:Fort)=>f.toWorld(41,f.deck,-29)
 export const status=['Clear land','Open water','Uneven ground','Blocked']
 const colours=[0x57ff9f,0x52bdff,0xffbd3b,0xff544d]
 // Use the same contact envelope for the approach outline, assist search and touchdown.
-export function landingSite(w:World,x:number,z:number,yaw:number,home:boolean,obstructed:(x:number,y:number,z:number)=>boolean){
+export function landingSite(w:World,x:number,z:number,yaw:number,home:boolean,obstructed:(x:number,y:number,z:number)=>boolean,altitude?:number){
  let low=Infinity,high=-Infinity,surface=-Infinity,wet=0,n=0,busy=false
  const c=Math.cos(yaw),s=Math.sin(yaw)
  for(const a of [-49,-38,-21,-3,19,35,44])for(const b of [-36,-18,0,19,38,55,73,89]){
-  if(b>55&&a!==-21)continue
-  const u=x+a*c+b*s,v=z-a*s+b*c,bed=w.heightAt(u,v),water=w.water(u,v)
+  if(b>55&&(a!==-21||altitude!==undefined))continue
+  const u=x+a*c+b*s,v=z-a*s+b*c
+  const bed=altitude===undefined?w.heightAt(u,v):w.caves.floor(u,v,altitude)
+  const water=altitude===undefined?w.water(u,v):w.caves.level(u,altitude,v)
   surface=Math.max(surface,water)
   busy||=home&&(u>-96&&u<52&&v>-69&&v<79||track(u,v).d<9)||obstructed(u,Math.max(bed,water),v)
   if(b>55){if(bed>high+4||bed<low-16&&water<bed)busy=true;continue}
@@ -90,7 +92,7 @@ export function liftHardware(scene:T.Scene,fort:Fort){
    const edge=new T.Mesh(new T.BoxGeometry(w,.55,d),hologram);edge.position.set(x,0,z);mark.add(edge)
   }
  }
- const obj=new T.Object3D()
+ const obj=new T.Object3D(),eye=new T.Vector3()
  let life=0
  return (camera:T.PerspectiveCamera,dt:number,time:number,power:number,visible:boolean,water:boolean,surface:number,landing?:ReturnType<typeof landingSite>,accent='methane')=>{
   const p=fort.root.position
@@ -110,6 +112,7 @@ export function liftHardware(scene:T.Scene,fort:Fort){
   if(!wash.visible)return
   wash.material.color.setHex(water?0xb7f0ff:0xd1bda4)
   wash.position.copy(p);wash.rotation.y=fort.root.rotation.y
+  eye.copy(camera.position).sub(p).applyQuaternion(wash.quaternion.clone().invert())
   const face=wash.quaternion.clone().invert().multiply(camera.quaternion)
   for(let i=0;i<144;i++){
    const u=(time*(wake?.51:.74)+i*.61803)%1,a=i*2.4,r=16+u*62
@@ -117,7 +120,10 @@ export function liftHardware(scene:T.Scene,fort:Fort){
    obj.position.set(x+(wake?Math.sign(x)*u*18:r*Math.cos(a)),
     surface-p.y+(wake?.8+Math.sin(u*5.5)*1.8:u*12),
     wake?54+u*65:((i%3)-1)*31+10+r*Math.sin(a))
-   const scale=(wake?19:48)*Math.sin(u*Math.PI)
+   // Wide downwash billboards can envelop the pod windows in a low
+   // hover. Keep the dust near the ground as the observer approaches.
+   const scale=(wake?19:48)*Math.sin(u*Math.PI)*
+     (wake?1:T.MathUtils.smoothstep(eye.distanceTo(obj.position),24,92))
    obj.quaternion.copy(face);obj.rotateZ(wake?.12*Math.sin(i):a+u*2.3)
    obj.scale.set(scale,wake?.38*scale:.91*scale,1);obj.updateMatrix();wash.setMatrixAt(i,obj.matrix)
   }

@@ -1,5 +1,19 @@
 # The first workshop
 
+## Lighting and excavating a gallery
+
+At a workbench or a ship's forge, open **I → Smelt & craft**. Two iron ingots and one copper ingot make five **Helios floodlights**. The pack shows the same three-lens fixture you will mount.
+
+1. On foot or flying with **J**, press **6** or choose **Equip** in your pack. Aim at a wall, floor or ceiling within 24 m. Leave at least 2 m between fixtures.
+2. Click when the preview shows a valid mount. Use the right button with family drag-to-look controls. The floodlight projects out from the rock. Put a light high on a side wall to pick out ledges or mount one overhead to light the floor.
+3. Aim at one of your own lights and click to recover it. Excavating the support also returns it to its installer if their pack has room. Press **6** again to put the tool away.
+
+Each planet supports 256 mounted lights. Gelatin projects up to twelve nearby lights at a time. The Three.js paths project five. The broad beam fades out over 180 m. Overlap it with the next pool of light as you extend a tunnel. Surface openings also admit daylight, which weakens with depth and distance from the opening. You can follow the same rock bed between cuts across all seven worlds.
+
+**Fortress pilots** can switch excavation stations by tapping **4**. The sequence is bow, starboard, stern, port, then bow again. Each dome has its own sight and twin emitters. Point at rock within 80 m and hold fire. A level cut clears a nominal 124 m wide by 52 m high passage and extends 136 m beyond contact. Fly or drive closer to bring the next face into range. Small aim changes near the centre hold the tunnel level. **1** returns to the primary control. In family play **K** toggles the canopy view.
+
+When a Kestrel wing meets rock, a thud and a few sparks mark the contact. Ease back, climb or slide along the wall. A blocked turn can leave the hull facing a different direction from the sight. Scraping does no damage.
+
 Open **I** or choose **Inventory**. The pack travels with your pilot. Survey, smelting and building each have a tab in the same kit. **Backslash** now breaches Beacon Dam. **R** aboard Bubble still scans wildlife.
 
 ## Start on Home

@@ -1,4 +1,6 @@
 import {eyes,head,cutterPose} from './cutter'
+import {wingContact} from './wing-clearance'
+import {stations as mounts,gallery as bore,isFortress} from './bore-stations.js'
 import {localDrive} from './crew-drive.js'
 import {hitsTrunk,bounds} from './modules'
 import {industrySound,harvestSound} from './industry-audio'
@@ -9,8 +11,8 @@ import {weatherAudio} from './squall'
 import {weather} from './weather'
 import {exhaustColour} from './ignition.js'
 import {afloat} from './swell'
-import {motionClock,recordPose,samplePose,viewAngles} from './crew-motion.js'
-import {fleetCamera,tractorPose} from './crew-camera.js'
+import {motionClock,recordPose,samplePose,viewAngles,deckLinks,sampleDeck} from './crew-motion.js'
+import {fleetCamera,tractorPose,constrainCamera} from './crew-camera.js'
 import {isRoad,profiles} from './driving'
 import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
 import {createRoadLights} from './road-lights'
@@ -22,7 +24,7 @@ import {unpackCaves} from '../server/cave-runs.mjs'
 import {receiveNearby} from './fluid-link.js'
 import {expandColumns} from './crew-caves.js'
 import {rockfall} from './rockfall.js'
-import {stations,pod} from './skyrail.js'
+import {stations,pod as railPod} from './skyrail.js'
 import {dive} from './dive.js'
 import {liftHardware} from './launch'
 import {createComplex} from './complex'
@@ -31,6 +33,7 @@ import {models} from './models'
 import {railway,followGrade} from './rail'
 import {reef,journal} from './ocean'
 import {createEffects} from './effects'
+import {wingSparks} from './wing-sparks'
 import {firstContact,plasma as projectiles} from './plasma'
 import {crewSound} from './crew-sound'
 import * as T from 'three'
@@ -68,19 +71,6 @@ async function graphics(){
   // Direct WebGL2 avoids shader translation stalls on the first flight.
   return new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
 }
-const clearance=[[0,0,0],[.38,0,0],[-.38,0,0],[0,.38,0],[0,-.38,0],[0,0,.38],[0,0,-.38]]
-function constrainCamera(caves,pivot,eye){
-  const delta=eye.clone().sub(pivot),steps=Math.ceil(delta.length()/.5)
-  const p=pivot.clone()
-  for(let j=1;j<=steps;j++){
-    p.copy(pivot).addScaledVector(delta,j/steps)
-    for(const [a,b,c] of clearance)if(caves.solid(p.x+a,p.y+b,p.z+c)){
-      eye.copy(pivot).addScaledVector(delta,Math.max(0,j-2)/steps)
-      return false
-    }
-  }
-  return true
-}
 export async function createView(settings={},send,notify,replaceCanvas){
   let renderer=await graphics()
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
@@ -109,6 +99,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const wind=slipstream(scene),lights=bayLighting(scene)
   let cells=[],waterRuns=[],hour
   const explosions=createEffects(scene,()=>{},world.bedAt)
+  const scrapes=wingSparks(scene,sound)
   const bolts=projectiles(scene,world,camera,explosions.burst,()=>{})
   const audio=crewSound()
   // Play the release at input time. Negative ids are local only, and
@@ -122,6 +113,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const h=t.kind==='Kestrel'?9:t.kind?head(t.kind)?.[2]??4:1.8
     if(world.baseworks.blocked(x,y,z,w,h)||rock.solid(x,y+.05,z))return false
     if(t.kind==='Kestrel'&&(!t.air||t.orbit||y<world.water(x,z)+3))return false
+    if(t.kind==='Kestrel'&&Number.isFinite(world.caves.roof(t.x,t.y,t.z))&&
+       wingContact(world.rock,t,{x,y,z,yaw:t.yaw}))return false
     if(t.kind==='ATV'&&world.water(x,z)>y+.2)return false
     if(!t.kind&&!t.swim&&world.water(x,z)>y+.7)return false
     for(const [u,v] of [[0,0],[w,0],[-w,0],[0,w],[0,-w]]){
@@ -130,7 +123,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     return true
   }
-  const pose=(kind,t,yaw,pitch)=>head(kind)&&cutterPose(kind,t,yaw,pitch)
+  const pose=(kind,t,yaw,pitch,station)=>head(kind)&&cutterPose(kind,t,yaw,pitch,station,t.yaw)
+  function stationRay(v,station,pan,pitch){
+    const m=moving.get(v.id)
+    return cutterPose(v.kind,m.pos,pan,pitch,station,m.yaw)
+  }
   const tools=group(scene)
   const focus=harvestView(scene,camera,document.getElementById('hud'))
   const cutters=beams(tools,sound,world.caves,camera,focus)
@@ -170,7 +167,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       predicted(b)?-8*b.input-(b.id-b.salvo):undefined)
   }
   const display=radar(world),panelView=instruments(renderer.domElement),kestrelView=kestrelPanel(renderer.domElement)
-  let firstPerson=true,shot,excavator=false
+  let firstPerson=true,shot,excavator=false,station
   const hud=document.getElementById('hud')
   const cinema=fleetCamera(),clip=(pivot,eye)=>constrainCamera(world.caves,pivot,eye)
   const sea=newSea(),dock=harbour(scene,world,()=>{})
@@ -294,6 +291,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       for(const c of batch)cells.push(c)
       if(changedWorld){
         cinema.clear();shot=undefined
+        scrapes.clear()
         hour=hourAt(f.sky,f.tick)
         runoffSound=undefined;rubble.clear();treads.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
         for(const fx of effects)fx.mesh.visible=false
@@ -324,6 +322,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
           }
         }
         world.baseworks.restore(m.modules||[],append)
+        world.helios.sync(m.lights??[])
         // A four-metre foundation is separate from the habitat modules.
         // Reserve its half-diagonal until an undo or dig removes the panel.
         world.reserveTrees(m.buildings.map(({x,z})=>({x,z,r:3})))
@@ -372,11 +371,16 @@ export async function createView(settings={},send,notify,replaceCanvas){
       moving.set(q.id,recordPose(moving.get(q.id),q,seat,f.tick,f.cutters?.some(c=>c.contact&&c.id===(seat||q).id)))
     }
     for(const id of moving.keys())if(!present.has(id))moving.delete(id)
+    berths=deckLinks(f,moving)
     audio.sample(f,player)
     for(const b of f.bombs)if(b.mode==='plasma')observe(b)
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
       if(seen.size>128)seen.delete(seen.values().next().value)
+      if(e.type==='wingBump'){
+        if(e.planet===f.planet&&f.tick-e.tick<9)scrapes.hit(e,e.ship===me.seat,settings.flashes)
+        continue
+      }
       if(e.type==='groundRift'){audio.groundRift(e);continue}
       if(e.type==='recallRift'){
         sound.play(e.entering?'arrive':'rift','vehicles',.65,1,point(e),1500)
@@ -422,7 +426,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
     }
   }
-  let warmFleet
+  let warmFleet,berths=[]
   function draw(now){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
@@ -433,6 +437,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     // A callback's frame timestamp can predate an input dispatched just
     // before drawing. Sample the local history on its own input clock.
     const beamsNow=driver.draw(performance.now(),dt,state,me,crew,moving,space,pose)
+    sampleDeck(berths)
     for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
@@ -498,8 +503,17 @@ export async function createView(settings={},send,notify,replaceCanvas){
       look.copy(camera.position).add(direction)
     }
     const artillery=['Alpha','Bravo','Delta','Base'].includes(crew?.kind)
+    const pod=station!==undefined&&crew?.driver===me.id&&isFortress(crew.kind)?
+      stationRay(crew,station,yaw,pitch):undefined
     const sight=inside&&artillery
-    if(sight){
+    if(pod){
+      // The clear view and the seated view use the same physical sight
+      // line. Hide the housing in clear view instead of panning through a wall.
+      camera.position.set(pod.x,pod.y+pod.eye,pod.z)
+      direction.set(pod.dx*pod.flat,pod.dy,pod.dz*pod.flat)
+      look.copy(camera.position).add(direction)
+      pitch=pod.pitch
+    }else if(sight){
       // Sight lives above the breech, with the actual barrel in the lower
       // field of view. Align the crosshair with the muzzle's first contact.
       const base=crew.kind==='Base',c=Math.cos(crew.yaw),s=Math.sin(crew.yaw),x=base?33.4:33.4*.84
@@ -510,7 +524,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     // Resolve after chase offsets and cabin placement. Keep the near
     // plane clear through the entire orbit, even across a voxel corner.
-    if(!me.transit&&(!inside||ship)&&range<200){
+    if(!pod&&!me.transit&&(!inside||ship)&&range<200){
       const pivot=pos.clone()
       pivot.y+=ship?5:suit?5:crew?3:1.55
       const clear=constrainCamera(world.caves,pivot,camera.position)
@@ -537,17 +551,22 @@ export async function createView(settings={},send,notify,replaceCanvas){
     renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
     const {x:cx,y:cy,z:cz}=camera.position
     const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
-    const listener=shot?camera.rotation.y:heading
+    const listener=shot?camera.rotation.y:pod?Math.atan2(-pod.dx,-pod.dz):heading
     sound.begin(state.planet,camera.position,Math.cos(listener),-Math.sin(listener),wet?1:0)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
     const kind=crew?.kind||'Pilot'
-    focus.aim(excavator&&!shot&&!me.transit&&!world.baseworks.enabled&&(!crew||crew.driver===me.id)&&head(kind)?
+    focus.aim(pod&&!shot?world.prospect.target(pod):excavator&&!shot&&!me.transit&&!world.baseworks.enabled&&(!crew||crew.driver===me.id)&&head(kind)?
       cutAim(camera,world,kind,seat?.pos??pos).hit:undefined)
-    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving)
+    if(world.helios.active){
+      if(crew||me.transit||world.baseworks.enabled||shot)world.helios.arm(false)
+      else world.helios.aim(camera,world,pos,state.planet,state.industry.stock.helios??0,me.id,settings.drag)
+    }
+    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving,pod)
     pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     bolts.step(dt,low||quality<.72,settings.flashes)
     explosions.step(dt)
+    scrapes.step(dt,settings.flashes)
     rubble.draw(t)
     if(runoffSound){sound.erosion(runoffSound.bank,runoffSound.bar,runoffSound.volume);runoffSound=undefined}
     world.tick(pos.x,pos.z);world.lightFocus(pos)
@@ -566,7 +585,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(me.gate)readout='Ford Run '+me.gate+'/8 · '+((state.tick-me.start)/20).toFixed(2)+' s'
     }else race.reset()
     if(crew?.kind==='Rail')readout=Math.round(crew.route.speed*3.6)+' km/h · Space brake · A/D switch · T stations · H Horn'
-    if(artillery){
+    if(pod){
+      readout=mounts[station].name.toUpperCase()+' · '+Math.round(pod.pitch*180/Math.PI)+'° · 4 Next pod · K '+(inside?'Clear view':'Cabin')+' · '+bore.depth+' m cut'
+    }else if(artillery){
       const charge=state.charges?.find(o=>o.id===crew.id)
       readout=(sight?'GUN SIGHT':'CHASE')+' · '+Math.round(pitch*180/Math.PI)+'° · K View'+(crew.kind==='Base'?'':' · G Ramp')+(charge?' · '+Math.min(100,Math.floor((state.tick-charge.start)*2.5))+'%':'')
     }
@@ -610,7 +631,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(!featured&&(v.kind==='Meridian'?pos.y<970:d>(v.task?.jump?1300:v.kind==='Kestrel'?1000:500)))continue
       const a=get(v.id,()=>model(v))
       a.root.position.copy(m.pos);a.root.rotation.y=m.yaw
-      const occludes=!inside&&(height||shot)&&camera.position.distanceTo(pos)<range*.55
+      const occludes=!inside&&(pod||(height||shot)&&camera.position.distanceTo(pos)<range*.55)
       a.root.visible=!((inside&&!sight&&!dashboard||occludes)&&crew?.id===v.id)
       if(lift){
         a.root.scale.setScalar(lift.scale)
@@ -625,6 +646,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.root.scale.setScalar(T.MathUtils.smoothstep(Math.abs(offset),0,.51))
       }else a.root.scale.setScalar(1)
       if(a.hardware){
+        a.pointPod(camera,v.id===crew?.id&&pod?pod:beamsNow.find(beam=>beam.id===v.id),inside&&v.id===crew?.id)
         a.follow(dt,!!v.ramp,!!v.air,!!v.docked)
         const water=world.caves.level(v.x,v.y,v.z),bed=world.caves.floor(v.x,v.z,v.y)
         const lift=!v.docked&&(v.air||v.task)?(v.lifting?1:.78):0
@@ -636,15 +658,19 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.turret.rotation.set(v.elevation||0,(v.aim??v.yaw)-v.yaw,0,'YXZ')
       }
       if(a.complex){
-        a.complex.yaw.rotation.y=(crew?.id===v.id&&v.driver===me.id?yaw:v.aim??v.yaw)-v.yaw
-        a.complex.pitch.rotation.x=crew?.id===v.id&&v.driver===me.id?pitch:v.elevation||0
+        const aiming=crew?.id===v.id&&v.driver===me.id&&!pod
+        a.complex.yaw.rotation.y=(aiming?yaw:v.aim??v.yaw)-v.yaw
+        a.complex.pitch.rotation.x=aiming?pitch:v.elevation||0
         const charging=state.charges?.find(c=>c.id===v.id)
         a.complex.setCharge(charging?Math.min(1,(t*20-charging.start)/40):v.fired!=null?Math.max(0,1-(t*20-v.fired)/12):0)
       }
       if(v.kind==='Kestrel'){
-        const local=v.driver===me.id
-        a.root.rotation.set(v.cruise?(local?pitch:m.pitch):0,local?yaw:m.yaw,0,'YXZ')
-        a.bank=T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
+        const local=v.driver===me.id&&!m.moored
+        // The sight can turn independently while the hull is up against
+        // rock. Draw the accepted heading and keep the tips level here.
+        const covered=Number.isFinite(world.caves.roof(m.pos.x,m.pos.y,m.pos.z))
+        a.root.rotation.set(v.cruise&&!covered?(local?pitch:m.pitch):0,local&&!covered?yaw:m.yaw,0,'YXZ')
+        a.bank=covered?0:T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
         const spin=v.rollStart==null?0:T.MathUtils.smoothstep(t-v.rollStart*.05,0,1.05)
         a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
         const landed=(!v.task&&!v.air&&!v.spool)||!!v.docked
@@ -708,7 +734,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     world.landscapes(camera,dt,low,quality<.85,walkers,
       [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgentDetail)
     for(const p of state.pilots)if(p.transit){
-      const a=get('pod'+p.id,()=>pod(scene))
+      const a=get('pod'+p.id,()=>railPod(scene))
       a.root.position.copy(moving.get(p.id).pos);a.root.rotation.y=p.yaw
       sound.bed('skyrail','vehicles',.37,1.05,a.root.position,70,true,'rail'+p.id)
     }
@@ -859,7 +885,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         beam:!!pool.get('beam'+ship)?.root.visible,ramp:craft?.ramp.rotation.x}
     }
     window.crewReport=(x,z)=>({fires:fires.stats,impacts:state?.fires,industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
-      shot:shotReport(),dust:scene.userData.dustStats,frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
+      shot:shotReport(),wingContact:scrapes.stats,dust:scene.userData.dustStats,frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   }
   if(renderer.isWebGLRenderer){
     // A cut can expose rock and another pilot for the first time together.
@@ -926,9 +952,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     })
   }else watchContext(renderer.domElement)
   renderer.setAnimationLoop(draw)
-  return {driver,finishHarvest(e,local){
+  return {driver,helios:world.helios,finishHarvest(e,local){
     pullAudio.finish(e,local)
     focus.finish(e)
+  },stationTarget(v,index,pan,pitch){
+    return !!world.prospect.target(stationRay(v,index,pan,pitch))
   },cutDirection(kind){
     const pos=moving.get(me?.seat||me?.id)?.pos
     if(shot||!pos||!head(kind))return
@@ -942,7 +970,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const delta=target.sub(aimOrigin)
     if(delta.dot(ray)<1)return {yaw,pitch,focus:12}
     return {yaw:Math.atan2(-delta.x,-delta.z),pitch:T.MathUtils.clamp(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)),-1.5,1.5),focus:delta.length()}
-  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,get canvas(){return renderer.domElement},camera(y,p,first,stepping,digging){
+  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,get canvas(){return renderer.domElement},camera(y,p,first,stepping,digging,index){
+    station=index
     excavator=digging
     if(first!==firstPerson)rangeSeat=undefined
     angles.set(y,p,performance.now(),stepping)
