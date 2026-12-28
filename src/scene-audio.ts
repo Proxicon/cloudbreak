@@ -125,7 +125,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
           play('grass','environment',.09,.77,channel(18,30),85)
         }
       }
-      bed('wind','environment',(.12+.09*(1-height))*(forest?.62:1),[1,.82,1.22,.66,.93,.78,.86][n],undefined,0,true)
+      if(n!==7)bed('wind','environment',(.12+.09*(1-height))*(forest?.62:1),[1,.82,1.22,.66,.93,.78,.86][n],undefined,0,true)
       if(forest)bed('canopy','environment',.24*height*shade,1,undefined,0,true)
       if(grass)bed('leaf','environment',(forest?.19:.11)*height*shade,forest?.96:1.12,undefined,0,true)
       if(!day&&(grass||zone==='Riverlands'))bed('crickets','environment',.17*height,1,undefined,0,true)
@@ -224,11 +224,11 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
         bed(water>ground?'wake':'leaf','vehicles',.31*unit(1-(p.y-Math.max(ground,water))/26),1.31,undefined,0,true,'wash')
       const thrust=unit(Math.abs(s.velocity)/210)
       bed('hover','vehicles',.48+.14*thrust,.87+thrust*.24,ship?undefined:trip.ship,320,true)
-      if(ship)bed('cruise','vehicles',.5*thrust,.86+.24*thrust,undefined,0,true)
+      if(ship&&!s.lunar)bed('cruise','vehicles',.5*thrust,.86+.24*thrust,undefined,0,true)
     }
     if(!changed&&trip.descending&&!descending)play('landing','vehicles',.32,.82)
     descending=trip.descending
-    const accelerating=ship&&run&&s.flight!=='park'
+    const accelerating=ship&&!s.lunar&&run&&s.flight!=='park'
     if(accelerating&&!boost&&same)play('boost','vehicles',.61)
     if(cab||sub)bed('cabin','vehicles',.28,sub?.8:1)
     if(ocean.phase==='approach')bed('cruise','vehicles',.22+unit(ocean.shipSpeed/160)*.35,.8+unit(ocean.shipSpeed/220)*.5,trip.ship,740,true,'recall')

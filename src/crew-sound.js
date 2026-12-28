@@ -61,7 +61,7 @@ export function crewSound(){
           play(powered(v)?'fanstart':'fanstop','vehicles',.95,.94,at,530)
           if(!v.docked)play('rampdrive','vehicles',.58,powered(v)?1.13:.9,at,145)
         }
-        if(v.orbit&&!q.orbit)play('boost','vehicles',.61,.77,at,340)
+        if(!v.lunar&&v.orbit&&!q.orbit)play('boost','vehicles',.61,.77,at,340)
       }
       if(q.carrier!==v.carrier||q.docked!==v.docked)
         play(v.carrier||v.docked?'skylock':'aperture','vehicles',.58,1,v,175)
@@ -118,7 +118,7 @@ export function crewSound(){
     sound.charge(charge?Math.min(1,(f.tick-charge.start)/40):0)
     const pilot=f.pilots.find(q=>q.id===f.you)
     const rush=!v&&pilot?.vy< -7?Math.min(1,-pilot.vy/165):0
-    bed('wind','environment',wet?.03:Math.min(.94,.16*(f.sky?.wind??1)+rush*.74),.94+rush*.54)
+    if(n!==7&&!v?.lunar)bed('wind','environment',wet?.03:Math.min(.94,.16*(f.sky?.wind??1)+rush*.74),.94+rush*.54)
     if(v&&inside)bed('cabin','vehicles',.23,v.kind==='Bubble'?.8:1)
     if(wet)bed('dive','environment',.35,.9)
     if(n===6||!n&&p.z>shore(p.x)-150)bed('surf','environment',.34)
@@ -182,7 +182,7 @@ export function crewSound(){
       loop('fanhover',.4+.43*spin+.17*thrust,.72+.36*spin+.23*thrust+.25*speed,620)
       loop('flyby',(.32+.46*speed+.24*thrust)*spin,.88+.37*speed+.16*thrust,780)
       if(h<42)loop('vectorwash',(.36+.45*thrust)*(1-h/42)*spin,.77+.28*thrust,200)
-      if(v.cruise)loop('cruiserush',.43*speed+.37*(v.orbit||0),.91+.38*(v.orbit||0),520)
+      if(v.cruise&&!v.lunar)loop('cruiserush',.43*speed+.37*(v.orbit||0),.91+.38*(v.orbit||0),520)
     }else{
       const cue=({Anchor:'boat',Bubble:'sub',Meridian:'fusion',Rail:'rail'})[k]||'fortress'
       loop(cue,.34+.23*a,.86+.31*a)

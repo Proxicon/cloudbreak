@@ -36,8 +36,9 @@ async function capture(label){
     const range=document.querySelector('#lunar-range')
     const deltas=window.lunarFrames.splice(0).sort((a,b)=>a-b)
     const q=value=>deltas[Math.floor(value*deltas.length)]
+    const stalls=window.lunarStalls.splice(0)
     return {tick,ray,position,eye,backend,location:document.querySelector('#location').textContent,
-      timing:{count:deltas.length,median:q(.5),p95:q(.95),max:deltas.at(-1)},
+      timing:{count:deltas.length,median:q(.5),p95:q(.95),max:deltas.at(-1),stalls},
       burn:audio.loops.some(key=>key.startsWith('moon-')),
       fps:document.querySelector('canvas').dataset.fps,range:range&&!range.hidden?range.innerText:''}
   })
@@ -94,6 +95,17 @@ try{
   check()
   await page.evaluate(()=>{
     window.lunarFrames=[]
+    window.lunarStalls=[]
+    if(PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')){
+      new PerformanceObserver(list=>{
+        for(const frame of list.getEntries()){
+          if(frame.duration<120)continue
+          const script=frame.scripts.slice().sort((a,b)=>b.duration-a.duration)[0]
+          window.lunarStalls.push({at:document.querySelector('#location').textContent,
+            elapsed:Math.round(frame.duration),task:script?.invoker,ms:Math.round(script?.duration||0)})
+        }
+      }).observe({type:'long-animation-frame'})
+    }
     let prev
     function measure(now){
       if(prev)window.lunarFrames.push(now-prev)
@@ -128,7 +140,11 @@ try{
   await until(()=>!ship.lunar,'handover')
   const ground=game.world(MOON).floor(ship.x,ship.z)
   assert.equal(ship.y-ground,1500)
-  if(LUNAR_AUDIO)await stopIndustryTap(page,prefix+'-arrival',['lunarBrake','lunarArrive'])
+  if(LUNAR_AUDIO){
+    const mix=await stopIndustryTap(page,prefix+'-arrival',['lunarBrake','lunarArrive'])
+    assert(!mix.events.some(e=>['warp','rift','starignite','boost','cruiserush'].includes(e.key)))
+    assert(!mix.loops.includes('wind'))
+  }
   const hover=await capture('hover')
   if(LUNAR_AUDIO)assert.equal(hover.burn,false)
   await page.keyboard.press('v')

@@ -241,7 +241,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     for(let z=0;z<stride-1;z++)for(let x=0;x<stride-1;x++){
       const a=z*stride+x
       const wx=hx+hp.getX(a),wz=hz+hp.getZ(a)
-      if(Math.abs(wx-hx)<=1536&&Math.abs(wz-hz)<=1536&&chunks.has(key(Math.floor(wx/128),Math.floor(wz/128))))continue
+      if(Math.abs(wx-hx)<=1536&&Math.abs(wz-hz)<=1536&&chunks.get(key(Math.floor(wx/128),Math.floor(wz/128)))?.group.visible)continue
       for(let i=0;i<6;i++)index.setX(count++,fullGrid[6*(a-z)+i])
     }
     index.needsUpdate=true;horizonGeometry.setDrawRange(0,count)
@@ -322,12 +322,14 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       for(const key of want.keys()){
         const c=chunks.get(key)
         if(!c||c.group.visible)continue
-        c.group.visible=budget>0
+        if(budget<=0){arriving=true;break}
+        c.group.visible=true
+        horizonDirty=true
         budget--
-        if(!c.group.visible)arriving=true
       }
     }else if(!near&&planet(data.seed)===7&&!arriving){
       for(const c of chunks.values())c.group.visible=false
+      horizonDirty=true
       arriving=true
     }
     horizon.visible=ground.visible=near

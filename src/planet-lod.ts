@@ -48,7 +48,11 @@ export function orbitalSurface(scene:T.Scene){
      if(!surface.visible)return
      if(last!==data||dirty){
        generation++
-       if(last!==data)for(let i=0;i<roots.length;i++)install(patch(data,i,24))
+       // A lunar trip leaves Home's tiles intact. Keep them on screen while
+       // the new generation refreshes edits and relief, nearest tile first.
+       if(last?.seed!==data.seed||roots.some(r=>!r.n)){
+         for(let i=0;i<roots.length;i++)install(patch(data,i,24))
+       }
        worker.postMessage({home:data.home,geology:data.geology,seed:data.seed,edits:data.edits})
        last=data;dirty=false
      }
