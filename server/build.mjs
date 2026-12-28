@@ -1,6 +1,7 @@
 import { build } from 'vite'
 import { readFileSync } from 'node:fs'
 import { compileString } from 'assemblyscript/asc'
+import { developmentBuild } from '../development-build.mjs'
 
 // Compile once per build and inline the bytes in each entry that uses
 // them. No compiler, file lookup or separate WASM asset on the host.
@@ -13,7 +14,7 @@ async function kernel(name){
   return JSON.stringify(Buffer.from(binary).toString('base64'))
 }
 const define={__SWASH_WASM__:await kernel('swash'),__INLAND_WASM__:await kernel('inland'),
-  __CLOUDBREAK_DEBUG__:JSON.stringify(process.env.CLOUDBREAK_DEBUG==='1')}
+  __CLOUDBREAK_DEBUG__:JSON.stringify(developmentBuild)}
 
 // Every process must run from the release alone, without a sibling src/.
 // Bundle worker dependencies just like the main entry, keeping ws external.

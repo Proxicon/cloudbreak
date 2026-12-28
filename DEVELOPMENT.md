@@ -1,14 +1,12 @@
 # Development controls
 
-For a local test build, set both switches before building the game. These switches are off by default.
+The console is on by default in solo and on the private family server during development. Open it with **/** or the **Console** button. Every signed-in pilot can use it.
 
 ```powershell
-$env:VITE_CLOUDBREAK_DEBUG = '1'
-$env:CLOUDBREAK_DEBUG = '1'
 pnpm run build
 ```
 
-Use the [solo or family startup instructions](README.md). Point the family server at a disposable world. Every signed-in pilot can use the console in a development session. Commands write to the current save, including newly berthed miners and partial harvests. Solo free flight still has saving turned off.
+Use the [solo or family startup instructions](README.md). Commands write to the current save, including newly berthed miners and partial harvests. Solo free flight still has saving turned off. Use a disposable world for automated tests.
 
 ## Command entry
 
@@ -45,11 +43,12 @@ node tests/development-browser.mjs
 node tests/development-browser.mjs family
 ```
 
-Remove both switches and rebuild before sharing a release. Replace the web entry pages and restart the family server with the matching bundle. An open solo console checks the current entry page before granting anything. The family server checks each command itself. Existing progress remains readable. A development server also accepts `CLOUDBREAK_DEBUG=0` at startup to disable commands.
+For a build without the console, set either `CLOUDBREAK_DEBUG=0` or `VITE_CLOUDBREAK_DEBUG=0` before building. Both the client and server will omit it. Replace the web entry pages and restart the family server with the matching bundle. An open solo console checks the current entry page before granting anything. The family server checks each command itself. Existing progress remains readable. A development server also accepts `CLOUDBREAK_DEBUG=0` at startup to disable commands.
 
 ```powershell
-Remove-Item Env:VITE_CLOUDBREAK_DEBUG, Env:CLOUDBREAK_DEBUG -ErrorAction SilentlyContinue
+$env:CLOUDBREAK_DEBUG = '0'
 pnpm run build
+Remove-Item Env:CLOUDBREAK_DEBUG
 node tests/development-browser.mjs release
 node tests/development-browser.mjs family release
 ```
