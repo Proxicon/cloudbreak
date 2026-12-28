@@ -118,6 +118,29 @@ test('bundled swash matches JS through dry sills, donor limiting, blocked faces 
   }
 })
 
+test('bundled swash preserves the last units of ageing foam and slow transfers exactly',()=>{
+  const fast=new Game(firstWorld()).world(2).local.solver.kernel
+  for(const dt of [.01,.02,.0201,.1,.15]){
+    const cells=[],edges=[]
+    for(const units of [0,1,15,16,149,150,151,255,256,257,4096]){
+      for(const speed of [0,.0625,-.06251,.75,-1.6]){
+        const donor={h:4,bed:-4,wet:1,foam:units*Number.MIN_VALUE}
+        const receiver={h:4,bed:-4,wet:1,foam:0}
+        cells.push(donor,receiver)
+        edges.push({a:speed>=0?donor:receiver,b:speed>=0?receiver:donor,east:true,speed})
+      }
+    }
+    const js=new Swash(),wasm=new Swash()
+    wasm.kernel=fast
+    const expected={cells,edges},actual=structuredClone(expected)
+    for(const passes of [1,5]){
+      js.step(expected.cells,expected.edges,dt,4,.92,null,passes)
+      wasm.step(actual.cells,actual.edges,dt,4,.92,null,passes)
+      assert.deepEqual(actual,expected)
+    }
+  }
+})
+
 test('dedicated Frostfall and JS keep identical saves across wall changes, melt, polar faces and reload',()=>{
   const fast=new Game(firstWorld()).world(2).local
   assert.ok(fast.solver.kernel)
