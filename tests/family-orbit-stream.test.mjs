@@ -107,6 +107,19 @@ test('orbit skips the journal and descent restores its exact prefix before press
   assert.deepEqual(received,[...rows,...tail])
   assert.deepEqual(grades,land.p.ramps)
 
+  // A rescue can skip the entire approach. The first pose at ground level
+  // must include the complete outstanding journal, even over the run cap.
+  pilot.y=18000
+  await until((f,p)=>f.streamReset&&p.y>=6000)
+  const rescue=rows.map(([x,y,z,h])=>[x+200,y,z,h])
+  land.append(rescue)
+  await until(f=>f.map?.revision===land.p.revision)
+  assert.equal(received.length,rows.length+tail.length)
+  pilot.y=30
+  const ground=await until((f,p)=>p.y<=1000)
+  assert.equal(ground.offset,rows.length+tail.length)
+  assert.deepEqual(received,[...rows,...tail,...rescue])
+
   // Travel cannot carry Home's row offsets to another planet.
   const away=server.game.world(1)
   away.append([[110,-42,48,-10000]])

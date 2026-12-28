@@ -336,13 +336,16 @@ export async function run(dir,port,origin,options={}){
       f.offset=offset
       // Avoid collecting or encoding any underground rows on orbital join
       // or travel. On descent bound both expanded cells and sparse runs per
-      // frame. Ordinary ground joins and live cuts retain their atomic base.
-      ws.grades=high?gradeOffset:catchUp?Math.min(gradeOffset+4096,ramps.length):ramps.length
+      // frame. A rescue or return point can jump straight into a shaft.
+      // Below the boost band finish the remaining prefix in the arrival
+      // frame, just like an ordinary ground join, before exposing that pose.
+      const streaming=catchUp&&pilot.y>1000
+      ws.grades=high?gradeOffset:streaming?Math.min(gradeOffset+4096,ramps.length):ramps.length
       if(ws.grades>gradeOffset)map.ramps=ramps.slice(gradeOffset,ws.grades)
-      let end=high?offset:catchUp?Math.min(offset+49152,caves.length):caves.length
+      let end=high?offset:streaming?Math.min(offset+49152,caves.length):caves.length
       if(end-offset>(delta?12:1024)){
-        const runs=packCaves(caves,offset,false,end,catchUp?4096:Infinity)
-        if(catchUp){
+        const runs=packCaves(caves,offset,false,end,streaming?4096:Infinity)
+        if(streaming){
           end=offset
           for(let i=4;i<runs.length;i+=5)end+=runs[i]
         }
