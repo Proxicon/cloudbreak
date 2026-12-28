@@ -164,7 +164,7 @@ export class Land {
     // A transient peak during a save must clear even if nobody tries
     // another cut. Every new attempt also checks current headroom.
     if(this.full&&tick%20===0)this.lowMemory()
-    if(tick%200===0)this.erode(tick/20)
+    if(p.id!==7&&tick%200===0)this.erode(tick/20)
     if(tick%20===0&&this.prospect?.step(tick/20))this.saveProspect()
     if((p.id===2||p.id===6)&&this.waterTick%10===0){
       for(const actor of people)if(actor.planet===p.id&&actor.y<200){

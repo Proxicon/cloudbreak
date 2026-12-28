@@ -1,0 +1,190 @@
+import {MOON,beginLunar,lunarAim,lunarSight,lunarStep} from '../src/lunar.js'
+import {hullBlocked} from '../src/orbital-flight.js'
+import {nearMeridianHull} from '../src/meridian-roof.js'
+import {clearPath} from './clearance.mjs'
+
+const dt=1/20
+const height=g=>(id,x,z)=>g.world(id).terrain.height(x,z)
+const mining=(g,v,a)=>a.lockInput||a.input.cut||a.press?.tick===g.s.tick+1||
+  g.extractors.pulling(v.driver)||g.extractors.auto.has(v.driver)
+
+// Only the server selects the body under the reticle. A command carries a
+// helm direction, never a point in space, travel time or pilot location.
+function sight(g,v,input,center){
+  if(!v.air||v.docked||v.task||v.carrier||v.lock||v.inLock||
+    input.planet!==v.planet||![input.yaw,input.pitch].every(Number.isFinite)||
+    Math.abs(input.pitch)>Math.PI/2)return
+  const at={x:v.x,y:v.y+4,z:v.z}
+  const aim=to=>lunarAim(v.planet,at,input.yaw,input.pitch,v.lunar,to)
+  let target=aim()
+  if(!target?.on&&v.lunar?.leg==='cross')target=aim(v.lunar.to===MOON?0:MOON)
+  if(!target?.on||center&&!target.centered)return
+  const w=g.world(v.planet)
+  if(w.passage(v.x,at.y,v.z)?.top<Infinity||!lunarSight(v.planet,at,target,height(g),g.s.asteroids))return
+  return target
+}
+
+function launch(g,v,to){
+  v.lunar=beginLunar(v.planet,v,to,v.lunar)
+  Object.assign(v,{cruise:true,air:true,afloat:false,shield:false,spool:1,side:0,vertical:0,
+    bank:0,rollStart:null,pole:false})
+  delete v.lunarLock
+  g.s.schema=7
+}
+
+// Hovering during the crossing preserves the common position and the two
+// bearings. Near a surface, hovering just returns the ordinary controls.
+export function pauseLunar(v){
+  delete v.lunarLock
+  if(!v.lunar||v.lunarRecall)return
+  if(v.lunar.leg==='cross')Object.assign(v.lunar,{paused:true,speed:0})
+  else delete v.lunar
+}
+
+export function engageLunar(g,v,a,m){
+  const target=!a.held&&!mining(g,v,a)&&sight(g,v,m,false)
+  if(!target){
+    if(v.lunar)throw Error('Aim at Home or the Moon to resume')
+    return false
+  }
+  launch(g,v,target.to)
+  return true
+}
+
+function acquire(g,v,a,drive){
+  if(!v.cruise||!a||a.held||drive.planet!==v.planet||drive.breakLunar||
+    drive.strafe||drive.lift||mining(g,v,a)||!sight(g,v,drive,true)){
+    delete v.lunarLock
+    return
+  }
+  v.lunarLock=Math.min(1,(v.lunarLock??0)+dt)
+  if(v.lunarLock===1){
+    launch(g,v,v.planet===MOON?0:MOON)
+    g.flightDirty=true
+  }
+}
+
+function collision(g,v,id,from,to,yaw){
+  if(hullBlocked(id,from,to,v.yaw,yaw,g.s.asteroids))return true
+  const ark=g.s.fleet.meridian
+  if(id===ark.planet&&Math.abs(to.y-ark.y)<500){
+    const n=Math.ceil(Math.abs(to.y-from.y)/20)||1
+    for(let i=1;i<=n;i++){
+      const t=i/n
+      if(nearMeridianHull(ark,{planet:id,x:from.x+t*(to.x-from.x),
+        y:from.y+t*(to.y-from.y),z:from.z+t*(to.z-from.z)}))return true
+    }
+  }
+  if(Math.min(to.y,from.y)>3000)return false
+  const w=g.world(id)
+  if(to.y<w.floor(to.x,to.z)||w.prospect.blocksHull(v.kind,to.x,to.y,to.z,yaw,from))return true
+  return from.y<w.floor(from.x,from.z)+40&&
+    !clearPath(w,from,{...to,yaw},to.x-from.x,to.z-from.z)
+}
+
+export function recallLunar(g,p,v){
+  if(v.owner!==p.id||v.kind!=='Kestrel'||p.planet!==0)throw Error('Recall a lunar ship from Home')
+  if(v.lunarRecall)return
+  if(v.task||v.lock||v.docked||v.carrier||v.inLock||v.driver||v.claimAt>g.s.tick||
+    Object.values(g.s.players).some(q=>q.seat===v.id))throw Error('Ship occupied or reserved')
+  if(g.world(v.planet).passage(v.x,v.y,v.z)?.top<Infinity)throw Error('Fly out of the tunnel before recall')
+  v.lunarRecall=true
+  launch(g,v,0)
+}
+
+function pickup(g,v){
+  const p=g.s.players[v.owner],w=g.world(0)
+  if(p.planet===0&&g.active.has(p.id)&&!p.seat&&!p.transit&&!p.swim&&
+    !(w.passage(p.x,p.y,p.z)?.top<Infinity)){
+    try{
+      // Reuse local pad selection at the current position. No saved
+      // coordinates from a minute ago may override a new obstruction.
+      g.recall(p,v,w)
+      return
+    }catch(error){
+      if(!/No room|occupied|clear|shelf|pickup|asteroid|recall/i.test(error.message))throw error
+    }
+  }
+  p.groundNotice={id:g.s.nextId++,message:'Ship waiting outside the asteroid belt · recall from open ground'}
+}
+
+export function guidedFlight(g,v,a,drive,hover){
+  if(!v.lunar){
+    if(v.planet!==0&&v.planet!==MOON)return false
+    acquire(g,v,a,drive)
+    if(!v.lunar)return false
+  }
+  const route=v.lunar,recall=v.lunarRecall
+  if(route.paused||a?.lunarGap?.route===route){
+    // A burst of old input after a network stall must never propel the
+    // hull. Require two distinct new control samples over separate ticks
+    // on the same live helm. Explicit F, hold or disconnect clears this
+    // short, unsaved grace period and needs a new command.
+    const gap=a?.lunarGap
+    if(!gap||gap.route!==route)return true
+    if(gap.epoch!==v.epoch||a.held||gap.until<g.s.tick||drive.breakLunar||
+      drive.move||drive.lift||drive.strafe||mining(g,v,a)){
+      delete a.lunarGap
+      hover(v)
+      return true
+    }
+    if(!drive.seq||drive.seq<=gap.seq)return true
+    if(!gap.first){
+      gap.first=g.s.tick
+      gap.seq=drive.seq
+      return true
+    }
+    if(g.s.tick-gap.first<2)return true
+    delete a.lunarGap
+    route.paused=false
+    g.flightDirty=true
+  }
+  if(!recall&&(!a||a.held||a.cruiseUntil<g.s.tick||drive.breakLunar||
+    drive.strafe||drive.lift||drive.move<0||mining(g,v,a))){
+    // Planet upload and the first detailed terrain patches arrive in
+    // separate bursts. Wait longer in a stationary approach for the
+    // pilot to acknowledge the new seat epoch.
+    const approach=route.leg==='approach'
+    const interrupted=a&&!a.held&&a.cruiseUntil<g.s.tick
+    if(interrupted&&(route.leg==='cross'||approach))
+      a.lunarGap={route,seq:a.seq,epoch:v.epoch,until:g.s.tick+(approach?200:60)}
+    if(interrupted&&approach){
+      route.speed=v.velocity=v.orbit=0
+      v.boost=false
+    }else hover(v)
+    g.flightDirty=true
+    return true
+  }
+  const before=route.leg
+  // Empty ships can clear the lunar horizon faster. Allow time for
+  // the normal final pickup and descent within the one-minute return.
+  const seconds=recall?dt*(before==='cross'?1.2:4):dt
+  const next=lunarStep(route,v.planet,v,seconds,height(g),(...args)=>collision(g,v,...args))
+  if(next.planet!==v.planet){
+    g.world(next.planet)
+    v.epoch++
+    v.transfer=g.s.nextId++
+    if(a){
+      // Acknowledgements for the old seat epoch must not stall the burn.
+      a.until=0
+      a.cruiseUntil=g.s.tick+25
+      a.applied=undefined
+    }
+    g.flightDirty=true
+  }
+  const {x,y,z,planet,yaw,pitch,boost}=next
+  Object.assign(v,{x,y,z,planet,yaw,pitch,velocity:route.speed,orbit:boost,
+    boost:boost>.1,cruise:true,spool:1,air:true})
+  if(next.done){
+    delete v.lunar
+    delete v.lunarRecall
+    hover(v)
+    if(next.blocked){
+      const p=g.s.players[v.driver??v.owner]
+      if(p)p.groundNotice={id:g.s.nextId++,message:'Flight path blocked · hovering'}
+    }else if(recall)pickup(g,v)
+  }
+  if(next.done||route.leg!==before)g.flightDirty=true
+  g.carry(v)
+  return true
+}

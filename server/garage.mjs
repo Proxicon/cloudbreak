@@ -18,7 +18,7 @@ function availability(g,v){
   if(!v)return stored
   if(v.driver||g.occupants(v).length)return 'Occupied'
   if(v.claimAt>g.s.tick||values(g.s.players).some(p=>p.seat===v.id))return 'Reserved'
-  if(v.lock||v.task||v.inLock||v.docked)return 'In transit'
+  if(v.lock||v.task||v.inLock||v.docked||g.s.fleet[v.carrier]?.lunar)return 'In transit'
   if(v.carrier)return 'Aboard'
   const d=v.road
   if(d&&(!d.grounded||Math.hypot(d.vx,d.vy,d.vz)>.35))return 'Moving'

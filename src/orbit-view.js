@@ -53,7 +53,7 @@ function navigation(camera){
     active=true
     sound.play('starsonar','interface',.68)
   },draw({planet,belt,at,ship,ships,hand,gear,hold,auto,cutting,pulls,local}){
-    if(!ship&&(!hand||at.y<22000)){reset();return}
+    if(planet===7||planet===0&&at.y>44000||!ship&&(!hand||at.y<22000)){reset();return}
     const mods=miningModifiers(gear),reach=mods.scan
     const contacts=active?scanFields(planet,at).filter(f=>f.range<=48000*reach).slice(0,3):[]
     node.hidden=!active&&at.y<15000

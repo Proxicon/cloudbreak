@@ -45,6 +45,7 @@ export async function run(dir,port,origin,options={}){
   const copies=initial.schema<5?['before-industry.sqlite']:[]
   if(!initial.industry?.yard&&Object.keys(initial.players).length)copies.push('before-asteroid-mining.sqlite')
   if(initial.schema<6)copies.push('before-geology.sqlite')
+  if(initial.schema<7)copies.push('before-moon.sqlite')
   if(initial.schema<4)copies.push(initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
   for(const file of copies){
     const backup=join(dir,file)
@@ -280,12 +281,12 @@ export async function run(dir,port,origin,options={}){
       ws.resync=false
       ws.nextSync=game.s.tick+10
     }
-    const planet=game.s.players[ws.id].planet
-    let publicFleet=frames?.get(planet)
+    const zone=game.zone(game.s.players[ws.id])
+    let publicFleet=frames?.get(zone)
     const f=game.frame(ws.id,publicFleet?.fleet),p=game.s.planets[f.planet]
     if(frames&&!publicFleet){
       publicFleet={fleet:f.fleet,wire:f.fleet.map(v=>JSON.stringify(v))}
-      frames.set(planet,publicFleet)
+      frames.set(zone,publicFleet)
     }
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const travel=ws.planet!==p.id

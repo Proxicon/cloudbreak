@@ -51,7 +51,7 @@ export function localDrive(){
     const t=v||p,id=t.id,kind=v?.kind||'Pilot'
     const list=f.cutters||[]
     if(!latest||now-latest.now>350||p.transit||p.stun>f.tick||
-      v&&(v.driver!==p.id||v.task||v.carrier||v.docked||v.inLock||v.lock)){
+      v&&(v.driver!==p.id||v.lunar||v.task||v.carrier||v.docked||v.inLock||v.lock)){
       if(latest)clear()
       return list
     }

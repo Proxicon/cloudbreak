@@ -5,11 +5,14 @@ const ease=MathUtils.smoothstep
 
 // Offset along camera up, not world up. The ship stays below the reticle
 // on steep climbs and dives. Only the hull rolls during a strafe.
-export function hoverChase(eye,ship,direction,yaw,pitch,caves,reveal=0){
+export function hoverChase(eye,ship,direction,yaw,pitch,caves,reveal=0,lunar=false){
   const up=new Vector3(Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),Math.cos(yaw)*Math.sin(pitch))
+  // The nose levels during a cut. Give it clearance before the click so
+  // a steep lunar lock stays visible without moving the selected sight.
+  const apron=lunar?ease(-pitch,.32,1.3):0
   eye.copy(ship)
   eye.y+=4
-  eye.addScaledVector(direction,-46-20*reveal).addScaledVector(up,12+4*reveal)
+  eye.addScaledVector(direction,-46-20*reveal-15*apron).addScaledVector(up,12+4*reveal+11*apron)
   // Shorten the chase arm near dry slopes and water. In orbit the rock
   // sweep replaces terrain sampling, including when the nose points up.
   if(ship.y<1200){

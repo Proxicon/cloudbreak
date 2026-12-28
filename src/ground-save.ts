@@ -45,7 +45,7 @@ export function validGarage(g:GarageSave|undefined,e:State,place:number,quads:{p
       if(v.place!==-1||v.deck||g.rider===v.kind)return false
       continue
     }
-    if(!validDrive(v.body,v.kind)||!Number.isInteger(v.place)||v.place<0||v.place>6||
+    if(!validDrive(v.body,v.kind)||!Number.isInteger(v.place)||v.place<0||v.place>7||
       v.place!==place&&v.place!==0&&!e.sea.worlds[v.place])return false
     if(v.kind===g.rider&&(v.place!==place||v.deck))return false
     const a=v.deck

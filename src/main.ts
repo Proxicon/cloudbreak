@@ -1,3 +1,5 @@
+import {lunarView} from './lunar-view'
+import {lunarHud} from './lunar-hud.js'
 import {cutAim} from './cutter-sight'
 import {metrics} from './metrics.js'
 import {command} from './development'
@@ -450,7 +452,9 @@ let walkPitch = 0.039;
       wheeled()?roads.state().rider||'ATV-'+vehicleSlot:trip.state.ride?'Rail':['Anchor','Bubble','Sol','Nova'][trip.state.sea.pilot]??''
   })
   trip.parkedRelics(industry.storedRelic)
+  const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,valley)
   const orbit=localOrbit(scene,camera,trip,industry,player,rig,()=>drilling,notify,fortress)
+  trip.mining=()=>!!cutSeat||orbit.collecting
   orbs.space(orbit)
   const canLight=()=>mode==='explore'&&!trip.menu&&!trip.state.ride&&!trip.state.sky.piloting&&!trip.warping&&
     !trip.state.rescue&&!trip.wild.held&&!ocean.transfer&&[-1,4].includes(trip.state.sea.pilot)
@@ -465,7 +469,7 @@ let walkPitch = 0.039;
       if(yardCommands.has(op))void industry.order(op,d).then(message=>kit?.receipt(message))
       else kit?.receipt(industry.execute(op,d))
     },
-    canBuild:()=>mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)&&!trip.warping,
+    canBuild:()=>trip.planet!==7&&mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)&&!trip.warping,
     enter(){pressed.clear();cancelFire();dragActive=dropTap=false;if(document.pointerLockElement===canvas)document.exitPointerLock()},
     leave(){if(!started||paused)return;canvas.focus({preventScroll:true});ignoreClickUntil=performance.now()+160;capture()}
   })
@@ -1180,7 +1184,7 @@ let walkPitch = 0.039;
     roads.draw(0,1)
     if(trip.state.carrier.rider>=0)mount(trip.state.carrier.rider,garage?.atv)
     else if(garage?.rider){speed=roads.active()!.speed;showMode('rover')}
-    setTime(s.hour);if(player.y<7500)valley.tick(player.x,player.z);syncWorldStatus();notify(report||'Saved playground restored.');if(report)toastTime=11;
+    setTime(s.hour);if(player.y<7500||trip.state.lunar?.leg==='approach')valley.tick(player.x,player.z);syncWorldStatus();notify(report||'Saved playground restored.');if(report)toastTime=11;
   }
 
   function look(dx: number, dy: number) {
@@ -1240,6 +1244,7 @@ let walkPitch = 0.039;
   }
 
   function toggleBuild() {
+    if(trip.planet===7)return
     if (mode === 'explore' || mode === 'build') {
       sound.play('click');showMode(mode === 'build' ? 'explore' : 'build');
       showRoute = false;
@@ -1897,7 +1902,7 @@ let walkPitch = 0.039;
     let stepX=0,stepZ=0,stepY=0
     lastFrame = now;
     updateTool(dt)
-    if(player.y<7500)valley.tick(player.x,player.z);
+    if(player.y<7500||trip.state.lunar?.leg==='approach')valley.tick(player.x,player.z);
     const previousLevel=budget.level
     adjustResolution(elapsed);
     // A further downgrade while grass is still easing must also shed work.
@@ -2106,7 +2111,7 @@ let walkPitch = 0.039;
         }
         lastScrape=contact?.id
         const active=emitter?[emitter]:[]
-        beamView(active,'local',prefs.reducedFlash,lightEffects(),undefined,valley.weatherTime(),pod)
+        beamView(active,'local',prefs.reducedFlash,lightEffects(),undefined,valley.weatherTime(),pod,()=>trip.hull)
         pullAudio(active,'local')
       },
         roads.active(),roads.state().rider?'solo-'+roads.state().rider:vehicleSlot>=0?'atv-'+vehicleSlot:undefined,inside,gait)
@@ -2137,10 +2142,15 @@ let walkPitch = 0.039;
       helmetLights(scout.lamps,Math.atan2(-dir.x,-dir.z),Math.asin(THREE.MathUtils.clamp(dir.y,-1,1)))
     }else helmetLights(helmetOn?scout.lamps:null,helmetAim?.yaw??walkYaw,helmetPitch)
     const cameraDepth=Math.max(0,waterAt(camera.position.x,camera.position.y,camera.position.z)-camera.position.y)
-    clouds(camera,dt,hour,prefs.weatherQuality,cameraDepth>0)
+    clouds(camera,dt,hour,prefs.weatherQuality,cameraDepth>0||trip.planet===7)
     const onFoot=mode==='explore'&&walking&&!swim
     valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit,false,urgentDetail)
     valley.lightFocus(debugView?camera.position:player)
+    const route=trip.state.lunar
+    lunar.draw({planet:trip.planet,at:player,route,dt:paused?0:dt,reduced:prefs.reducedFlash,boost:trip.state.sky.afterburner})
+    rangeHud({active:started&&!paused&&!trip.menu&&!ocean.open,planet:trip.planet,at:player,route,lock:trip.lunarLock,
+      recall:trip.state.lunarRecall?trip.state.lunarRecall.meters/2523+11:null,ship:trip.state.ride==='ship'&&trip.state.flight!=='park',
+      cruise:trip.state.flight==='cruise',belt:trip.state.sky.asteroids})
     details(scene,camera,budget.level)
     updateShadows()
     if(gel){
@@ -2170,7 +2180,7 @@ let walkPitch = 0.039;
   let nextPlanet=0
   while(player.y<7500&&!valley.settled()) {
     if(nextPlanet<7)trip.preparePlanet(nextPlanet++)
-    if(player.y<7500)valley.tick(player.x,player.z);
+    if(player.y<7500||trip.state.lunar?.leg==='approach')valley.tick(player.x,player.z);
     play.textContent=`Preparing landscape · ${valley.stats().tiles} chunks`;
     await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   }

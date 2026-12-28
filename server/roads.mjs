@@ -32,7 +32,7 @@ export function roadField(g,planet){
   const people=values(g.s.players).filter(p=>p.planet===planet&&!p.seat&&g.active.has(p.id))
   const bands=new Map()
   function rain(x,z){
-    if(planet===1||planet===2||planet===4)return 0
+    if(planet===1||planet===2||planet===4||planet===7)return 0
     const a=Math.floor(x/64)*64+32,b=Math.floor(z/64)*64+32,key=cell(a,b)
     if(!bands.has(key))bands.set(key,fronts(w.p.seed,radii[planet],a,b,g.s.tick/20,w.p.sky?.wind).wetness)
     return bands.get(key)

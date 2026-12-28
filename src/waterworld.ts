@@ -3,7 +3,7 @@ import {asteroidFloor,asteroidHit} from './asteroids.js'
 import {bootStep,releaseBoot} from './asteroid-boots.js'
 import {jetMotion} from './drive.js'
 import {fieldAltitude,orbitCeiling} from './orbital-flight.js'
-import {ORBIT} from './orbital'
+import {ORBIT,worlds} from './orbital'
 import {approachShip,counts,distanceXZ,loadCount,manifest,names as heavyNames,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
 import {garageKinds,heavyBays,type GarageKind} from './garage'
 import type {soloRoads} from './solo-roads'
@@ -26,7 +26,6 @@ import {fleetNames,dives,reach,reservoir,breach} from './tides'
 import {biome,clamp,damX,damZ,hash,riverX,shore,track} from './terrain-data'
 const V=T.Vector3,el=(id:string)=>document.getElementById(id)!
 const modes=['Twin pulse','Terrain cannon','Flame arc']
-const worlds=['Home','Ember','Frostfall','Lumina','Inferno','Verdara','Ocean World']
 // Keep the four existing craft and jetpack index unchanged in old saves.
 // The additional indices are used by the transport panel and beam only.
 const names=[...heavyNames,'Jetpack',...garageKinds]
@@ -1032,7 +1031,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    el('key-guide').textContent=id===4?'WASD Fly   Space ↑   Q Land   J Fold   Y Rescue':(id===1?'Space ↑   Q Dive   R Scan   F Find   ':id===0?'WASD Sail   H Recover   F Follow   K View   Hold left   ':'Space ↑   Q Land   K View   1–3 Tools   Hold left   ')+(life.collect>=0?'E Collect   ':id<2&&Math.abs(p.z-damZ)<155&&!trip.away?'E Lock   ':'E Exit   ')+'C Return with vehicle   P Park here   Y Rescue'
   }
   if(id===4&&trip.inPickupZone())el('key-guide').textContent='WASD Fly   Space ↑   Q ↓   J Fold   '+(trip.orbitalPickup?'X Cancel pickup':trip.boardingRange()?'E Board':'C Call ship')+(p.y>=fieldAltitude?'   4 Drill':'')+'   Y Rescue'
-  if(shipRide&&ship.y<ORBIT&&!trip.descending)el('mode-title').textContent=worlds[trip.planet]+' / '+trip.state.flight+' · '+Math.round(ship.y)+' m · '+counts(trip.state)+' · B '+(trip.state.deep?'Seabed':'Surface')+(trip.state.charges.length?' · Falling '+trip.state.charges.length:'')
+  if(shipRide&&trip.planet===7&&!trip.descending)el('mode-title').textContent='Moon / '+trip.state.flight+' · '+Math.round(ship.y-w.heightAt(ship.x,ship.z))+' m above terrain'
+  else if(shipRide&&ship.y<ORBIT&&!trip.descending)el('mode-title').textContent=worlds[trip.planet]+' / '+trip.state.flight+' · '+Math.round(ship.y)+' m · '+counts(trip.state)+' · B '+(trip.state.deep?'Seabed':'Surface')+(trip.state.charges.length?' · Falling '+trip.state.charges.length:'')
   if(a.afloat&&shipRide&&ship.y>water(ship.x,ship.z)+.5)el('key-guide').textContent='Landing on water  •  Space to cancel'
   else if(a.afloat&&shipRide)el('key-guide').textContent='Floating   •   E Swim   Space Lift off   K Camera   H Transfer'
   const nearbyId=nearby(p,10)

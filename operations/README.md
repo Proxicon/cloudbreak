@@ -38,6 +38,14 @@ Planet records accept legacy cave rows and a compact `caves.runs` array in group
 
 Keep the pre-switch backup paired with its old application. Earlier servers cannot read compact cave records. After new progress use the matching reader and roll forward. To verify a copy use `node dist-server/index.mjs --check` with that build and compare decoded coordinates, cargo, roster and inventory with the pre-switch snapshot.
 
+### Family lunar flights
+
+The server reads schemas 1 through 7. Before admitting writers to an older world it keeps a local `before-moon.sqlite` copy. A family on schema 6 moves to schema 7 on first assisted flight or lunar world creation. Pair the old application with a pre-upgrade backup for rollback. An earlier binary cannot load lunar positions or inventory. Keep all backups on the host and out of the release.
+
+The ship stores the route, position, seats and hold together. Flight in open space uses Home coordinates beyond the ordinary altitude limit. Pilots there see one another separately from the pilots at Home. A driver disconnect pauses the crossing and reserves the helm for 15 seconds. Reconnect and aim at either body with F to continue. An unoccupied ship on automatic recall keeps flying through a restart or empty session. It waits outside the belt if the owner cannot accept a pickup.
+
+After a clean build, run `node --test tests/family-lunar.test.mjs` and `node tests/family-lunar-browser.mjs`. Repeat the browser check with `miner`. Set `WWQA` to a dedicated evidence directory. The test uses a temporary database and loopback port 4897 by default. Set `LUNAR_PORT` for another test port and `LUNAR_AUDIO=1` to capture the two flight transitions. Do not use a family database for this test.
+
 ### Saving during play
 
 The family server commits seats, inventory, mining rewards, departures and the corresponding terrain edits to the same SQLite database before sending them. Each action replaces one checksummed row. It includes new cave cells, floor changes, surface edits, prospect wear and Inferno layers since the last full checkpoint. Several actions can happen on the same tick. The background writer captures their sequence number so a later reward survives an older checkpoint.

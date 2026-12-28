@@ -1,3 +1,4 @@
+import {validLunar,MOON_SEED,MOON,BELT} from './lunar.js'
 import {validFluids} from './planet-fluids.js'
 import {validGarage,type GarageSave} from './ground-save'
 import {heavyBays} from './garage'
@@ -81,7 +82,7 @@ export function valid(s: unknown): s is Playground {
       c.seed!==undefined&&!Number.isSafeInteger(c.seed)||
       c.age!==undefined&&(!Number.isFinite(c.age)||c.age<0)||
       c.entered!==undefined&&typeof c.entered!=='boolean'||
-      !Number.isInteger(c.place)||c.place<0||c.place>6||typeof c.deep!=='boolean'||![c.x,c.y,c.z,c.water,c.speed].every(Number.isFinite)||Math.max(Math.abs(c.x),Math.abs(c.y),Math.abs(c.z))>300000||c.speed<0||c.speed>690)))return rejectField('falling ordnance')
+      !Number.isInteger(c.place)||c.place<0||c.place>7||typeof c.deep!=='boolean'||![c.x,c.y,c.z,c.water,c.speed].every(Number.isFinite)||Math.max(Math.abs(c.x),Math.abs(c.y),Math.abs(c.z))>300000||c.speed<0||c.speed>690)))return rejectField('falling ordnance')
     if (![e.yaw, e.pitch, e.view, e.velocity].every(Number.isFinite) || typeof e.laser !== 'boolean')
       return rejectField('flight orientation');
     if (![e.pads, e.homePads].every((ps) => Array.isArray(ps) && ps.length <= 2 && ps.every(point)))
@@ -94,7 +95,7 @@ export function valid(s: unknown): s is Playground {
     const items = [...e.cargo, ...e.gallery,...a.industry?.yard?.ships.flatMap(h=>h.relics??[])??[]];
     if (!items.every((i) => Number.isInteger(i) && i >= 0 && i < 18) || new Set(items).size !== items.length)
       return rejectField('duplicate treasure');
-    if (!Array.isArray(e.sites) || e.sites.length !== (e.visit ? 3 : 0) || !e.sites.every(point))
+    if (!Array.isArray(e.sites) || e.sites.length !== (e.visit && e.visit.seed!==MOON_SEED ? 3 : 0) || !e.sites.every(point))
       return rejectField('treasure sites');
     if (
       !Array.isArray(e.visited) ||
@@ -124,6 +125,14 @@ export function valid(s: unknown): s is Playground {
       const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max
       const idx=(n:number,min:number,max:number)=>Number.isInteger(n)&&range(n,min,max)
       const place=e.visit?-e.visit.seed%10:0
+      const route=e.lunar
+      if(route!=null&&(!validLunar(route)||e.ride!=='ship'||e.flight==='park'||e.dock>=0||
+         e.sky?.route||e.sky?.shipBay||e.summon||e.orbit||
+         place!==(route.leg==='cross'||route.leg==='climb'&&route.to===MOON?0:MOON)||
+         route.leg==='cross'&&(e.ship[0]!==route.x||e.ship[2]!==route.z||Math.abs(e.ship[1]-BELT-route.meters)>.1)||
+         (route.paused&&(route.leg!=='cross'||e.flight!=='hover'||route.speed!==0))||(!route.paused&&e.flight!=='cruise')))return rejectField('lunar crossing')
+      if(e.lunarRecall!=null&&(!validLunar(e.lunarRecall)||e.lunarRecall.to!==0||e.lunarRecall.paused||
+        e.sky?.shipPlace!==MOON||e.ride==='ship'||e.summon||e.sky?.dispatch))return rejectField('lunar recall')
       if(a.version>=6&&!validateSky(e.sky,place,e.dock,e.ride,point))return rejectField('orbital state')
       if(m?.bootSurface!==undefined){
         const n=m.bootSurface,[x,y,z]=a.player
@@ -139,18 +148,18 @@ export function valid(s: unknown): s is Playground {
       if(!m||m.version!==1||m.generator!==6||m.water!==2||!idx(m.pilot,-1,4)||!idx(m.mode,0,2)||
          typeof m.afloat!=='boolean'||typeof m.cockpit!=='boolean'||(m.views!==undefined&&!idx(m.views,0,15))||m.afloat&&(e.flight!=='park'||e.dock!==-1)||
          m.pilot>=0&&(e.ride||e.carrier.rider>=0)||!Array.isArray(m.craft)||m.craft.length!==4||
-         m.craft.some((v,i)=>!v||!idx(v.place,-2,6)||v.place===-2&&i===1||!point([v.x,v.y,v.z])||!Number.isFinite(v.yaw)||i===m.pilot&&v.place!==place)||
-         m.craft.filter(v=>v.place===-1).length+(e.reserve?.machines.filter(v=>v.place===-1).length??0)>heavyBays||m.craft.slice(2).filter(v=>v.place===-2).length>1||!Array.isArray(m.atvs)||m.atvs.length!==6||!m.atvs.every(v=>idx(v,0,6))||
+         m.craft.some((v,i)=>!v||!idx(v.place,-2,7)||v.place===-2&&i===1||!point([v.x,v.y,v.z])||!Number.isFinite(v.yaw)||i===m.pilot&&v.place!==place)||
+         m.craft.filter(v=>v.place===-1).length+(e.reserve?.machines.filter(v=>v.place===-1).length??0)>heavyBays||m.craft.slice(2).filter(v=>v.place===-2).length>1||!Array.isArray(m.atvs)||m.atvs.length!==6||!m.atvs.every(v=>idx(v,0,7))||
          !Array.isArray(m.journal)||!m.journal.every(i=>idx(i,0,3))||new Set(m.journal).size!==m.journal.length||
          !m.worlds||typeof m.worlds!=='object'||Array.isArray(m.worlds)||!Array.isArray(m.burns)||m.burns.length>50||
-         m.burns.some(b=>!b||!point([b.x,0,b.z])||!idx(b.place,0,6)||!range(b.t,0,161)||!Array.isArray(b.origin)||b.origin.length!==2||!b.origin.every(Number.isFinite)))return rejectField('fleet or transport')
+         m.burns.some(b=>!b||!point([b.x,0,b.z])||!idx(b.place,0,7)||!range(b.t,0,161)||!Array.isArray(b.origin)||b.origin.length!==2||!b.origin.every(Number.isFinite)))return rejectField('fleet or transport')
       if(!d||d.spill!==undefined&&(!Number.isFinite(d.spill)||d.spill<0)||d.streams!==undefined&&!validStreams(d.streams)||!l||!idx(d.gate,0,3)||!idx(d.pump,-1,49)||!idx(d.ticks,0,Number.MAX_SAFE_INTEGER)||!range(d.acc,-.001,.101)||
          (d.breachWidth!==undefined&&!range(d.breachWidth,0,210))||!range(d.repair,0,52)||!range(d.stored,0,18000001)||!range(d.gateTime,-1,31)||![d.entered,d.exited].every(Number.isFinite)||
          !Array.isArray(d.wave)||d.wave.length!==50||!d.wave.every(v=>range(v,0,18e6))||!idx(l.phase,0,5)||!idx(l.pilot,-1,1)||
          (l.phase>0)!==(l.pilot>=0)||l.pilot>=0&&m.craft[l.pilot].place!==0||![-1,1].includes(l.sign)||![l.height,l.elapsed,l.fromX,l.fromZ].every(Number.isFinite))return rejectField('river and lock state')
       for(const [k,v] of Object.entries(m.worlds)){
-        if(!/^[1-6]$/.test(k)||+k===place||!v?.ground||-v.ground.seed%10!==+k||!Number.isFinite(v.hour)||
-           !Array.isArray(v.pads)||v.pads.length>2||!v.pads.every(point)||!Array.isArray(v.sites)||v.sites.length!==3||!v.sites.every(point)||
+        if(!/^[1-7]$/.test(k)||(+k===MOON&&v?.ground?.seed!==MOON_SEED)||+k===place||!v?.ground||-v.ground.seed%10!==+k||!Number.isFinite(v.hour)||
+           !Array.isArray(v.pads)||v.pads.length>2||!v.pads.every(point)||!Array.isArray(v.sites)||v.sites.length!==(Number(k)===MOON?0:3)||!v.sites.every(point)||
            !Array.isArray(v.visited)||!v.visited.every(n=>idx(n,0,255))||!v.damage||typeof v.damage!=='object'||
            !valid({...a,version:2,industry:undefined,world:v.ground,seed:v.ground.seed}))return rejectField('away terrain')
       }
@@ -202,7 +211,7 @@ export function valid(s: unknown): s is Playground {
     if (
       e.visit &&
       (e.ride === 'train' ||
-        ![-1, -2, -3, -4, -5, -6].includes(e.visit.seed % 10) ||
+        (e.visit.seed!==MOON_SEED&&![-1, -2, -3, -4, -5, -6].includes(e.visit.seed % 10)) ||
         !valid({ ...a, version: 2, industry:undefined, world: e.visit, seed: e.visit.seed }))
     )
       return rejectField('visit');

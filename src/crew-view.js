@@ -1,3 +1,6 @@
+import {lunarView} from './lunar-view.ts'
+import {lunarHud} from './lunar-hud.js'
+import {lunarAudio} from './lunar-audio.js'
 import {eyes,head,cutterPose} from './cutter'
 import {wingContact} from './wing-clearance'
 import {stations as mounts,gallery as bore,isFortress} from './bore-stations.js'
@@ -310,11 +313,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
       const runs=f.caveColumns?expandColumns(f.caveColumns):f.caveRuns
       const batch=runs?unpackCaves(runs):f.excavations||[]
       for(const c of batch)cells.push(c)
+      const orbitalArrival=changedWorld&&player.y>=6000&&(f.planet===7||state?.planet===7)
       if(changedWorld){
         cinema.clear();landingCamera.clear();shot=undefined
         scrapes.clear()
         hour=hourAt(f.sky,f.tick)
-        runoffSound=undefined;rubble.clear();treads.clear();life.reset();world.reset(m.seed);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
+        runoffSound=undefined;rubble.clear();treads.clear();life.reset();world.reset(m.seed,orbitalArrival);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
         for(const fx of effects)fx.mesh.visible=false
       }
       // A full checkpoint can replace the tail of a prior save.
@@ -330,7 +334,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         hydro=m.hydro
         const data=new TerrainData(m.seed,world.homeData(),m.geology)
         for(const e of m.changes)data.deform(e.x,e.z,e.radius,e.depth,e.drift)
-        world.restore({geology:m.geology,ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits})
+        world.restore({geology:m.geology,ramps:m.ramps,caves:cells,seed:m.seed,ice:m.ice&&{...m.ice,waves:[]},count:m.changes.length,edits:data.edits},orbitalArrival)
         if(hydro){sea.hydro=hydro;world.hydro(hydro)}
       }
       if(!f.caveOnly){
@@ -451,6 +455,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
     }
   }
+  const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,world),moonSound=lunarAudio(sound)
   let warmFleet,berths=[]
   function draw(now){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
@@ -505,7 +510,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     const height=ship?14:suit?8:crew?.kind==='Anchor'?8:crew?.kind==='Rail'?10:road?road.height*.84:0
     if(!inside&&hover){
-      hoverChase(camera.position,pos,direction,heading,tilt,world.caves)
+      hoverChase(camera.position,pos,direction,heading,tilt,world.caves,0,state.planet===7)
     }else if(!inside&&height){
       const pivot=pos.clone()
       pivot.y+=ship?2.18:suit?6.2:crew.kind==='Rail'?7:crew.kind==='Anchor'?3.19:road.height*.67
@@ -601,7 +606,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(crew||me.transit||world.baseworks.enabled||shot)world.helios.arm(false)
       else world.helios.aim(camera,world,pos,state.planet,state.industry.stock.helios??0,me.id,settings.drag)
     }
-    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving,t,pod)
+    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving,t,pod,id=>pool.get(id)?.hull)
     pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     bolts.step(dt,low||quality<.72,settings.flashes)
@@ -640,7 +645,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
     world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
-    clouds(camera,dt,hour,settings.weatherQuality,wet)
+    clouds(camera,dt,hour,settings.weatherQuality,wet||state.planet===7)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
     lights(state.fleet.find(v=>v.kind==='Meridian'),camera.position)
@@ -652,7 +657,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(renderer.engine){
       renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
     }
-    const high=orbitMix(pos.y)
+    const high=state.planet===7?1:orbitMix(pos.y)
     stars(pos,high)
     world.sky.children[0].material.color.setScalar(1-high).lerp(skyTint,high)
     if(!wet&&scene.fog)scene.fog.density=world.haze()*T.MathUtils.clamp(1-(pos.y-1200)/2400,.025,1)*(1-high*.65)
@@ -907,6 +912,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
         hull:pool.get(v.id)?.hull,running:v.air})),gear:crew?crew.gear:me.handGear,
       hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.reducedFlash,pulls:state.orbital?.pulls??[],
       auto:state.orbital?.auto,resolve:id=>moving.get(id)?.pos})
+    lunar.draw({planet:state.planet,at:pos,route:crew?.lunar,dt,reduced:settings.reducedFlash,boost:crew?.orbit??0})
+    rangeHud({active:!me.transit&&!document.getElementById('hud').hidden,planet:state.planet,at:pos,route:crew?.lunar,
+      lock:crew?.lunarLock,recall:state.lunarRecall?.length?(state.lunarRecall[0].meters??118000)/2035:null,
+      ship:ship&&crew.air,cruise:crew?.cruise,belt:state.asteroids})
+    for(const v of state.fleet)if(v.kind==='Kestrel')moonSound(v.id,v.lunar,v,v===crew,v.lunarRecall)
     sound.end();renderer.render(scene,camera)
     if(warmFleet){
       // Only this first populated frame includes the actual fortress and

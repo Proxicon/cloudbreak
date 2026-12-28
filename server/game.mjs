@@ -8,6 +8,9 @@ import {callGround,cancelGround,finishCalls,garageList,reserved} from './garage.
 import {sweep} from '../src/swell.ts'
 import {dryLedge} from '../src/bubble.ts'
 import {flightMotion,flare} from './flight.mjs'
+import {MOON,MOON_SEED} from '../src/lunar.js'
+import {lunarSchema} from './lunar-save.mjs'
+import {engageLunar,guidedFlight,pauseLunar,recallLunar} from './lunar-flight.mjs'
 import {asteroidFloor,asteroidRoof} from '../src/asteroids.js'
 import {recoverFamilyAsteroids} from '../src/asteroid-recovery.js'
 import {bootStep,releaseBoot} from '../src/asteroid-boots.js'
@@ -63,6 +66,7 @@ const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
 const neutral={move:0,strafe:0,lift:0,boost:false}
 function hover(v){
   if(v&&fortress(v))v.trackSpeed=0
+  if(v?.kind==='Kestrel')pauseLunar(v)
   if(v?.kind==='Kestrel')Object.assign(v,{cruise:false,velocity:0,side:0,vertical:0,orbit:0,spool:0,lifting:false,boost:false,pitch:0,bank:0,rollStart:null})
 }
 export function firstWorld(){
@@ -78,6 +82,7 @@ export class Game {
   constructor(state){
     groundSchema(state)
     industrySchema(state)
+    const lunar=lunarSchema(state)
     migrate(state)
     this.s=state
     initOrbit(this)
@@ -93,7 +98,7 @@ export class Game {
       this.addLand(p)
     }
     industrySchema(state)
-    state.schema=6
+    state.schema=Math.max(state.schema,6,lunar)
     // Build 25 rendered and flew "rail" as a fortress. Preserve it in place.
     if(state.fleet.rail?.kind==='Rail')state.fleet.rail.kind='Delta'
     state.fleet.train??={...craft('train','Rail',point(-108,148,0,track(-108,148).y)),route:freshRail()}
@@ -131,7 +136,8 @@ export class Game {
   world(id){
     if(!this.land.has(id)){
       check(Number.isInteger(id)&&id>0&&id<worlds.length,'Unknown planet')
-      const p=planet(id,-randomInt(1,10000001)*10-id)
+      const p=planet(id,id===MOON?MOON_SEED:-randomInt(1,10000001)*10-id)
+      if(id===MOON)this.s.schema=7
       this.s.planets[id]=p
       p.sky={...morning,tick:this.s.tick}
       this.addLand(p)
@@ -139,7 +145,7 @@ export class Game {
     return this.land.get(id)
   }
   occupants(v){return values(this.s.players).filter(p=>p.seat===v.id&&this.active.has(p.id))}
-  parked(v){return !v.task&&!v.lock&&!v.carrier&&!this.occupants(v).length&&!v.driver}
+  parked(v){return !v.lunar&&!v.task&&!v.lock&&!v.carrier&&!this.occupants(v).length&&!v.driver}
   pilots(){return values(this.s.players).map(({id,name,color,suit,mark})=>({id,name,color,suit,mark}))}
   home(p){
     const a=this.s.fleet.alpha
@@ -230,7 +236,7 @@ export class Game {
     delete p.chair;delete p.seatUntil
     p.seat=null;p.flare=0;p.jet=false;p.swim=false;p.vy=0
     delete p.bootSurface
-    Object.assign(p,this.safe(p.beacon,p)?pos(p.beacon):this.home(p))
+    Object.assign(p,p.planet!==MOON&&p.beacon?.planet!==MOON&&this.safe(p.beacon,p)?pos(p.beacon):this.home(p))
   }
   connect(id){
     const p=this.s.players[id]
@@ -271,7 +277,7 @@ export class Game {
   }
   inReach(p,v){
     if(p.seat||!v||v.carrier||v.planet!==p.planet)return false
-    if(v.task||v.lock||reserved(this,v))return false
+    if(v.task||v.lock||v.lunar||reserved(this,v))return false
     if(p.y>=orbitalPickupAltitude&&v.kind==='Kestrel'&&!hangar(this.s.fleet.meridian,p))
       return canBoardInOrbit(p.planet,p,v,this.s.asteroids)
     if(v.kind==='Base')return Math.hypot(p.x-26.4,p.z+6.15,p.y-10)<6
@@ -380,6 +386,9 @@ export class Game {
     }
   }
   recall(p,ship,w){
+    if(ship.lunar||ship.planet===MOON&&p.planet!==MOON)return recallLunar(this,p,ship)
+    check(p.planet!==MOON||ship.planet===MOON,'Fly the ship to the Moon before a local pickup')
+    if(ship.planet===MOON)check(!values(this.s.players).some(q=>q.seat===ship.id),'Ship occupied or reserved')
     const stowed=ship.carrier===this.s.fleet.meridian.id&&!ship.task&&!ship.lock&&!ship.driver&&!this.occupants(ship).length
     check((this.parked(ship)||stowed)&&(!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick),'Ship occupied or reserved')
     // Try the marked aft pad first, then open ground around the caller.
@@ -487,6 +496,8 @@ export class Game {
     // Discard them without moving the new vehicle or interrupting the HUD.
     if(!sameSeat&&m.op==='input')return false
     check(sameSeat,'Seat changed')
+    if(v?.lunar&&!['input','flight','take','hold','resume','rescue','appearance'].includes(m.op))
+      throw Error('Disengage guidance before using local controls')
     if(m.op==='orbitCut')return orbitCut(this,p,m)
     if(m.op==='roadLights')return this.roadLamps.toggle(a,v,m.planet)
     if(m.op==='input'){
@@ -519,6 +530,7 @@ export class Game {
       a.cruiseUntil=s.tick+25
       if(cut||station!==undefined)a.charge=null
       a.input={seq:m.seq,press:cut?(pressed?m.seq:a.input.press):undefined,cut,brake:m.brake===true||m.lift>0,seat:p.seat,epoch:v?.epoch,planet:p.planet,move:clamp(m.move,-1,1),strafe:clamp(m.strafe,-1,1),lift:clamp(m.lift,-1,1),yaw:m.yaw%(Math.PI*2),pitch:clamp(m.pitch??0,-1.5,1.5),boost:m.boost===true}
+      if(v?.kind==='Kestrel'&&m.breakLunar===true)a.input.breakLunar=true
       // A pole crossing reverses the north axis. Inputs already in
       // flight still use the previous chart until the new pose arrives.
       if(v?.kind==='Kestrel'&&v.y>=fieldAltitude&&typeof m.pole==='boolean'&&m.pole!==!!v.pole){
@@ -554,6 +566,15 @@ export class Game {
       // exactly its leading edge for the next step, never a queued hold.
       if(pressed)a.press={input:a.input,tick:s.tick+1}
       return false
+    }
+    if(m.op==='hold'||m.op==='flight')delete a.lunarGap
+    if(m.op==='flight'&&v?.kind==='Kestrel'&&v.driver===id&&!v.cruise&&!v.task&&!v.lock){
+      check(m.planet===undefined||m.planet===v.planet,'Planet changed')
+      if(engageLunar(this,v,a,m)){
+        a.cruiseUntil=s.tick+25
+        a.input=neutral;a.until=0
+        return true
+      }
     }
     if(!['fire','drop','arm','roll','tool'].includes(m.op)){a.input=neutral;a.until=0;a.press=undefined;a.applied=undefined;a.lastCutter=undefined;a.lockInput=undefined}
     if(m.op==='tool')a.lockInput=undefined
@@ -676,9 +697,11 @@ export class Game {
         check(!(v.fieldUntil>s.tick),'Emitter cycling')
         v.shield=!v.shield;v.manualShield=true;v.fieldUntil=s.tick+12
       }else if(m.op==='flight'&&v.kind==='Kestrel'){
+        check(m.planet===undefined||m.planet===v.planet,'Planet changed')
+        const assisted=!!v.lunar
         if(v.cruise)hover(v)
         else{v.cruise=true;a.cruiseUntil=s.tick+25}
-        return false
+        return assisted
       }else if(m.op==='roll'&&v.kind==='Kestrel'){
         check(m.direction===1||m.direction===-1,'Invalid roll')
         check(v.y>Math.max(w.floor(v.x,v.z),w.water(v.x,v.z))+18,'Climb above 18 m to roll')
@@ -688,6 +711,7 @@ export class Game {
       }else if(m.op==='retrieve'&&(heavy(v.kind)||isRoad(v.kind)))retrieve(this,p,v)
       else if(m.op==='dock'&&(v.kind==='Kestrel'||fortress(v)))dock(this,v)
       else if(m.op==='summon'&&(v.kind==='Kestrel'||fortress(v))){
+        check(v.planet!==MOON,'Meridian stays outside lunar space')
         const ark=s.fleet.meridian
         check(v.y>=1500&&ark.planet!==v.planet,'Climb to orbit first')
         check(this.parked(ark)&&!values(s.fleet).some(o=>o.docked===ark.id||o.task?.dock===ark.id)&&
@@ -696,7 +720,8 @@ export class Game {
         this.carry(ark)
       }else if(m.op==='warp'){
         check((aircraft(v)||v.docked)&&v.y>=1500&&p.planet!==m.planet,'Climb to 1,500 m and select another world')
-        check(Number.isInteger(m.planet)&&m.planet>=0&&m.planet<worlds.length,'Unknown planet')
+        check(Number.isInteger(m.planet)&&m.planet>=0&&m.planet<MOON,'Unknown planet')
+        check(p.planet!==MOON,'Fly to Home before chart travel')
         const carrier=v.docked?s.fleet[v.docked]:v
         if(carrier.kind==='Meridian'){
           check(!carrier.driver||carrier.driver===id,'Meridian pilot controls travel')
@@ -757,6 +782,7 @@ export class Game {
   }
 
   items(id){
+    if(id===MOON)return []
     const w=this.world(id),taken=new Set([...this.s.gallery,...values(this.s.fleet).flatMap(v=>v.items)])
     return (id===6?dives:[[-124,96],[205,-163],[424,314]]).map(([x,z],i)=>({
       ...point(x,z,id,(id===6?w.terrain.height(x,z):Math.max(w.floor(x,z),w.water(x,z)))+1),id:id+'-'+i,index:i
@@ -831,6 +857,7 @@ export class Game {
       a.applied={seq:drive.seq,tick:this.s.tick}
     }
     if(v?.kind==='Base'){v.aim=drive.yaw??v.aim;v.elevation=drive.pitch??v.elevation;return}
+    if(v?.kind==='Kestrel'&&guidedFlight(this,v,a,drive,hover))return
     // A landed ship rides moveDeck, including during a descent over water.
     // Leave the ordinary spool and flight solver in charge of takeoff.
     if(v?.kind==='Kestrel'&&!v.air&&!v.cruise&&!drive.move&&!drive.strafe&&drive.lift<=0){
@@ -883,7 +910,7 @@ export class Game {
         const scale=manualScale(v.planet,v,Math.hypot(dx,dz,climb)/dt)
         dx*=scale;dz*=scale;climb*=scale
       }
-      if(v.air&&a&&!a.held&&!v.task&&a.until>=this.s.tick){
+      if(v.planet!==MOON&&v.air&&a&&!a.held&&!v.task&&a.until>=this.s.tick){
         const cross=drift(w.terrain.seed,radii[t.planet],t.x,t.z,this.s.tick*.05,w.p.sky.wind,
           t.y-Math.max(w.terrain.height(t.x,t.z),w.water(t.x,t.z)),t.y)
         dx+=dt*cross.x;dz+=dt*cross.z
@@ -1289,15 +1316,23 @@ export class Game {
     const industry=this.industryDirty
     if(industry)this.industryTick=this.s.tick
     this.industryDirty=false
-    return finishCalls(this,craft)||industry||collected||this.events.some(e=>e.tick===this.s.tick&&['hit','defeat'].includes(e.type))
+    const flight=this.flightDirty
+    this.flightDirty=false
+    return finishCalls(this,craft)||industry||collected||flight||this.events.some(e=>e.tick===this.s.tick&&['hit','defeat'].includes(e.type))
+  }
+  zone(q){
+    const ship=this.s.fleet[q.seat??q.carrier]??q
+    return ship.lunar?.leg==='cross'?'cross':q.planet
   }
   frame(id,sharedFleet){
-    const p=this.s.players[id],here=q=>q.planet===p.planet
+    const p=this.s.players[id],zone=this.zone(p),here=q=>q.planet===p.planet&&this.zone(q)===zone
+    const lunarRecall=values(this.s.fleet).filter(v=>v.owner===id&&v.lunarRecall)
+      .map(v=>({id:v.id,leg:v.lunar.leg,meters:v.lunar.meters}))
     const a=this.active.get(id),hit=a.lastCutter
     const confirmed=hit&&this.s.tick-hit.hitTick<=5&&hit.planet===p.planet&&hit.id===(p.seat??p.id)&&
       hit.epoch===this.s.fleet[p.seat]?.epoch?hit:undefined
     return {tick:this.s.tick,applied:a.applied,confirmed,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:a.seq,
-      garage:garageList(this,id),industry:industryFrame(this,p,a),
+      garage:garageList(this,id),industry:industryFrame(this,p,a),lunarRecall:lunarRecall.length?lunarRecall:undefined,
       ...orbitFrame(this,p,a),
       pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>{
         const pilot=q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}
@@ -1325,7 +1360,7 @@ export class Game {
         if(signals)publicVehicle.signals=signals
         if(pilot)publicVehicle.accent=exhaustColour(pilot.color,pilot.flame)
         return publicVehicle
-      }),items:this.items(p.planet),gallery:this.s.gallery,
+      }),items:zone==='cross'?[]:this.items(p.planet),gallery:this.s.gallery,
       shuttle:canRide(this.s.fleet.meridian,p),quad:!!behind(this,p,this.s.fleet[id+'-Kestrel']),
       dam:damAccess(p,this.s.fleet[p.seat],this.world(p.planet)),ramp:rampStation(this,p),
       burns:this.s.planets[p.planet].burns?.filter(r=>r.until>this.s.tick),

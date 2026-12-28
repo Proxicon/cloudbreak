@@ -1,6 +1,7 @@
 import {isRoad,profiles,validDrive} from '../src/driving.ts'
 import {isGarage} from '../src/garage.ts'
 import {orbitCeiling} from '../src/orbital-flight.js'
+import {BELT,CROSSING} from '../src/lunar.js'
 
 // Garage ownership is implicit. An absent pilot/model key is an unused
 // vehicle, not a second copy waiting at Home.
@@ -8,7 +9,7 @@ export const garageId=(owner,kind)=>owner+'-'+kind
 const keys=Object.entries
 const check=ok=>{if(!ok)throw Error('Invalid ground fleet checkpoint')}
 const bounded=(n,bound)=>Number.isFinite(n)&&Math.abs(n)<=bound
-const pose=q=>q&&bounded(q.x,300000)&&bounded(q.z,300000)&&bounded(q.y,orbitCeiling+50)&&Number.isFinite(q.yaw)
+const pose=(q,ceiling=orbitCeiling+50)=>q&&bounded(q.x,300000)&&bounded(q.z,300000)&&bounded(q.y,ceiling)&&Number.isFinite(q.yaw)
 const counter=n=>Number.isSafeInteger(n)&&n>=0
 
 // Also used by the background SQLite writer. Validate before starting the
@@ -23,7 +24,9 @@ export function groundSchema(s){
     if(!isRoad(v.kind)){check(v.road===undefined);continue}
     if(!isGarage(v.kind)&&v.road===undefined)continue
     version=4
-    check(id===v.id&&pose(v)&&counter(v.epoch)&&Number.isInteger(v.planet)&&s.planets[v.planet])
+    const hull=s.fleet[v.carrier]
+    const crossing=hull?.lunar?.leg==='cross'&&hull.planet===0&&hull.y===v.y
+    check(id===v.id&&pose(v,crossing?BELT+CROSSING+1:undefined)&&counter(v.epoch)&&Number.isInteger(v.planet)&&s.planets[v.planet])
     if(isGarage(v.kind)){
       check(Object.hasOwn(s.players,v.owner)&&id===garageId(v.owner,v.kind))
       check(!v.task&&!v.docked&&!v.inLock)

@@ -1,3 +1,4 @@
+import {MOON,MOON_SEED,BELT,beginLunar,lunarAim,lunarSight,lunarStep} from './lunar.js'
 import {moduleBlocked} from './modules'
 import {steerGallery,type WingContact} from './wing-clearance'
 import {PlanetFluids} from './planet-fluids.js'
@@ -37,7 +38,7 @@ import type { createWorld } from './world';
 type World = ReturnType<typeof createWorld>;
 type Ground = ReturnType<World['snapshot']>;
 const V = T.Vector3;
-const tint = ['#8fd7fd', '#ed945a', '#b4f3ff', '#bd80ff', '#fd694e', '#60efad','#33dfef'];
+const tint = ['#8fd7fd', '#ed945a', '#b4f3ff', '#bd80ff', '#fd694e', '#60efad','#33dfef','#0a0f20'];
 type Point = [number, number, number];
 export type Reserve={
   stowed?:number
@@ -46,6 +47,8 @@ export type Reserve={
   machines:ReturnType<typeof newSea>['craft']
 }
 const start = () => ({
+  lunar:null as ReturnType<typeof beginLunar>|null,
+  lunarRecall:null as ReturnType<typeof beginLunar>|null,
   reserve:null as Reserve|null,
   sea:newSea(),sky:newSky(),bravo:false,
   dropId:0,charges:[] as {place:number;x:number;y:number;z:number;speed:number;deep:boolean;water:number;entered?:boolean;seed?:number;age?:number;id?:number}[],deep:false,cooldown:0,floodClock:0,
@@ -143,6 +146,7 @@ export function expedition(
       canBoardInOrbit(place,{...p,bootSurface:s.sea.bootSurface},ship,s.sky.asteroids)
   }
   function hail(yaw:number){
+    if(recallMoon())return
     if(!inPickupZone()||s.ride||s.sky.piloting||![-1,4].includes(s.sea.pilot))return
     if(recall||orbitalPickup||s.sky.route||s.sky.portal||s.sky.dispatch||s.rescue||jumping!==-1||menu){
       notify('Wait for the ship to finish its approach');return
@@ -191,6 +195,7 @@ export function expedition(
     sound.play('servo','vehicles',.42);notify('Ship returned to '+worlds[a.shipPlace]);save()
   }
   function requestDeck(){
+    if(recallMoon())return
     if(recall||!ark.here()||s.sky.route||s.sky.portal||s.sky.flying){notify('Wait for the deck to be clear');return}
     if(s.dock>=0&&s.flight==='park'){notify('Ship on rear deck • E beside ship');return}
     const origin={position:ship.toArray(),planet:s.sky.shipPlace,yaw:s.yaw,velocity:s.velocity,flight:s.flight,bay:s.sky.shipBay,wet:s.sea.afloat}
@@ -257,7 +262,7 @@ export function expedition(
   props.add(lights);
   let last = '';
   function scenery() {
-    if (!place||place===6){if(place===6){landforms.forEach(o=>o.visible=false);lights.visible=false;props.visible=false}return}props.visible=true;
+    if (!place||place>=6){if(place>=6){landforms.forEach(o=>o.visible=false);lights.visible=false;props.visible=false}return}props.visible=true;
     const a = Math.floor(p.x / 96),
       b = Math.floor(p.z / 96),
       id = [a, b, s.visit!.seed].join();
@@ -331,7 +336,7 @@ export function expedition(
       }
     }
     if(place===6){props.userData.footprints=[];s.sites=dives.map(([x,z])=>[x,h(x,z)+2,z])}
-    if (place)
+    if (place&&place!==MOON)
       for (let k = 0; k < 3; k++) {
         const i = (place - 1) * 3 + k,
           seed = s.visit!.seed;
@@ -428,12 +433,14 @@ export function expedition(
       world.restore(s.visit);
     }
     sites();
-    wild.reset(!!s.visit);
+    wild.reset(!!s.visit&&place!==MOON);
     ship.fromArray(s.ship);ark.reset();
     recoverSoloAsteroids(s,place,p,ship)
     m.ramp.rotation.x = s.flight === 'park' ? 0.135 : -Math.PI / 2;
     if (s.summon) recall = vec(s.summon);
     if(s.sky.shipPlace!==s.sky.fortPlace||(!recall&&s.flight!=='park'))s.dock=-1
+    resetLunarLock()
+    if(s.lunar)stopLunar()
     s.sky.afterburner=flightSpeed=0
     if(ship.y<fieldAltitude&&ark.local()&&!s.sky.shipBay&&!s.sky.fortBay&&!s.sky.flying&&s.flight==='park'&&s.dock<0&&overFort(ship)){
       // Recover an older save where the ship sank through the carrier.
@@ -462,7 +469,7 @@ export function expedition(
     if(a.shipBay||s.dock>=0&&a.fortBay)a.shipPlace=dest
     a.follow=3.5
   }
-  function travel(dest: number, arrival=false,crew=false) {
+  function travel(dest: number, arrival=false,crew=false,assisted=false) {
     if (dest === place) return;
     const bridgeTrip=s.sky.level===2&&!s.ride
     const oldHour=api.clock()
@@ -481,24 +488,24 @@ export function expedition(
         base = old;
         s.homePads = s.pads;
       }
-      const seed = memory?memory.ground.seed:dest ? -(1 + Math.floor(Math.random() * 10000000)) * 10 - dest : base!.seed;
+      const seed = memory?memory.ground.seed:dest===MOON?MOON_SEED:dest ? -(1 + Math.floor(Math.random() * 10000000)) * 10 - dest : base!.seed;
       if(base)base.flood=world.flood();
       if(old.caves.length)world.caves.depart(old.caves)
       if(world.fires.records.length)remoteFires(old,place).resume(world.fires.records,world.weatherTime())
       const stored=dest?memory?.ground:base
-      world.reset(seed);
+      world.reset(seed,assisted);
       if (!dest) {
-        world.restore(base!);
+        world.restore(base!,assisted);
         base = null;
       }
-      if(memory){world.restore(memory.ground);api.clock(memory.hour);delete s.sea.worlds[dest]}
+      if(memory){world.restore(memory.ground,assisted);api.clock(memory.hour);delete s.sea.worlds[dest]}
       if(stored)resumeFires(stored)
       s.visit = dest ? world.snapshot() : null;
       s.pads = memory?.pads??(dest ? [] : s.homePads);
       s.visited = memory?.visited??[];
       s.sites = memory?.sites??[];
       s.damage = memory?.damage??{};
-      world.prepare(42, 62);
+      if(!assisted)world.prepare(42, 62);
       sites();
       recall=null;clearLanding()
       wild.reset();
@@ -511,6 +518,7 @@ export function expedition(
         notify('Meridian • '+worlds[dest]+' • G Hangar');save();return
       }
       a.shipPlace=dest;a.shipBay=false;a.level=0
+      if(assisted){menu='';return}
       s.dock=-1;ship.set(42,arrivalAltitude,62);m.lift.rotation.z=0;
       p.copy(ship);
       s.flight = 'hover';
@@ -659,6 +667,7 @@ export function expedition(
     orbitalPickup=undefined
     s.sea.pilot=-1
     s.sea.bootSurface=undefined
+    if(s.lunarRecall!=null){notify('Ship returning from Moon');return}
     if(ark.rescue())return
     if(s.sky.portal||s.sky.route==='return'){notify('Wait for docking');return}
     s.sky.level=0
@@ -839,6 +848,20 @@ export function expedition(
       }
       return true;
     }
+    if(code==='KeyC'&&recallMoon())return true
+    if(code==='KeyY'&&!s.ride&&place===MOON){
+      s.sea.pilot=-1;s.sea.bootSurface=undefined
+      travel(0,false,true)
+      if(!place){
+        move(new V(42,h(42,62)+2,62))
+        notify('Home • press C to recall your ship');save()
+      }
+      return true
+    }
+    if((s.lunar||place===MOON)&&(code==='KeyT'||code==='KeyM')){
+      notify('Aim at '+(place?'Home':'the Moon')+' • F to fly');return true
+    }
+    if(s.lunar&&['KeyL','KeyV','KeyY','KeyE'].includes(code))return true
     if(code==='KeyM'&&s.ride==='ship'&&ship.y>=ORBIT)clearLanding()
     if(ark.key(code))return true
     if (code === 'KeyE') {
@@ -871,7 +894,10 @@ export function expedition(
       if (lift > 0) return true;
       if(code==='KeyB'){s.deep=!s.deep;notify(s.deep?'Heavy • seabed detonation':'Heavy • surface detonation');save();return true}
       if (code === 'KeyF' && s.flight !== 'park') {
-        clearLanding();s.dock=-1;
+        if(s.lunar&&!s.lunar.paused){stopLunar();return true}
+        if(s.flight==='hover'&&!api.mining()&&acquire(0,true))return true
+        if(s.lunar?.paused){notify('Aim at Home or the Moon • F to resume');return true}
+        clearLanding();s.dock=-1;resetLunarLock()
         s.flight = s.flight === 'cruise' ? 'hover' : 'cruise';if(s.flight==='hover')s.velocity=0;sound.play('servo','vehicles',.4,s.flight==='hover'?.79:1.22)
       }
       if ((code==='KeyV'||code==='KeyL'&&asteroidRoute) && landing) {
@@ -959,7 +985,7 @@ export function expedition(
       sound.play(recall?'scan':'menu','interface',.49,recall?1:.58);notify(recall ? swimming?'Follow Pickup • ship landing on floats':'Ship on the way' : swimming?'No open water nearby • Y Rescue':'No landing site • press Y for rescue');
     } else if (code === 'KeyY') {
       s.sea.bootSurface=undefined
-      if(ark.rescue())return true
+      if(recallMoon()||ark.rescue())return true
       if(s.sky.portal||s.sky.route==='return')return true
       world.prepare(ship.x, ship.z);
       board();
@@ -1196,8 +1222,101 @@ export function expedition(
     }
   }
 
+  let lunarLock=0,breakaway=0,requireRetarget=false
+  function resetLunarLock(){
+    lunarLock=breakaway=0;requireRetarget=false
+  }
+  function stopLunar(){
+    resetLunarLock();requireRetarget=true
+    if(s.lunar?.leg==='cross'){
+      s.lunar.paused=true;s.lunar.speed=0
+    }else s.lunar=null
+    s.flight='hover';s.velocity=s.sky.afterburner=flightSpeed=0
+  }
+  const lunarGround=(_planet:number,x:number,z:number)=>h(x,z)
+  function acquire(dt:number,instant=false){
+    const r=s.lunar
+    let aim=lunarAim(place,ship,s.view,s.pitch,r)
+    if(r?.paused&&!aim?.on)aim=lunarAim(place,ship,s.view,s.pitch,r,r.to===0?MOON:0)
+    if(!aim?.on){resetLunarLock();return false}
+    if(!instant&&(requireRetarget||!aim.centered)){lunarLock=0;return false}
+    if(ark.inHall()||Number.isFinite(world.caves.roof(ship.x,ship.y,ship.z))||
+       !lunarSight(place,ship,aim,lunarGround,s.sky.asteroids)){
+      lunarLock=0;return false
+    }
+    lunarLock+=dt
+    if(!instant&&lunarLock<1-1e-7)return false
+    clearLanding();s.sky.queued=false;s.dock=-1
+    s.lunar=beginLunar(place,ship,aim.to,r)
+    s.flight='cruise';s.velocity=0;resetLunarLock()
+    notify(aim.to?'Moon locked • F to hover':'Home locked • returning to the belt')
+    return true
+  }
+  function guide(dt:number,steer:boolean,working:boolean){
+    if(steer||working){
+      if(s.lunar&&!s.lunar.paused)stopLunar()
+      lunarLock=0
+    }else if(!s.lunar&&s.flight==='cruise'&&!landing&&!s.sky.queued)acquire(dt)
+    const route=s.lunar
+    if(!route)return false
+    if(route.paused)return true
+    const oldPlace=place
+    const next=lunarStep(route,place,ship,dt,lunarGround,
+      (id:number,from:T.Vector3,to:T.Vector3,yaw:number)=>{
+        const end=probe.set(to.x,to.y,to.z)
+        return ark.nearHull(end)||hullBlocked(id,from,end,s.yaw,yaw,s.sky.asteroids)||
+          (end.y<2000&&(end.y<h(end.x,end.z)||Number.isFinite(world.caves.roof(end.x,end.y,end.z))||
+          world.prospect.blocksHull('Kestrel',end.x,end.y,end.z,yaw,{x:from.x,y:from.y,z:from.z,yaw:s.yaw})))
+      })
+    if(next.planet!==place){
+      travel(next.planet,false,false,true)
+      if(place!==next.planet){stopLunar();return true}
+    }
+    ship.set(next.x,next.y,next.z)
+    p.copy(ship)
+    s.yaw=s.view=next.yaw;s.pitch=next.pitch
+    s.sky.afterburner=next.boost;flightSpeed=route.speed
+    if(next.done){
+      s.lunar=null;stopLunar()
+      notify(next.blocked?'Course blocked • hovering':place===MOON?'Moon • 1.5 km above terrain • V to land':'Home • outside the asteroid belt')
+      save()
+    }else if(oldPlace!==place)save()
+    return true
+  }
+  // A recalled ship stays bound to its original hold. Home keeps simulating
+  // while the pilot waits. Only the final local pickup needs a landing site.
+  function recallMoon(){
+    if(s.sky.shipPlace!==MOON||place===MOON||s.ride==='ship')return false
+    if(s.lunarRecall){notify('Ship already returning from the Moon');return true}
+    if(place||s.sky.dispatch||s.sky.route||s.rescue||s.sky.shipBay||s.sky.piloting){
+      notify('Recall the ship from open ground on Home');return true
+    }
+    s.lunarRecall=beginLunar(MOON,ship,0);s.flight='hover';s.dock=-1;s.velocity=0
+    sound.play('lunarRecall','interface',.5);notify('Returning from the Moon • 60 s');save()
+    return true
+  }
+  function returnStep(dt:number){
+    const r=s.lunarRecall
+    if(!r)return
+    // The unattended hull uses the same route as the pilot, including the
+    // far-side climb. Allow time for a final local descent after the belt.
+    const cross=r.leg==='cross'
+    const next=lunarStep(r,cross?0:MOON,ship,dt*(cross?1.24:4),lunarGround,undefined)
+    ship.set(next.x,next.y,next.z);s.yaw=next.yaw
+    if(!next.done)return
+    s.lunarRecall=null;s.sky.shipPlace=0
+    const safe=!place&&!s.ride&&s.sea.pilot<0&&!s.sky.piloting&&p.y<ORBIT&&
+      !Number.isFinite(world.caves.roof(p.x,p.y,p.z))&&p.y>=h(p.x,p.z)-1
+    if(safe){
+      recall=site(p,25)
+      if(recall){ship.x=recall.x;ship.z=recall.z}
+    }
+    notify(recall?'Returned • pickup on approach':'Returned • hovering at the outer belt')
+    sound.play('lunarArrive','interface',.56);save()
+  }
   function step(dt: number, keys: Set<string>,holding=false,excavating=false) {
-    age += dt;if(!menu&&!holding)falling(dt);
+    age += dt;if(!menu&&!holding){falling(dt);returnStep(dt)}
+    if(s.lunar&&!s.lunar.paused)breakaway=Math.max(0,breakaway-dt*.09)
     if(s.reserve&&s.reserve.dock>=0&&(s.flight!=='park'||s.dock>=0||s.sky.shipBay))s.reserve.dock=-1;
     if(jumping>=0){
      jumpTime-=dt
@@ -1291,7 +1410,10 @@ export function expedition(
           if(!recall){if(s.sky.dispatch)cancelDispatch();else s.dock=-1;notify('Deck blocked • clear the pad')}
           return
         }
-        ship.y -= dt * 65;
+        // A ship waiting at the belt needs the whole descent, including
+        // atmospheric braking. Keep the normal pickup speed near the pilot.
+        const gap=ship.y-recall.y
+        ship.y-=dt*(gap>220?Math.min(7200,65+(gap-220)*1.2):65)
         if (ship.y <= recall.y) {
           const wetPad=s.dock<0&&world.water(recall.x,recall.z)-h(recall.x,recall.z)>1&&Math.abs(recall.y-world.water(recall.x,recall.z))<1
             if(wetPad&&!waterPad(recall.x,recall.z)){recall=meetDiver();ship.y+=20;notify(recall?'Moving pickup':'Pickup blocked • Y Rescue');return}
@@ -1335,7 +1457,9 @@ export function expedition(
 
       const cruise = s.flight === 'cruise',
         boost = down('ShiftLeft') || down('ShiftRight');
-      if(landing&&asteroidRoute){
+      if(guide(dt,!!(right||forward<0||down('Space')||down('KeyQ')||down('ControlLeft')),excavating||!!api.mining())){
+        bank=0
+      }else if(landing&&asteroidRoute){
         const route=asteroidRoute,elapsed=Math.min(route.seconds,asteroidElapsed+dt)
         const next=sampleAsteroidLanding(route,elapsed)
         if(landingDeck(place,landing,s.sky.asteroids)!==landing.y||shelfBusy(landing)||shelfBusy(next)||
@@ -1488,6 +1612,11 @@ export function expedition(
   }
   function look(x: number, y: number) {
     if (menu) return;
+    if(s.lunar&&!s.lunar.paused){
+      breakaway+=Math.hypot(x,y)
+      if(breakaway<.12)return
+      stopLunar()
+    }
     if(y)followHorizon=false
     s.view -= x;
     s.pitch = clamp(s.pitch - y, -1.553, 1.553);
@@ -1502,7 +1631,7 @@ export function expedition(
     scenery();
     const high=orbitMix(p.y)
     space.view(dt)
-    moon.visible=high<.5
+    moon.visible=!!place&&place!==MOON&&high<.5
     moon.position.copy(p).add(new V(-310, 153, -680));
     moon.rotation.z = 0.27 + place * 0.24;
     orb.material.color.set(tint[(place + 2) % 6]);
@@ -1511,14 +1640,14 @@ export function expedition(
       .set(place ? tint[place] : 0xffffff)
       .lerp(new T.Color(0xffffff), 0.42)
       .multiplyScalar(1 - high);
-    stars(p,high)
+    stars(p,place===MOON?1:high)
     world.sky.position.y = Math.max(p.y-200,0)
     scene.background = new T.Color(tint[place]).lerp(new T.Color(0x030719),high);
     sky.material.color.lerp(new T.Color(0x04091a),high);
     if(scene.fog instanceof T.FogExp2){
      if(place)scene.fog.color.set(tint[place])
      const altitude=clamp((p.y-120)/960,0,1)
-     scene.fog.density=world.haze()*(1-altitude)+altitude*.000205-high*.000192
+     scene.fog.density=place===MOON?.000012:world.haze()*(1-altitude)+altitude*.000205-high*.000192
      scene.fog.color.lerp(new T.Color(0x427fb9),altitude*.7).lerp(new T.Color(0x030719),high)
     }
     if (s.ride && active) {
@@ -1541,7 +1670,7 @@ export function expedition(
       target.y += inside ? 1 : 7;
       const reveal=!riding&&!s.sky.route&&!ark.inHall()?high*T.MathUtils.smoothstep(p.distanceTo(ark.entry),500,1230):0
       if(hover){
-        hoverChase(camera.position,ship,dir,s.view,s.pitch,world.caves,reveal)
+        hoverChase(camera.position,ship,dir,s.view,s.pitch,world.caves,reveal,place===MOON)
       }else if(reveal){
         camera.position.addScaledVector(dir,-20*reveal)
         camera.position.y+=reveal*11
@@ -1582,7 +1711,7 @@ export function expedition(
   el('guide-pin').parentElement?.appendChild(impact)
   function tracking(){
     impact.hidden=true
-    if(menu||s.ride!=='ship'||s.sky.shipBay||ark.inHall())return
+    if(s.lunar||menu||s.ride!=='ship'||s.sky.shipBay||ark.inHall())return
     const drop=s.charges.find(c=>c.place===place)
     const x=drop?.x??ship.x,z=drop?.z??ship.z
     if(!drop&&(!canDrop()||s.pitch>-.6))return
@@ -1605,7 +1734,7 @@ export function expedition(
     if (place) {
       ctx.fillStyle = '#0b1929';
       ctx.fillRect(0, 0, 160, 148);
-      ctx.fillStyle = tint[place];
+      ctx.fillStyle = place===MOON?'#566583':tint[place];
       for (const n of s.visited) ctx.fillRect((n % 16) * 10, Math.floor(n / 16) * 9.25, 9, 8);
       el('region').textContent = worlds[place] + ' • ' + s.visited.length + '/256';
     } else {
@@ -1666,7 +1795,8 @@ export function expedition(
       ctx.fillText(Math.abs(geo.z*180/half).toFixed(2)+'° '+(geo.z<0?'N':'S')+'    '+Math.abs(geo.x*180/half).toFixed(2)+'° '+(geo.x<0?'W':'E'),6,140)
     }
     if(!homeRegion(p.x,p.z))el('region').textContent=worlds[place]+' • '+province(place,p.x,p.z)
-    if(p.y>=ORBIT)el('region').textContent = worlds[place]+' orbit'
+    if(p.y>=ORBIT)el('region').textContent = s.lunar?.leg==='cross'?'Home – Moon transit':
+      place===MOON&&ship.y<3000?'Moon • Crater basin':worlds[place]+' orbit'
     if(ark.inHall()){
       ark.deckMap(ctx)
       el('region').textContent = 'Meridian • '+worlds[place]
@@ -1674,7 +1804,7 @@ export function expedition(
     }
     const r = s.rail,
       { best, d } = near();
-    const target = p.y>=fieldAltitude&&!s.ride&&!s.sky.piloting&&ark.local()?ship:
+    const target = s.lunar?null:p.y>=fieldAltitude&&!s.ride&&!s.sky.piloting&&ark.local()?ship:
       ark.inHall()?null:p.y>=ORBIT||s.sky.piloting&&s.sky.flying&&p.y>1050?
         (s.sky.meridian===place&&!s.sky.follow&&!landing?ark.entry:null):recall ??
       (place && best >= 0 && s.cargo.length < 3
@@ -1701,7 +1831,7 @@ export function expedition(
         ' m';
     }
     if (s.ride === 'train' && r.goal) dot(r.goal[0], r.goal[1], '#80ff98', 5);
-    const scan =
+    const scan = place===MOON?'4 Extract  •  Lunar minerals':
       place && s.cargo.length === 3
         ? 'Full • go home ↑'
         : place && best >= 0
@@ -1717,6 +1847,7 @@ export function expedition(
           bearing(ship) +
           (place ? ' • ' + scan : Number.isFinite(railDistance) ? ' • Rail ' + Math.round(railDistance) + ' m' : '');
     el('mode-title').textContent =
+      s.lunar?.leg==='cross'?'Transit  /  '+(s.lunar.paused?'Hover':s.lunar.to?'To the Moon':'To Home')+'  •  '+Math.round(flightSpeed)+' m/s':
       s.ride==='ship'&&landing
         ? asteroidRoute?'Asteroid landing • '+Math.ceil(asteroidRoute.seconds-asteroidElapsed)+' s • V Cancel':
           worlds[place]+' / Landing • '+Math.round(ship.y)+' m • V Cancel'
@@ -1757,7 +1888,7 @@ export function expedition(
           : 'WASD Walk   Shift Run   E Use   1 Laser   2 Pad   X Pack   C Call ship   Y Rescue' +
             (place ? '' : '   B Build');
     if (menu) {
-      const list = menu === 'space' ? worlds : menu === 'rail' ? names : relicNames;
+      const list = menu === 'space' ? worlds.slice(0,7) : menu === 'rail' ? names : relicNames;
       const panel=el('routes')
       panel.classList.toggle('system',menu==='space')
       const markup =
@@ -1790,6 +1921,7 @@ export function expedition(
   const api = {
     get wingBump(){return wingBump},
     parkedRelics(check:(index:number)=>boolean){storedRelic=check},
+    get lunarLock(){return lunarLock},mining:()=>false,
     construction:(_x:number,_z:number,_r:number)=>false,
     groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;clearLanding();recall=null;lift=0;s.summon=null;s.dock=-1},
@@ -1798,7 +1930,7 @@ export function expedition(
     requestDeck,
     rescue(slot:number){s.dock=-1;recall=null;clearLanding();s.rescue={slot,stage:0};s.flight='hover';s.velocity=0},
     encounters(dt: number, atv: boolean, reduced: boolean) {
-      if (!menu) wild.step(dt, world.seed(), p, ship, ark.local()&&s.flight === 'park'&&!s.sky.shipBay&&p.y<ORBIT, p.y>=ORBIT||s.sky.piloting||!!s.ride||s.sea.pilot!==-1, atv, finds, reduced, s.damage);
+      if (!menu&&place!==MOON) wild.step(dt, world.seed(), p, ship, ark.local()&&s.flight === 'park'&&!s.sky.shipBay&&p.y<ORBIT, p.y>=ORBIT||s.sky.piloting||!!s.ride||s.sea.pilot!==-1, atv, finds, reduced, s.damage);
     },
     local,
     port,
@@ -1816,6 +1948,7 @@ export function expedition(
       return recall;
     },
     call(yaw: number, speed: number) {
+      if(recallMoon())return true
       if (!ark.local()||s.sky.shipBay){notify('Use C on the fortress deck • Y Rescue');return}
       if (recall) return;
       const lead = Math.max(76, Math.abs(speed) * 5.4);

@@ -1,7 +1,7 @@
 import {newBelt,validBelt} from './asteroids.js'
 // The carrier origin is its lower keel. World units are metres.
 export const ORBIT=1500,CEILING=240000,KEEL=17980,FLOOR=18000
-export const worlds=['Home','Ember','Frostfall','Lumina','Inferno','Verdara','Ocean World']
+export const worlds=['Home','Ember','Frostfall','Lumina','Inferno','Verdara','Ocean World','Moon']
 export const heights=[FLOOR,FLOOR+68,FLOOR+96]
 export let CX=42,CZ=-1780
 export const pad:[number,number,number]=[CX-300,FLOOR,CZ+308]
@@ -34,7 +34,7 @@ export function validateSky(a:Sky,place:number,dock:number,ride:string,point:(a:
  if(!validBelt(a?.asteroids))return false
  const planet=(n:number)=>Number.isInteger(n)&&n>=0&&n<=6
  if(!a||a.anchor!==undefined&&(!Array.isArray(a.anchor)||a.anchor.length!==2||!a.anchor.every(n=>Number.isFinite(n)&&Math.abs(n)<255000))||
-   a.reserveETA!==undefined&&(!Number.isFinite(a.reserveETA)||a.reserveETA<0||a.reserveETA>10)||a.meridian!==undefined&&!planet(a.meridian)||!planet(a.shipPlace)||!planet(a.fortPlace)||!planet(a.source)||
+   a.reserveETA!==undefined&&(!Number.isFinite(a.reserveETA)||a.reserveETA<0||a.reserveETA>10)||a.meridian!==undefined&&!planet(a.meridian)||!(planet(a.shipPlace)||a.shipPlace===7)||!planet(a.fortPlace)||!planet(a.source)||
    a.afterburner!==undefined&&(!Number.isFinite(a.afterburner)||a.afterburner<0||a.afterburner>1)||
    ![a.fortBay,a.shipBay,a.flying,a.piloting,a.floating,a.queued,a.sourceWet,a.sourceRamp].every(n=>typeof n==='boolean')||
    !Number.isInteger(a.level)||a.level<0||a.level>2||

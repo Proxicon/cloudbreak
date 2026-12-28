@@ -502,6 +502,13 @@ export function carrier(scene:T.Scene,world:ReturnType<typeof createWorld>,f:For
  function hud(descending=false){
   const a=sky(),s=state(),d=Math.round(p.distanceTo(entry))
   const title=document.getElementById('mode-title')!,guide=document.getElementById('key-guide')!,info=document.getElementById('travel-status')!
+  if(s.ride==='ship'&&(s.lunar||planet()===7)){
+   const r=s.lunar
+   info.textContent=r?.paused?'Aim at either world • F':r?.leg==='cross'?'Deep space':planet()===7?'4 Extract • Aim at Home + F':'Clearing asteroid belt'
+   guide.textContent=r?r.paused?'Aim at either world and press F to resume':'Assisted flight   F Hover':
+    descending?'Lunar landing   V Cancel':s.flight==='park'?'E Explore   Space Launch':'F Fly to Home   V Land   4 Extract'
+   return
+  }
   if(s.ride==='ship'&&p.y>=ORBIT){
    const dock=present()?'M Dock':'T then M Summon'
    const shelf=p.y>=fieldAltitude&&s.flight!=='park'&&asteroidApproach(planet(),ship,a.asteroids)
