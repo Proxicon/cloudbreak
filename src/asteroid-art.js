@@ -138,6 +138,12 @@ export function orbitalArt(scene){
   const aura=make(new T.CylinderGeometry(1,1,1,8),new T.MeshBasicMaterial({transparent:true,opacity:.2,
     blending:T.AdditiveBlending,depthWrite:false,fog:false}),48)
   const cursor=new T.Object3D(),color=new T.Color(),up=new V(0,1,0),axis=new V()
+  // The compatibility renderer compiles empty batches during warm-up.
+  // Declare the tint attribute now so the first ore is not drawn white.
+  for(const batch of [...chunks,shard,crystal,streak,coil,aura]){
+    batch.setColorAt(0,color)
+    batch.instanceColor.setUsage(T.DynamicDrawUsage)
+  }
   const put=(batch,at,x,y,z,c,orient)=>{
     if(batch.count>=batch.instanceMatrix.count)return
     cursor.position.copy(at);cursor.scale.set(x,y,z)
