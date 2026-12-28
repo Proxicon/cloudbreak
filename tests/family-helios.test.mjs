@@ -40,8 +40,9 @@ test('craft a stack at a workbench, isolate planets and reject invalid saved mou
   assert.equal(lightTarget(eye,1,0,0,list,room,room).op,'mountLight')
   const valid=lights=>validSupplies({time:12,stock:bag,stores:{},lights})
   assert.ok(valid(list)&&valid(undefined))
+  assert.ok(valid([light,{...light,planet:7}]),'the same coordinates on Home and Moon are distinct')
   for(const invalid of [[light,light],null,[null],[{...light,owner:'someone'}],
-    [{...light,nz:0}],[{...light,x:Infinity}],[{...light,planet:7}]])assert.ok(!valid(invalid))
+    [{...light,nz:0}],[{...light,x:Infinity}],[{...light,planet:8}]])assert.ok(!valid(invalid))
   assert.throws(()=>placeLight({helios:MAX_STACK},list,'recoverLight',light),/full/)
   assert.equal(list.length,1)
 })

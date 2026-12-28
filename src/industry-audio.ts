@@ -7,7 +7,8 @@ const keys = [
   'woodstrike','woodfall','oreforge','panelset','panelmend','panelbreak',
   'rockchip','rockbreak','irisopen','irisclose','hoistride','denied',
   'linkpulse','fluxfield','veindraw','woodflux','veinfinish','cauterise','linkoff',
-  'helioson','heliosoff','podlock','borespin','borecut','borestop'
+  'helioson','heliosoff','podlock','borespin','borecut','borestop',
+  'lunarBeamStart','lunarBeamLoop','lunarBeamHit','lunarBeamStop'
 ]
 
 // The selector is local to the pilot. Only the physical cutter carries
@@ -33,6 +34,7 @@ export function harvestSound(replicated=false){
   function finish(e:Point & {action:string,emitter:string,target:string},local:boolean){
     const last=active.get(e.emitter)
     if(last?.hit.id===e.target)last.done=true
+    if(last?.hit.links)return
     complete(e.action==='fell',local?undefined:e)
   }
   let frame=0
@@ -44,6 +46,16 @@ export function harvestSound(replicated=false){
       const last=active.get(id),fresh=!last||last.hit.kind!==h.kind||
         last.hit.id!==h.id&&last.hit.next?.id!==h.id
       const at=id===local?undefined:h
+      if(h.links){
+        // One voice per ship. Retune the bed with real working emitters
+        // and play a single impact for a simultaneous stroke.
+        if(fresh)sound.play('lunarBeamStart','combat',.78,1,at,115)
+        if(fresh||last.hit.id!==h.id||last.hit.health!==h.health)
+          sound.play('lunarBeamHit','combat',.52,1,at,105,.1)
+        if(!h.finished)sound.bed('lunarBeamLoop','combat',.56+.07*h.links.length,.92+.05*h.links.length,at,105,!!at,'lunar'+id)
+        active.set(id,{hit:h,at,frame,done:h.finished})
+        continue
+      }
       if(fresh)sound.play('linkpulse','combat',.89,1,at,85)
       const done=h.finished||!fresh&&last.done
       if(done){
@@ -56,7 +68,8 @@ export function harvestSound(replicated=false){
       active.set(id,{hit:h,at,frame,done})
     }
     for(const [id,q] of active)if(q.frame!==frame){
-      if(!q.done)sound.play('linkoff','combat',.74,1,q.at,75)
+      if(q.hit.links)sound.play('lunarBeamStop','combat',.68,1,q.at,100)
+      else if(!q.done)sound.play('linkoff','combat',.74,1,q.at,75)
       active.delete(id)
     }
   }

@@ -6,7 +6,7 @@ export const yardSelection=()=>({owner:'',source:'',target:'hand',material:'iron
 type Selection=ReturnType<typeof yardSelection>
 const sites:Record<string,string>={
   iron:'near Beacon Falls on Home',copper:'in the Riverlands or along Sunrise Coast on Home',
-  titanium:'in the highlands or deep seams of Ember',nickel:'under the Frostfall seabed',
+  titanium:'on Ember or the Moon',nickel:'under the Frostfall seabed',
   tungsten:'at least 8 m underground on Inferno',cobalt:'on the deep seabed of Ocean World',
   manganese:'in wet areas on Verdara',crystal:'in the lowlands of Lumina'
 }
@@ -15,10 +15,13 @@ export function materialGuide(id:string,icon:Format){
   if(!Object.hasOwn(items,id))return ''
   const recipe=recipes[id],ore=id+'Ore'
   const name=items[id].name
-  const method=items[ore]?
+  const method=id==='ilmenite'?
+    'Find violet ilmenite on the Moon. Expose buried faces with tool 4, then click a face to mine it. Smelt 1 ilmenite into 1 titanium ingot.':
+    items[ore]?
     'Use the cutter '+sites[id]+'. '+
       (['iron','copper','titanium'].includes(id)?'Or scan above Home, fracture an asteroid and beam the exposed seam or drifting pieces. ':'')+
-      'Refine 2 ore into 1 ingot at a workbench. Meridian does this automatically on delivery.':
+      'Refine 2 ore into 1 ingot at a workbench. '+(id==='titanium'?'One lunar ilmenite also makes 1 titanium ingot. ':'')+
+      'Meridian refines on delivery.':
     ['vanadium','iridium'].includes(id)?
       'Land on a giant asteroid, enter the cavern on foot and use the hand cutter on a glowing vein. Save this element or spend it on a bonus or upgrade.':
     recipe?'Use a workbench to combine '+stockText(recipe.cost)+' for '+stockText(recipe.out)+'. '+
@@ -45,7 +48,7 @@ export function yardPanel(y:YardView,pack:Stock,current:Stock|undefined,pick:Sel
     const status=r.short?r.short+' short':r.ready?'Ready':'Paid'
     return '<button class="kitLine kitMetal" data-guide="'+r.metal+'">'+icon(r.metal)+
       '<div><strong>'+items[r.metal].name+'</strong><small>'+r.delivered+' / '+r.required+' delivered · '+r.bars+
-      ' in stock</small><small>'+r.raw+' raw ore → '+r.refine+' ingots</small></div>'+
+      ' in stock</small><small>'+r.raw+' raw ore'+(r.ilmenite?' + '+r.ilmenite+' ilmenite':'')+' → '+r.refine+' ingots</small></div>'+
       '<span class="'+(r.short?'kitMissing':'kitHave')+'">'+status+
       (r.ready?'<small>'+r.ready+' to deliver</small>':'')+'</span></button>'
   }).join('')
@@ -53,7 +56,7 @@ export function yardPanel(y:YardView,pack:Stock,current:Stock|undefined,pick:Sel
   const action=button('Deliver'+(credit?' · '+credit+' ingots':''),'deliver',y.present&&!!credit,selected?.id)+
     ' '+button('Construct','construct',y.present&&fundedOrder)
   const left=orderHead+materials+'<div class="kitActions">'+action+'</div>'+
-    '<small>Meridian hangar · one new hull per order. Ingots first, then ore in pairs. Surplus and rare elements stay aboard.</small>'
+    '<small>Meridian uses ingots first, then pairs of ore, then 1 ilmenite per titanium ingot. Surplus stays aboard.</small>'
   let right='<div class="kitGuide">'+materialGuide(pick.material,icon)+'</div>'
   if(hold)right+='<h3>'+(selected?esc(selected.name):'Ship')+' hold</h3><small>'+(stockText(hold)||'Empty')+'</small>'+
     (selected?.own&&Object.keys(hold).length?button('Move remaining cargo to pack','takeCargo',true,selected.id):'')

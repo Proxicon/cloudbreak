@@ -2,6 +2,7 @@ import * as T from 'three'
 import {slabPosition} from './harvest.ts'
 import {makeDust,makeGlow} from './impact-textures.js'
 import {stationPose,lens} from './bore-stations.js'
+import {mounts} from './miner-model.js'
 
 export function toolBar(parent){
   const bar=document.createElement('div')
@@ -150,7 +151,7 @@ export function beams(scene,sound,caves,camera,extraction){
     if(fx.contact)sound.play('cutfall','combat',.6,.82,fx.at,105,.4)
     fx.contact=false
   }
-  return (list,local,reduced=false,low=false,moving=undefined,worldTime=0,localPod)=>{
+  return (list,local,reduced=false,low=false,moving=undefined,worldTime=0,localPod,hullById)=>{
     const live=new Set(),t=performance.now()*.001
     extraction.begin(t,reduced,low)
     for(const p of list){
@@ -162,9 +163,10 @@ export function beams(scene,sound,caves,camera,extraction){
       if(!fx){
         const group=new T.Group(),hit=new T.Vector3(),focus=new T.Mesh(tip,hot)
         const corona=new T.Sprite(halo)
-        group.add(lance(),lance(),focus,corona)
+        const lines=[lance(),lance()]
+        group.add(...lines,focus,corona)
         scene.add(group)
-        fx={group,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at,heavy:p.station!==undefined}
+        fx={group,lines,hit,focus,corona,contact:false,lastRock:-Infinity,next:0,at,heavy:p.station!==undefined}
         group.name='Excavator · '+id
         active.set(id,fx)
         if(!p.echo){
@@ -219,16 +221,34 @@ export function beams(scene,sound,caves,camera,extraction){
       if(onFace)end.copy(fx.hit)
       const spread=pod?lens.spread:hand?.34:Math.min(9,p.width*.5)
       const nose=hand?.38:p.width*.62
-      for(let i=0;i<2;i++){
-        const line=fx.group.children[i]
-        line.visible=p.ready&&(!hand||!i)
+      // A lunar lock names each independently confirmed facet. Allocate
+      // auxiliary beams only on demand, sharing the ordinary cutter meshes.
+      const links=harvest?.links,count=links?1+links.length:hand?1:2
+      const hull=links&&hullById?.(id)
+      fx.group.userData.lunarBeams=links?count:0
+      while(fx.lines.length<count){
+        const extra=lance()
+        fx.lines.push(extra)
+        fx.group.add(extra)
+      }
+      for(let i=0;i<fx.lines.length;i++){
+        const line=fx.lines[i]
+        line.visible=p.ready&&i<count
         if(!line.visible)continue
-        const side=i?-spread:spread
-        if(pod){
+        const side=links?(count===1?0:spread*(1-2*i/(count-1))):i?-spread:spread
+        if(hull){
+          if(harvest.miner)start.fromArray(mounts[i])
+          else start.set(0,4,-16.5)
+          hull.localToWorld(start)
+        }else if(pod){
           const forward=lens.nose*pod.flat+lens.drop*pod.dy
           start.set(q.x-side*pod.dz+forward*pod.dx,q.y+pod.eye+lens.nose*pod.dy-lens.drop*pod.flat,q.z+side*pod.dx+forward*pod.dz)
         }else start.set(q.x-side*p.dz+nose*p.dx,q.y+h-(hand?0:Math.min(3.9,p.above*.27)),q.z+side*p.dx+nose*p.dz)
         if(i===0&&harvest)extraction.draw(id,harvest,start,end,id===local)
+        else if(i&&links){
+          const part=links[i-1]
+          extraction.draw(id+'@'+i,part,start,end.copy(part),false)
+        }
         delta.subVectors(end,start)
         line.position.lerpVectors(start,end,.5)
         line.scale.set(radius,delta.length(),radius)
@@ -241,9 +261,9 @@ export function beams(scene,sound,caves,camera,extraction){
       fx.corona.visible=fx.focus.visible=(loaded||!!p.harvest)&&onFace
       fx.group.userData.harvestTarget=harvest?.id
       fx.group.userData.harvestFinished=harvest?.finished
-      fx.corona.position.copy(end)
+      fx.corona.position.copy(links?fx.hit:end)
       fx.corona.scale.setScalar(radius*(48+15*pulse))
-      fx.focus.position.copy(end)
+      fx.focus.position.copy(fx.corona.position)
       fx.focus.scale.setScalar(radius*(3.5+2*pulse))
     }
     for(const [id,fx] of active)if(!live.has(id)){

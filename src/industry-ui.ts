@@ -24,7 +24,7 @@ const icon=(id:string)=>{
   if(id==='helios')return '<img class="kitLamp" alt="" src="'+heliosPreview()+'">'
   const color='#'+(items[id]?.color??0x89dacc).toString(16).padStart(6,'0')
   const path=/timber|hardwood|exotic/.test(id)?'M2 20 20 9 29 13 11 25Z M2 17V10L20 1 29 5 11 15V22L29 12V5':
-    /Ore|stone|granite|basalt|obsidian|crystal|iridium|vanadium/.test(id)?'M2 15 8 5 19 2 29 13 22 24 9 24Z M8 5 14 15 19 2 M2 15H14L22 24 M14 15 29 13':
+    /Ore|stone|granite|basalt|obsidian|crystal|iridium|vanadium|ilmenite/.test(id)?'M2 15 8 5 19 2 29 13 22 24 9 24Z M8 5 14 15 19 2 M2 15H14L22 24 M14 15 29 13':
     /Scanner/.test(id)?'M10 20 5 15 13 7 24 16 18 23Z M20 4Q28 4 28 11 M19 8Q23 8 23 12':
     'M2 16 6 9 19 3 27 6 30 14 15 23 2 19Z M6 9 15 12 27 6 M15 12V23'
   return '<svg aria-hidden="true" viewBox="0 0 32 27"><path stroke="#102127" stroke-width="1.3" stroke-linejoin="round" fill="'+color+'" d="'+path+'"/></svg>'
@@ -69,7 +69,8 @@ export function industryUI(o:Options){
         (id==='helios'&&!take?'<button data-light '+(o.canLight()?'':'disabled')+'>Equip · 6</button>':'')+
         (c?[1,...n>1?[n]:[]].map(v=>'<button data-move="'+id+'" data-n="'+v+'" data-take="'+Number(take)+'">'+(take?'Take':'Store')+' '+(v===1?1:'all')+'</button>').join(''):'')+'</div>').join('')||'<p>Empty</p>'
     }
-    const base=s.base
+    const base=s.base,lunar=o.planet()===7
+    const fieldNotes='<h3>Lunar prospecting</h3><p>Press 4 and hold on bare rock to dig. Release, then click a visible seam to mine. Click again to stop.</p><p>The Kestrel uses one beam. A mining ship can work four exposed sections at once. Ship cargo stays in its hold. Your hand cutter fills your pack.</p><p>Look for violet ilmenite. Meridian refines each unit into a titanium ingot.</p>'
     const built=o.editor.save()
     const local=(part:number)=>built.some(m=>m.hp&&m.k===part&&Math.hypot(m.x-p.x,m.y-p.y,m.z-p.z)<65)
     const next=!local(11)&&!s.station&&total(supply,'timber')<2?'Find a tree with Survey. Press 4 and click its trunk. Click again to cancel. Leave the stump to regrow.':
@@ -90,22 +91,24 @@ export function industryUI(o:Options){
       if(s.hold&&Object.keys(s.hold).length)left+='<h3>Ship hold</h3>'+Object.entries(s.hold).map(([id,n])=>
         '<div class="kitLine">'+icon(id)+'<strong>'+name(id)+'</strong><b>'+n+'</b></div>').join('')+'<button data-yard>Deliver at Meridian</button>'
       right=c?'<h3>'+esc(c.name)+'</h3>'+stacks(c.stock,true)+(c.canShare?'<button data-share="store">'+(c.shared?'Make private':'Share locker with crew')+'</button>':''):
+        lunar?fieldNotes+'<button data-tab="scan">Survey the Moon</button>':
         '<h3>First shelter</h3><p>'+next+'</p>'+kitAction+'<p>Press 4 to mine. Use 5 for construction. Open this kit with I to check materials or track a signal.</p>'
       if(base)right+='<h3>Fortress '+esc(base.id.replace('base-','#'))+'</h3>'+(base.owner?'Raids only while the primary owner is online. Protection extends 12 m beyond the base.':'Protected until a parent assigns an owner.')+(base.canShare?
         '<p><button data-share="base">'+(base.shared?'Lock storage':'Share storage')+'</button> <button data-share="build">'+(base.build?'Stop crew building':'Allow crew building')+'</button></p>':'')
     }else if(tab==='craft'){
       left=Object.entries(recipes).map(([id,r])=>{
+        const [product,quantity]=Object.entries(r.out)[0]
         const ok=s.station&&Object.entries(r.cost).every(([a,n])=>total(supply,a)>=n)
         const boost=forgeRecipe(id,true)
         const bonus=boost?'<button data-recipe="'+id+'" data-boost '+(ok&&total(supply,additives[id])?'':'disabled')+'>'+
           'Use 1 '+name(additives[id])+' → '+boost.out[id]+' '+name(id)+'</button>':''
         const ingredients=boost?Object.entries(r.cost).map(([key,n])=>
           '<button class="kitCost" data-guide="'+key+'">'+icon(key)+' '+name(key)+' '+total(supply,key)+'/'+n+'</button>').join(' '):supplies(r.cost)
-        return '<div class="kitLine">'+icon(id)+'<div><button class="kitCost" data-guide="'+id+'">'+name(id)+' × '+r.out[id]+'</button><small>'+ingredients+'</small>'+bonus+'</div><button data-recipe="'+id+'" '+(ok?'':'disabled')+'>'+(manufactured(id)?'Craft':'Smelt')+'</button></div>'
+        return '<div class="kitLine">'+icon(product)+'<div><button class="kitCost" data-guide="'+id+'">'+name(product)+' × '+quantity+'</button><small>'+ingredients+'</small>'+bonus+'</div><button data-recipe="'+id+'" '+(ok?'':'disabled')+'>'+(manufactured(id)?'Craft':'Smelt')+'</button></div>'
       }).join('')
       right='<h3>'+station+'</h3><p>Use a workbench or board a fortress or mothership. Keep the scanner in your pack to use it.</p><p>'+supplies(buildCost(11,'timber'))+'</p><button data-station>Set up workbench</button><h3>Available</h3>'+Object.keys(items).filter(i=>total(supply,i)).map(i=>'<div>'+total(supply,i)+' × '+name(i)+'</div>').join('')
-      right='<div class="kitGuide">'+guideMarkup(pick.material)+'</div>'+right
-    }else if(tab==='build'&&shipyard&&s.yard){
+      right='<div class="kitGuide">'+guideMarkup(pick.material)+'</div>'+(lunar?'<p>Return to a forge or dock at Meridian to refine your cargo.</p>':right)
+    }else if(tab==='build'&&(shipyard||lunar)&&s.yard){
       ;({left,right,header}=yardPanel(s.yard,s.stock,s.hold,pick,esc,icon))
     }else if(tab==='build'){
       const fixed=k===11||k===12?'timber':k===3?'iron':''
@@ -124,7 +127,7 @@ export function industryUI(o:Options){
       right='<h3>Mineral scanner</h3><p>Look for exposed faces and cave deposits. Select a reading to track its bearing and depth.</p><button id="kitScan">Scan terrain</button> '+(mark?'<button data-clear>Clear bearing</button>':'')+
         '<p>Handheld · 240 m<br>Vehicle · 820 m<br>Orbital · 5.2 km</p><small>Craft upgrades at a forge. Deep scanning identifies minerals and estimates size.</small>'
     }
-    const html='<header><h2>Field kit</h2><span>'+station+'</span><button id="kitClose" aria-label="Close inventory">Close · I</button></header><nav>'+Object.entries(tabs).map(([id,t])=>'<button data-tab="'+id+'" aria-pressed="'+(tab===id)+'">'+t+'</button>').join('')+'</nav>'+
+    const html='<header><h2>Field kit</h2><span>'+station+'</span><button id="kitClose" aria-label="Close inventory">Close · I</button></header><nav>'+Object.entries(tabs).map(([id,t])=>'<button data-tab="'+id+'" aria-pressed="'+(tab===id)+'">'+(lunar&&id==='build'?'Shipyard':t)+'</button>').join('')+'</nav>'+
       '<div class="kitSource">'+(header||'<label>Spend from <select id="kitStore"><option value="">Personal pack only</option>'+s.stores.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected?'selected':'')+'>Pack, then '+esc(v.name)+'</option>').join('')+'</select></label>')+'<span role="status">'+esc(msg)+'</span></div>'+
       '<div class="kitCols"><section>'+left+'</section><section>'+right+'</section></div>'
     if(html===last)return

@@ -2,7 +2,7 @@ import type {Vector3} from 'three'
 import type {createWorld} from './world'
 import type {Pose} from './cutter'
 import type {Hit,Reading,RoadTree} from './prospect'
-import {continueDeposit,harvestPulse} from './harvest'
+import {continueDeposit,harvestPulse,lunarBeams} from './harvest'
 import type {Manifest} from './industry-ui'
 import {industrySound} from './industry-audio'
 import {control,moduleBlocked,type Module,type Position} from './modules'
@@ -153,11 +153,11 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     }else return deny('Storage unavailable')
     active=true;o.save();return message
   }
-  function collect(item:string,n:number){
+  function collect(item:string,n:number,bag:Stock){
     if(!n)return
-    addStock(stock,item,n);active=true
+    addStock(bag,item,n);active=true
     industrySound('collect')
-    o.notice('+'+n+' '+items[item].name+' · '+stock[item]+' in pack')
+    o.notice('+'+n+' '+items[item].name+' · '+bag[item]+(bag===stock?' in pack':' in hold'))
   }
   let mining=false,felled=false
   function cut(pose:Pose,pressed:boolean,harvestOnly=false,expected?:Pick<Hit,'id'|'kind'>,interval?:number){
@@ -166,12 +166,20 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     if(felled)return 'Release to select another target'
     const hit=world.prospect.target(pose,time)
     if(expected&&(hit?.id!==expected.id||hit.kind!==expected.kind))return 'Target no longer in sight'
+    const ship=o.planet()===7&&pose.kind==='Kestrel'
+    const bag=ship?current().hold:stock
     if(hit||harvestOnly)mining=true
     if(hit){
-      if((!hit.rock||hit.health===1)&&(stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Pack full'
+      if(o.planet()===7&&hit.shape.type==='shard'&&!expected)return 'Click the exposed deposit to lock'
+      const room=MAX_STACK-(bag[hit.item]??0)
+      if((!ship&&!hit.rock||hit.health===1)&&hit.amount>room)return ship?'Ship hold full':'Pack full'
       const result=world.strikeResource(hit,time)
       if(!result)return hit.rock?'Clear the fall zone':'Move closer'
       pose.harvest=harvestPulse(hit,result.falls?.[0],world.weatherTime?.()??time,interval)
+      if(ship&&expected&&hit.shape.type==='shard'){
+        result.amount+=lunarBeams(world.prospect,pose,pose.harvest,time,yard.active!==0,
+          room-result.amount,other=>world.strikeResource(other,time))
+      }
       if(expected)continueDeposit(world.prospect,pose,pose.harvest,time)
       active=true
       scan=guide=undefined
@@ -183,12 +191,12 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
         if(result.finished)industrySound(tree?'fell':'fracture',hit)
       }
       if(result.falls?.length)o.notice(expected?'Tracking the falling slab':'Rockfall · mine the fallen slab')
-      collect(result.item,result.amount)
+      collect(result.item,result.amount,bag)
       return 'cut'
     }
     if(mining)return 'Release and press again to dig'
     const action=world.excavate(pose)
-    if(action==='cut'&&pose.strike&&time>=nextStone&&(stock.stone??0)<MAX_STACK){nextStone=time+.5;collect('stone',1)}
+    if(action==='cut'&&pose.strike&&time>=nextStone&&(bag.stone??0)<MAX_STACK){nextStone=time+.5;collect('stone',1,bag)}
     return action
   }
   editor.charge(bags,(action,m)=>{active=true;industrySound(action,m,true,m.material)},

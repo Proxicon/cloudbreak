@@ -54,14 +54,15 @@ export function deliveryPlan(paid:Stock,pack:Stock,hold?:Stock){
   return Object.entries(minerCost).map(([metal,required])=>{
     const ore=metal+'Ore',delivered=paid[metal]??0
     const count=(id:string)=>(pack[id]??0)+(hold===pack?0:hold?.[id]??0)
-    const bars=count(metal),raw=count(ore),refine=Math.floor(raw/2)
+    const bars=count(metal),raw=count(ore),ilmenite=metal==='titanium'?count('ilmenite'):0
+    const refine=Math.floor(raw/2)+ilmenite
     const short=Math.max(0,required-delivered-bars-refine)
-    return {metal,required,ore,delivered,bars,raw,refine,short,
+    return {metal,required,ore,delivered,bars,raw,ilmenite,refine,short,
       ready:required-delivered-short}
   })
 }
-// Spend ingots first. Unpaired ore, surplus and optional additives remain
-// aboard. Every debit is calculated before committing any changes.
+// Spend ingots first, ordinary ore in pairs, then one ilmenite per
+// outstanding titanium ingot. Never spend loose ore or surplus.
 export function deliver(paid:Stock,pack:Stock,hold?:Stock){
   const rows=deliveryPlan(paid,pack,hold)
   const take=(key:string,n:number)=>{
@@ -78,10 +79,12 @@ export function deliver(paid:Stock,pack:Stock,hold?:Stock){
     }
   }
   let credited=0
-  for(const {metal,ore,delivered,ready,bars} of rows){
+  for(const {metal,ore,delivered,ready,bars,raw} of rows){
     if(!ready)continue
-    take(metal,Math.min(bars,ready))
-    take(ore,2*Math.max(0,ready-bars))
+    const stocked=Math.min(bars,ready),pairs=Math.min(Math.floor(raw/2),ready-stocked)
+    take(metal,stocked)
+    take(ore,2*pairs)
+    if(metal==='titanium')take('ilmenite',ready-stocked-pairs)
     paid[metal]=delivered+ready
     credited+=ready
   }

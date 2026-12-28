@@ -5,7 +5,7 @@ import type {Hit} from './prospect'
 import {harvestArt} from './harvest-art'
 
 const hard=new Set(['oak','burOak','beech','sycamore','riverGum','camelThorn','marula','pohutukawa',
-  'rainbowGum','almond','seaGrape','basalt','granite','obsidian','titaniumOre','tungstenOre','cobaltOre'])
+  'rainbowGum','almond','seaGrape','basalt','granite','obsidian','ilmenite','titaniumOre','tungstenOre','cobaltOre'])
 const soft=new Set(['willow','spruce','fir','cedar','scotsPine','kapok','datePalm','royalPalm','copperOre'])
 export function specimenName(hit:Hit){
   const s=hit.shape
@@ -31,7 +31,8 @@ function readout(parent:HTMLElement){
     if(!hit)return
     const {label,grade:wood,verb}=specimenName(hit)
     title.textContent=label
-    grade.textContent=wood
+    const links=(hit as Harvest).links
+    grade.textContent=links?wood+' · '+(1+links.length)+(links.length?' beams':' beam'):wood
     const interval=(hit as Harvest).interval??pulseSeconds
     const remaining=Math.max(0,(hit.health-1)*interval-(active?Math.min(age,interval):0))
     const next=active&&(hit as Harvest).next

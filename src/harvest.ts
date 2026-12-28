@@ -6,7 +6,7 @@ import type {Pose} from './cutter'
 // the last pull, including a camera that did not see the preceding strike.
 export type Slide=Fall & {start:number,duration:number}
 type Contact=Pick<Hit,'id'|'kind'|'x'|'y'|'z'>
-export type Harvest=Hit & {progress:number,finished:boolean,slide?:Slide,interval?:number,next?:Contact}
+export type Harvest=Hit & {progress:number,finished:boolean,slide?:Slide,interval?:number,next?:Contact,links?:Harvest[],miner?:boolean}
 export const harvestTicks=8
 export const pulseSeconds=harvestTicks/20
 export const miningTicks=(speed:number)=>Math.max(1,Math.round(harvestTicks/speed))
@@ -35,10 +35,9 @@ function aim(p:Pose,target:Pick<Contact,'x'|'y'|'z'>){
 }
 
 // A deposit is a group of up to thirteen separately paid convex patches.
-// Probe only on completion of a patch, and only for an explicit lock.
-// The same terrain, reach and occlusion tests apply again on the next cut.
-export function continueDeposit(q:Prospect,p:Pose,h:Harvest,now:number){
-  if(!h.finished||h.shape.type!=='shard')return
+// Use a fresh ray after each paid stroke. A strike changes the authority's
+// contact epoch, so collecting a list of hit objects up front is invalid.
+function* exposed(q:Prospect,p:Pose,h:Harvest,now:number){
   const site=h.id.split('#')[0]
   const body=q.deposits(h.x,h.z,0).find(b=>b.id===site)
   if(!body)return
@@ -52,12 +51,43 @@ export function continueDeposit(q:Prospect,p:Pose,h:Harvest,now:number){
       aim(test,{x:patch.x+Math.cos(patch.yaw)*lean,y:patch.y+level*patch.ry,z:patch.z-Math.sin(patch.yaw)*lean})
       const hit=q.target(test,now)
       if(hit?.shape.type!=='shard'||!hit.id.startsWith(site+'#'))continue
-      const {id,kind,x,y,z}=hit
-      h.next={id,kind,x,y,z}
-      h.finished=false
-      return
+      yield hit
+      if(hit.id===site+'#'+n)break
     }
   }
+}
+
+// Only an explicit lunar ship lock can power the auxiliary emitters.
+// The primary has already struck. All four share one cadence and one
+// deposit, while every extra face needs independent clearance and space.
+export function lunarBeams(q:Prospect,p:Pose,h:Harvest,now:number,miner:boolean,
+  room:number,strike:(hit:Hit)=>ReturnType<Prospect['strike']>){
+  const links:Harvest[]=h.links=[]
+  let amount=0
+  if(!miner||h.shape.type!=='shard')return amount
+  h.miner=true
+  const seen=new Set([h.id])
+  for(const hit of exposed(q,p,h,now)){
+    if(seen.has(hit.id)||hit.health===1&&hit.amount>room-amount)continue
+    seen.add(hit.id)
+    const result=strike(hit)
+    if(!result)continue
+    amount+=result.amount
+    links.push(harvestPulse(hit,undefined,now,h.interval))
+    if(links.length===3)break
+  }
+  return amount
+}
+
+// Reacquire only after the entire pulse so that an auxiliary emitter
+// cannot remove the next lock target in the same tick.
+export function continueDeposit(q:Prospect,p:Pose,h:Harvest,now:number){
+  if(!h.finished||h.shape.type!=='shard')return
+  const hit=exposed(q,p,h,now).next().value
+  if(!hit)return
+  const {id,kind,x,y,z}=hit
+  h.next={id,kind,x,y,z}
+  h.finished=false
 }
 
 // Steer from the current authoritative eye towards the previous surface

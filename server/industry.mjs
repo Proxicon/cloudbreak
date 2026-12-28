@@ -1,7 +1,7 @@
 import {MAX_STACK,addStock,craft,hitModule,transfer,forgeRecipe,missing,stockText,manufactured,placeLight} from '../src/industry.ts'
 import {lightTarget,lens,supported} from '../src/helios.ts'
 import {miningModifiers,yardCommands,yardSound} from '../src/shipyard.ts'
-import {yardAction,yardView,spawnMiner} from './shipyard.mjs'
+import {yardAction,yardView,spawnMiner,oreHold} from './shipyard.mjs'
 import {command} from '../src/development.ts'
 import {callGround} from './garage.mjs'
 import {gate,parts} from '../src/modules.ts'
@@ -10,7 +10,7 @@ import {bounds,distance,online,canBuild,shield,trace} from './bases.mjs'
 import {deckAt} from './stations.mjs'
 import {hangar,local} from './fleet-pose.mjs'
 import {validCommand} from './industry-save.mjs'
-import {continueDeposit,harvestPulse} from '../src/harvest.ts'
+import {continueDeposit,harvestPulse,lunarBeams} from '../src/harvest.ts'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 // The compiler eliminates the grant path from production. A development
@@ -184,6 +184,7 @@ export function industryAction(g,w,p,m,a){
     w.p.revision++
     action=m.op
   }else{
+    check(p.planet!==7,'Base construction unavailable on the Moon')
     ;({action,message,at}=buildAction(g,w,p,m,bags))
     w.graph=undefined;w.p.revision++
   }
@@ -220,12 +221,18 @@ export function recoverLooseLights(g){
 export function cutResource(g,w,p,pose,a,press,expected,interval){
   const now=g.s.tick/20,hit=w.prospect.target(pose,now)
   if(expected&&(hit?.id!==expected.id||hit.kind!==expected.kind))return 'Target no longer in sight'
+  const ship=p.planet===7&&pose.kind==='Kestrel'?g.s.fleet[p.seat]:undefined
+  if(p.planet===7&&pose.kind==='Kestrel'&&
+    (ship?.kind!=='Kestrel'||ship.driver!==p.id||ship.planet!==p.planet))return 'Pilot controls required'
+  const bag=ship?oreHold(g,ship):p.stock
   if(hit)a.miningPress=press
   if(a.felledPress===press&&press!==undefined)return 'Release to select another target'
   if(hit){
+    if(p.planet===7&&hit.shape.type==='shard'&&!expected)return 'Click the exposed deposit to lock'
     if(trace(w.p,{x:pose.x,y:pose.y+pose.eye,z:pose.z},hit))return 'Clear the line of sight'
     if(shield(g,w.p,hit,hit.r))return 'Base protected'
-    if(hit.health===1&&(p.stock[hit.item]??0)+hit.amount>MAX_STACK)return 'Inventory full'
+    const room=MAX_STACK-(bag[hit.item]??0)
+    if(hit.health===1&&hit.amount>room)return ship?'Ship hold full':'Inventory full'
     const result=w.prospect.strike(hit,now)
     if(!result)return hit.rock?'Clear the fall zone':'Target unavailable'
     pose.harvest=harvestPulse(hit,result.falls?.[0],now,interval)
@@ -235,13 +242,25 @@ export function cutResource(g,w,p,pose,a,press,expected,interval){
       w.prospect.releaseOre(hit.x,hit.z,hit.r)
     }
     if(result.falls?.length)w.falls.push(...result.falls)
+    if(ship&&expected&&hit.shape.type==='shard'){
+      const eye={x:pose.x,y:pose.y+pose.eye,z:pose.z}
+      result.amount+=lunarBeams(w.prospect,pose,pose.harvest,now,ship.miner,room-result.amount,other=>{
+        if(trace(w.p,eye,other)||shield(g,w.p,other,other.r))return
+        return w.prospect.strike(other,now)
+      })
+    }
     if(expected)continueDeposit(w.prospect,pose,pose.harvest,now)
     const {amount,finished,item}=result
-    if(amount)check(addStock(p.stock,item,amount),'Invalid material yield')
+    if(amount)check(addStock(bag,item,amount),'Invalid material yield')
     const action=hit.rock?amount?'breakRock':'chipRock':hit.kind==='ore'?finished?'fracture':'mine':finished?'fell':'chop'
     // The operator can release between snapshots. Keep completion with
     // the nearby world event even after the active emitter disappears.
-    sound(g,w.p.id,p.id,action,hit,item,amount,pose.harvest.finished?{finished:true,emitter:p.seat||p.id,target:hit.id}:undefined)
+    const receipt=pose.harvest.finished?{finished:true,emitter:p.seat||p.id,target:hit.id}:{}
+    if(ship&&amount){
+      Object.assign(receipt,{inHold:true,total:bag[item]})
+      g.s.industry.rev++
+    }
+    sound(g,w.p.id,p.id,action,hit,item,amount,receipt)
     w.saveProspect()
     g.industryDirty=true
     return 'cut'
@@ -253,11 +272,12 @@ export function cutResource(g,w,p,pose,a,press,expected,interval){
   const result=w.excavate(pose)
   if(result==='cut'&&pose.strike){
     const [x,y,z]=pose.strike
-    const yieldStone=g.s.tick>=(a.stoneAt??0)&&(p.stock.stone??0)<MAX_STACK
+    const yieldStone=g.s.tick>=(a.stoneAt??0)&&(bag.stone??0)<MAX_STACK
     if(yieldStone){
-      addStock(p.stock,'stone',1)
+      addStock(bag,'stone',1)
+      if(ship)g.s.industry.rev++
       a.stoneAt=g.s.tick+10
-      sound(g,w.p.id,p.id,'collect',{x,y,z},'stone',1)
+      sound(g,w.p.id,p.id,'collect',{x,y,z},'stone',1,ship?{inHold:true,total:bag.stone}:undefined)
       g.industryDirty=true
     }
   }

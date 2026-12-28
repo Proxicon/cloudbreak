@@ -6,10 +6,10 @@ export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>,lights
 export const lightLimit=256
 export function validLights(lights:Helios[]|undefined,planet?:number,pilot?:(id:string)=>boolean){
   if(lights===undefined)return true
-  if(!Array.isArray(lights)||lights.length>lightLimit*(planet===undefined?7:1))return false
-  const counts=Array(7).fill(0),seen=new Set<string>()
+  if(!Array.isArray(lights)||lights.length>lightLimit*(planet===undefined?8:1))return false
+  const counts=Array(8).fill(0),seen=new Set<string>()
   return lights.every(l=>{
-    if(!l||!Number.isInteger(l.planet)||l.planet<0||l.planet>6||++counts[l.planet]>lightLimit||
+    if(!l||!Number.isInteger(l.planet)||l.planet<0||l.planet>7||++counts[l.planet]>lightLimit||
       (planet!==undefined&&l.planet!==planet)||(pilot?!l.owner||!pilot(l.owner):l.owner!==undefined)||
       ![l.x,l.y,l.z,l.nx,l.ny,l.nz].every(Number.isFinite)||Math.max(Math.abs(l.x),Math.abs(l.y),Math.abs(l.z))>300000||
       Math.abs(Math.hypot(l.nx,l.ny,l.nz)-1)>.0001)return false
@@ -43,6 +43,7 @@ export const items:Record<string,{name:string,color:number}>={
   copper:{name:'Copper',color:0xf8975e},nickel:{name:'Nickel',color:0x9ce0e9},
   cobalt:{name:'Cobalt',color:0x418bea},manganese:{name:'Manganese',color:0xb39add},
   tungsten:{name:'Tungsten',color:0xa0bcba},crystal:{name:'Luminous crystal',color:0xcb8cff},
+  ilmenite:{name:'Ilmenite',color:0x9273de},
   helios:{name:'Helios floodlight',color:0xffda92},
   vanadium:{name:'Vanadium',color:0x7beabc},iridium:{name:'Iridium',color:0xd9adff},
   vehicleScanner:{name:'Vehicle scanner',color:0x79dca8},
@@ -54,7 +55,8 @@ export const recipes:Record<string,Recipe>={helios:{cost:{iron:2,copper:1},out:{
 export const manufactured=(id:string)=>id==='helios'||id.endsWith('Scanner')
 export const worldsOf:Record<string,string>={
   timber:'Home / Lumina / Ocean',hardwood:'Home / Lumina / Ocean / Verdara',exotic:'Verdara',stone:'Surface or cave',
-  ironOre:'Home',copperOre:'Home rivers and coast',titaniumOre:'Ember',nickelOre:'Frostfall seabed',crystal:'Lumina',
+  ironOre:'Home / Moon',copperOre:'Home rivers and coast / Moon',titaniumOre:'Ember / Moon',nickelOre:'Frostfall seabed',crystal:'Lumina',
+  ilmenite:'Moon',
   tungstenOre:'Inferno',manganeseOre:'Verdara',cobaltOre:'Ocean World seabed',
   granite:'Exposed rock',basalt:'Ember or Inferno',obsidian:'Inferno',
   vanadium:'Asteroid caverns',iridium:'Asteroid caverns'
@@ -66,6 +68,7 @@ for(const metal of ['iron','copper','titanium','nickel','tungsten','manganese','
   worldsOf[metal]=worldsOf[ore]
   recipes[metal]={cost:{[ore]:2},out:{[metal]:1}}
 }
+recipes.ilmenite={cost:{ilmenite:1},out:{titanium:1}}
 recipes.steel={cost:{iron:2,nickel:1,manganese:1},out:{steel:3}}
 recipes.alloy={cost:{titanium:1,tungsten:1,cobalt:1,crystal:1},out:{alloy:2}}
 recipes.vehicleScanner={cost:{iron:1,copper:1},out:{vehicleScanner:1}}

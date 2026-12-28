@@ -103,6 +103,15 @@ export function clipPatch(p:Patch,x:number,y:number,z:number,dx:number,dy:number
 }
 const special=['ironOre','titaniumOre','nickelOre','crystal','tungstenOre','manganeseOre','cobaltOre']
 function mineral(id:number,x:number,z:number,y:number,wet:number,depth:number,roll:number){
+  if(id===7){
+    // Basaltic highlands with metal-rich deep seams and occasional
+    // violet ilmenite outcrops close enough to spot before drilling.
+    if(roll<(depth>=12?.34:.12))return 'ilmenite'
+    if(roll<.47)return 'ironOre'
+    if(roll<.61)return 'copperOre'
+    if(roll<.76)return 'titaniumOre'
+    return roll<.91?'basalt':'stone'
+  }
   if(id===0){
     const area=biome(x,z)
     if(area==='Beacon Reservoir'||area==='Riverlands'||area==='Sunrise Coast'){
@@ -126,24 +135,27 @@ const pitch=64,halo=16
 function site(data:TerrainData,i:number,k:number,extra=false){
   const seed=data.seed,id=planet(seed),rnd=(n:number)=>hash(i,k,seed+96131*n)
   const lesson=!id&&i===-1&&k===-2,quarry=!id&&i===0&&k===-2
-  if((lesson||quarry)?extra:(rnd(1)<.23)!==extra)return
-  const x=lesson?-38:quarry?30:i*pitch+6+4*Math.floor(14*rnd(2))
-  const z=lesson?-102:quarry?-90:k*pitch+6+4*Math.floor(14*rnd(3))
+  const shelf=id===7&&k===-2&&(i===0||i===1)
+  if((lesson||quarry||shelf)?extra:(rnd(1)<.23)!==extra)return
+  const x=shelf?(i?70:2):lesson?-38:quarry?30:i*pitch+6+4*Math.floor(14*rnd(2))
+  const z=lesson?-102:quarry||shelf?-90:k*pitch+6+4*Math.floor(14*rnd(3))
   const half=Math.round(Math.PI*radii[id])
   if(Math.abs(x)>=half-halo||Math.abs(z)>=half/2-halo||data.protected(x,z))return
   if(!id){
     if(track(x,z).d<30||x> -116&&x<248&&z> -82&&z<142||Math.abs(x-155)<74&&z> -35||
        Math.abs(z-65)<64&&x>72)return
+  }else if(id===7){
+    if(Math.hypot(x,z)<58)return
   }else if(Math.hypot(x-42,z-62)<100||x> -15&&x<128&&z>50&&z<950||
     (id===3||id===5)&&(Math.hypot(x+124,z-96)<66||Math.hypot(x-205,z+163)<66||Math.hypot(x-424,z-314)<66))return
   // x and z are both cell centres. At the B-D diagonal the two raw
   // endpoints have equal weight even when later drilling removes the lip.
   const bed=.5*(data.raw(x-2,z+2)+data.raw(x+2,z-2))
-  const roll=rnd(4),level=lesson?2:quarry?2:roll<.13?0:roll<.4?1:roll<.72?2:roll<.91?3:4
-  const depth=lesson?1.05:quarry?0:level===4?38+Math.floor(42*rnd(6)):
+  const roll=rnd(4),level=shelf?3:lesson||quarry?2:roll<.13?0:roll<.4?1:roll<.72?2:roll<.91?3:4
+  const depth=shelf?(i?10:0):lesson?1.05:quarry?0:level===4?38+Math.floor(42*rnd(6)):
     rnd(5)<(level===3?.16:.46)?0:4+Math.floor(33*rnd(6))
-  const {wet}=habitatAt(x,z,seed,bed)
-  const item=lesson?'ironOre':quarry?'stone':mineral(id,x,z,bed,wet,depth,rnd(7))
+  const wet=id===7?0:habitatAt(x,z,seed,bed).wet
+  const item=shelf?(i?'titaniumOre':'ilmenite'):lesson?'ironOre':quarry?'stone':mineral(id,x,z,bed,wet,depth,rnd(7))
   return {id:key(i,k),i,k,x,y:bed-depth,z,item,depth,size:sizes[level]}
 }
 type Site=NonNullable<ReturnType<typeof site>>
@@ -151,16 +163,18 @@ const copyMark=(m:Mark):Mark=>({...m,wear:m.wear.slice(),...(m.drops&&{drops:m.d
 const dropHeight=(d:Drop,now:number)=>Math.max(d.rest,d.from-4.905*Math.max(0,now-d.start)**2)
 function assemble(s:Site,seed:number):Deposit{
   const level=sizes.indexOf(s.size),patches:Patch[]=[]
+  const lunar=planet(seed)===7
   const count=[1,2,4,7,13][level],height=[.4,1.62,3.8,8.4,18][level] // giant = ten 1.8 m pilots
   const shape=s.item==='crystal'||s.item==='obsidian'?1:s.item==='stone'||s.item==='basalt'?2:0
   const jitter=(n:number)=>hash(s.i,s.k,seed+131071*n)
   for(let n=0;n<count;n++){
     const a=jitter(0)*Math.PI*2+2.4*n
-    const ring=n===0?0:n<=5?.23:.401
+    const ring=n===0?0:lunar&&level===3?.46:n<=5?.23:.401
     const span=height*ring*(.89+.2*jitter(n+18))
     const ry=height*(n===0?.5:.135+.222*jitter(n+52))
     const rx=ry*(n===0?.61:.49+.29*jitter(n+27))
-    patches.push({x:s.x+span*Math.cos(a),y:s.y-(.5*height-ry)*(n===0?0:.3+.69*jitter(n+41)),
+    const sink=n===0?0:lunar&&s.depth===0?.1+.11*jitter(n+41):.3+.69*jitter(n+41)
+    patches.push({x:s.x+span*Math.cos(a),y:s.y-(.5*height-ry)*sink,
       z:s.z+span*Math.sin(a),rx,ry,rz:rx*(.68+.32*jitter(n+35)),yaw:-a,shear:.08+.25*jitter(n+4),
       form:n&&n%3===0?(shape+1)%3:shape,max:[1,2,3,4,5][level]+Number(n===0&&level>1),
       amount:[2,5,9,14,20][level]+Number(n===0)*level})
@@ -782,7 +796,19 @@ export class Prospect{
   }
   guide(origin:Point,now:number){
     const out:Reading[]=[],d=this.env.data()
-    if(planet(d.seed)||!validTime(now)||![origin.x,origin.y,origin.z].every(Number.isFinite))return out
+    if(!validTime(now)||![origin.x,origin.y,origin.z].every(Number.isFinite))return out
+    if(planet(d.seed)===7&&near(origin,2,-90,reach[1])){
+      // Show the arrival outcrop only while a real crown remains exposed.
+      const seam=this.body(0,-2)
+      if(seam)for(const [i,p] of seam.patches.entries()){
+        if(this.wear(seam,i)>=p.max)continue
+        const x=p.x+Math.cos(p.yaw)*p.rx*p.shear,y=p.y+p.ry,z=p.z-Math.sin(p.yaw)*p.rx*p.shear
+        if(this.env.solid(x,y,z))continue
+        out.push({x,y,z,item:seam.item,depth:0,size:'outcrop',distance:range(origin,p)})
+        break
+      }
+    }
+    if(planet(d.seed))return out
     let tree:Reading|undefined,stone:Reading|undefined
     const a=Math.floor(origin.x/128),b=Math.floor(origin.z/128)
     for(let n=0;n<=8;n++){
