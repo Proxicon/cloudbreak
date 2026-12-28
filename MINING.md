@@ -18,9 +18,9 @@ Open **I** or choose **Inventory**. The pack travels with your pilot. Survey, sm
 
 ## Fly a mining run
 
-1. Board a Kestrel. In flight use **F** for cruise and pitch up. The afterburner starts beyond 1 km and eases near Meridian at 18 km. Continue above the hangar to reach the outer fields.
+1. Board a Kestrel. In hover, aim with the mouse and press **W** to fly where you look. **S** reverses along the same line. **A/D** strafe level. **K** switches between chase and cockpit views. Use **F** for sustained cruise. The afterburner starts beyond 1 km and eases near Meridian at 18 km. Continue above the hangar to reach the outer fields.
 2. Press **U** to scan. The three nearest contacts within range appear on the map and against the sky. Each row shows straight-line distance followed by how far above or below you the field lies. Clusters sit 25–40 km above each planet. Even an unmarked cluster slows cruise. Switch back to hover for the last approach.
-3. Choose **1** and fire plasma at an asteroid until it cracks. Choose **4**, move within 65 m and click a vein or drifting piece once. Click again to cancel. The beam follows the ore. A successful pull adds that piece to the ship's ore hold. Shattering a rock frees its remaining ore. It never creates a second vein.
+3. Choose **1** and fire plasma until the rock splits and exposes a bright mineral seam. Choose **4**, move within **200 m** in a Kestrel and click the seam or a drifting piece once. Click again to cancel. The beam follows the ore. A successful pull credits the ship's hold and leaves a dark groove where the vein was. Shattering a rock frees its remaining ore. It never creates a second vein.
 4. For rare minerals, hover above the level top of a large rock and press **L** in solo or **V** in family play to land. Exit with **E**. Follow the lit descent on the east side of the shelf into the chamber. Use the hand cutter within 24 m. On-foot ore goes into your pack. Board and lift off before trying to destroy the last section. A parked ship or a walker protects it until a fresh shot after departure.
 5. Use **M** to return to Meridian. Open **I → Build → Shipyard**. Select a pilot’s order and inspect any ingredient to see sources and refining instructions. The docking pilot can deliver from the hold, even on foot. **Deliver** uses available ingots and automatically processes pairs of ore. On the surface, refine at a workbench.
 
@@ -32,7 +32,9 @@ Open **I** or choose **Inventory**. The pack travels with your pilot. Survey, sm
 
 Everyone can contribute to a shared order. The named pilot constructs the ship and owns the finished hull. The Kestrel keeps its remaining cargo and upgrades. Each additional miner requires another funded order. The shipyard also lets you fit upgrades to your hand tool or a specific hull. Vanadium and iridium can go toward those upgrades, an optional forge bonus or storage.
 
-The miner's twin fracture cannons break through faster. Select **4** and click once to start automatic fragment collection within 100 m. Four emitters refill independently as you manoeuvre. Aimed activation on a vein also cuts that vein. Switch to **1** to keep firing while the collectors work. Select **4** and click again, leave the area or disembark to stop.
+The miner's twin fracture cannons break through faster. Select **4** and click once to start automatic fragment collection within **300 m**. Four emitters refill independently as you manoeuvre. Aimed activation on a vein also cuts that vein. Switch to **1** to keep firing while the collectors work. Select **4** and click again, leave the area or disembark to stop. The Beam reach upgrade extends the Kestrel to 300 m and the miner to 450 m.
+
+While a beam cuts or collects in hover, **W/S** keep you level so you can aim above or below the ship. Use **Space** to climb or **Q** to descend. When the last beam releases, **W/S** follow the sight again. Selecting **4** or arming an idle collector leaves you free to approach at any angle. This also applies when excavating near the ground.
 
 Small, medium and giant rocks replenish after 5, 10 and 15 minutes of simulation time. Rare veins take 20 minutes. Recovery waits for nearby visitors to clear the site. The family server runs that clock even when empty. Stopping the sun does not stop mining.
 

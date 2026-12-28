@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {fitMiner,mounts} from './miner-model.js'
 import {orbitalArt} from './asteroid-art.js'
-import {scanFields,pieces,aimOre} from './space-mining.js'
+import {scanFields,pieces,aimOre,beamRange,emitter,surveyRange} from './space-mining.js'
 import {distance,nearby,asteroidHit} from './asteroids.js'
 import {miningModifiers} from './shipyard.ts'
 import {items,MAX_STACK} from './industry.ts'
@@ -9,6 +9,7 @@ import {sound} from './audio.ts'
 import {radii,canonical} from './globe.ts'
 
 const V=T.Vector3
+const oreColor=item=>item==='ironOre'?0xfb8157:items[item].color
 const label=m=>m>=1000?(m/1000).toFixed(1)+' km':Math.round(m)+' m'
 const marker=(c,f,at,px,py,r,k,i,placed)=>{
   const x=f.x-at.x,z=f.z-at.z,s=Math.min(k,r/(Math.hypot(x,z)||1))
@@ -51,9 +52,9 @@ function navigation(camera){
   return {reset,scan(){
     active=true
     sound.play('starsonar','interface',.68)
-  },draw({planet,belt,at,ship,hand,gear,hold,auto,cutting,pulls,local}){
+  },draw({planet,belt,at,ship,ships,hand,gear,hold,auto,cutting,pulls,local}){
     if(!ship&&(!hand||at.y<22000)){reset();return}
-    const reach=miningModifiers(gear).scan
+    const mods=miningModifiers(gear),reach=mods.scan
     const contacts=active?scanFields(planet,at).filter(f=>f.range<=48000*reach).slice(0,3):[]
     node.hidden=!active&&at.y<15000
     if(node.hidden)return
@@ -96,13 +97,15 @@ function navigation(camera){
     if(at.y>22000&&belt){
       const to=camera.position.clone().addScaledVector(forward,3000)
       const hit=asteroidHit(planet,camera.position,to,0,belt)
-      const q=aimOre(planet,belt,camera.position,to,340,hand)
+      const q=aimOre(planet,belt,camera.position,to,surveyRange,hand)
       const b=hit?.rock,ore=q?.item||b?.item
       if(ore){
         const what=q?{fragment:'Fragment',vein:'Vein',rare:'Cavern'}[q.kind]:b.size==='giant'?'Landing shelf':'Rock'
-        const d=q?distance(q,at):Math.max(0,distance(b,at)-b.r)
+        const d=q?distance(q,emitter(at,hand)):Math.max(0,distance(b,at)-b.r)
+        const range=beamRange(hand,ships.some(s=>s.local&&s.miner),mods)
         line=what+'   '+label(d)+'\n'+items[ore].name
         if(q&&ship&&(hold?.[ore]||0)+q.amount>MAX_STACK)line+=' · Hold full'
+        else if(q&&d>range+q.r)line+=' · Move within '+label(range)
         else if(ship)line+=q?' · 4  Extract':' · 1  Fracture'
         else if(q)line+=' · 4  Cut'
       }else if(cutting)line=hand?'Aim at cavern crystals':auto?'Click to stop':'Click exposed ore to extract'
@@ -156,7 +159,7 @@ export function orbitView(scene,camera){
     art.begin()
     for(const b of nearby(planet,at,11000,belt)){
       const m=belt.sites[b.id]
-      art.body(b,distance(at,b),m?.face)
+      art.body(b,distance(at,b),m,oreColor(b.item))
     }
     const pending=new Map()
     for(const pull of pulls){
@@ -167,7 +170,7 @@ export function orbitView(scene,camera){
         new V().copy(from).add(new V(0,1.25,0))
       const p=pull.target
       const t=Math.max(0,Math.min(1,(belt.time-pull.start)/pull.seconds))
-      const b=new V().copy(p)
+      const b=new V().copy(p.kind==='vein'?art.anchor(p.host)??p:p)
       if(p.kind==='fragment')b.lerp(a,t*t)
       art.beam(a,b,ship?.16:.035,now*.00165)
       const k=pull.owner+'/'+pull.seq
@@ -178,9 +181,11 @@ export function orbitView(scene,camera){
     for(const [k,prev] of last)if(!pending.has(k))sound.play('starrelease','combat',.47,1,prev.at,300)
     last=pending
     for(const p of pieces(planet,at,1300,belt)){
+      if(p.kind==='vein')continue
       const moving=[...pending.values()].find(o=>o.id===p.id)
-      const c=p.item==='ironOre'?0xfb8157:items[p.item].color
-      art.gem(moving?.point??p,p.r,p.kind==='fragment'?belt.time*.53:0,c,p.kind!=='fragment')
+      const c=oreColor(p.item)
+      if(p.kind==='fragment')art.fragment(moving?.point??p,p.r,belt.time,c,p.n)
+      else art.gem(p,p.r,c)
     }
     art.end(now,reduced)
   }

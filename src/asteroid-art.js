@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {sequence,slot,cap,bottom,ramp} from './asteroids.js'
 import {minerals} from './relief.js'
+import {fracturedStone} from './asteroid-vein.js'
 
 const V=T.Vector3
 function stoneMap(){
@@ -22,22 +23,39 @@ function stoneMap(){
 function finish(geo,seed,giant){
   geo.computeVertexNormals()
   const tint=new T.Color(),p=geo.getAttribute('position'),colors=[],uv=[]
-  for(let i=0;i<p.count;i+=3){
+  for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
-    const band=Math.sin((x+z)*5+seed)+Math.sin((y+.11*x)*21+seed)
-    const light=.92+.102*band+.07*Math.sin(57*x-32*z+seed)+.06*Math.cos(16*x-33*y)
-    const a=Math.abs(Math.sin(7*y+1.03*x+z+.31*Math.sin(x*5-z*2)+seed))
+    const fold=y+.11*x+.044*Math.sin(9*x+6*z+seed)+.033*Math.cos(13*z-3*y)
+    const band=Math.sin((x+z)*5+seed)+Math.sin(fold*21+seed)
+    const light=.94+.084*band+.052*Math.sin(57*x-32*z+seed)+.06*Math.cos(16*x-33*y)
     const cavern=giant&&Math.abs(z)<=.093&&y<.446&&x>=.029&&x<.68
-    tint.setHex(cavern?0x719397:a<.037?0xd7a977:band>1.25?0xb19689:0xa4a2ab)
+    tint.setHex(cavern?0x719397:0xa4a2ab)
+    if(!cavern)tint.lerp(oxide,T.MathUtils.smoothstep(band,.48,1.96)*.66)
     tint.multiplyScalar(Math.max(.22,light))
-    for(let j=0;j<3;j++){
-      colors.push(tint.r,tint.g,tint.b)
-      const k=giant?11:1.7
-      uv.push((p.getX(i+j)+.53*p.getY(i+j))*k,(p.getZ(i+j)+.76*p.getY(i+j))*k)
-    }
+    colors.push(tint.r,tint.g,tint.b)
+    const k=giant?11:1.7
+    uv.push((x+.53*y)*k,(z+.76*y)*k)
   }
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  return geo
+}
+const oxide=new T.Color(0xc39474)
+// Broken fragments share the host's facets and flecks. The ore colour
+// comes from the instance, leaving the same three meshes reusable.
+function nugget(seed){
+  const geo=new T.IcosahedronGeometry(1,2),p=geo.attributes.position,tones=[]
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i)
+    const split=Math.sin(x*5+y*3+seed)+.55*Math.sin(z*7-x*3)
+    const r=.91+.1*split+.08*Math.sin(13*y-5*x+8*z)
+    p.setXYZ(i,x*r,y*r*.77,z*r*.86)
+    const lode=1-T.MathUtils.smoothstep(Math.abs(split),.15,.82)
+    const bright=.24+2.6*lode+.35*Math.abs(Math.cos(8*x-6*z))
+    tones.push(bright,bright,bright)
+  }
+  geo.computeVertexNormals()
+  geo.setAttribute('color',new T.Float32BufferAttribute(tones,3))
   return geo
 }
 export function stone(seed,lite){
@@ -112,6 +130,9 @@ export function orbitalArt(scene){
   const crystal=make(new T.CylinderGeometry(.12,.65,1.8,5,1),new T.MeshStandardMaterial({
     roughness:.21,metalness:.32,flatShading:true,emissive:0x373157,fog:false}),1024)
   const crags=make(stone(17,true),rock,350)
+  const mineral=new T.MeshStandardMaterial({roughness:.48,metalness:.27,flatShading:true,
+    vertexColors:true,emissive:0x21191a,fog:false})
+  const chunks=[2,5,11].map(seed=>make(nugget(seed),mineral,384))
   const streak=make(new T.CylinderGeometry(1,1,1,8),lit,192)
   const coil=make(new T.TorusGeometry(1,.038,6,32),lit,64)
   const aura=make(new T.CylinderGeometry(1,1,1,8),new T.MeshBasicMaterial({transparent:true,opacity:.2,
@@ -132,15 +153,43 @@ export function orbitalArt(scene){
     if(len>.01)put(batch,new V().lerpVectors(a,b,.5),r,len,r,c,o=>o.quaternion.setFromUnitVectors(up,axis.normalize()))
   }
   const burst=[]
+  const faults=new Map()
+  function remove(id,f){
+    root.remove(f.mesh)
+    f.mesh.geometry.dispose()
+    faults.delete(id)
+  }
   return {
-    reset(){burst.length=0;root.visible=false},
+    reset(){
+      burst.length=0;root.visible=false
+      for(const [id,f] of faults)remove(id,f)
+    },
     begin(){
       root.visible=true
+      for(const f of faults.values())f.used=false
       for(const m of batches)m.count=0
     },
-    body(b,d,face){
+    body(b,d,site,ore){
       const giant=b.size==='giant',k=b.seed%4
-      put(giant?big:shapes[k+(d>b.r*17?4:0)],b,b.r,b.r,b.r,undefined,giant?null:o=>o.rotation.y=b.seed)
+      const face=site?.face
+      let f=faults.get(b.id)
+      if(face&&d-b.r<(f?1050:900)){
+        const spent=!!(site.mask&1)
+        if(!f||f.spent!==spent||!f.face.equals(face)){
+          if(f)remove(b.id,f)
+          const {geo,anchor}=fracturedStone((giant?big:shapes[k]).geometry,b,face,ore,spent)
+          const mesh=new T.Mesh(geo,rock)
+          mesh.name='Fractured asteroid '+b.id
+          mesh.userData.orbital=true
+          mesh.position.copy(b)
+          mesh.scale.setScalar(b.r)
+          if(!giant)mesh.rotation.y=b.seed
+          root.add(mesh)
+          f={mesh,anchor,spent,face:new V().copy(face)}
+          faults.set(b.id,f)
+        }
+        f.used=true
+      }else put(giant?big:shapes[k+(d>b.r*17?4:0)],b,b.r,b.r,b.r,undefined,giant?null:o=>o.rotation.y=b.seed)
       if(giant&&d<1600){
         const rnd=sequence(b.seed)
         for(const side of [-1,1])for(let j=0;j<55;j++){
@@ -156,24 +205,15 @@ export function orbitalArt(scene){
           put(shard,p,.55,1.15,.55,i%3?0x8ddedd:0xffd58b)
         }
       }
-      if(!face||d>1400)return
-      const normal=new V().subVectors(face,b).normalize()
-      const tangent=new V().crossVectors(normal,Math.abs(normal.y)>.95?new V(1,0,0):up).normalize()
-      const random=sequence(b.seed)
-      for(let i=0;i<6;i++){
-        const line=tangent.clone().applyAxisAngle(normal,i*1.047)
-        let a=new V().copy(face).addScaledVector(normal,.03*b.r+.4)
-        for(let j=0;j<4;j++){
-          const next=a.clone().addScaledVector(line,b.r*.095).addScaledVector(tangent,(random()-.5)*.09*b.r)
-          if(!giant)next.sub(b).normalize().multiplyScalar(b.r*1.04).add(b)
-          shaft(streak,a,next,Math.min(.41,b.r*.009)*(1-j*.19),j<2?0xffebb0:0xed8e48)
-          a=next
-        }
-      }
     },
-    gem(at,r,t,c,vein){
-      for(let i=0;i<(vein?9:3);i++){
-        const turn=t+i*2.4
+    anchor(id){return faults.get(id)?.anchor},
+    fragment(at,r,time,c,n){
+      const t=time*(.31+.026*n)+n*2.4
+      put(chunks[n%3],at,r,r,r,c,o=>o.rotation.set(t,t*.7,n+t*.43))
+    },
+    gem(at,r,c){
+      for(let i=0;i<9;i++){
+        const turn=i*2.4
         const p=new V().copy(at).add(new V(Math.cos(turn)*r*.53,.23*r*Math.sin(i*5),Math.sin(turn)*r*.53))
         const h=r*(.93+.36*Math.sin(i))
         put(crystal,p,r*.68,h,r*.68,i%4===0?0xffeabd:c,o=>o.rotation.set(Math.sin(turn),turn,Math.cos(turn)))
@@ -191,6 +231,7 @@ export function orbitalArt(scene){
       burst.push({at,time,heavy})
     },
     end(now,reduced){
+      for(const [id,f] of faults)if(!f.used)remove(id,f)
       for(let i=burst.length-1;i>=0;i--){
         const {at,time,heavy}=burst[i],t=(now-time)*.001
         if(t>1.24){burst.splice(i,1);continue}

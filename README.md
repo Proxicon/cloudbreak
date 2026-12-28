@@ -45,6 +45,7 @@ Approach the vehicle and press **E**. Use **W/S** to drive or reverse, **A/D** t
 
 - Choose **Fly to the falls** or open the [practice flight with saving off](http://127.0.0.1:4173/?falls). Follow the rivers to Beacon Reservoir.
 - **Y** boards the ship. Fly with **WASD**, climb with **Space**, descend with **Q**, boost with **Shift**, change cruise mode with **F** and land with **V**.
+- In hover, **W/S** fly along the sight in either camera view and **A/D** strafe. While cutting or collecting, **W/S** stay level so you can look down to mine. Use **K** to change views. See [orbital mining](MINING.md#fly-a-mining-run) for collection ranges.
 - Hold the left mouse button to fire. A short right click drops ordnance. **B** selects surface or seabed detonation. Try opening a bank or breaking an ice front on Frostfall.
 - At 1,500 m, press **T** for the chart. **1** selects Home and **7** selects Ocean World. See the [fleet and fortress guide](MERIDIAN.md), [water and diving guide](WATERWORLD.md) and [audio guide](AUDIO.md).
 
