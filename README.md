@@ -69,6 +69,8 @@ For the complete solo mining trip, run `node tests/solo-lunar-journey.mjs`. This
 
 For frame times and resource use, set `LUNAR_SOAK=3` and run `node tests/lunar-render.mjs` or `node tests/family-lunar-browser.mjs`. Select the backend with `ORBIT_RENDERER` or `FAMILY_RENDERER` respectively. Pass `miner` to use the mining ship. Each check starts at the outer belt and skips the middle of each crossing unless `LUNAR_REALTIME=1` is set. `LUNAR_FAR=1` stages the last return beyond the lunar horizon. Compare the same flight stages across trips in the resulting JSON. Use a separate `LUNAR_PROGRAMS=1` pass to diagnose first-use WebGL shader delays. Clear the soak settings before recording sound.
 
+Check all three solo renderers separately. `native` uses Gelatin WebGPU. `compat` selects the Three.js WebGL backend that solo tries if WebGPU is unavailable. `webgl` selects Three.js WebGLRenderer directly. Family uses WebGLRenderer for both fallback settings. The two Three.js paths prepare their flight shaders differently. Let the loading screen finish before timing the first crossing. To check the body switch, compare the first `approach` and `return` frames with the rest of the flight in the `gaps` list. A slow frame while cruising can have a different cause.
+
 ## A flight through the Riverlands
 
 Take the Kestrel north along the river towards Beacon Reservoir. Look for reed beds at shallow bends and lilies near the reservoir margins. Follow the woods towards open ground, then descend over the flowers. At low hover the six lift jets bend the grass outwards. Fly on to leave a trail for about thirteen seconds. A jetpack leaves a smaller trace for about four seconds and walking parts the stems briefly.
