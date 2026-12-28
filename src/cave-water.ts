@@ -100,7 +100,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   // Adjacent cells at one head form an exact pressure volume. Retain its
   // floor histogram and exterior faces while every member remains wet.
   // A lowered sill, pump or newly dry member releases just that volume.
-  type Basin={members:Uint32Array,levels:Map<number,number>,rim:number[],faces?:Int32Array,high:number,mouths:number[],rest:boolean,balanced?:number}
+  type Basin={members:Uint32Array,levels:number[],rim:number[],faces?:Int32Array,high:number,mouths:number[],rest:boolean,balanced?:number}
   const basins=new Map<number,Basin>()
   let owners=new Int32Array(list.length),loose=0
   const owner=(i:number)=>owners[i]?owners[i]-1:i
@@ -161,9 +161,10 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
         for(let k=0,n=degree(j);k<n;k++)if(owners[faceAt(j,k)]!==i+1){rim.push(j);break}
         if(j!==i)candidates[j>>>5]&=~(1<<(j&31))
       }
-      const mouths=[]
+      const mouths=[],bands:number[]=[]
+      for(const [floor,n] of levels)bands.push(floor,n)
       for(const j of members)if(outlets.has(j))mouths.push(j)
-      basins.set(i,{members,levels,rim,high,mouths,rest:false})
+      basins.set(i,{members,levels:bands,rim,high,mouths,rest:false})
     }
     for(let word=0;word<candidates.length;word++)for(let bits=candidates[word];bits;bits&=bits-1){
       const i=word*32+31-Math.clz32(bits&-bits)
@@ -179,7 +180,8 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   let settled=false, surfaceExchange:Exchange|undefined
   // Many vertical cells can intersect one surface column. Sample its
   // level once. Keep individual openings for the actual volume exchange.
-  const sources=new Map<number,{x:number,z:number,head:number,ids:number[]}>()
+  type Column={x:number,z:number,head:number,ids:number[]}
+  const sources=new Map<number,Column>()
   function outlet(i:number,on:boolean){
     const [x,,z]=list[i],k=x*160001+z
     const was=outlets.has(i)
@@ -297,10 +299,13 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   }
   // Volume in metres of head across one 16 m² cell. A full cell may
   // transmit pressure above its ceiling without storing extra liquid.
-  function tick(lake:(x:number,z:number)=>number,exchange?:Exchange,afterSupply?:()=>void){
+  function tick(lake:(x:number,z:number,column?:Column)=>number,exchange?:Exchange,afterSupply?:()=>void){
     surfaceExchange=exchange
+    // A column has a fixed location even when an edit moves its outlets.
+    // Bound optional sampling metadata independently of the excavation size.
+    let sampled=0
     for(const col of sources.values()){
-      const h=lake(col.x,col.z)
+      const h=lake(col.x,col.z,sampled++<32768?col:undefined)
       if(col.head===h)continue
       col.head=h
       for(const i of col.ids)if(source[i]!==h){
@@ -326,23 +331,34 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   // Both passes share the allowance at narrow lips. Check lateral
   // clearance before carrying extra flow into a wider channel.
   const spent=new Map<number,number>()
-  // A drainage front can change the head over a large graded chamber
-  // without changing its area at any height. Keep just the last pass,
-  // indexed by a member, and verify the entire histogram before reuse.
-  type Profile={levels:Map<number,number>,edges:[number,number][]}
+  // A compact chamber's floor counts are immutable. A pump or a regrade
+  // first releases it. Reuse its group's integration order only if every
+  // member is still the same chamber or loose cell at the same floor.
+  type Profile={ids:number[],parts:(number[]|number)[],levels:Map<number,number>,edges:[number,number][]}
   let profiles=new Map<number,Profile>()
-  function profile(levels:Map<number,number>,previous?:Profile){
+  // Identity of the immutable bands suffices. Never pin a chamber's full
+  // list of wet cells or exterior faces after it is released.
+  const part=(i:number)=>owners[i]?basins.get(i)!.levels:bases[i]
+  function matches(ids:number[],previous:Profile){
+    if(ids.length!==previous.ids.length)return false
+    for(let j=0;j<ids.length;j++)
+      if(ids[j]!==previous.ids[j]||part(ids[j])!==previous.parts[j])return false
+    return true
+  }
+  function areaEdges(levels:Map<number,number>,previous?:Profile){
+    // A different arrangement may have the same areas. Only the sorted
+    // edges are interchangeable then. Keep the new capacity sum order.
     if(previous&&previous.levels.size===levels.size){
       let same=true
       for(const [h,n] of levels)if(previous.levels.get(h)!==n){same=false;break}
-      if(same)return previous
+      if(same)return previous.edges
     }
     const edges=new Map<number,number>()
     for(const [floor,n] of levels){
       edges.set(floor,(edges.get(floor)??0)+n)
       edges.set(floor+4,(edges.get(floor+4)??0)-n)
     }
-    return {levels,edges:[...edges].sort(([a],[b])=>a-b)}
+    return [...edges].sort(([a],[b])=>a-b)
   }
   function advance(exchange:Exchange|undefined,supply:boolean){
     // Only flooded cells, submerged mouths and their immediate frontier
@@ -478,16 +494,28 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     let remainingFloors=16384
     for(const [id,ids] of groups){
       let volume=0,head=balanced.get(id)??dry,inlets=head>dry?1:0,drain=Infinity,vents=0
-      const levels=new Map<number,number>()
+      const key=ids[0],previous=profiles.get(key)
+      const shape=previous&&matches(ids,previous)?previous:undefined
+      const levels=shape?.levels??new Map<number,number>()
       for(const i of ids){
         const h=list[i][3],basin=owners[i]?basins.get(i):undefined
-        if(basin)for(const [floor,n] of basin.levels){
-          volume+=n*Math.max(0,Math.min(4,h-floor))
-          levels.set(floor,(levels.get(floor)??0)+n)
+        if(basin){
+          // Fully saturated integer contributions can be combined exactly
+          // before the first fractional volume enters the running sum.
+          if(shape&&h-basin.high>=4&&Number.isInteger(volume)){
+            volume+=basin.members.length*4
+            continue
+          }
+          const bands=basin.levels
+          for(let k=0;k<bands.length;k+=2){
+            const floor=bands[k],n=bands[k+1]
+            volume+=n*Math.max(0,Math.min(4,h-floor))
+            if(!shape)levels.set(floor,(levels.get(floor)??0)+n)
+          }
         }else{
           const floor=bases[i]
           volume+=Math.max(0,Math.min(4,h-floor))
-          levels.set(floor,(levels.get(floor)??0)+1)
+          if(!shape)levels.set(floor,(levels.get(floor)??0)+1)
         }
       }
       for(const i of mouths.get(id)??[]){
@@ -532,13 +560,13 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
       if(volume>eps&&levels.size===1){
         for(const [floor,n] of levels)surface=floor+Math.min(4,volume/n)
       }else if(volume>eps){
-        const key=ids[0],shape=profile(levels,profiles.get(key))
-        if(levels.size>=8&&levels.size<=remainingFloors){
-          nextProfiles.set(key,shape)
-          remainingFloors-=levels.size
+        const edges=shape?.edges??areaEdges(levels,previous)
+        if(levels.size>=8&&levels.size+ids.length<=remainingFloors){
+          nextProfiles.set(key,shape??{ids,parts:ids.map(part),levels,edges})
+          remainingFloors-=levels.size+ids.length
         }
         let area=0
-        for(const [h,d] of shape.edges){
+        for(const [h,d] of edges){
           if(area&&volume<=(h-surface)*area){surface+=volume/area;break}
           volume-=(h-surface)*area
           area+=d;surface=h

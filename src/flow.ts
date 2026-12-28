@@ -619,10 +619,20 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
         }
       }
     },
-    waterline(x:number,z:number) {
-      const k=cell(x,z),i=slots.get(k)
+    waterline(x:number,z:number,site?:{empty?:number,slot?:number}) {
+      const k=cell(x,z)
+      // A wet slot is stable until restore. Check its key on reuse, and
+      // always look up absent slots so a new wake or cut is seen at once.
+      let i=site?.slot
+      if(i===undefined||keys[i]!==k){
+        i=slots.get(k)
+        if(site)site.slot=i
+      }
       if(i!==undefined&&depth[i]>=0&&(depth[i]>.003||channels[i]))return floor[i]+depth[i]
-      return natural(east(k),south(k))||regional(east(k),south(k))?.6:-10000
+      if(site?.empty!==undefined)return site.empty
+      const empty=natural(east(k),south(k))||regional(east(k),south(k))?.6:-10000
+      if(site)site.empty=empty
+      return empty
     },
     levelAt(x:number,z:number) {
       const i=slots.get(cell(x,z))

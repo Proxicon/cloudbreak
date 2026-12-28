@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {network,cellId} from '../src/cave-water.ts'
+import {cell} from '../src/flow.ts'
 import {Basalt} from '../src/basalt.js'
 import {HeadChanges} from '../server/cave-runs.mjs'
 import {firstWorld,Game,waterJobs} from '../dist-server/index.mjs'
@@ -95,6 +96,32 @@ test('stacked mouths sample once per column and wake when outside levels fall',(
  const before=waterVolume(cells)
  g.tick(()=>.6,(x,z,q)=>q)
  assert(waterVolume(cells)>before)
+})
+
+test('pressure sites read live depths, new slots and reordered flood journals after a restore',()=>{
+ const land=new Game(firstWorld()).world(0)
+ const sites=[[102,202],[662,-3202],[602,4050],[11302,9002]].map(([x,z])=>({x,z}))
+ const sample=()=>{
+  for(const col of sites){
+   const {x,z}=col
+   assert.equal(land.water(x,z,true,col),land.water(x,z,true))
+  }
+ }
+ sample()
+ assert(sites[0].site)
+ assert(!sites[3].site)
+ const a=cell(102,202),b=cell(662,-3202)
+ land.flow.restore({version:1,ticks:1,cells:[a,5,b,42],sources:[]})
+ sample()
+ const wet=land.water(102,202,true,sites[0])
+ land.flow.restore({version:1,ticks:2,cells:[b,3,a,9],sources:[]})
+ land.p.hydro.stored/=3
+ sample()
+ assert.equal(land.water(102,202,true,sites[0]),wet+4)
+ land.flow.restore({version:1,ticks:3,cells:[b,1],sources:[]})
+ sample()
+ land.flow.exchange(102,202,-32)
+ sample()
 })
 
 test('worker ranges survive bit 31, repeated writes and dry transitions',()=>{

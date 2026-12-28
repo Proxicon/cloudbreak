@@ -149,7 +149,7 @@ async function advance(job){
   if(pool)await pool.advance(job,land,cells,changed)
   else if(cave){
     land.graph??=network(cells,land.terrain,parts,i=>changed.add(i),land.ramps)
-    land.graph.tick((x,z)=>land.water(x,z,true),exchange,pressure&&job.overlap?sendDebits:undefined)
+    land.graph.tick((x,z,col)=>land.water(x,z,true,col),exchange,pressure&&job.overlap?sendDebits:undefined)
   }
   cost.pressureMs+=performance.now()-joined
 }
