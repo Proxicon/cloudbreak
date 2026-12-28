@@ -232,7 +232,11 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
  }
  let ox=Infinity,oz=Infinity,coastRevision=-1
  let pending:{near:boolean,revision:number,advance:ReturnType<typeof seaGrid>}|undefined
+ // The ocean is hidden during the crossing. Stage the first seabed in
+ // frame-sized slices there, using the same sampler as the near shore.
+ let firstGrid:ReturnType<typeof seaGrid>|undefined
  function swell(p:T.Vector3,place:number,t:number){
+  if(firstGrid&&firstGrid(p.y>=6000?performance.now()+1.5:Infinity))firstGrid=undefined
   if(p.y>=6000){wide.obj.visible=home.visible=ocean.obj.visible=false;return}
   if(place!==0&&place!==6&&place!==2){wide.obj.visible=false;return}
   const offshore=(place===6||place===2)||Math.abs(p.x)>8150||Math.abs(p.z)>7300
@@ -344,7 +348,7 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
   if(place!==last){
    wideRevision=-1;ox=oz=Infinity;coastRevision=w.coastRevision()+w.caves.seaGeometry();last=place;render=-1;floodRevision=-1
    pending=undefined
-   if(!place||place===6||place===2)seaGrid(place,false)(Infinity)
+   firstGrid=!place||place===6||place===2?seaGrid(place,false):undefined
   }
   if(place)return
   const low=.6+wave(d,Z+33),high=reservoir(d)

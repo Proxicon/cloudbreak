@@ -1005,7 +1005,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(active&&!trip.menu&&driver&&blend<.035){
    cabinParts(driver.kind,driver.speed,driver.y,driver.yaw+Math.PI,0,0,driver)
   }else if(active&&inside&&!trip.menu){
-   cabinParts(shipRide?'Kestrel':['Anchor','Bubble','Sol','Nova'][id],shipRide?trip.state.velocity:drive,
+   cabinParts(shipRide?'Kestrel':['Anchor','Bubble','Sol','Nova'][id],shipRide?(trip.state.lunar?.speed??trip.state.velocity):drive,
     p.y,shipRide?trip.state.yaw:yaw,p.y-height,id===1?waterAt(p.x,p.y,p.z):0)
   }else cabinParts()
   life.update(dt,low);smoke(dt,low)

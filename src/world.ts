@@ -314,7 +314,13 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   // Reveal close tiles in distance order to spread first-time buffer uploads
   // across the descent. A fast manual descent still exposes all near ground.
   let arriving=false
-  function detailAt(y:number){
+  function detailAt({x,y,z}:THREE.Vector3){
+    if(orbitalHome&&y>=7500){
+      const a=Math.round(x/512)*512,b=Math.round(z/512)*512
+      if(!survey&&Math.max(Math.abs(x-hx),Math.abs(z-hz))>512)survey={x:a,z:b,index:0}
+      if(survey?.index===0){survey.x=a;survey.z=b}
+      surveyStep()
+    }
     const near=y<6000
     if(near&&arriving){
       let budget=y<3200?Infinity:3
@@ -334,7 +340,15 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     horizon.visible=ground.visible=near
   }
-  function tick(x:number,z:number){if(paused)return;select(x,z);surveyStep();ice.stream(x,z);caves.stream(x,z);
+  // On a return flight Home can still be receiving its underground map.
+  // Only prepare the horizon here. The detailed ground stays out of the
+  // scene until before the globe fades, even on a fast manual descent.
+  let orbitalHome=false
+  function tick(x:number,z:number,y=0){
+    if(paused)return
+    if(orbitalHome&&y>=7500)return
+    orbitalHome=false
+    select(x,z);surveyStep();ice.stream(x,z);caves.stream(x,z);
     trees.invalidateStructures(baseworks.save())
     trees.step(x,z,data,cleared)
     if(result){
@@ -484,6 +498,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     gorge.animate(time,sunLevel,light||quality==='low')
     ice.tick(paused?0:simulation)
     motion.tick(paused?0:simulation,seconds)
+    flow.prepareRiver(id!==0||observer.y>=6000)
     flow.step(paused?0:simulation,seconds,centerX*128,centerZ*128,sunLevel,light||quality==='low');
     if(!authoritative&&!paused&&simulation>0)fires.step(seconds)
     birds.forEach((b,i)=>{b.visible=!planet(data.seed)&&biome(centerX*128||0,centerZ*128||0)!=='Desert valley';b.position.set(centerX*128+Math.sin(time*.12+i)*140,55+Math.sin(time*.5+i)*8,centerZ*128+Math.cos(time*.12+i)*140);b.rotation.y=-time*.12-i;b.geometry=birdGeo[Math.floor((time*3.6+i*.32)%1*birdGeo.length)];b.rotation.z=-.23+.19*Math.sin(time*.42+i);});
@@ -664,7 +679,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       }
       return result
     },
-    forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:(x:number,y:number,z:number,r:number,h:number)=>wilds.obstructs(x,y,z,r,h)||prospect.obstructs(x,y,z,r,h),exchange,homeExchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){prospect.releaseOre(at.x,at.z,titan?18:10);edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined,rows=>prospect.safeCut(rows));if(!changed.size)return false;edits++;rebuild(changed,at,40);fell(prospect.recheck(at.x,at.z,40));return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data);detailAt(p.y);sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
+    forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:(x:number,y:number,z:number,r:number,h:number)=>wilds.obstructs(x,y,z,r,h)||prospect.obstructs(x,y,z,r,h),exchange,homeExchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){prospect.releaseOre(at.x,at.z,titan?18:10);edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined,rows=>prospect.safeCut(rows));if(!changed.size)return false;edits++;rebuild(changed,at,40);fell(prospect.recheck(at.x,at.z,40));return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data,homeLand);detailAt(p);sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
     settled:()=>!busy&&!result&&[...want.entries()].every(([k,v])=>!redraw.has(k)&&chunks.get(k)?.step===v.step),
     ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
     // A server edit already chose the seabed or the ice and advanced the water.
@@ -712,7 +727,20 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     impact?.finish()
     original.refreshShadows();return {before,after:data.height(point.x,point.z)};},
-    reset(seed:number,orbital=false){fires.reset(weatherTime);rubble?.clear();runSound=undefined;field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0
+    reset(seed:number,orbital=false){fires.reset(weatherTime);rubble?.clear();runSound=undefined;field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore()
+      const body=planet(seed)
+      orbitalHome=orbital&&body===0
+      if(body===7||orbitalHome&&homeLand.seed===seed){
+        // The Moon has its own relief. Its TerrainData never samples
+        // Home's elevation grid, which stays immutable between visits.
+        original.skyBody(seed)
+        data=new TerrainData(seed,homeLand.home)
+      }else{
+        original.reset(seed)
+        data=new TerrainData(seed,home())
+      }
+      if(!body&&!orbitalHome){homeLand=data;flow.init(data)}
+      prospect.restore();local=localState();coating=observed=-1;cleared.clear();edits=0
       // The globe covers the approach. Let tick stream the terrain in rings
       // instead of building 81 close tiles on the frame we change worlds.
       arriving=false
@@ -726,7 +754,13 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       if(!orbital)for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})
     },
     snapshot:()=>({geology:data.geology,prospect:prospect.save(),waterVersion:1,fluids:local.save(),ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
-    restore(saved:{geology?:import('./terrain-data').Geology;prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]},orbital=false){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
+    restore(saved:{geology?:import('./terrain-data').Geology;prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]},orbital=false){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined
+      // In solo, Home's solver continues through the flight. Resume the
+      // exact terrain it owns only when restoring that same live snapshot.
+      // Imported saves and family checkpoints always install their own map.
+      const resumeHome=orbital&&!authoritative&&!planet(data.seed)&&homeLand.seed===data.seed&&homeLand.edits===saved.edits
+      if(resumeHome)data=homeLand
+      data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
       fires.reset(weatherTime)
       data.restoreGeology(upgradeGround(saved))
       initWorker();distant.invalidate();rubble?.clear();runSound=undefined
@@ -743,7 +777,14 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         }
       }
       if(!authoritative)prospect.restore(saved.prospect,saved.caves,saved.modules)
-      baseworks.restore(saved.modules);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);caves.restore(saved.caves,saved.ramps);edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN;rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]))
+      baseworks.restore(saved.modules)
+      if(!planet(data.seed)){
+        homeLand=data
+        if(!resumeHome)flow.init(data,saved.flood,orbital)
+      }
+      caves.restore(saved.caves,saved.ramps)
+      edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN
+      if(!orbital||chunks.size)rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]))
       if(orbital)survey={x:0,z:0,index:0}
       else refreshHorizon()
     },

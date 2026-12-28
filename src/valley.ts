@@ -301,9 +301,14 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
   }
 
   let body=0
-  function reset(seed: number) {
+  // A lunar visit needs the light rig, but never edits or draws this
+  // legacy Home mesh. Leave its original elevation grid ready for return.
+  function skyBody(seed:number){
     body=seed<0?-seed%10:0
     previousHour=-1
+  }
+  function reset(seed: number) {
+    skyBody(seed)
     currentSeed = seed >>> 0
     edits = 0
     elevationCode = 0
@@ -534,6 +539,7 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
     rayHit,
     deform,
     reset,
+    skyBody,
     update,
     stats: () => ({ edits, elevationCode, samples: heights.length, tiles: tiles.length }),
     refreshShadows: () => { sun.shadow.needsUpdate = true },

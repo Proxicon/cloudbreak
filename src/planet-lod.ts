@@ -37,22 +37,42 @@ export function orbitalSurface(scene:T.Scene){
  }
  worker.onmessage=({data})=>{busy=false;if(data.generation===generation)install(data)}
  worker.onerror=()=>{failed=true;busy=false}
- let dirty=false
+ let dirty=false,warming:TerrainData|undefined
+ // Prepare Home before takeoff, also after loading a save on the Moon.
+ // Even the first flight can use full resolution tiles without generating
+ // 60,000 positions and colours on the frame that first sees the globe.
+ function warm(data:TerrainData){
+   if(last||busy||failed||planet(data.seed))return
+   if(warming!==data){
+     generation++
+     warming=data
+     worker.postMessage({home:data.home,geology:data.geology,seed:data.seed,edits:data.edits})
+   }
+   const tile=roots.findIndex(r=>r.version!==generation)
+   if(tile===-1){last=data;warming=undefined;return}
+   busy=true
+   worker.postMessage({tile,n:24,generation})
+ }
  return {invalidate(){dirty=true},
    dispose(){worker.terminate();delete scene.userData.orbitalSurface;scene.remove(surface);for(const r of roots)r.node.geometry.dispose();mat.dispose()},
-   update(p:T.Vector3,data:TerrainData){
+   update(p:T.Vector3,data:TerrainData,home:TerrainData){
      mat.opacity=T.MathUtils.smoothstep(p.y,3250,5750)
      // The Moon shares its textured shell with the crossing and uses local
      // editable terrain on descent. Avoid a second sphere and 96 patch jobs.
      surface.visible=p.y>3100&&planet(data.seed)!==7
-     if(!surface.visible)return
+     if(!surface.visible){
+       if(!last&&(planet(data.seed)===7||p.y>40))warm(home)
+       return
+     }
      if(last!==data||dirty){
+       const prepared=warming?.seed===data.seed?generation:-2
        generation++
        // A lunar trip leaves Home's tiles intact. Keep them on screen while
        // the new generation refreshes edits and relief, nearest tile first.
        if(last?.seed!==data.seed||roots.some(r=>!r.n)){
-         for(let i=0;i<roots.length;i++)install(patch(data,i,24))
+         for(let i=0;i<roots.length;i++)if(roots[i].version!==prepared)install(patch(data,i,24))
        }
+       warming=undefined
        worker.postMessage({home:data.home,geology:data.geology,seed:data.seed,edits:data.edits})
        last=data;dirty=false
      }

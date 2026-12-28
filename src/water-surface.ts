@@ -316,14 +316,27 @@ export function waterSurface(group:T.Group,material:T.Material) {
     for(const item of patches.values())item.dispose()
     patches.clear();points.clear();ordered.length=0
   }
-  function init(data:TerrainData){
-    dispose()
-    land=data
-    for(let z=-8448;z<8448;z+=4){
+  // Natural river quads are render geometry. Heights remain available
+  // from level() and receive() before distant quads get their first mesh.
+  let riverRow=8448
+  function prepareRiver(distant:boolean){
+    if(riverRow>=8448)return false
+    const deadline=distant?performance.now()+1.5:Infinity
+    while(riverRow<8448){
+      if(distant&&riverRow%16===0&&performance.now()>=deadline)break
+      const z=riverRow
+      riverRow+=4
       if(z>=-4890&&z< -2016||z>3970)continue
       const start=cell(channel(z),z)
       for(let n=-9;n<=8;n++)add(start+n)
     }
+    return true
+  }
+  function init(data:TerrainData,distant=false){
+    dispose()
+    land=data
+    riverRow=-8448
+    if(!distant)prepareRiver(false)
   }
   // The solver appends new cells in deterministic order. Resolve each key
   // once, then read heights sequentially. Physics never uses rounded values.
@@ -374,5 +387,5 @@ export function waterSurface(group:T.Group,material:T.Material) {
         item.update(height,cx,cz)
     }
   }
-  return {init,edit,dispose,receive,draw,inlets,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
+  return {init,prepareRiver,edit,dispose,receive,draw,inlets,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
 }

@@ -105,14 +105,14 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
     }
     return h;
   }
-  function init(data: TerrainData, saved?: Flood) {
+  function init(data: TerrainData, saved?: Flood, distant=false) {
     if (planet(data.seed)) return;
     worker?.terminate?.();
     worker = undefined;
     dirtyVolume=false;home = data;
     packet=undefined;
     samples.clear();
-    surface.init(data);
+    surface.init(data,distant);
     local = undefined;
     waiting = 0;
     busy = false;
@@ -249,6 +249,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
       state=saved
       rebuild()
     },
+    prepareRiver(distant:boolean){if(surface.prepareRiver(distant))dirty=true},
     inlets:surface.inlets,
     spills:()=>spills,
     push,
