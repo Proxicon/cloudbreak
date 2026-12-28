@@ -2,6 +2,59 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {PlanetFluids} from '../src/planet-fluids.js'
 
+test('Frostfall shelf surveys retain floe order and track drift across grid lines',()=>{
+ let floes=Array.from({length:40},(_,i)=>[1024+i*64,12,6,0,0])
+ floes.push([-62,2,6,1,0],[-66,2,6,2,0],[62,2,7,3,0])
+ const height=()=>-4
+ function fixture(indexed){
+  const s=new PlanetFluids({height,raw:height,seed:28},2,61831)
+  if(indexed)s.floes=()=>floes
+  s.lid=(x,z,list=floes)=>{
+   const first=rows=>rows.find(([u,v,r])=>(x-u)**2+(z-v)**2<r*r)
+   const hit=first(list)
+   assert.equal(hit,first(floes))
+   if(list.length<floes.length)s.visited=true
+   return hit?1+hit[3]:-Infinity
+  }
+  for(const x of [-66,66])s.ensure(x,2)
+  return s
+ }
+ const fast=fixture(true),slow=fixture(false)
+ for(let i=0;i<3;i++){
+  if(i===1)floes.at(-1)[0]=77
+  if(i===2)floes=floes.slice(0,-3)
+  for(const s of [fast,slow]){
+   s.weather(i+1,12)
+   s.connect()
+  }
+  assert.deepEqual(fast.save(),slow.save())
+  assert.deepEqual(fast.all,slow.all)
+ }
+ assert.equal(fast.visited,true)
+ assert.equal(fast.lookup(-66,2).lid,false)
+})
+
+test('a dedicated shore refreshes bank elevations on edits and restore',()=>{
+ let bed=-1,reads=0
+ const height=(x,z)=>{reads++;return x===6&&z===2?bed:3}
+ const s=new PlanetFluids({height,raw:height},2,61831)
+ s.banks=new Map()
+ s.ensure(2,2)
+ s.connect()
+ assert.equal(s.all.length,2)
+ reads=0
+ s.connect()
+ assert.equal(reads,0)
+ bed=4
+ s.patch(2,2,.1)
+ s.connect()
+ assert.equal(s.all.length,1)
+ bed=-2
+ s.restore(s.save())
+ s.connect()
+ assert.equal(s.all[1].bed,-2)
+})
+
 test('submerged boundaries skip terrain reads and react to an edited sill on the next spread',()=>{
  let sill=3,reads=0
  const height=(x,z)=>{

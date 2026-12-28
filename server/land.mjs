@@ -44,7 +44,12 @@ export class Land {
     this.local.solver.kernel=swashKernel()
     this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
     this.iceNodes=record.id===2?new Map():undefined
-    this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z,undefined,this.iceNodes)
+    this.local.lid=(x,z,floes)=>iceTop(this.terrain,floes?{cuts:record.ice.cuts,floes}:record.ice,x,z,undefined,this.iceNodes)
+    if(record.id===2){
+      this.local.floes=()=>record.ice.floes
+      // Every Frostfall deformation calls local.patch before another sweep.
+      this.local.banks=new Map()
+    }
     this.local.shelter=(x,y,z)=>record.modules?.some(m=>m.hp&&m.y>=y-.3&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6)
     this.local.wall=(a,b)=>record.modules?.length&&moduleBlocked(record.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
     // Airlock leaves move without replacing the panel or changing its open flag.

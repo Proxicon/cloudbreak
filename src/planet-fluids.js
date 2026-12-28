@@ -8,6 +8,26 @@ const neighbours=[[4,0],[-4,0],[0,4],[0,-4]]
 const home=(x,z)=>Math.abs(x)<=9216&&Math.abs(z)<=8448
 const limit=(v,a)=>Math.min(a,Math.max(-a,v))
 
+// A shelf survey can touch thousands of cells. Keep only the possible
+// floes for each 64 m square, in their original order. Always leave the
+// final containment test to iceTop. Floes drift between surveys.
+function floeBuckets(floes){
+ if(!floes||floes.length<16)return
+ const blocks=new Map(),empty=[]
+ for(const f of floes){
+  const [x,z,r]=f
+  if(!(r>=0&&r<=64&&Math.abs(x)<=300000&&Math.abs(z)<=300000))return
+  for(let i=Math.floor((x-r)/64);i<=Math.floor((x+r)/64);i++)
+   for(let j=Math.floor((z-r)/64);j<=Math.floor((z+r)/64);j++){
+    const k=i*200001+j
+    let list=blocks.get(k)
+    if(!list)blocks.set(k,list=[])
+    list.push(f)
+   }
+ }
+ return (x,z)=>blocks.get(Math.floor(x/64)*200001+Math.floor(z/64))??empty
+}
+
 export function validFluids(v){
  if(!v||v.version!==1||!Number.isSafeInteger(v.tick)||v.tick<0||
    ![v.remainder,v.input,v.output,v.precipitation,v.injected,v.mined].every(x=>Number.isFinite(x)&&x>=0)||
@@ -116,6 +136,7 @@ export class PlanetFluids {
   return c
  }
  patch(x,z,r,legacy=false){
+  this.banks?.clear()
   for(let a=centre(x-r);a<=x+r+2;a+=4)for(let b=centre(z-r);b<=z+r+2;b+=4){
    if(Math.hypot(a-x,b-z)>r+3)continue
    if(this.id===4){
@@ -171,10 +192,11 @@ export class PlanetFluids {
  }
  weather(time,hour,wind=1){
   const bands=new Map(),sun=Math.max(0,Math.sin((hour-6)*Math.PI/12))
+  const near=floeBuckets(this.floes?.())
   for(const c of this.water.values()){
    const {x,z}=c
    if(c.sea)continue
-   const top=c.lid?this.lid(x,z):-Infinity
+   const top=c.lid?this.lid(x,z,near?.(x,z)):-Infinity
    if(c.lid&&!(top>.6)){
     this.output+=(c.pack+c.h)*16;c.pack=c.h=0;c.bed=this.land.height(x,z);c.lid=false
     if(c.bed<.6){c.h=.6-c.bed;this.input+=c.h*16}
@@ -219,6 +241,17 @@ export class PlanetFluids {
   a.h-=delta
   for(const b of targets){b.h+=delta/targets.length;b.foam=Math.min(1,b.foam+delta)}
  }
+ // Only the dedicated Frostfall owner can invalidate all terrain reads.
+ // Never cache tide, floes or ice cover alongside the fixed bank.
+ bank(x,z,k){
+  if(!this.banks)return {bed:this.land.height(x,z)}
+  let entry=this.banks.get(k)
+  if(!entry){
+   entry={bed:this.land.height(x,z)}
+   if(this.banks.size<65536)this.banks.set(k,entry)
+  }
+  return entry
+ }
  connect(){
   const prior=this.all,edges=this.edges,boundary=this.boundary,starts=this.starts
   const count=this.water.size
@@ -231,7 +264,7 @@ export class PlanetFluids {
   for(let i=0;i<retained;i++)if(prior[i]!==this.all[i]){retained=0;break}
   this.starts=new Int32Array(count+1)
   this.edges=[];this.boundary=[]
-  const sea=new Map()
+  const sea=new Map(),near=floeBuckets(this.floes?.())
   let outer=0
   for(let i=0;i<count;i++){
    const c=this.all[i]
@@ -247,12 +280,12 @@ export class PlanetFluids {
     }
     outer++
    }
-   this.connectBoundary(c,sea)
+   this.connectBoundary(c,sea,near)
   }
   this.starts[count]=this.edges.length
   this.dirty=false
  }
- connectBoundary(c,sea){
+ connectBoundary(c,sea,near){
   for(const [dx,dz] of neighbours){
    const pole=Math.abs(c.z+dz)>this.pole
    const [x,z]=this.wrap(c.x+dx,c.z+dz)
@@ -264,8 +297,8 @@ export class PlanetFluids {
     if(this.boundary.at(-1)!==c)this.boundary.push(c)
     b=sea.get(k)
     if(!b){
-     const bed=this.land.height(x,z)
-     if(bed>=.6||this.land.raw(x,z)>=.6||this.id===2&&this.lid(x,z)>.6)continue
+     const bank=this.bank(x,z,k),bed=bank.bed
+     if(bed>=.6||(bank.raw??=this.land.raw(x,z))>=.6||this.id===2&&this.lid(x,z,near?.(x,z))>.6)continue
      b={x,z,bed,h:.6-bed,pack:0,wet:1,foam:0,e:0,s:0,lid:false,sea:true,north:0,west:0,u:0,v:0,index:-1}
      sea.set(k,b);this.all.push(b)
     }
@@ -315,7 +348,7 @@ export class PlanetFluids {
    for(const [dx,dz] of neighbours){
     const x=c.x+dx,z=c.z+dz
     if(this.lookup(x,z)||!this.owns(x,z))continue
-    const bed=this.land.height(x,z)
+    const bed=this.banks?this.bank(x,z,cell(x,z)).bed:this.land.height(x,z)
     if(bed>=.6&&bed<head)next.push([x,z])
    }
   }
@@ -333,6 +366,7 @@ export class PlanetFluids {
  restore(v){
   if(!v)return
   if(!validFluids(v))throw Error('Invalid planetary fluid record')
+  this.banks?.clear()
   this.tick=v.tick;this.remainder=v.remainder;this.input=v.input;this.output=v.output
   this.precipitation=v.precipitation;this.rock.injected=v.injected;this.rock.mined=v.mined
   this.rock.restore(v.lava,this.id===4)
