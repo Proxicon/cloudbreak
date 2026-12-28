@@ -52,7 +52,9 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
  }
  const stone=layer('Cooled basalt',new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide}))
  stone.mesh.castShadow=true
- stone.mesh.material.userData.surface=20
+ // Share mineral relief but keep basalt's projected UVs separate from
+ // the per-vertex daylight coefficients of an excavated rock shell.
+ stone.mesh.material.userData.surface=34
  const liquid=layer('Molten channels',new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide}))
  liquid.mesh.material.userData.surface=28
  // A breach can expose the surface solver and a cave pool side by side.

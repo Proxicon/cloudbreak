@@ -1,20 +1,16 @@
 import {caveSkin} from './cave-skin'
-import {grain,lithologies,sediment,stream as rockStream} from '../vendor/geolojs/geology.js'
+import {caveLight,lightRadius} from './cave-light'
+import {caveRock,fallbackMinerals} from './cave-rock'
 import {poolSurface,type Inlets} from './pool-surface'
 import {passage,openDrop} from './excavation'
 import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,soloCellLimit,type Grade,type Pose} from './cutter'
 import {network,type Exchange,signature,cellId as cell,waterSurface} from './cave-water'
 import type {Module} from './habitat'
 import * as T from 'three'
-import {exposure,thickness} from './strata'
-import {biome,key,oceanAt,planet,type TerrainData} from './terrain-data'
+import {thickness} from './strata'
+import {key,oceanAt,planet,type TerrainData} from './terrain-data'
 
 export type VoidCell=[number,number,number,number]
-const sectionsByPlanet=[
-  ['sandstone','gohrisch','limestone','granite'],['badland','sandstone','basalt'],
-  ['limestone','granite'],['granite','gohrisch','karst'],['basalt','granite'],
-  ['karst','limestone','sandstone'],['limestone','basalt']
-] as const
 const grid=(x:number)=>Math.floor(x/4)
 const directions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]
 // Empty 4 m cells, in ground-grid coordinates. The undisturbed height field
@@ -71,6 +67,10 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     if(below)expose(below,id-1)
   }
   const stone=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.95,side:T.DoubleSide})
+  // A faint cool floor for dark adaptation on Three. The native shader
+  // applies its own response after recovering the unlit mineral colour.
+  stone.emissive.setRGB(.009,.011,.014)
+  if(scene.userData.nativeOcean===false)stone.map=stone.emissiveMap=fallbackMinerals()
   stone.userData.surface=20
   // Keep independent 64 m rock sections. A new cell changes only its own
   // faces and those sharing a face, even at a negative section boundary.
@@ -113,10 +113,12 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     chunk.list.push(c)
     if(dirty){
-      dirty.add(id)
+      // Include diagonal owners at corners. A new octant of air changes
+      // their contact shading even when none of their faces moves.
+      for(let i=(x-1)>>4;i<=(x+1)>>4;i++)for(let j=(y-1)>>4;j<=(y+1)>>4;j++)
+        for(let k=(z-1)>>4;k<=(z+1)>>4;k++)dirty.add(cell(i,j,k))
       const first=columns.get(k)?.values().next().value
       if(first!==undefined)dirty.add(section(x,first,z))
-      for(const [a,b,d] of directions)dirty.add(section(x+a,y+b,z+d))
       // A grade may cross the top edge and affect neighbouring walls there.
       for(let h=y;h<=y+1;h++)if(ramps.has(cell(x,h,z))){
         for(const [a,,d] of directions)dirty.add(section(x+a,h+1,z+d))
@@ -130,6 +132,46 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   const bed=(x:number,z:number)=>get().height(x*4+2,z*4+2)
   const {vertex,bands,clip,grade,remainingSkin,exterior}=caveSkin(get,cells,ramps,(x,z)=>columns.get(key(x,z)))
+  const daylight=caveLight((x,z)=>columns.get(key(x,z)),vertex,ramps)
+  const relight=new Set<number>()
+  // A roof breach can light a lower room without changing any of its
+  // triangles. Refresh colour and exposure only, within the bounce radius.
+  function changedLight(left:number,right:number,back:number,front:number){
+    daylight.invalidate(left,right,back,front)
+    for(const [id,{list,shell}] of sections){
+      if(!shell.visible||!shell.geometry.hasAttribute('uv'))continue
+      const [x,,z]=list[0],u=(x>>4)*64,v=(z>>4)*64
+      if(u<=right+lightRadius&&u+64>=left-lightRadius&&v<=front+lightRadius&&v+64>=back-lightRadius)
+        relight.add(id)
+    }
+  }
+  function lightShell({list,shell}:{list:VoidCell[],shell:T.Mesh}){
+    const geo=shell.geometry,{position:p,color}=geo.attributes
+    if(!p.count)return
+    const [x,,z]=list[0]
+    const lit=daylight.prepare(x>>4,z>>4)
+    if(!lit&&geo.userData.daylight===false)return
+    geo.userData.daylight=lit
+    const uv=geo.getAttribute('uv')??new T.BufferAttribute(new Float32Array(2*p.count),2)
+    const dark=[0,0]
+    let changed=false
+    for(let i=0;i<p.count;i++){
+      const [bounce,sky]=lit?daylight.sample(p.getX(i),p.getY(i),p.getZ(i)):dark
+      // Three's standard material uses the baked attenuation. Gelatin
+      // recovers the mineral albedo for lamps and applies the sun and
+      // diffuse skylight independently in the fragment shader.
+      const shade=Math.fround(.28+.72*bounce),direct=Math.fround(sky)
+      if(uv.getX(i)===shade&&uv.getY(i)===direct)continue
+      const f=shade/(uv.getX(i)||1)
+      color.setXYZ(i,color.getX(i)*f,color.getY(i)*f,color.getZ(i)*f)
+      uv.setXY(i,shade,direct)
+      changed=true
+    }
+    if(changed){
+      geo.setAttribute('uv',uv)
+      uv.needsUpdate=color.needsUpdate=true
+    }
+  }
   function emit(points:number[],poly:T.Vector3[]){
     for(let i=2;i<poly.length;i++){
       for(const p of [poly[0],poly[i-1],poly[i]])points.push(p.x,p.y,p.z)
@@ -240,6 +282,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   const pending=new Set<number>()
   let waterDirty=false
   function invalidate(x:number,z:number,r:number){
+    changedLight(x-r,x+r,z-r,z+r)
     for(const p of pools.values())if(Math.abs(p.tx*64+32-x)<=r+40&&Math.abs(p.tz*64+32-z)<=r+40)dirtyPools.add(p)
     for(const [id,{list}] of sections){
       const [i,,j]=list[0]
@@ -249,6 +292,14 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   function stream(x:number,z:number){
     if(waterDirty){waterDirty=false;waterMesh()}
+    if(relight.size){
+      const until=performance.now()+2
+      for(const id of relight){
+        relight.delete(id)
+        if(!pending.has(id))lightShell(sections.get(id)!)
+        if(performance.now()>=until)break
+      }
+    }
     if(authoritative&&pending.size){
       // Keep the previous shells in place until their replacements are
       // ready. Always start at the pilot, even after a fast transfer.
@@ -274,6 +325,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
   }
   function mesh(){
+    daylight.reset();relight.clear()
     graph=undefined;warming=undefined;waterMesh()
     if(cells.size>=8000){
       if(!authoritative)warming=cells.values()
@@ -282,6 +334,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   function rebuildSection(id:number){
     pending.delete(id)
+    relight.delete(id)
     const chunk=sections.get(id)
     if(!chunk)return
     const {shell,list}=chunk
@@ -355,10 +408,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     shell.geometry.dispose()
     shell.geometry=new T.BufferGeometry()
     const seed=get().seed??0
-    const rocks=sectionsByPlanet[planet(seed)]
-    const offset=rockStream(seed,'geology','beds')()*97
-    // Bake overburden into vertex colour, shared across section edges.
-    // Sun shadows may end inside a cavern. Rock cover still blocks daylight.
+    const mineral=caveRock(seed)
     const shades=new Float32Array(points.length),heights=new Map<number,number>()
     // Vertices are duplicated for flat normals. Sample strata once per
     // distinct vertex, before applying the face-specific moss tint.
@@ -373,16 +423,34 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const bed=heights.get(k)??get().height(x,z)
       heights.set(k,bed)
       const depth=Math.max(0,bed-points[i+1])
-      const y=points[i+1],h=sediment(x*.19,y*.19+offset,z*.19)
-      const band=Math.floor(h*.43)
-      const rock=rocks[(band%rocks.length+rocks.length)%rocks.length]
-      const id=planet(seed),top=depth<4?(get().raw?.(x,z)??bed)-y:depth
-      const rgb=top<3.8?exposure(id,biome(x,z),seed,x,y,z,top,lithologies[rock].color):lithologies[rock].color
-      const shade=(.48+.52*Math.exp(-depth/14))*grain(rock,x*.19,y*.19,z*.19)
-      for(let j=0;j<3;j++)shades[i+j]=shade*rgb[j]
+      const y=points[i+1],top=depth<4?(get().raw?.(x,z)??bed)-y:depth
+      const pigment=mineral(x,y,z,top)
+      // Four air octants meet a flat face, two meet a concave edge and
+      // just one reaches an inside corner. Keep crests and lips bright.
+      let occlusion=1
+      if(depth>4&&x%4===0&&y%4===0&&z%4===0){
+        let air=0
+        for(let a=x/4-1;a<=x/4;a++)for(let b=z/4-1;b<=z/4;b++){
+          const n=cell(a,y/4,b)
+          air+=Number(cells.has(n))+Number(cells.has(n-1))
+        }
+        occlusion=1-.115*Math.max(0,4-air)
+      }
+      for(let j=0;j<3;j++)shades[i+j]=pigment[j]*occlusion
     }
     shell.geometry.setAttribute('position',new T.Float32BufferAttribute(points,3))
     shell.geometry.setAttribute('color',new T.BufferAttribute(shades,3))
+    if(stone.map){
+      // Oblique projection gives all six face directions a finite area.
+      // Warp in world coordinates so it cannot tile in straight rows.
+      const coords=new Float32Array(points.length/3*2)
+      for(let i=0,j=0;i<points.length;i+=3){
+        const x=points[i],y=points[i+1],z=points[i+2]
+        coords[j++]=.009*(x-z)+.08*Math.sin(.039*x+.022*y-.053*z)
+        coords[j++]=.005*(x+z+2*y)+.053*Math.sin(.072*x-.031*y+.041*z)
+      }
+      shell.geometry.setAttribute('uv1',new T.BufferAttribute(coords,2))
+    }
     shell.geometry.computeVertexNormals()
     // Vary the shading normal within a bed. Do not move the faces used
     // for aiming, narrow walkways or the watertight terrain lip.
@@ -398,13 +466,14 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         const weight=Math.min(.82,cover)*Math.max(0,1-depth/23)
         if(weight>0)for(let j=0;j<3;j++)shades[i*3+j]=T.MathUtils.lerp(shades[i*3+j],[.042,.118,.017][j],weight)
       }
-      const phase=points[3*i+1]*.76+offset
-      n.x+=.19*Math.sin(phase+points[3*i+2]*.68)
-      n.z+=.19*Math.sin(phase+points[3*i]*.71)
+      const phase=points[3*i+1]*.091+seed
+      n.x+=.06*Math.sin(phase+points[3*i+2]*.055)
+      n.z+=.06*Math.sin(phase+points[3*i]*.084)
       n.normalize()
       normals.setXYZ(i,n.x,n.y,n.z)
     }
     shell.visible=!!points.length
+    lightShell(chunk)
   }
   function carve(origin:T.Vector3,dir:T.Vector3,titan:boolean,opened?:(row:VoidCell)=>void,safe?:(rows:VoidCell[])=>boolean){
     const plan=new Map<number,VoidCell>()
@@ -421,6 +490,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       }
     }
     if(safe&&!safe([...plan.values()]))return changed
+    if(plan.size)changedLight(origin.x-32,origin.x+32,origin.z-32,origin.z+32)
     for(const row of plan.values()){
       put(row,dirty)
       opened?.(row)
@@ -434,6 +504,12 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   function receive(rows:VoidCell[],profiles:Grade[]=[],openings?:Set<string>){
     const touched=new Set<string>(),dirty=new Set<number>()
+    let left=Infinity,right=-Infinity,back=Infinity,front=-Infinity
+    for(const changes of [rows,profiles])for(const [x,,z] of changes){
+      left=Math.min(left,4*x);right=Math.max(right,4*x+4)
+      back=Math.min(back,4*z);front=Math.max(front,4*z+4)
+    }
+    if(left<=right)changedLight(left,right,back,front)
     for(const g of profiles){
       const id=gradeKey(g)
       ramps.set(id,g)
@@ -566,6 +642,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
         stored.set(list,{graph,key:last,elapsed,count:list.length})
     },
     restore(list:VoidCell[]=[],profiles:Grade[]=[]){
+      daylight.reset();relight.clear()
       ramps.clear()
       for(const g of profiles)ramps.set(gradeKey(g),g)
       for(const {shell} of sections.values()){scene.remove(shell);shell.geometry.dispose()}

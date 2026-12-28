@@ -21,6 +21,7 @@ const {homeElevations}=await import('../src/valley.ts')
 const {migrate}=await import('../src/migrate.ts')
 const {rainfall,settle}=await import('../src/runoff.ts')
 const {caverns}=await import('../src/caverns.ts')
+const {caveRock}=await import('../src/cave-rock.ts')
 const {exposure,profile}=await import('../src/strata.ts')
 const {Game,firstWorld}=await import('../server/game.mjs')
 const home=homeElevations(2841).heights
@@ -166,4 +167,111 @@ test('four soil traverses and planet mineral caps reach the actual exposed wall 
   }
   assert.ok(vertices.size>9&&colours.size>=5)
   assert.ok(cave.solid(641,7.9,1025)&&!cave.solid(641,8.1,1025))
+})
+
+test('the basement is continuous across section coordinates with broad beds on all seven worlds',()=>{
+  const palettes=new Set()
+  for(let id=0;id<7;id++){
+    const rock=caveRock(id?-28410-id:2841)
+    const samples=[]
+    for(let y=-4;y>=-2112;y-=4){
+      const colour=rock(-64,y,64,-y),next=rock(-64+.0001,y,64-.0001,-y)
+      assert.ok(colour.every((v,i)=>v>0&&v<1&&Math.abs(v-next[i])<.0001))
+      samples.push(colour)
+    }
+    palettes.add(JSON.stringify(samples.slice(0,48)))
+    const gap=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]))
+    const meanGap=stride=>samples.slice(stride).reduce((s,r,i)=>s+gap(r,samples[i]),0)/(samples.length-stride)
+    assert.ok(meanGap(1)<.47*meanGap(13),`planet ${id} should keep adjacent 4 m samples in one bed more often than samples 52 m apart`)
+    assert.ok(meanGap(12)>.5*meanGap(13),'no recurring 48 m palette')
+  }
+  assert.equal(palettes.size,7)
+})
+
+test('restoring and widening a concave corner preserves the shared fallback mineral texture',()=>{
+  const scene=new T.Scene()
+  scene.userData.nativeOcean=false
+  const cave=caverns(scene,()=>({height:()=>40,seed:2841}),()=>-10000,()=>[],true)
+  const rows=[[-1,-1,-1,-10000]]
+  const texture=cave.stone.map
+  assert.ok(texture&&texture.channel===1&&texture.generateMipmaps)
+  function corner(){
+    const values=[]
+    for(const o of scene.children){
+      if(o.material!==cave.stone||!o.visible)continue
+      const {position:p,color:c,uv1}=o.geometry.attributes
+      for(let i=0;i<p.count;i++)if(p.getX(i)===0&&p.getY(i)===0&&p.getZ(i)===0)
+        values.push([c.getX(i),uv1.getX(i),uv1.getY(i)])
+    }
+    assert.ok(values.length)
+    for(const a of values)assert.deepEqual(a,values[0])
+    return values[0]
+  }
+  cave.restore(rows)
+  const before=corner()
+  cave.receive([[0,-1,0,-10000]])
+  for(let i=0;i<5;i++)cave.stream(0,0)
+  assert.ok(corner()[0]>before[0],'diagonal air must lighten the original section too')
+  cave.restore(rows)
+  assert.deepEqual(corner(),before)
+  assert.equal(cave.stone.map,texture)
+})
+
+for(const streamed of [false,true])test(`a new shaft relights the room, preserves a solid partition and matches restore (streamed=${streamed})`,()=>{
+  const scene=new T.Scene()
+  let roof=16
+  const cave=caverns(scene,()=>({height:()=>roof,seed:2841}),()=>-10000,()=>[],streamed)
+  const rows=[]
+  for(let x=-4;x<=39;x++)for(let z=-1;z<2;z++){
+    for(let y=-21;y< -16;y++)rows.push([x,y,z,-10000])
+    // Same shaft footprint, with a 4 m thick slab between floors.
+    rows.push([x,-23,z,-10000])
+  }
+  const flush=()=>{for(let n=0;n<70;n++)cave.stream(0,0)}
+  function sample(x,y=-84){
+    const matches=[]
+    for(const o of scene.children){
+      if(o.material!==cave.stone||!o.visible)continue
+      const {position:p,color:c,uv}=o.geometry.attributes
+      for(let i=0;i<p.count;i++)if(p.getX(i)===x&&p.getY(i)===y&&p.getZ(i)===0){
+        matches.push([uv.getX(i),uv.getY(i),c.getX(i),c.getY(i),c.getZ(i)])
+      }
+    }
+    assert.ok(matches.length,`no floor at ${x},${y},0`)
+    for(const a of matches){
+      assert.deepEqual(a.slice(0,2),matches[0].slice(0,2),'shared corners receive identical sky exposure')
+      assert.ok(a.every((v,i)=>Math.abs(v-matches[0][i])<1e-6),'in-place recolouring matches rebuilt float32 colours')
+    }
+    return matches[0]
+  }
+  cave.restore(rows)
+  const dark=sample(64)
+  assert.ok(dark[0]<.3&&dark[1]===0)
+  // Only the last four metres are opened in the final edit.
+  const shaft=[]
+  for(let y=-16;y<3;y++)shaft.push([0,y,0,-10000])
+  cave.receive(shaft);flush()
+  assert.deepEqual(sample(64),dark)
+  cave.receive([[0,3,0,-10000]]);flush()
+  const vent=sample(0)
+  assert.ok(vent[1]>0&&sample(64)[0]>dark[0])
+  const broad=[]
+  for(let i=-3;i<4;i++)for(let j=-1;j<=1;j++)if(i||j)
+    for(let y=-16;y<=3;y++)broad.push([i,y,j,-10000])
+  cave.receive(broad);flush()
+  const open=sample(0),near=sample(24),far=sample(64)
+  assert.ok(open[1]>vent[1]*3&&near[1]===0&&far[1]===0)
+  assert.ok(open[0]>near[0]&&near[0]>far[0]&&far[0]>dark[0])
+  assert.equal(sample(140)[0],dark[0])
+  assert.equal(sample(0,-92)[0],dark[0],'no daylight through a slab')
+  const saved=cave.save()
+  cave.restore([...saved].reverse());flush()
+  for(const [x,expected] of [[0,open],[24,near],[64,far]]){
+    const actual=sample(x)
+    assert.ok(actual.every((v,i)=>Math.abs(v-expected[i])<1e-6))
+  }
+  roof=20
+  cave.invalidate(0,0,20);flush()
+  assert.deepEqual(sample(64).slice(0,2),dark.slice(0,2),'closing the roof must also darken the next section')
+  assert.equal(cave.save().length,saved.length)
 })

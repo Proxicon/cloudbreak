@@ -30,7 +30,7 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(340)
+  const frame=new Float32Array(340+12*8)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   // One immutable destination per swath, shared across tiles, views and shadows.
   // Keep the standard vertex layout for all geometry, including non-grass.
@@ -385,6 +385,7 @@ export async function createCinema(){
     frame[44]=+api.shadowMap.enabled;frame[45]=api.detail;frame[46]=+api.submerged;frame[47]=api.world
     frame.fill(0,48)
     if(scene.userData.roadLights)frame.set(scene.userData.roadLights,280)
+    if(scene.userData.floodlights)frame.set(scene.userData.floodlights,340)
     const subject=scene.userData.swimmer
     if(subject){
       subject.helmet.toArray(frame,172);frame[175]=.325

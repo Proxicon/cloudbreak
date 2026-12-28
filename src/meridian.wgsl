@@ -1,6 +1,7 @@
 // Cloudbreak's metre-scale, Y-up world. The engine supplies the reversed Z camera.
 struct Headlight { centre:vec4f, axis:vec4f, offset:vec4f }
 struct RoadLamp { front:vec4f, axis:vec4f, lateral:vec4f, rear:vec4f, spacing:vec4f }
+struct Floodlight { lens:vec4f, axis:vec4f }
 struct Frame {
   vp: mat4x4f, light: mat4x4f, eye: vec4f, sun: vec4f, haze: vec4f, flags: vec4f,
   lamps: array<vec4f,16>, globe:vec4f, wash:vec4f, drift:vec4f, lens:vec4f, calving:vec4f,
@@ -11,6 +12,7 @@ struct Frame {
   beamOffset:vec4f, crewBeams:array<Headlight,2>,
   limbs:array<vec4f,6>, plumes:array<vec4f,4>, exhaust:vec4f,
   road:array<RoadLamp,3>,
+  floodlights:array<Floodlight,12>,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -251,6 +253,24 @@ fn roadPair(delta:vec3f,offset:vec3f,dir:vec3f,n:vec3f,radius:f32,cone:vec2f,for
     sum+=max(0.,dot(n,-l))*smoothstep(cone.x,cone.y,dot(l,dir))*fade*fade*select(inv*inv,inv,forward);
   }
   return sum;
+}
+// Wide, feathered reflectors with a soft shoulder on the combined energy.
+// A broad core keeps a wall readable from the lens out to the far gallery.
+fn galleryLight(p:vec3f,n:vec3f)->vec3f{
+  var total=0.;
+  for(var i=0;i<12;i++){
+    let light=f.floodlights[i];
+    if(light.lens.w<=0.){break;}
+    let delta=p-light.lens.xyz;
+    let d2=dot(delta,delta);
+    if(d2>=light.lens.w*light.lens.w){continue;}
+    let ray=delta*inverseSqrt(max(d2,.01));
+    let cone=smoothstep(.2,.82,dot(light.axis.xyz,ray));
+    let face=.15+.85*max(0.,dot(n,-ray));
+    let falloff=1.-smoothstep(.16,1.,sqrt(d2)/light.lens.w);
+    total+=cone*face*falloff;
+  }
+  return vec3f(1.,.875,.72)*total/(.58+.57*total);
 }
 fn roadLight(b:RoadLamp,p:vec3f,n:vec3f)->vec3f{
   let scale=b.axis.w;
@@ -544,6 +564,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     if(v.uv.z>0.){n=normalize(n+vec3f(0.,.35,0.));}
   }
   let metallic=select(v.mat.z,0.,kind==32.);
+  // The clipped rock shell is two-sided. Illuminate the face toward
+  // the air, matching Three's DoubleSide normal handling on tunnel walls.
+  if(kind==20.&&!front){n=-n;}
   let sun=vec3f(1.,.91,.78)*day*2.24;
   var lit=shade(p,n);
   if(kind!=6.&&p.y<f.deck.x){
@@ -860,7 +883,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       n=normalize(n+vec3f(detail.g-.5,detail.r-.5,detail.b-.5)*(.08+.78*cliff));
       rough=mix(.52,.24,cliff);
     }
-    if(kind==1.||kind==7.||kind==20.){
+    if(kind==1.||kind==7.){
       let weight=pow(abs(n),vec3f(4.));
       let w=weight/max(.001,weight.x+weight.y+weight.z);
       let q=p.xz+vec2f(.58,1.2)*p.y+smoothstep(.11,.49,1.-n.y)*vec2f(.36,-.41)*sin(.22*p.y+.13*p.z-.061*p.x);
@@ -978,14 +1001,33 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
         base*=mix(vec3f(1.),tone*max(.23,ledge),exposure);
         n=normalize(n+exposure*vec3f(.29*(cleft.g-.5),lip*wear*split*3.,.29*(cleft.b-.5)));
       }
-      if(kind==20.){
-        // Preserve the mineral colour under the triplanar crags and moss.
-        let bedding=p.y-.085*p.x+.04*p.z+.24*small+.08*far;
-        let seam=smoothstep(.02,.2,abs(fract(bedding*1.24)-.5));
-        let gravel=smoothstep(.69,.87,grain*.63+chips*.37)*(1.-smoothstep(13.,48.,dist));
-        base=v.tint.rgb*(.51+.64*chips+.51*small)*(.77+.23*seam+.39*gravel)+base*.09;
-      }
       n=normalize(n+vec3f(grain-.5,small-.5,chips-.5)*(.23+cliff*.59)*(1.-smoothstep(12.,165.,dist)));
+    }
+    if(kind==20.||kind==34.){
+      // The large sedimentary units and near-surface soil are coloured at
+      // their world coordinates. Warp the mineral relief on a different
+      // scale, with small inclusions that fall away across a large room.
+      let weight=pow(abs(n),vec3f(4.));
+      let w=weight/max(.001,weight.x+weight.y+weight.z);
+      let fold=p.y-.085*p.x+.04*p.z;
+      let q=vec2f(p.x+.68*p.z,fold-.19*p.z);
+      let drift=fbm(q*.017);
+      let flake=fbm(vec2f(q.x*.067,fold*.146)+drift*1.35);
+      let stone=p*vec3f(.0093,.0147,.0111)+vec3f(.22*drift,.07*flake+.13*drift,.21*drift);
+      let mip=log2(max(1.,dist*.012));
+      let a=relief(stone.zy,mip);let b=relief(stone.xz,mip);let c=relief(stone.xy,mip);
+      let mineral=a*w.x+b*w.y+c*w.z;
+      let close=1.-smoothstep(35.,180.,dist);
+      let detail=relief(vec2f(.31*p.z+.22*p.x,.34*fold-.16*p.x)+.27*mineral.r,mip+1.2);
+      let joint=(1.-smoothstep(.09,.36,mineral.r))*smoothstep(.26,.71,drift);
+      // A calcite lens follows the dip, pinches out and never tiles.
+      let ridge=fbm(vec2f(q.x*.018,fold*.061)+drift+.14*flake);
+      let lens=(1.-smoothstep(.016,.125,abs(ridge-.52)))*smoothstep(.31,.68,drift);
+      let tone=.53+.39*mineral.r+.47*flake-.25*joint+.09*lens+.77*close*(detail.r-.5);
+      base=v.tint.rgb*tone;
+      if(kind==20.){base/=max(.28,v.uv.x);}
+      let bump=vec3f((c.g-.5)*w.z+(b.g-.5)*w.y,(a.b-.5)*w.x+(c.b-.5)*w.z,(a.g-.5)*w.x+(b.b-.5)*w.y);
+      n=normalize(n+.42*bump+.29*close*vec3f(detail.g-.5,detail.b-.5,detail.r-.5));
     }
     if(kind==16.){
       let canopy=fbm(p.xz*.47+p.y*.19);
@@ -1024,8 +1066,13 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     // Diffuse wash from the carrier's luminous overhead panels.
     rgb+=base*vec3f(.91,1.12,1.29)*f.lens.w*(.72+.28*n.y);
     if(kind==20.){
-      let sky=smoothstep(.085,.23,max(v.tint.r,v.tint.b));
-      rgb=mix(base*vec3f(.123,.146,.185),rgb,sky);
+      // A sealed room receives no directional sun, even outside the
+      // shadow map. The low, cool adaptation level keeps ledges legible.
+      let opening=clamp((v.uv.x-.28)/.72,0.,1.);
+      let sky=clamp(v.uv.y,0.,1.);
+      let cover=vec3f(.072,.086,.106)*(.96+.38*n.y);
+      let scatter=(amb+vec3f(.18,.195,.215))*opening*day;
+      rgb=base*(cover+scatter+sun*diffuse*lit*sky*sky);
     }
     if(kind==11.||kind==12.){rgb+=base*sun*.35*pow(max(0.,dot(-eye,l)),2.)*lit;}
     if(kind==32.){
@@ -1048,6 +1095,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       rgb+=base*light.rgb*max(.0,dot(n,normalize(delta)))*energy;
     }
   }else{rgb*=1.38;}
+  if(f.floodlights[0].lens.w>0.&&kind!=3.){
+    rgb+=select(base,.2*rgb+vec3f(.018,.055,.067),liquid)*galleryLight(p,n);
+  }
   if(f.road[0].axis.w>0.&&kind!=3.){
     var driving=vec3f(0.);
     for(var i=0;i<3;i++){
