@@ -8,6 +8,7 @@ export function orbitalSurface(scene:T.Scene){
  mat.userData.surface=17
  const surface=new T.Group()
  surface.name='Planet • orbital terrain';surface.visible=false;scene.add(surface)
+ scene.userData.orbitalSurface=surface
  const basis=new T.Matrix4(),axis=new T.Vector3()
  const roots=Array.from({length:96},(_,tile)=>{
    const node=new T.Mesh(new T.BufferGeometry(),mat)
@@ -38,10 +39,12 @@ export function orbitalSurface(scene:T.Scene){
  worker.onerror=()=>{failed=true;busy=false}
  let dirty=false
  return {invalidate(){dirty=true},
-   dispose(){worker.terminate();scene.remove(surface);for(const r of roots)r.node.geometry.dispose();mat.dispose()},
+   dispose(){worker.terminate();delete scene.userData.orbitalSurface;scene.remove(surface);for(const r of roots)r.node.geometry.dispose();mat.dispose()},
    update(p:T.Vector3,data:TerrainData){
      mat.opacity=T.MathUtils.smoothstep(p.y,3250,5750)
-     surface.visible=p.y>3100
+     // The Moon shares its textured shell with the crossing and uses local
+     // editable terrain on descent. Avoid a second sphere and 96 patch jobs.
+     surface.visible=p.y>3100&&planet(data.seed)!==7
      if(!surface.visible)return
      if(last!==data||dirty){
        generation++

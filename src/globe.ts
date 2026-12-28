@@ -1,7 +1,9 @@
+import {lunarHeight} from './lunar-surface.js'
+
 // Longitudes and latitudes are stored as signed arc metres from the original base.
 // A local east/up/south frame keeps the old simulation and the cockpit right handed.
-export const circuits = [30, 20, 35, 15, 25, 40, 45] as const
-export const radii = circuits.map(minutes => minutes * 60 * 185 / (2*Math.PI))
+import {radii} from './planet-scale.js'
+export {circuits,radii} from './planet-scale.js'
 export const homeRegion = (x:number,z:number) => Math.abs(x)<=9216 && Math.abs(z)<=8448
 const tau=2*Math.PI
 const wrap=(a:number)=>a-tau*Math.floor((a+Math.PI)/tau)
@@ -61,7 +63,7 @@ export function rangeBearing(x:number,z:number,u:number,v:number,R:number){
 
 // Smooth noise on the unit sphere. Sampling a 3-D field avoids stripes at
 // the poles, and keeps the same coastline on both sides of the date line.
-function field(x:number,y:number,z:number,k:number){
+export function field(x:number,y:number,z:number,k:number){
   const i=Math.floor(x),j=Math.floor(y),l=Math.floor(z)
   const fade=(t:number)=>t*t*(3-2*t)
   const a=fade(x-i),b=fade(y-j),c=fade(z-l)
@@ -78,6 +80,7 @@ export function landscape(x:number,z:number,seed:number,planet:number,legacyIce=
   const R=radii[planet],lat=z/R,lon=x/R,q=Math.cos(lat)
   const a=q*Math.sin(lon),b=Math.sin(lat),c=q*Math.cos(lon)
   const f=(n:number)=>field(a*n,b*n,c*n,seed+Math.round(n*17))
+  if(planet===7)return lunarHeight(a,b,c,f)
   const continental=f(3.2)+.48*f(7)+.22*f(17)+.10*f(45)
   const detail=23*f(R/300)+5*f(R/65)
   const ridges=Math.pow(1-Math.abs(f(27)),4)*Math.max(0,f(12))

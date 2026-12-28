@@ -7,11 +7,11 @@ import * as T from 'three'
 const rocks=[
   ['sandstone','gohrisch','limestone','granite'],['badland','sandstone','basalt'],
   ['limestone','granite'],['granite','gohrisch','karst'],['basalt','granite'],
-  ['karst','limestone','sandstone'],['limestone','basalt']
+  ['karst','limestone','sandstone'],['limestone','basalt'],['granite','basalt','gohrisch','basalt']
 ] as const
 const tint=[
   [1,1,1],[1.17,.82,.69],[.69,.94,1.19],[1,.78,1.22],
-  [.72,.61,.64],[.84,1,.76],[.94,1,1.1]
+  [.72,.61,.64],[.84,1,.76],[.94,1,1.1],[.78,.9,1.19]
 ]
 
 // Follow a dipping, gently folded sedimentary column across the whole map.

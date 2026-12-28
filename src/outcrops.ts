@@ -53,12 +53,13 @@ const catalog=[
   ['rosette','spires','gate','fold','corridor'],
   ['organ','rosette','mesa','spires','bridge'],
   ['gate','graniteTor','tafoni','corridor','fold'],
-  ['gate','fold','organ','rosette','graniteTor']
+  ['gate','fold','organ','rosette','graniteTor'],
+  ['graniteTor','organ','tafoni','spires','corridor']
 ]
 const coast=['seaArch','seaStack','seaStack','seaArch']
 const arid=['bridge','mesa','chimneys','tafoni','spires']
 const secondary=[['pavement','talus'],['goblins','mushroom'],['talus','causeway'],['pavement','mushroom'],
-  ['causeway','goblins'],['pavement','mushroom'],['causeway','talus']]
+  ['causeway','goblins'],['pavement','mushroom'],['causeway','talus'],['talus','pavement']]
 
 // Candidates leave a margin in their 128 m owner tile. Even after repeated
 // falls they cannot cross a tile edge or overlap a neighbouring site.

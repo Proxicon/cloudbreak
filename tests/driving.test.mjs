@@ -47,7 +47,7 @@ test('isolated springs, axle, stop and mass response match the worked examples',
   near(closingImpulse(-1,.01),0)
 })
 
-test('each chassis settles across the seven planet radii and follows a moving deck',()=>{
+test('each chassis settles across the planet and lunar radii and follows a moving deck',()=>{
   for(const [planet,minutes] of circuits.entries()){
     near(drivingGravity(planet)/9.81,.6+.4*minutes/30)
     for(const kind of Object.keys(profiles)){

@@ -24,7 +24,7 @@ export function routeGuard(data:TerrainData,x:number,z:number,r:number){
 export function rainfall(data:TerrainData,time:number,people:Point[],prospect:Pick<Prospect,'feet'|'safeErosion'>,
   blocked:Guard,rainAt?:(x:number,z:number)=>number):Wash|undefined {
   const g=data.geology,id=planet(data.seed),pulse=Math.floor(time/10)
-  if(id===1||id===2||id===4||pulse<=g.last||g.revision>=8192)return
+  if(id===1||id===2||id===4||id===7||pulse<=g.last||g.revision>=8192)return
   const elapsed=g.last<0?0:pulse-g.last
   g.last=pulse
   // A brief reconnect cannot refill the allowance for an entire absence.

@@ -16,7 +16,9 @@ export const climates=[
   // Verdara • deep tropical convection
   [555,530,3620,3860,.10,.89,.48],
   // Ocean World • broad bands of marine stratocumulus
-  [475,360,5120,2920,.035,.51,.46]
+  [475,360,5120,2920,.035,.51,.46],
+  // The Moon has no atmosphere. Keep a valid empty chart when switching worlds.
+  [510,350,4260,3740,-2,0,0]
 ]
 const clamp=x=>Math.min(1,Math.max(0,x))
 const mix=(a,b,t)=>a+(b-a)*t

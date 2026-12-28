@@ -44,5 +44,5 @@ export function weatheredRock(encoded:string,wear:number){
 // the local dust, frost, iron stain, violet inclusions and marine patina.
 export const rockTint=[
  [1.08,1.04,.92],[1.32,.85,.68],[.73,1.04,1.42],[.95,.7,1.55],
- [1.01,.79,.85],[.9,1.18,.92],[.87,1.18,1.23]
+ [1.01,.79,.85],[.9,1.18,.92],[.87,1.18,1.23],[.87,.98,1.19]
 ]

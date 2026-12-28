@@ -68,9 +68,9 @@ const maxGrade = 2.35 // rise/run, about 67 degrees
 const clamp=(x:number,lo:number,hi:number)=>Math.max(lo,Math.min(x,hi))
 const approach=(x:number,to:number,rate:number)=>x+clamp(to-x,-rate,rate)
 const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
-// Relative radii follow the seven circuit times in globe.ts. Flight, swimmers
+// Relative radii follow the globe circuit times. Flight, swimmers
 // and the water simulation deliberately don't use this vehicle tuning.
-const circuits = [30,20,35,15,25,40,45]
+import {circuits} from './planet-scale.js'
 export const drivingGravity=(planet:number)=>homeGravity*(.6+.4*(circuits[planet]??30)/30)
 
 export function createDrive(kind:RoadKind,x:number,y:number,z:number,yaw:number):Drive {

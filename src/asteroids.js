@@ -1,3 +1,4 @@
+import {circuits} from './planet-scale.js'
 import {rockSweep} from './asteroid-contact.js'
 import {giantHeights,slot,ramp,rampEdge} from './giant-rock.js'
 export {slot,ramp}
@@ -14,7 +15,8 @@ const ore=['ironOre','titaniumOre','nickelOre','crystal','tungstenOre','manganes
 function chart(planet){
   if(charts.has(planet))return charts.get(planet)
   const rand=sequence(273214+planet*9709),fields=[],rocks=[],index=new Map()
-  const circumference=[30,20,35,15,25,40,45][planet]*60*185
+  // Lunar orbit has no second belt.
+  const circumference=planet===7?0:circuits[planet]*60*185
   const count=Math.ceil(circumference/14000)
   for(let i=0;i<count;i++){
     const id=planet+'.'+i

@@ -30,7 +30,8 @@ export async function createCinema(){
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
-  const frame=new Float32Array(340+12*8)
+  const orbitalOffset=340+12*8
+  const frame=new Float32Array(orbitalOffset+4)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   // One immutable destination per swath, shared across tiles, views and shadows.
   // Keep the standard vertex layout for all geometry, including non-grass.
@@ -338,7 +339,7 @@ export async function createCinema(){
     if(kind===27){bolts.push(item);return}
     if(o.isPoints){points.push(item);return}
     if(o.isLineSegments){lines.push(item);return}
-    if(kind===17?m.opacity<1:m.transparent||kind===2||kind===4||kind===5)glass.push(item)
+    if((kind===17||m.userData?.lunarShell)?m.opacity<1:m.transparent||kind===2||kind===4||kind===5)glass.push(item)
     else solid.push(item)
     // Terrain and foliage store coordinates inside their geometry or instance matrices.
     if(o.castShadow){
@@ -386,6 +387,10 @@ export async function createCinema(){
     frame.fill(0,48)
     if(scene.userData.roadLights)frame.set(scene.userData.roadLights,280)
     if(scene.userData.floodlights)frame.set(scene.userData.floodlights,340)
+    // During a lunar crossing, the limb must track the tilted Home globe.
+    const globe=scene.userData.orbitalSurface
+    if(globe?.visible)target.copy(eye).sub(globe.position).normalize().toArray(frame,orbitalOffset)
+    else frame[orbitalOffset+1]=1
     const subject=scene.userData.swimmer
     if(subject){
       subject.helmet.toArray(frame,172);frame[175]=.325

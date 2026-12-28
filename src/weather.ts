@@ -265,7 +265,7 @@ export function weather(scene:T.Scene,modern:boolean){
   cover.value=1-T.MathUtils.smoothstep(camera.position.y,3250,5750)
   // Match the underwater discard in cloudDeck on the Three.js paths.
   // Keep the chart current so the sky is ready on the first frame in air.
-  cloud.visible=!submerged&&cover.value>0;cloud.position.copy(camera.position);cloud.scale.setScalar(20)
+  cloud.visible=air.planet!==7&&!submerged&&cover.value>0;cloud.position.copy(camera.position);cloud.scale.setScalar(20)
   wind.value.set(air.x,air.z);samples.value=steps
   const sun=Math.sin((hour-6)*Math.PI/12),day=clamp((sun+.18)*2.4,.07,1)
   const ember=air.planet===1

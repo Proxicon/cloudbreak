@@ -300,7 +300,10 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
     plants.computeBoundingSphere()
   }
 
+  let body=0
   function reset(seed: number) {
+    body=seed<0?-seed%10:0
+    previousHour=-1
     currentSeed = seed >>> 0
     edits = 0
     elevationCode = 0
@@ -419,7 +422,8 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
   const starMaterial = new THREE.PointsMaterial({
     color: 0xffffff, size: 2.4, sizeAttenuation: false, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0, fog: false, toneMapped: false,
   })
-  atmosphere.add(new THREE.Points(starsGeometry, starMaterial))
+  const fixedStars = new THREE.Points(starsGeometry, starMaterial)
+  atmosphere.add(fixedStars)
 
   const sphere = new THREE.SphereGeometry(1, 22, 15)
   const sunDisc = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({ color: 0xfff3c5, fog: false, toneMapped: false }))
@@ -479,15 +483,27 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
         skyColors.setXYZ(i, color.r, color.g, color.b)
       }
       skyColors.needsUpdate = true
-      sunDisc.position.copy(sunVector).multiplyScalar(10332)
-      sunHalo.position.copy(sunVector).multiplyScalar(10152)
+      // Keep the original angular sizes but put these lights behind both
+      // navigable bodies. The near sky dome does not write depth.
+      const distanceScale=body===0||body===7?32:1
+      fixedStars.scale.setScalar(body===0?370:1)
+      sunDisc.position.copy(sunVector).multiplyScalar(10332*distanceScale)
+      sunDisc.scale.setScalar(144*distanceScale)
+      sunHalo.position.copy(sunVector).multiplyScalar(10152*distanceScale)
+      sunHalo.scale.set(2160*distanceScale,2160*distanceScale,1)
       sunDisc.visible = altitude > -0.032
       sunHalo.visible = sunDisc.visible
       sunHalo.material.opacity = daylight * 0.49 + 0.2
       moonDisc.position.set(-sunVector.x*8448,-sunVector.y*8448,5376)
-      moonDisc.visible = altitude < .04
+      // Home now has a navigable, textured body. Keep the old direction
+      // for the ambient night light and the disc on the other planets.
+      moonDisc.visible = body!==0 && body!==7 && altitude < .04
       moonDisc.material.opacity = 1-smooth(-.21,.04,altitude)
-      starMaterial.opacity = (1 - daylight) * 0.88
+      starMaterial.opacity = body===7?0:(1 - daylight) * 0.88
+      if(body===7){
+        skyColors.array.fill(0)
+        haze.density=0
+      }
       const moonlight=1-smooth(-.24,.04,altitude)
       // Interpolate unit directions. The distant moon used to overwhelm
       // the sun as soon as its blend weight rose above zero.

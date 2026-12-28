@@ -42,6 +42,7 @@ function cell(seed,i,j,t){
 
 export function fronts(seed,radius,x,z,time,wind=1,wide=false){
  const id=seed<0?-seed%10:0
+ if(id===7)return {near:[],flow:{x:0,z:0,gust:0},cloud:0,rain:0,snow:0,dust:0,wetness:0,strike:null,thunder:[]}
  const circ=2*Math.PI*radius,rows=Math.round(circ/4/5260),span=circ/4/rows
  const row=Math.round(z/span),near=[],reach=wide?3:1
  const wet=id===0||id===3||id===5||id===6

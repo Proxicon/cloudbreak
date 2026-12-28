@@ -14,8 +14,8 @@ export type Blade='meadow'|'painterly'|'lawn'
 export type Kind=Species|Blade|'stubble'|'fringe'
 type Stem={x:number,y:number,z:number,size:number,yaw:number,dx:number,dz:number,kind:Kind,tint:T.Color,seat?:RockSeat,stoneId?:string}
 export type Tile={x:number,z:number,bounds:T.Sphere,stems:Stem[],a:number,b:number}
-const outcrops=['stone','hoodoo','concretion','tsingy','basalt','moss','stone'] as const
-const swatch=[0xddd7af,0xffb387,0xbad9ee,0xcab6ff,0xc28e75,0xc1cd96,0x98cfc1]
+const outcrops=['stone','hoodoo','concretion','tsingy','basalt','moss','stone','basalt'] as const
+const swatch=[0xddd7af,0xffb387,0xbad9ee,0xcab6ff,0xc28e75,0xc1cd96,0x98cfc1,0xc1c5da]
 const flowers=['poppy','cornflower','oxeyeDaisy'] as const
 const rocks=new Set([...outcrops,...Object.keys(rockDetails.clasts),...Object.keys(rockDetails.ember)])
 type Stone=typeof outcrops[number]|keyof typeof rockDetails.clasts|keyof typeof rockDetails.ember
@@ -114,7 +114,10 @@ export function fieldTiles(water:(x:number,z:number)=>number,opened:(x:number,z:
    if(dx*dx+dz*dz>.86)continue
    const home=!id&&homeRegion(x,z),area=biome(x,z)
    if(home&&(Math.hypot(x,z)<275||track(x,z).d<15||Math.abs(z-65)<55&&x>90||Math.abs(x-155)<55&&z<110))continue
-   if(id&&Math.hypot(x,z)<120)continue
+   if(id&&Math.hypot(x,z)<120){
+     // Keep the landing skids and both approach deposits accessible.
+     if(id!==7||Math.hypot(x,z)<38||Math.abs(x)<16||Math.abs(x-70)<12)continue
+   }
    const top=water(x,z),depth=top-y
    const {wet,patch,dry,shade,style}=habitatAt(x,z,seed,y,area)
    const yaw=rand(4)*6.283,amount=rand(8)
@@ -167,7 +170,7 @@ export function fieldTiles(water:(x:number,z:number)=>number,opened:(x:number,z:
     continue
    }
    if(id===4&&y<16)continue
-   const desert=home&&area==='Desert valley',barren=id===1||id===2||id===4||desert
+   const desert=home&&area==='Desert valley',barren=id===1||id===2||id===4||id===7||desert
    if(amount<(barren?.088:.013)){
     const size=.18+rand(7)**3*(barren?1.54:.76)
     if(id===1){
@@ -187,7 +190,7 @@ export function fieldTiles(water:(x:number,z:number)=>number,opened:(x:number,z:
    // weathered nodules and porous spring deposits in the damp vegetation.
    const slope=dx*dx+dz*dz
    if(!shoal&&amount>.18&&amount<.18+(slope>.13?.105:.024)&&patch>.41){
-    const kind=id===1||desert?'oxideChip':id===2?'slateChip':id===3?'violetGneiss':
+    const kind=id===1||desert?'oxideChip':id===2||id===7?'slateChip':id===3?'violetGneiss':
       id===4?'lavaChip':id===5&&wet>.5?'lump':strand?'chalkPebble':bank?'riverCobble':'trovant'
     const big=kind==='lump'||kind==='trovant'
     bedLoad(kind,big?.32+rand(13)*.23:.14+rand(13)*.18,big?1:3)

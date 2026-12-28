@@ -41,7 +41,7 @@ export function climate(scene:import('three').Scene){
   const dawn=Math.max(0,1-Math.abs(hour-6)/2.5)
   Object.assign(air,local,{seed:world,radius,planet:id,layout:climates[id],heating:.06*wave,dawn})
   air.time=t
-  air.wind=wind
+  air.wind=id===7?0:wind
   air.daylight=Math.min(1,Math.max(.09,(Math.sin((hour-6)*Math.PI/12)+.16)*1.6))
   if(id===1)air.devils=dustDevils(local.near,t,wind)
   else air.devils.length=0
@@ -51,6 +51,7 @@ export function climate(scene:import('three').Scene){
   air.sourceY=air.layout[0]+.32*air.layout[1]
   air.flash=.14*(air.strike?.charge??0)
   Object.assign(air,forecast(air,x,z))
+  if(id===7)air.fog=0
   return air
  }
 }

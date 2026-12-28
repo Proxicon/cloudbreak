@@ -5,7 +5,7 @@ import {biome,hash,key,planet,riverX,track,type TerrainData} from './terrain-dat
 // The near stream has a second, much larger set of stones besides field
 // scatter. Keep its transforms and exclusions identical on a headless host.
 export function frontierChunk(cx:number,cz:number,seed:number){
-  return !homeRegion(cx*128+64,cz*128+64)||!!planet(seed)&&Math.max(Math.abs(cx),Math.abs(cz))>16
+  return planet(seed)===7||!homeRegion(cx*128+64,cz*128+64)||!!planet(seed)&&Math.max(Math.abs(cx),Math.abs(cz))>16
 }
 
 export function homeStones(cx:number,cz:number,data:TerrainData,cleared:Set<string>,

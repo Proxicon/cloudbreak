@@ -14,9 +14,9 @@ function ledge(name:Survey,u:number,t:number){
   const s=rockProfiles[name],q=sample(s.mid,u)
   return t<.5?sample(s.toe,u)*(1-2*t)+q*2*t:q*(2-2*t)+sample(s.crest,u)*(2*t-1)
 }
-const sides:Survey[]=['saxony','slot','alpine','slate','sandstone','saxony','chalk']
-const height=[11,21,18,15,19,15,10]
-const period=[9,6.5,10,7,6,8,8]
+const sides:Survey[]=['saxony','slot','alpine','slate','sandstone','saxony','chalk','slate']
+const height=[11,21,18,15,19,15,10,12]
+const period=[9,6.5,10,7,6,8,8,9]
 // The relief is part of the height lattice. Water queries, tyres, ledges,
 // excavation and distant meshes sample these same heights.
 export function landform(x:number,z:number,y:number,id:number,seed:number,river:number,coast:number,range:number){

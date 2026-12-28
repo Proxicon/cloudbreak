@@ -12,7 +12,7 @@ struct Frame {
   beamOffset:vec4f, crewBeams:array<Headlight,2>,
   limbs:array<vec4f,6>, plumes:array<vec4f,4>, exhaust:vec4f,
   road:array<RoadLamp,3>,
-  floodlights:array<Floodlight,12>,
+  floodlights:array<Floodlight,12>, orbitalUp:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -169,6 +169,7 @@ fn shade(p:vec3f,n:vec3f)->f32{
   return mix(1.,v,depthFade*(1.-smoothstep(.72,.99,k))*f.flags.x);
 }
 fn air(d:vec3f)->vec3f{
+  if(f.flags.w==7.){return vec3f(.003,.005,.013);}
   let day=f.sun.w;
   let h=max(d.y,0.);
   let s=clamp(dot(d,f.sun.xyz),0.,1.);
@@ -549,7 +550,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     // The shared glass pass is two-sided and has no depth writes.
     // Blend only the near hemisphere during the transition.
     if(!front){discard;}
-    let radial=normalize(vec3f(p.x-f.eye.x,p.y+f.globe.x,p.z-f.eye.z));
+    // During lunar transit Home rotates onto the return bearing. Its
+    // normals carry that rotation, unlike a centre inferred from altitude.
+    let radial=select(normalize(vec3f(p.x-f.eye.x,p.y+f.globe.x,p.z-f.eye.z)),n,f.flags.w==0. && f.eye.y>=44000.);
     let limb=pow(1.-clamp(dot(eye,radial),0.,1.),2.);
     let light=max(.12,.56+.67*dot(l,radial));
     let chart=f.eye.xz+radial.xz*f.globe.x;
@@ -648,11 +651,12 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     let arcLight=rainbow*max(0.,f.weather.w-f.weather.x)*day*smoothstep(0.,.13,d.y);
     let sky=air(d)+f.weather.z*.54+.42*arcLight;
     let stars=smoothstep(.997,1.,hash(floor(projected*220.)))*(1.-smoothstep(.13,.35,day));
-    let limb=abs(asin(clamp(d.y,-1.,1.))+f.globe.z);
+    let limb=abs(asin(clamp(dot(d,f.orbitalUp.xyz),-1.,1.))+f.globe.z);
     let glow=exp(-limb*(16.+40.*altitude))*altitude;
     let starCell=d.xz/(1.22+abs(d.y))*510.;
     let dust=smoothstep(.996,1.,hash(floor(starCell)))*(1.-smoothstep(.06,.43,length(fract(starCell)-.5)));
     let space=vec3f(.001,.003,.012)+dust*.59+vec3f(.07,.35,.95)*glow*(.12+.88*day);
+    if(f.flags.w==7.){return vec4f(vec3f(.001,.002,.008)+dust*.46,1.);}
     let result=mix(sky+stars,space,altitude);
     return vec4f(select(result,vec3f(.026,.31,.39),f.flags.z>0.),1.);
   }
@@ -921,7 +925,8 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
         base=mix(base,beach,smoothstep(shore-480.,shore-195.,p.z));
       }
       if(f.flags.w==0. && p.z< -2048.){base=mix(base,mix(vec3f(.015,.061,.022),vec3f(.086,.16,.037),far),smoothstep(2048.,2400.,-p.z));}
-      base=mix(base,mix(rock,moss,breakup*.8*max(n.y,0.)),cliff);
+      let wall=select(mix(rock,moss,breakup*.8*max(n.y,0.)),v.tint.rgb*(.56+.8*chips),f.flags.w==7.);
+      base=mix(base,wall,cliff);
       if(f.flags.w==0. && p.z>3300. && p.y<1.35){ base*=.67+.33*smoothstep(.45,1.35,p.y); }
       let broad=fbm(p.xz*.0037);
       let field=mix(.12+.53*far+.71*small+.36*grain,.54+.46*far+.62*broad,smoothstep(400.,1950.,dist));
@@ -1185,7 +1190,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     // Keep landmarks registered through ascent. The slant path through
     // the atmosphere grows near the limb, even as the zenith turns black.
     let lower=mix(rgb,tint,mist*(1.-seaHaze));
-    if(altitude>0. && p.y<550.){
+    if(f.flags.w!=7. && altitude>0. && p.y<550.){
       let radial=clamp(arc/f.globe.z,0.,1.);
       let sunward=dot(normalize(p.xz-f.eye.xz+.001),l.xz);
       let sunlight=clamp(day*(.89+.44*sunward*sin(arc)),.06,1.);

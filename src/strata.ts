@@ -4,11 +4,11 @@ import {beds} from './soil-beds.js'
 // either side of a tile edge sample the same undisturbed column.
 const mantle=[
   [1,1,1],[1.23,.72,.48],[.64,1.12,1.86],[.99,.76,1.49],
-  [.52,.43,.44],[.83,1.03,.7],[1.09,1.12,1.18]
+  [.52,.43,.44],[.83,1.03,.7],[1.09,1.12,1.18],[.93,.96,1.08]
 ]
 const basement=[
   [.34,.28,.23],[.52,.215,.104],[.22,.31,.39],[.35,.23,.42],
-  [.107,.087,.091],[.27,.31,.22],[.47,.445,.37]
+  [.107,.087,.091],[.27,.31,.22],[.47,.445,.37],[.24,.26,.32]
 ]
 export function profile(id:number,region:string){
   if(id===5||!id&&region==='Woodland')return beds.forestBrownEarth
@@ -44,7 +44,7 @@ export function exposure(id:number,region:string,seed:number,x:number,y:number,z
     if(bottom<depth)continue
     let color=bed.rgb
     if(depth<0)color=depth<-.32?[.42,.32,.19]:[.265,.186,.11]
-    if(id>=1&&id<=4){
+    if(id>=1&&id<=4||id===7){
       // No organic cap on ash, alpine till, violet schist or dune sand.
       const light=.3*color[0]+.6*color[1]+.1*color[2]
       color=[light,light,light]

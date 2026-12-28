@@ -1,5 +1,6 @@
 import {landscape, homeRegion, radii, canonical} from './globe'
 import {exposure,mineral} from './strata'
+import {lunarColour} from './lunar-surface.js'
 import {landform} from './landforms'
 import {freshGeology,retainWeight} from './geology.js'
 export type Geology={version:number,preserved:number[],sites:number[][],revision:number,wear:Record<string,number>,shower:number,dry:number,spent:number,last:number,vacant:boolean}
@@ -54,7 +55,7 @@ export const palette = [
   [0.43, 0.79, 1],
   [0.43, 0.13, 0.69],
   [0.13, 0.095, 0.14],
-  [0.09, 0.48, 0.18],[0.95,0.79,0.43],
+  [0.09, 0.48, 0.18],[0.95,0.79,0.43],[.42,.43,.46],
 ];
 export function track(x: number, z: number) {
   if(Math.abs(x)>8720||Math.abs(z)>7952)return {d:Infinity,y:3}
@@ -92,6 +93,7 @@ export class TerrainData {
     return landform(x,z,base,id,this.seed,id?0:riverX(z),id?0:shore(x),smooth(0,350,fade)*retainWeight(this.frozen,x,z))
   }
   private original(x:number,z:number,classic=false,meridian=false,legacyIce=false):number {
+    if(planet(this.seed)===7)return landscape(x,z,this.seed,7)
     if(!classic && !homeRegion(x,z)){
       const id=planet(this.seed), R=radii[id]
       if(Math.abs(x)>R*Math.PI||Math.abs(z)>R*Math.PI/2){
@@ -185,7 +187,7 @@ export class TerrainData {
       values = this.edits[key(cx, cz)];
     const v = values?.[(gz - cz * 32) * 32 + gx - cx * 32];
     if(v===undefined||!Number.isFinite(v)){
-      if(homeRegion(gx*4,gz*4))return this.raw(gx*4,gz*4)
+      if(homeRegion(gx*4,gz*4)&&planet(this.seed)!==7)return this.raw(gx*4,gz*4)
       const cache=this.cache??={tag:new Float64Array(65536),value:new Float64Array(65536)}
       const id=(gx+131072)*262144+gz+131072
       const slot=(Math.imul(gx,73856093)^Math.imul(gz,19349663))&65535
@@ -305,7 +307,7 @@ export function groundTint(x:number,z:number,seed:number,y:number,region:string,
   if(id===4&&y<16||id===6&&y<10||id===2&&y<2)return base
   const {patch,belt,dry,shade}=habitatAt(x,z,seed,y,region)
   const grain=.8+.28*patch+.16*belt
-  if(id===1||id===2||id===4)return [base[0]*grain,base[1]*(grain+.21*(belt-.5)),base[2]*(grain+.29*(patch-.5))]
+  if(id===1||id===2||id===4||id===7)return [base[0]*grain,base[1]*(grain+.21*(belt-.5)),base[2]*(grain+.29*(patch-.5))]
   const pale=.5*patch+.5*belt
   // Retain the colour of broad stands when the individual crowns recede.
   // These are the same continuous humidity and patch fields on both sides
@@ -320,6 +322,7 @@ export function groundTint(x:number,z:number,seed:number,y:number,region:string,
 
 export function surfaceColor(p: number, y: number) {
   const t = clamp(y / 120, 0, 1);
+  if(p===7)return lunarColour(y)
   if(p===6)return y< -100?[.06,.13,.25]:y< -28?[.11,.34,.38]:y< -4?[.38,.65,.52]:y<10?[.94,.74,.42]:[.13,.53,.29]
   return palette[p].map((v, i) =>
     p === 4 && y < 16 ? [1.8, 0.16, 0.004][i] : v * (0.58 + 1.2 * t) + (p === 2 || p === 5 ? t * 0.21 : 0),

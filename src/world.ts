@@ -436,6 +436,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         coastTint(c.mesh.geometry,local)
     }
     const below=1-THREE.MathUtils.smoothstep(observer.y,air.base,air.top)
+    if(id===7)fog=0
     fog*=1+air.fog*1.8*below
     original.update(dt,hour,quality,fog);baseFog=fog*THREE.MathUtils.lerp(.0018,.00121,THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44));river.visible=!planet(data.seed);time+=dt;const sunLevel=THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.22,.44);
     // Valley caches the light while the clock is stopped. Derive the
@@ -687,9 +688,20 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     }
     impact?.finish()
     original.refreshShadows();return {before,after:data.height(point.x,point.z)};},
-    reset(seed:number){fires.reset(weatherTime);rubble?.clear();runSound=undefined;field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0;refreshHorizon();initWorker();result=null;for(const k of [...chunks.keys()])drop(k);centerX=NaN;centerZ=NaN;select(4,77);for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});},
+    reset(seed:number,orbital=false){fires.reset(weatherTime);rubble?.clear();runSound=undefined;field.reset();lava.reset();redraw.clear();ice.restore();motion.clear();trees.reset();coastRevision++;spill=undefined;generation++;baseworks.restore();caves.restore();original.reset(seed);data=new TerrainData(seed,home());prospect.restore();local=localState();coating=observed=-1;flow.init(data);cleared.clear();edits=0
+      // The globe covers the approach. Let tick stream the terrain in rings
+      // instead of building 81 close tiles on the frame we change worlds.
+      if(orbital){
+        setGlobe(planet(seed))
+        hx=hz=0;survey={x:0,z:0,index:0}
+      }else refreshHorizon()
+      initWorker();result=null
+      for(const k of [...chunks.keys()])drop(k)
+      centerX=NaN;centerZ=NaN;select(4,77)
+      if(!orbital)for(const v of want.values())if(v.step===4)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})
+    },
     snapshot:()=>({geology:data.geology,prospect:prospect.save(),waterVersion:1,fluids:local.save(),ice:ice.save(),modules:baseworks.save(),caves:caves.save(),gradeVersion:1,ramps:caves.ramps(),flood:planet(data.seed)?undefined:flow.snapshot(),seed:data.seed,edits:data.edits,count:edits,cleared:[...cleared]}),
-    restore(saved:{geology?:import('./terrain-data').Geology;prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]}){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
+    restore(saved:{geology?:import('./terrain-data').Geology;prospect?:ProspectState;fluids?:ReturnType<PlanetFluids["save"]>;ice?:IceState;modules?:Module[];caves?:VoidCell[];ramps?:import("./cutter").Grade[];flood?:Flood;seed:number;edits:Edits;count:number;cleared?:string[]},orbital=false){field.reset();lava.reset();trees.reset();coastRevision++;spill=undefined;data.edits=saved.edits;ice.restore(saved.ice);motion.clear();
       fires.reset(weatherTime)
       data.restoreGeology(upgradeGround(saved))
       initWorker();distant.invalidate();rubble?.clear();runSound=undefined
@@ -706,7 +718,10 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         }
       }
       if(!authoritative)prospect.restore(saved.prospect,saved.caves,saved.modules)
-      baseworks.restore(saved.modules);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);caves.restore(saved.caves,saved.ramps);edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN;rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]));refreshHorizon();},
+      baseworks.restore(saved.modules);if(!planet(data.seed))homeLand=data;flow.init(data,saved.flood);caves.restore(saved.caves,saved.ramps);edits=saved.count;cleared=new Set(saved.cleared??[]);centerX=NaN;rebuild(new Set([...chunks.keys(),...Object.keys(saved.edits)]))
+      if(orbital)survey={x:0,z:0,index:0}
+      else refreshHorizon()
+    },
     crush(position:THREE.Vector3,yaw:number){trees.crush(position,yaw,data,cleared);const sin=Math.sin(yaw),cos=Math.cos(yaw);for(const c of chunks.values()){if(Math.hypot(c.cx*128+64-position.x,c.cz*128+64-position.z)>180)continue;c.group.traverse(o=>{if(!(o instanceof THREE.InstancedMesh))return;const positions=o.userData.positions as {x:number;z:number;visible:boolean}[];positions.forEach((p,i)=>{if(!p.visible)return;const dx=p.x-position.x,dz=p.z-position.z,x=dx*cos-dz*sin,z=dx*sin+dz*cos;if(x < -51.24||x>45.36||z < -37||z>57)return;cleared.add(key(Math.floor(p.x/4),Math.floor(p.z/4)));trees.invalidate(p.x,p.z);p.visible=false;dummy.position.set(p.x,-50,p.z);dummy.scale.setScalar(0);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix);o.instanceMatrix.needsUpdate=true;});});}},
     stats:()=>({water:flow.stats(),edits,regions:256,tiles:chunks.size,pending:Number(busy),editedChunks:Object.keys(data.edits).length,samples:[...chunks.values()].reduce((n,c)=>n+c.mesh.geometry.getAttribute('position').count,0)}),
     receiveFlood:flow.receive,

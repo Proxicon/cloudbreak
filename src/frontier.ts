@@ -5,8 +5,8 @@ import {rosette} from './grove'
 import {outcropAnchor} from './outcrops'
 import {hash,key,planet,type TerrainData} from './terrain-data'
 
-const strata=[0xa49579,0xd0784c,0xafddef,0xaf8cef,0x775457,0xa5a490,0x68b2b1]
-const names=['Crown Range','Ochre Needles','Glass Fjords','Amethyst Vale','Cinder Steps','Orchid Wilds','Tidal Pillars']
+const strata=[0xa49579,0xd0784c,0xafddef,0xaf8cef,0x775457,0xa5a490,0x68b2b1,0xa8a9b9]
+const names=['Crown Range','Ochre Needles','Glass Fjords','Amethyst Vale','Cinder Steps','Orchid Wilds','Tidal Pillars','Lunar highlands']
 export function province(id:number,x:number,z:number){
  const east=Math.floor(x/2048),south=Math.floor(z/2048)
  return names[id]+' · '+Math.abs(east)+(east<0?'W':'E')+' '+Math.abs(south)+(south<0?'N':'S')
@@ -40,7 +40,7 @@ export function ridgeShapes(){
   ['forestWall','granite','limestone'],['shelf','redWall','buttress'],
   ['granite','limestone','blade'],['maze','blade','granite'],
   ['buttress','redWall','shelf'],['hollow','pillar','ledge'],
-  ['limestone','ledge','forestWall']
+  ['limestone','ledge','forestWall'],['blade','granite','shelf']
  ] as const
  const formations=new Map<string,T.BufferGeometry>()
  function formation(id:number,roll:number){
@@ -75,6 +75,7 @@ export function frontierSites(cx:number,cz:number,data:TerrainData,cleared:Set<s
     const spire=kind===0&&feature&&i<6
     const x=cx*128+(spire?64+Math.cos(i*2.4)*i*4:random(i,kind+41)*124+2)
     const z=cz*128+(spire?64+Math.sin(i*2.4)*i*4:random(i,kind+13)*124+2)
+    if(id===7&&Math.hypot(x,z)<158)continue
     if(!kind&&(opened?.(x,z)||anchor&&Math.hypot(x-anchor.x,z-anchor.z)<(spire?20:14)))continue
     const y=data.height(x,z)
     if(id===2&&y<1||id===4&&y<16||(id===0||id===6)&&y<(id===6?-85:1)||cleared.has(key(Math.floor(x/4),Math.floor(z/4)))||
@@ -110,7 +111,7 @@ export function frontier(spent?:(id:string)=>boolean){
   const {id,random,feature,roll,count,instances}=frontierSites(cx,cz,data,cleared,opened)
   // Retain the original seed stream for stones (0) and rosettes (2).
   for(let kind=0;kind<(near?3:1);kind+=2){
-   if(kind===2&&(id===1||id===2||id===4))continue
+   if(kind===2&&(id===1||id===2||id===4||id===7))continue
    const detailed=!kind&&near&&feature
    const geometry=kind?fern:shapes.shape(near,detailed,id,roll)
    const mesh=new T.InstancedMesh(geometry,kind?leaf:mineral,count(kind))
