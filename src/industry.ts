@@ -1,7 +1,7 @@
 // Shared, side-effect free catalogue and transactions. No renderer or browser dependencies.
 import type {Module} from './modules'
 export type Stock=Record<string,number>
-export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>}
+export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>,yard?:import('./shipyard').SoloYard}
 export function validSupplies(v:Supplies|undefined){
   return !!v&&Number.isFinite(v.time)&&v.time>=0&&v.time<1e12&&validStock(v.stock)&&
     !!v.stores&&typeof v.stores==='object'&&!Array.isArray(v.stores)&&Object.keys(v.stores).length<=30000&&
@@ -26,6 +26,7 @@ export const items:Record<string,{name:string,color:number}>={
   copper:{name:'Copper',color:0xf8975e},nickel:{name:'Nickel',color:0x9ce0e9},
   cobalt:{name:'Cobalt',color:0x418bea},manganese:{name:'Manganese',color:0xb39add},
   tungsten:{name:'Tungsten',color:0xa0bcba},crystal:{name:'Luminous crystal',color:0xcb8cff},
+  vanadium:{name:'Vanadium',color:0x7beabc},iridium:{name:'Iridium',color:0xd9adff},
   vehicleScanner:{name:'Vehicle scanner',color:0x79dca8},
   orbitalScanner:{name:'Orbital scanner',color:0x9abaeb},
   deepScanner:{name:'Deep scanner',color:0xe6b964}
@@ -35,7 +36,9 @@ export const recipes:Record<string,Recipe>={}
 export const worldsOf:Record<string,string>={
   timber:'Home / Lumina / Ocean',hardwood:'Home / Lumina / Ocean / Verdara',exotic:'Verdara',stone:'Surface or cave',
   ironOre:'Home',copperOre:'Home rivers and coast',titaniumOre:'Ember',nickelOre:'Frostfall seabed',crystal:'Lumina',
-  tungstenOre:'Inferno',manganeseOre:'Verdara',cobaltOre:'Ocean World seabed'
+  tungstenOre:'Inferno',manganeseOre:'Verdara',cobaltOre:'Ocean World seabed',
+  granite:'Exposed rock',basalt:'Ember or Inferno',obsidian:'Inferno',
+  vanadium:'Asteroid caverns',iridium:'Asteroid caverns'
 }
 for(const metal of ['iron','copper','titanium','nickel','tungsten','manganese','cobalt']){
   const ore=metal+'Ore', {name,color}=items[metal]
@@ -87,9 +90,18 @@ export function transfer(from:Stock,to:Stock,item:string,amount:number){
     (from[item]??0)<amount||(to[item]??0)+amount>MAX_STACK)return false
   return addStock(from,item,-amount)&&addStock(to,item,amount)
 }
-export function craft(bags:Stock[],recipe:string,station:boolean){
-  if(!Object.hasOwn(recipes,recipe)||!bags.length)return false
+export const additives:Record<string,string>={steel:'vanadium',alloy:'iridium'}
+export function forgeRecipe(recipe:string,boost=false):Recipe|undefined{
+  if(!Object.hasOwn(recipes,recipe))return
   const r=recipes[recipe]
+  if(!boost)return r
+  if(!Object.hasOwn(additives,recipe))return
+  return {cost:{...r.cost,[additives[recipe]]:1},out:{[recipe]:r.out[recipe]+1}}
+}
+export function craft(bags:Stock[],recipe:string,station:boolean,boost=false){
+  if(!Object.hasOwn(recipes,recipe)||!bags.length)return false
+  const r=forgeRecipe(recipe,boost)
+  if(!r)return false
   if(!station&&!r.field)return false
   if(Object.entries(r.out).some(([k,n])=>(bags[0][k]??0)+n>MAX_STACK))return false
   if(!spend(bags,r.cost))return false
