@@ -1,4 +1,5 @@
 import {parentPort,workerData,Worker} from 'node:worker_threads'
+import {availableParallelism} from 'node:os'
 import {once} from 'node:events'
 import {floodRooms} from '../src/modules.ts'
 import {gradeKey} from '../src/cutter.ts'
@@ -162,12 +163,15 @@ function sendDebits(heads=new Float64Array(0)){
 let ordered=Promise.resolve()
 parentPort.on('message',message=>{ordered=ordered.then(()=>handle(message))})
 async function handle(message){
-  if(!message){await Promise.all([pool?.close(),shore?.close()]);parentPort.close();return}
+  if(!message){await Promise.all([pool?.close(),shore?.close(),land.flow?.kernel?.close()]);parentPort.close();return}
   if(message.initial){
     if(message.lanes>1)pool=pressurePool(message.initial,message.lanes)
     land=new Land(message.initial,{mirror:true})
     if(workerData?.shore)land.flow=land.streams=undefined
-    if(!pressure)publishDepths=land.flow?.publishDepths()
+    if(!pressure){
+      publishDepths=land.flow?.publishDepths()
+      if(availableParallelism()>=3)land.flow?.kernel?.parallel()
+    }
     if(message.parallelShore&&land.flow&&land.local.water.size)shore=shoreLane(message.initial)
     // The worker owns mutable grids now. Never retain a second startup snapshot.
     delete land.p.flood;delete land.p.fluids;delete land.p.streams

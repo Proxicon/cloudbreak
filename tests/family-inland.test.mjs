@@ -111,3 +111,40 @@ test('native views preserve live cave discharges and source credits through grow
   }
   assert.ok(resized>=2&&committed>5,JSON.stringify({resized,committed}))
 })
+
+test('shared inland lanes keep ordered debits through spill cutoff, growth and reseeding',async t=>{
+  const kernel=new Game(firstWorld()).world(0).flow.kernel
+  kernel.parallel()
+  t.after(()=>kernel.close())
+  let cut=false
+  const width=368,count=width*width
+  const bed=(x,z)=>x<1200&&!cut?12:((x+z)%13)/16
+  const ref=basin(bed),actual=basin(bed,undefined,undefined,kernel)
+  const cells=[]
+  // Stride the journal to place adjoining faces in opposite lanes.
+  // Include zero and near-cutoff donors, dry slots and a coastal fringe.
+  for(let n=0;n<count;n++){
+    const i=n*1117%count
+    cells.push(cell(1200+4*(i%width),1920+4*Math.floor(i/width)),i%23===1?.000003:(i%19)/7)
+  }
+  const seed={version:1,ticks:0,cells,sources:[]}
+  for(const flow of [ref,actual])flow.restore(seed)
+  for(let k=0;k<7;k++){
+    cut=k>=2
+    for(const flow of [ref,actual]){
+      if(k===2)flow.breach(1200,2500,65)
+      if(k===3){
+        for(let i=0;i<9000;i++)flow.exchange(-5000+12*(i%100),12*Math.floor(i/100),-3)
+      }
+      if(k===5)flow.restore(seed)
+    }
+    const expected=[],observed=[],limit=[0,11,1280,4,0,13,1280][k]
+    ref.step(expected,k*.1,limit)
+    actual.step(observed,k*.1,limit)
+    assert.deepEqual(observed,expected)
+    const a=actual.packet(),b=ref.packet()
+    assert.equal(Buffer.compare(Buffer.from(a.cells.buffer),Buffer.from(b.cells.buffer)),0,'step '+k)
+    assert.equal(a.inflow,b.inflow)
+    assert.equal(a.outflow,b.outflow)
+  }
+})
