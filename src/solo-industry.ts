@@ -149,7 +149,9 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       const local=old?siteFor(ctx.state,old)===activeSite(ctx):at?.k!==13
       list.push(...postBags(ctx,local?'build':'craft',at))
     }
-    if(c&&stores[c]&&read().stores.some(s=>s.id===c))list.push(stores[c])
+    // A lunar crate selection is for manual transfers only. Construction
+    // can draw from linked output stores through postBags above.
+    if(o.planet()!==7&&c&&stores[c]&&read().stores.some(s=>s.id===c))list.push(stores[c])
     return [...new Set(list)]
   }
   function execute(op:string,d:Record<string,unknown>={}){
@@ -180,7 +182,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       const recipe=forgeRecipe(id,d.boost===true)
       const list=[stock]
       if(o.planet()===7)list.push(...postBags(context(),'craft'))
-      if(box)list.push(box.stock)
+      else if(box)list.push(box.stock)
       if(!recipe||!craft([...new Set(list)],id,true,d.boost===true))return deny('Check supplies and pack space')
       message='Made '+stockText(recipe.out)
       editor.press();industrySound(manufactured(id)?'craft':'smelt',p)
@@ -319,8 +321,8 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       }
       time+=dt;world.industryTime(time)
       if(world.prospect.step(time)||world.prospect.movingOre)active=true
-      if(posts&&dt>0&&!writing&&time>=nextPost){
-        nextPost=time+.5
+      if(posts&&dt>0&&!writing&&time+1e-8>=nextPost){
+        nextPost=(Math.floor(time*2+1e-8)+1)/2
         // Jobs, holds and crates share the normal autosave, travel and pause
         // checkpoint. Avoid a full terrain clone for every half-second ingot.
         const ctx=context(true),ship=ctx.ships[0]
