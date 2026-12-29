@@ -61,6 +61,11 @@ try{
     await page.waitForTimeout(580)
   }
   const selection=page.locator('#hail-screen strong')
+  const record=async name=>{
+    if(process.env.CLIP)await page.screencast.start({path:join(out,label+'-'+name+'.webm'),
+      size:{width:1360,height:768},quality:86,fps:24})
+  }
+  const stopRecording=async()=>{if(process.env.CLIP)await page.screencast.stop()}
   if(AUDIO==='1')await installIndustryTap(page)
   await page.addInitScript(()=>localStorage.setItem('crew-settings',JSON.stringify({drag:true})))
   await page.goto(origin+'/?qa&renderer='+RENDERER+'&quality='+QUALITY)
@@ -88,6 +93,7 @@ try{
   assert.deepEqual(calls,[])
   assert(!p.seat&&!k.task&&!m.task)
   if(process.env.DELIVERY){
+    await record('drop')
     const labelCar=label+'-delivery'
     await choose()
     for(const kind of ['Pangolin','Springbok','Kudu']){
@@ -121,12 +127,15 @@ try{
     await page.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Kudu'))
     assert.equal(p.seat,car.id)
     console.log('Kudu delivery and boarding passed')
+    await page.waitForTimeout(820)
+    await stopRecording()
     await press('e')
     await page.waitForFunction(()=>document.querySelector('#seat').textContent.includes('On foot'))
     // Stay clear of the parked Kudu's boarding radius for the ship test.
     Object.assign(p,{x:205,z:134,y:game.world(0).floor(205,134),yaw:0})
     await page.waitForFunction(()=>crewReport().position[0]>190)
   }
+  await record('ship')
   await choose()
   if(AUDIO==='1')await startIndustryTap(page)
   await press('ArrowRight')
@@ -159,6 +168,7 @@ try{
   await page.keyboard.down('ArrowDown')
   await page.waitForTimeout(215)
   await page.keyboard.up('ArrowDown')
+  await stopRecording()
   const sky=game.world(0).p.sky
   for(const [key,hour] of [['noon',12],['sunset',17.75],['night',0]]){
     Object.assign(sky,{paused:true,hour})

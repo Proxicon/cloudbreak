@@ -167,6 +167,8 @@ try{
     const deliver=async (phase,x)=>{
       await page.evaluate(x=>{const q=cloudbreakQA;q.jumpTo(x,q.sample(x,100),100,Math.PI,0)},x)
       await waitFrames(8)
+      if(process.env.CLIP)await page.screencast.start({path:join(WWQA,label+'-'+phase+'.webm'),
+        size:{width:1360,height:768},quality:86,fps:24})
       await open()
       for(let i=0;i<2;i++)await press('ArrowRight')
       await verifyChoice('Kudu')
@@ -197,6 +199,7 @@ try{
       assert.equal(row.place,0)
       assert(row.body&&Math.hypot(row.body.x-x,row.body.z-100)<34)
       console.log('Kudu delivered',phase,Math.round(row.body.x),Math.round(row.body.z))
+      if(process.env.CLIP&&phase==='approach')await page.screencast.stop()
     }
     await deliver('approach',252)
     await deliver('fetch',370)
@@ -207,6 +210,10 @@ try{
     await press('e')
     await page.waitForFunction(()=>cloudbreakQA.roads.state().rider==='Kudu',null,{timeout:5000})
     await shot('driving')
+    if(process.env.CLIP){
+      await page.waitForTimeout(820)
+      await page.screencast.stop()
+    }
   }
   assert.deepEqual(errors,[])
   const report={backend,quality,pointerLocked,pacing,result,errors,matrix}

@@ -39,11 +39,12 @@ The orbital bank uses local Stable Audio 3 Small SFX renders. The edited Ogg fil
 | Combat | Miner volley and physical asteroid contact | `starcannon`, `starcrack` |
 | Combat | Giant or medium rock splits, pitched by parent size | `starsplit` |
 | Vehicles | Suit boots seat on an asteroid face | `starboots` |
+| Interface | Previous or next vehicle on the wrist display | `wristselect` |
 | Interface | Glove communicator button press | `wristcall` |
 | Combat | Beam attaches, pulls and ends on arrival or cancellation | `starlock`, `startractor` (loop per emitter), `starrelease` |
 | Interface | Pilot scans, delivers material or finishes a hull | `starsonar`, `stardock`, `starforge` |
 
-The three local one-shots use Stable Audio 3 Small SFX. A split adds a rolling rock tail to the existing plasma contact. The boot cue plays once per attachment, including nearby pilots. The wrist response is local to the caller. Hand drilling uses the extraction beam and stops on release. Landing and searchlights use the same ship and switch sounds as their existing controls. Camera movement, field markers, distant regrowth and unpowered berths are silent. Slots use the ship ID or the active extraction number. Closing the session retires transient pulls. Use `tests/orbital-mining-browser.mjs` and `tests/shipyard-browser.mjs` to record the game after the compressor. Check the approaches with the view inside and outside the ship. Listen through the change to hover and confirm there is no continuing thrust or tractor loop.
+The local one-shots use Stable Audio 3 Small SFX. A split adds a rolling rock tail to the existing plasma contact. The boot cue plays once per attachment, including nearby pilots. The wrist response is local to the caller. Browsing plays one short radio switch sound per selection. Holding or dismissing the screen is silent. The existing confirmation sounds at finger contact. The rebuilt miner retains its thrust, landing, ramp and four-beam sounds. The lighting changes and camera moves are silent. The new vehicle-channel bay latch plays once when the Kestrel begins lowering a personal ground vehicle. The flight and tractor loops fade independently. Hand drilling uses the extraction beam and stops on release. Landing and searchlights use the same ship and switch sounds as their existing controls. Camera movement, field markers, distant regrowth and unpowered berths are silent. Slots use the ship ID or the active extraction number. Closing the session retires transient pulls. Use `tests/orbital-mining-browser.mjs` and `tests/shipyard-browser.mjs` to record the game after the compressor. Check the approaches with the view inside and outside the ship. Listen through the change to hover and confirm there is no continuing thrust or tractor loop.
 
 ## Ground fires and driving lights
 
@@ -125,7 +126,7 @@ The solo and family clients share the same local Stable Audio 3 Small SFX cues. 
 
 | Action | Cues and listening check |
 | --- | --- |
-| Call or recall | Listen for `roadgate` at the rift. A rejected reservation stays silent. |
+| Call or recall | Listen for the Kestrel approach, `roadgate` during remote pickup, then `baylink` as the bay engages and `liftbeam` during unloading. A rejected reservation has no delivery sound. |
 | Start and stop | `wheelstart` and `wheelstop` serve the ATV, Kudu and Springbok. The Pangolin uses `pwrstart` and `pwrstop`. |
 | Driving | Compare `quadload`, `kududrive`, `bokdrive` and `pangodrive` at idle, full throttle and on an incline. The ATV retains its original idle. |
 | Road contact | `tyregrit`, `snowroll` and `roadwet` follow the contact surface. `tyreskid` follows measured slip. `climbgrip` follows suspension articulation and grade. |

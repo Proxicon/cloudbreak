@@ -13,6 +13,36 @@ registerHooks({
 const {explorer}=await import('../src/explorer.ts')
 const {hailView}=await import('../src/wrist-call.ts')
 const {packLights}=await import('../src/jet-light.ts')
+const {fleetChoices}=await import('../src/hail-panel.ts')
+
+test('A held wrist waits for confirmation and skips no locked or reserved vehicle',()=>{
+  const calls=[],sounds=[],scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1.6,.16,400)
+  const wrist=hailView(scene,{warm(){},play:key=>sounds.push(key)})
+  const choices=fleetChoices([{id:'Kestrel',name:'Kestrel'}],[
+    {kind:'Kudu',status:'Aboard'},{kind:'Springbok',status:'Occupied'},{kind:'Pangolin',status:'Parked'}
+  ])
+  assert.deepEqual(choices.map(h=>h.id),['Kestrel','','Kudu','','Pangolin'])
+  wrist.open(choices,id=>calls.push(id))
+  wrist.key('ArrowRight')
+  wrist.key('KeyE')
+  assert(wrist.active())
+  const pose=wrist.draw(camera,performance.now()+30000,true,true)
+  assert(pose.miner&&pose.lift===1&&!pose.tap&&!pose.called)
+  assert(!sounds.includes('wristcall'))
+  wrist.key('ArrowRight')
+  wrist.key('ArrowRight')
+  wrist.key('KeyE')
+  assert(wrist.active())
+  wrist.key('Escape')
+  assert(!wrist.active())
+  assert.deepEqual(calls,[])
+  wrist.open(choices,id=>calls.push(id))
+  wrist.key('ArrowLeft')
+  assert(!wrist.draw(camera,performance.now()+550,true,true).miner)
+  wrist.key('KeyE')
+  assert(!wrist.key('KeyE'))
+  assert.deepEqual(calls,['Pangolin'])
+})
 const {readGauges}=await import('../src/bridge.ts')
 
 function suit(pilot){

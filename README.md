@@ -37,9 +37,19 @@ The initial install needs access to the package registry. All game assets and so
 
 ### Take a drive
 
-Stand on firm ground on any planet and open **Tab → Ground fleet**. In solo, **G** opens that page from the fleet book. Pick **Kudu**, **Springbok** or **Pangolin**. Everyone starts with all three. Allow two seconds for the rift, or press **X** to cancel. Your existing ATV and ship bays stay with the ship.
+Stand on open, level ground and hold **C**. Choose the **Kudu**, **Springbok** or **Pangolin** with **←** or **→**, then press **E**. Everyone starts with all three. You can also use **Tab → Ground fleet**. In solo, **G** opens that page from the fleet book.
+
+If the vehicle is in the Kestrel’s bay, the ship flies straight to you. Otherwise the Kestrel flies out for about five seconds and teleports the vehicle aboard. The camera pulls back for the tractor drop, then returns to your view. Press **X** to cancel. After pickup, the vehicle stays aboard if the drop is cancelled or blocked. The ATV keeps its own bay.
 
 Approach the vehicle and press **E**. Use **W/S** to drive or reverse, **A/D** to steer and **Space** to brake. **K** changes the camera. Stop and use **E** to step out. For the best grip, slow down before turning on ice. Try the same ridge on Lumina and Ocean World to feel the difference in airtime. The [ground fleet guide](DRIVING.md) covers seats, calls, recovery and testing.
+
+### Calling a vehicle
+
+On foot in either mode, hold **C** for about half a second. Release it when the communicator opens. Use **←** or **→** to browse your Kestrel, each miner you have built and your ground fleet. **E** presses the displayed logo and calls the selected vehicle. **Esc** closes the communicator. Press **E** again near the ship after it lands to board.
+
+Build your first miner in Meridian’s shipyard. An unavailable miner stays locked in the picker until you build one. Each ship keeps its own ore, relics and upgrades. Solo play has one deployed ship and shared vehicle bays. Switching hulls returns the previous ship to reserve. If you left the active ship on the Moon, bring it back to Home first.
+
+A short tap of **C** still switches views in family play or calls the active ship in solo play. In family play, **H** on foot calls the Kestrel directly. Vehicle controls for retrieval and rolls are unchanged.
 
 ### First flight
 
@@ -61,7 +71,7 @@ Select **4**. Hold on bare rock to excavate, or click an exposed deposit to extr
 
 Excavations and partly worked seams persist. After 20 minutes of game time, a depleted deposit can be replaced in untouched ground elsewhere. Solar lighting and the mineral timers are independent. Family pilots share their Moon and can work there while others stay at Home.
 
-To return, lift off, aim at Home and press **F**. On the far side, follow the bearing cue until the marker is centered. Guidance flies around the Moon and stops just outside Home’s belt. **Y** can rescue a stranded solo explorer to Home. Press **C** at Home in solo to recall an unoccupied ship with its hold intact. Family pilots can hold **C** for the Kestrel or choose a miner from the personal fleet. A blocked pickup leaves it waiting outside the belt. The seven warp destinations stay unchanged.
+To return, lift off, aim at Home and press **F**. On the far side, follow the bearing cue until the marker is centered. Guidance flies around the Moon and stops just outside Home’s belt. **Y** can rescue a stranded solo explorer to Home. Press **C** at Home in solo to recall an unoccupied ship with its hold intact. Family pilots can hold **C** and select a ship with **←**, **→** and **E**. A blocked pickup leaves it waiting outside the belt. The seven warp destinations stay unchanged.
 
 Keep a pre-trip export for downgrades. Versions before lunar travel may reject the new location or inventory. Use disposable profiles and worlds for testing. Run `node tests/solo-lunar.mjs`, `node --test tests/lunar-surface.test.mjs tests/family-lunar.test.mjs tests/family-moon-mining.test.mjs` and the browser checks in `tests/lunar-render.mjs`, `tests/family-lunar-browser.mjs` and `tests/moon-mining-browser.mjs`. Set `GAME` to the staged index URL and `WWQA` to a fresh evidence folder. Use `FULL=1` and `ORBIT_RENDERER=native` with `node tests/lunar-render.mjs return` to fly from the starting point without position or time skips.
 
@@ -162,7 +172,7 @@ The smoke test uses installed Edge on Windows. Elsewhere run `pnpm exec playwrig
 
 On the game LAN, open [Home Fleet](https://game.example.invalid/). The dedicated server saves the family world and each pilot's progress. The original rehearsal and solo saves are separate. A parent approves each browser in **Manage pilots & devices**, then creates one pilot per player with a suit, colour and four-digit PIN. Return to pilots, select your own pilot, enter the PIN and choose **Join world**. Use **Save & exit** before changing pilots.
 
-Click once for mouse control. **Esc** releases the cursor. Start on foot facing the Home stairs. Tap **C** to switch views, hold **C** or press **H** to call the Kestrel. Use **E** to board or exit locally. Other players nearby can pick **Tab → Board** and choose your ship. **K** switches vehicle cameras.
+Click once for mouse control. **Esc** releases the cursor. Start on foot facing the Home stairs. Tap **C** to switch views. Hold **C** to [choose a vehicle](#calling-a-vehicle) or press **H** to call the Kestrel. Use **E** to board or exit locally. Other players nearby can pick **Tab → Board** and choose your ship. **K** switches vehicle cameras.
 
 Fly with **WASD**, **Space/Q** for altitude and **Shift** to boost. **F** toggles Kestrel cruise. Steer with the mouse and roll with **Z/C** above 18 m. Left click fires, right click drops a bomb and **B** toggles surface or seabed mode. **H** opens cargo. **X** picks up a highlighted vehicle. At 1,500 m, **M** docks with Meridian. Use **T** to travel.
 
@@ -173,7 +183,7 @@ A free Kestrel jump ends in a hover 18.6 km above the destination. Press **V** t
 - Press **V** within 900 m of a giant asteroid to land. The Kestrel can descend vertically over clear, level rock. Otherwise it looks for a nearby clearing with room for both wings and checks the route around the ridges. Press **V** again to abort. Leave the field before requesting a planetary landing.
 - Use **L** in family play or **Shift+L** in solo to illuminate rock ahead of your ship. Solo retains **L** as an alternate landing key.
 - **W/S** fly along your view in a jetpack. **A/D** strafe, **Space/Q** control height. Approach any exposed asteroid face to plant your boots. Walk around the surface or press **J** to push off. You can also touch down on Meridian’s exterior roof.
-- Hold **C** in family play or press **C** in solo to hail your Kestrel. It lands beside you on level rock or hovers within boarding distance in open space. Use **E** to board an orbital pickup.
+- Hold **C**, choose the Kestrel with the arrow keys and press **E**. It lands beside you on level rock or hovers within boarding distance in open space. Use **E** to board an orbital pickup.
 - Use **4** on foot to drill a 4 m cell. Hold to keep boring, then step or fly into the opening. Cavern crystals still use a single extraction lock. The limit is 512 drilled cells per body. The field regenerates after pilots and ships leave the area.
 - Keep firing plasma to split an unoccupied giant into five medium rocks. A medium rock splits into four small ones. Each is solid and mineable. Exposed ore and loose pieces can still be collected separately.
 
