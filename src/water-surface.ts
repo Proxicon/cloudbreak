@@ -371,6 +371,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
     }
   }
   const inlets:Inlets={
+    riverLip(x,z){return Math.abs(x)<=9216&&Math.abs(z)<=8448&&z<shore(x)-26&&!!inletPoint(cell(x,z))?.river},
     // A dry shaft has no pool mesh to claim its quad. Defer the check
     // until the entire column and its ramp have arrived, in either order.
     columnChanged(x,z){
@@ -418,7 +419,12 @@ export function waterSurface(group:T.Group,material:T.Material) {
       // At a common wetted edge the river controls the upper lip. Away
       // from the aperture keep the actual underground pressure surface.
       if(p.y> -999&&p.y>p.floor+.003&&Math.abs(p.y-h)<6&&(!p.river||h>=p.floor-.001))h=p.y
-      if(owner){p.pool=h;p.bottom=Math.min(p.floor,bed);linked.add(p)}
+      // A deep aperture removes its square, not the neighbouring river.
+      // A falling sheet connects these two levels without folding every
+      // triangle sharing an outside vertex down into the shaft.
+      if(owner&&!(p.river&&p.y>p.floor+.003&&h<p.floor-4)){
+        p.pool=h;p.bottom=Math.min(p.floor,bed);linked.add(p)
+      }
       return h
     },
     finish(){for(const p of linked)changed(p.k)}

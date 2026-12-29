@@ -30,7 +30,7 @@ export function waterSurface(cells:Map<number,VoidCell>,c:VoidCell){
 
 // Label the positive face of each 4 m cell whose centre-to-centre segment
 // crosses a solid panel. Exact ties belong to the cell on the positive side.
-function walls(parts:Module[]){
+export function walls(parts:Module[]){
   // Separate by axis so every key remains an exact integer. Testing
   // millions of faces on startup should not allocate one string per face.
   const blocked=[new Set<number>(),new Set<number>(),new Set<number>()]

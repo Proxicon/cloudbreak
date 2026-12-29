@@ -130,6 +130,14 @@ fn impact(p:vec2f)->f32{
   let lengths=max(vec3f(dot(v.x.xyz,v.x.xyz),dot(v.y.xyz,v.y.xyz),dot(v.z.xyz,v.z.xyz)),vec3f(.0000001));
   let n=axes*(v.normal/lengths);
   var uv=v.uv;
+  var material=v.material;
+  // Only duplicated spill vertices encode flight in [-8192,-8191]. Strip
+  // the offset before interpolation. Water has no emissive material, so
+  // its flat glow slot can identify these triangles without another draw.
+  if(material.x==15. && abs(uv.y+8191.5)<=.5){
+    uv.y+=8192.;
+    material.w=-1.;
+  }
   if(v.material.x==4.){
     uv=vec3f(p.xz,uv.z);
     // The shared surface already includes swell and impact displacement.
@@ -149,7 +157,7 @@ fn impact(p:vec2f)->f32{
   if(v.material.x==17. && v.tint.a<1.){
     clip=f.vp*vec4f(mix(f.eye.xyz,p,.22),1.);
   }
-  return Surface(uv,clip,p,normalize(n+vec3f(0,.000001,0)),v.tint*vec4f(v.colour,1.),v.material);
+  return Surface(uv,clip,p,normalize(n+vec3f(0,.000001,0)),v.tint*vec4f(v.colour,1.),material);
 }
 fn hash(p:vec2f)->f32{
   var a=fract(vec3f(p.xyx)*vec3f(.1031,.1030,.0973));
@@ -685,7 +693,8 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   let metallic=select(v.mat.z,0.,kind==32.);
   // The clipped rock shell is two-sided. Illuminate the face toward
   // the air, matching Three's DoubleSide normal handling on tunnel walls.
-  if(kind==20.&&!front){n=-n;}
+  let spill=kind==15. && v.mat.w<0.;
+  if((kind==20.||spill)&&!front){n=-n;}
   let sun=vec3f(1.,.91,.78)*day*2.24;
   // A sealed wall multiplies its direct sunlight by zero. Its diffuse
   // cover, local lamps and underwater attenuation still run normally.
@@ -769,7 +778,30 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
     return vec4f(select(result,vec3f(.026,.31,.39),f.flags.z>0.),1.);
   }
   let liquid=kind==2. || kind==4. || kind==5. || kind==13. || kind==15.;
-  if(liquid){
+  if(spill){
+    // A thin sheet can be seen from underneath, even at the ocean rim.
+    // Its second UV is flight time, so constant advection accelerates
+    // along the parabolic drop. Keep the clear film between foam trails.
+    let flight=v.uv.y;
+    let flow=vec2f(v.uv.x,1.18*flight-t);
+    let drift=fbm(flow*vec2f(4.7,1.45))-.5;
+    let chute=flow+vec2f(.08,.06)*drift;
+    let lod=log2(max(2.2,dist*.116));
+    let grain=fallGrain(chute,lod,flight);
+    let streak=fbm(chute*vec2f(17.,2.4));
+    let toe=smoothstep(.65,1.,flight);
+    let foam=smoothstep(.31,.69,grain.z+.49*(streak-.5)+.13*toe)*
+             (.16+.48*smoothstep(.03,.48,flight)+.31*toe);
+    let across=normalize(vec3f(n.z,0.,-n.x)+vec3f(.0001,0.,0.));
+    n=normalize(n+across*grain.x+cross(n,across)*grain.y);
+    let grazing=pow(1.-min(1.,abs(dot(eye,n))),3.);
+    let gloss=air(reflect(-eye,n))*(.13+.28*grazing);
+    let glass=vec3f(.014,.21,.255)+.064*streak;
+    let froth=mix(vec3f(.29,.59,.65),vec3f(.98,1.17,1.24),grain.w);
+    rgb=mix(glass,froth,foam)*(.08+.92*day)*(.48+.52*lit)
+       +(gloss+sun*lit*.28*pow(max(0.,dot(n,halfV)),74.))*(1.-foam);
+    alpha=.56+.14*grazing+.29*foam;
+  }else if(liquid){
     let k=1.-smoothstep(120.,1500.,dist);
     // Match water-surface.ts. The earliest possible shore blend starts at z=3282.
     var coast=select(0.,1.,kind==4.);
