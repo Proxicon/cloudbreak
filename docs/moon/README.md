@@ -1,6 +1,6 @@
 # Moon flight and mining
 
-[Feature index](../README.md) · [Lunar outposts](outposts.md) · [Mining and construction](../../MINING.md)
+[Feature index](../README.md) · [Lunar outposts](outposts.md) · [Mining and storage](../mining/README.md)
 
 ## Fly from Home
 

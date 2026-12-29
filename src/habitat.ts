@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {ring,line,oval,panel,Ti,carbon,nickel,Au,ice,batch} from './forge'
+import {ring,line,oval,panel,part,softCube,Ti,carbon,nickel,Au,ice,batch} from './forge'
 import {moonParts,parts,side,gate,step,H,tread,ds,label,face,slot,sealRooms,floodRooms,moduleBlocked,moduleFloor,stationConflict,bounds,control,type Module,type Transfer} from './modules'
 export {parts,floodRooms,moduleBlocked,type Module,type Transfer} from './modules'
 import {outpostModel} from './outpost-model'
@@ -93,8 +93,11 @@ function model(m:Module){
 
   }else if(k===3){
     block(carbon,0,5.56,0,4,.3,1)
-    block(ice,0,5.35,0,3.65,.1,.78)
-    g.add(new T.PointLight(ice,28,11));g.children[g.children.length-1].position.y=5
+    if(m.lunar)part(g,ice,softCube,0,5.35,0,3.65,.1,.78,true)
+    else{
+      block(ice,0,5.35,0,3.65,.1,.78)
+      g.add(new T.PointLight(ice,28,11));g.children[g.children.length-1].position.y=5
+    }
   }else if(k===7||k===8){
     if(k===7)for(let i=0;i<24;i++)block(nickel,0,(i+1)*.25-.13,5.75-i*.5,5,.26,.51)
     else block(nickel,0,2.84,0,10,.3,Math.hypot(12,6)).rotation.x=Math.atan(.5)
@@ -124,6 +127,14 @@ export function habitat(scene:T.Scene){
   const names=()=>moon?moonParts:parts
   let site:PostView['site'],plants:PostView['machines']=[]
   const dry=new Set<string>(),pieces=new Map<Module,T.Group>()
+  // Three caches lit programs by light count. A lamp entering the draw
+  // distance during V descent must never recompile the whole scene.
+  const bayLights=[new T.PointLight(ice,0,11),new T.PointLight(ice,0,11)]
+  for(const light of bayLights){light.name='Lunar bay lamp';scene.add(light)}
+  function illuminate(light:T.PointLight,m?:Module){
+    light.intensity=m?28:0
+    if(m)light.position.set(m.x,m.y+5,m.z)
+  }
   // Repeated bays share their immutable buffers. Keep motion and lighting on
   // individual clones. Never build the whole settlement on the handoff frame.
   const templates=new Map<string,T.Group>(),pending=new Set<Module>()
@@ -307,6 +318,7 @@ export function habitat(scene:T.Scene){
     get plants(){return plants},
     lunar(value:boolean){
       if(value===moon)return
+      for(const light of bayLights)illuminate(light)
       site=undefined;plants=[]
       moon=value;index=0;material=moon?'stone':'timber';width=length=1;up=0;grab=undefined
     },
@@ -358,17 +370,23 @@ export function habitat(scene:T.Scene){
           if(performance.now()>=end)break
         }
       }
+      let first:Module|undefined,second:Module|undefined,near=54,far=54
       for(const [m,g] of pieces){
         const distance=Math.hypot(p.x-m.x,p.y-m.y,p.z-m.z)
         const limit=m.k===14||m.k===13?2400:800
         g.visible=moon?distance<limit*(g.visible?1.05:.95):Math.abs(p.x-m.x)+Math.abs(p.z-m.z)<800&&Math.abs(p.y-m.y)<550
         if(!g.visible||distance>280)continue
+        if(m.lunar&&m.k===3&&distance<far){
+          if(distance<near){second=first;far=near;first=m;near=distance}
+          else{second=m;far=distance}
+        }
         if(g.userData.antenna)g.userData.antenna.rotation.y=now*1.1
         if(g.userData.press){
           const cycle=plants.some(q=>q.id===m.uid&&q.running)?now*2:age<1.6?age/.4:0
           g.userData.press.position.y=2.37-.23*Math.sin(cycle*Math.PI)**2
         }
       }
+      illuminate(bayLights[0],first);illuminate(bayLights[1],second)
       if(!on)return ''
       const station=index>=11,pad=index===14,reach=pad?26:12
       let x=Math.round((p.x+dir.x*12)/12)*12,z=Math.round((p.z+dir.z*12)/12)*12
@@ -437,6 +455,7 @@ export function habitat(scene:T.Scene){
     },
     save:()=>list,
     restore(items:Module[]=[],keep=false){
+      for(const light of bayLights)illuminate(light)
       for(const [m,g] of pieces){scene.remove(g);if(!m.lunar)release(g)}
       pending.clear();pieces.clear()
       if(templates.size>64){templates.forEach(release);templates.clear()}

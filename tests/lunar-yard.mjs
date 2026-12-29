@@ -62,4 +62,3 @@ export function rememberYard(yard){
   q.industry.restore(supply)
   if(q.industry.outpostFlight()?.id!==yard.beacon.uid)throw Error('Missing outpost selection')
 }
-
