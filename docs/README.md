@@ -1,0 +1,19 @@
+# Cloudbreak Ford feature reference
+
+Use this index to find a mechanic by activity or location. For installation and first launch see [Getting started](../README.md).
+
+| Topic | What to look up |
+| --- | --- |
+| [Moon](moon/README.md) | Assisted travel from Home, landing, prospecting and the return flight |
+| [Mining and construction](../MINING.md) | Surveying, asteroid mining, station recipes, workshop controls and storage |
+| [Vehicles](../DRIVING.md) | Ground fleet, seats, loading, lighting and recovery |
+| [Meridian](../MERIDIAN.md) | Carrier operations and ship access |
+| [Water World](../WATERWORLD.md) | Ocean exploration and vehicles |
+| [Living landscapes](../TREES.md) | Vegetation and harvesting |
+| [Fire](../FIRE.md) | Fire spread, terrain effects and extinguishing |
+| [Family play](../MULTIPLAYER.md) | Joining, shared vehicles, saving and reconnecting |
+| [Sound](../AUDIO.md) | Sound controls and playback checks |
+
+## Change history
+
+- **Moon flight and mining** · Added a dedicated lunar reference for the Kestrel and mining ship. Linked existing topic guides here so older bookmarks still work.

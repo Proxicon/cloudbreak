@@ -4,6 +4,8 @@ Cloudbreak is a solo and family multiplayer exploration and engineering game. Dr
 
 Press **I** to survey, smelt and build. Follow the [first workshop guide](MINING.md) to mine a giant deposit, grow timber and share a fortified base.
 
+Browse the [feature reference](docs/README.md) for controls, rules and recovery, including [Moon flight and mining](docs/moon/README.md).
+
 ## Fire and night driving
 
 Fire a weapon into dry grass to see flames spread about one to two metres. Taller grass supports higher flames. A normal patch burns for three seconds after the last hit. Sol and Nova’s Flame Arc holds a concentrated burn for nine seconds. A large explosion can also light surviving grass around the rim. Bare earth burns locally, rock sparks and ice steams. Rising water puts fires out.
