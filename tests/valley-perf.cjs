@@ -9,6 +9,17 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
   const p=await browser.newPage({viewport:{width:1528,height:685},deviceScaleFactor:2.5})
   const errors=[]
   if(process.env.BLOCK)await p.route('**/flow-worker-*.js',r=>r.abort())
+  // Exercise the CPU mesh fallback without disabling Gelatin or the solver.
+  if(process.env.BLOCK_RIVER)await p.addInitScript(()=>{
+    const create=GPUDevice.prototype.createComputePipelineAsync
+    GPUDevice.prototype.createComputePipelineAsync=function(desc){
+      if(desc.label==='Cloudbreak river grid'){
+        window.blockedRiver=true
+        return Promise.reject(new Error('River compute unavailable for test'))
+      }
+      return create.call(this,desc)
+    }
+  })
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.message.slice(0,180))})
   p.on('console',m=>{if(m.type()==='error'||m.text().startsWith('stall'))console.error(m.text().slice(0,150))})
   await p.addInitScript(trace=>{
@@ -64,6 +75,10 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
   },data)
   console.log(JSON.stringify(check))
   assert.equal(check.edits,original.world.count)
+  if(process.env.BLOCK_RIVER){
+    assert.equal(check.backend,'WebGPUBackend')
+    assert(await p.evaluate(()=>window.blockedRiver&&!cloudbreakQA.state().render.river))
+  }
   await p.click('#play',{timeout:60000})
   await p.evaluate(()=>{const q=cloudbreakQA;q.fortress();q.aim(-1.05,-.24);document.querySelector('#run-clock').checked=false})
   // Sample hull support on the fallback run. Keep the three worker timings free of diagnostic polling.
