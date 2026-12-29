@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {network,cellId} from '../src/cave-water.ts'
+import {cell} from '../src/flow.ts'
 import {Basalt} from '../src/basalt.js'
 import {HeadChanges} from '../server/cave-runs.mjs'
 import {firstWorld,Game,waterJobs} from '../dist-server/index.mjs'
@@ -53,6 +54,69 @@ test('a compact wet chamber releases across pumps, new openings and overlapping 
  close(waterVolume(rows),512*32-1)
 })
 
+test('a saturated compact chamber keeps exact storage through pressure, pumping and a changed floor count',()=>{
+ const rows=Array.from({length:256},(_,x)=>[x,0,0,6])
+ const ramps=new Map(rows.map(([x])=>[cellId(x,0,0),[x,0,0,(x%8)/8,0,0]]))
+ let open=true
+ const graph=network(rows,{height:x=>open&&x===2?0.5:8},[],undefined,ramps)
+ function check(head,removed){
+  let volume=0
+  for(const [x,y,z,h] of rows){
+   close(h,head)
+   const floor=ramps.get(cellId(x,y,z))[3]
+   volume+=16*Math.min(4,h-floor)
+  }
+  close(volume,256*64-removed)
+ }
+ // Warm all eight floor bands in one compact volume. Raising or lowering
+ // the head above the highest ceiling changes pressure but moves no water.
+ for(const head of [6,7,6]){
+  graph.tick(()=>head,()=>assert.fail('unexpected exchange at full capacity'))
+  check(head,0)
+ }
+ open=false
+ graph.refresh(new Set(['0,0']))
+ assert.equal(graph.transfer(255*4+2,1,2,8),8)
+ graph.tick(()=>dry)
+ // Only the highest 32 ceilings can expose air. The missing 8 m³ must
+ // spread across their 16 m² footprints, then across 31 after regrading.
+ check(4+7/8-8/(32*16),8)
+ const key=cellId(7,0,0)
+ ramps.set(key,[7,0,0,6/8,0,0])
+ graph.regrade(key)
+ graph.tick(()=>dry)
+ check(4+7/8-8/(31*16),8)
+})
+
+test('changing a graded chamber invalidates its area profile without changing debit or publication order',()=>{
+ const rows=Array.from({length:24},(_,i)=>[i,0,0,2])
+ const ramps=new Map(rows.map(([x])=>[cellId(x,0,0),[x,0,0,(x%12)/64,0,0]]))
+ const changes=[],bed={height:x=>x===2||x===94?0.4:8}
+ const graph=network(rows,bed,[],i=>changes.push(i),ramps)
+ for(let step=0;step<14;step++){
+  if(step===4||step===7){
+   // The same number of unique elevations, but a different count at two
+   // of them. Later substitute a new elevation without changing the count.
+   const x=step===4?5:17,key=cellId(x,0,0)
+   ramps.set(key,[x,0,0,(step===4?6:13)/64,0,0])
+   graph.regrade(key)
+  }
+  if(step===9)graph.append([24,0,0,rows[23][3]])
+  if(step===11)graph.transfer(42,1,2,.25)
+  const reference=structuredClone(rows),dirty=[]
+  const cold=network(reference,bed,[],i=>dirty.push(i),ramps)
+  changes.length=0
+  const solve=g=>{
+   const debits=[]
+   const moved=g.tick(x=>1.5+((step+x)%7)*.25,(...args)=>{debits.push(args);return args[2]*.75})
+   return {moved,debits}
+  }
+  assert.deepEqual(solve(graph),solve(cold))
+  assert.deepEqual(rows,reference)
+  assert.deepEqual(changes,dirty)
+ }
+})
+
 test('stacked mouths sample once per column and wake when outside levels fall',()=>{
  const cells=[]
  for(let x=0;x<100;x++)for(let y=-3;y<0;y++)cells.push([x,y,0,.6])
@@ -66,6 +130,32 @@ test('stacked mouths sample once per column and wake when outside levels fall',(
  const before=waterVolume(cells)
  g.tick(()=>.6,(x,z,q)=>q)
  assert(waterVolume(cells)>before)
+})
+
+test('pressure sites read live depths, new slots and reordered flood journals after a restore',()=>{
+ const land=new Game(firstWorld()).world(0)
+ const sites=[[102,202],[662,-3202],[602,4050],[11302,9002]].map(([x,z])=>({x,z}))
+ const sample=()=>{
+  for(const col of sites){
+   const {x,z}=col
+   assert.equal(land.water(x,z,true,col),land.water(x,z,true))
+  }
+ }
+ sample()
+ assert(sites[0].site)
+ assert(!sites[3].site)
+ const a=cell(102,202),b=cell(662,-3202)
+ land.flow.restore({version:1,ticks:1,cells:[a,5,b,42],sources:[]})
+ sample()
+ const wet=land.water(102,202,true,sites[0])
+ land.flow.restore({version:1,ticks:2,cells:[b,3,a,9],sources:[]})
+ land.p.hydro.stored/=3
+ sample()
+ assert.equal(land.water(102,202,true,sites[0]),wet+4)
+ land.flow.restore({version:1,ticks:3,cells:[b,1],sources:[]})
+ sample()
+ land.flow.exchange(102,202,-32)
+ sample()
 })
 
 test('worker ranges survive bit 31, repeated writes and dry transitions',()=>{

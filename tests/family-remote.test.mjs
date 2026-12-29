@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {packCaves,unpackCaves} from '../server/cave-runs.mjs'
+import {packCaves,unpackCaves,wireCaves} from '../server/cave-runs.mjs'
 import {surfaceLink,waterBudget,waterStream} from '../server/water-link.mjs'
 import {caveColumns,expandColumns} from '../src/crew-caves.js'
 import {fleetLink,receiveFleet} from '../src/crew-fleet.js'
@@ -43,7 +43,18 @@ test('column encoding preserves cave order, negative coordinates and exact press
   const wire=JSON.stringify(caveColumns(runs))
   assert(wire.length<JSON.stringify(runs).length)
   assert.deepEqual(unpackCaves(expandColumns(JSON.parse(wire))),rows)
+  assert.deepEqual(wireCaves(rows).caveColumns,caveColumns(runs))
+  assert.deepEqual(wireCaves(rows,127).caveColumns,caveColumns(packCaves(rows,127)))
+  const distinct=rows.map((c,i)=>[...c.slice(0,3),i])
+  assert.deepEqual(wireCaves(distinct),{caveRuns:packCaves(distinct)})
   assert.equal(caveColumns(packCaves(rows.map((c,i)=>[...c.slice(0,3),i]))),null)
+})
+
+test('large pressure transfers fit the packed runs without reserving five doubles per cell',()=>{
+  const rows=Array.from({length:262144},(_,i)=>[i>>8,i&255,0,-10000])
+  const packed=packCaves(rows,0,true)
+  assert.equal(packed.buffer.byteLength,1024*5*8)
+  assert.deepEqual([...packed],packCaves(rows))
 })
 
 test('surface changes accumulate from last sent depth and preserve wet boundaries and bed edits',()=>{

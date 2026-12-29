@@ -69,7 +69,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const river=new THREE.Group();scene.add(river)
   const flow=waterways(river,waterMat,modern,authoritative);flow.init(data)
     const baseworks=habitat(scene)
-    const bare=caverns(scene,()=>data,water,baseworks.save,authoritative,waterMat,flow.inlets)
+    const bare=caverns(scene,()=>data,water,baseworks.save,authoritative,waterMat,flow.inlets,
+      (x,z)=>local.id===2&&(local.lookup(x,z)?.lid||ice.top(x,z)>.6)?-10000:source(x,z,true))
     const ice=icePack(scene,()=>data,(x,z,r)=>{
       motion.hit(x,.6,z,Math.min(7,.45+r*.091))
       if(r>=10)sound.play('debris','environment',.71,r>30?.76:1.17,{x,z},660,.14)

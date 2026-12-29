@@ -1,9 +1,105 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import {Worker} from 'node:worker_threads'
 import {basin,cell} from '../src/flow.ts'
+import {network} from '../src/cave-water.ts'
+import {packCaves} from '../server/cave-runs.mjs'
 import {distributor,pressureSurface,pressureIndex} from '../server/pressure-pool.mjs'
+import {firstWorld} from '../dist-server/index.mjs'
 
 const lanes=n=>Array.from({length:n},()=>({ids:[]}))
+
+test('a focus starting at the rounded surface tile wakes the exchanging cave',()=>{
+  const send=distributor(lanes(2))
+  const rows=[[15,0,-1,1]] // centre (62, -2), sampled basin cell (64, 0)
+  assert.equal(send(rows,[[364,300]]).active,1)
+  assert.equal(send(rows,[[428,300]]).active,0)
+})
+
+test('focus selects entire connected lanes after growth and a bridge',()=>{
+  const send=distributor(lanes(3))
+  const rows=Array.from({length:300},(_,x)=>[x,-10,0,-38])
+  rows.push([-2,-10,0,-38],[-600,-10,0,-38])
+  const near=[[2,2]],end=[[1198,2]],remote=[[-2398,2]]
+  assert.equal(send(rows).active,7)
+  assert.equal(send(rows,near).active,3)
+  assert.equal(send(rows,end).active,1)
+  assert.equal(send(rows,[...end,...remote]).active,5)
+  assert.equal(send(rows,[[2,3000]]).active,0)
+  assert.equal(send(rows,[[Infinity,2]]).active,7)
+  // Extend the distant lane to the edge of a new pilot's 300 m radius.
+  const pilot=[[-2066,2]]
+  assert.equal(send(rows,pilot).active,0)
+  for(let x=-599;x<=-592;x++)rows.push([x,-10,0,-38])
+  assert.equal(send(rows,pilot).active,4)
+  rows.push([-1,-10,0,-38])
+  const joined=send(rows,near)
+  assert.equal(joined.active,1)
+  assert.equal(joined.owners.get(-2*160001),joined.owners.get(299*160001))
+  assert.equal(send(rows,remote).active,2,'Old tile owners must not survive a repartition')
+  assert.equal(send(rows).active,7)
+  assert.equal(distributor(lanes(3),false)(rows,near).active,7,'Only Home supports focus')
+})
+
+test('overlapping pressure jobs publish sleeping heads and resume full disjoint exchanges',async t=>{
+  const worker=new Worker(new URL('../dist-server/hydrology.mjs',import.meta.url))
+  t.after(async()=>{
+    if(worker.threadId<0)return
+    const exit=once(worker,'exit')
+    worker.postMessage(null)
+    await exit
+  })
+  const initial=firstWorld().planets[0]
+  worker.postMessage({initial,lanes:2})
+  // Deep, sealed galleries cannot borrow from the surface. Compare each
+  // with an independent graph ticked exactly when that lane is active.
+  const gallery=x=>Array.from({length:10},(_,j)=>[x+j,-100,0,j?-10000:-396])
+  const a=gallery(-200),b=gallery(200),rows=structuredClone([...a,...b])
+  const graphs=[a,b].map(list=>network(list,{height:()=>10},[]))
+  const left=[[-798,2]],right=[[802,2]]
+  let step=0
+  function job(focus){
+    return {focus,cave:true,seconds:++step/10,hour:12,wind:1,gates:[],lockHeight:initial.hydro.lock.height}
+  }
+  async function advance(jobs,expected){
+    const response=once(worker,'message',{signal:AbortSignal.timeout(30000)})
+    worker.postMessage({jobs})
+    const [{heads,parallel}]=await response
+    assert(parallel)
+    for(let i=0;i<heads.length;i+=3)
+      for(let j=heads[i];j<heads[i]+heads[i+1];j++)rows[j][3]=heads[i+2]
+    assert.deepEqual(rows,expected)
+    const volume=rows.reduce((sum,c)=>sum+Math.max(0,c[3]+400)*16,0)
+    assert(Math.abs(volume-128)<1e-8)
+  }
+  function run(...centres){
+    const jobs=centres.map(focus=>{
+      const next=job(focus)
+      if(step===1){next.runs=packCaves(rows);next.parts=[]}
+      if(focus!==right)graphs[0].tick(()=>-10000,()=>0)
+      if(focus!==left)graphs[1].tick(()=>-10000,()=>0)
+      return next
+    })
+    return advance(jobs,[...a,...b])
+  }
+  await run(left)
+  assert(a[1][3]>-400)
+  assert.equal(b[1][3],-10000)
+  await run(left,right)
+  await run(undefined,left)
+  await run(right,right)
+  assert.deepEqual(a.map(c=>c[3]),b.map(c=>c[3]))
+  await run(undefined,undefined)
+  // Focus stays at the left end. Once the new passage joins these lanes
+  // the far end must advance too, even 1.6 km away across the bridge.
+  const bridge=Array.from({length:390},(_,i)=>[i-190,-100,0,-10000])
+  rows.push(...structuredClone(bridge))
+  const request={...job(left),runs:packCaves(bridge)}
+  const joined=[...a,...b,...bridge]
+  network(joined,{height:()=>10},[]).tick(()=>-10000,()=>0)
+  await advance([request],joined)
+})
 
 test('pressure lanes sample one inland basin key per column, including negative half cells',()=>{
   const send=distributor(lanes(2))
