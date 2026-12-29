@@ -1,8 +1,7 @@
 import {frameBudget,sceneRatio} from './pacing.ts'
 import {attachDetails,details} from './forge.ts'
 
-// These are the two presets offered in crew.html. Keep their ceilings and
-// startup levels in step with solo without writing to the pilot's settings.
+// Adjust the two presets offered in crew.html without changing saved settings.
 export function crewPacing(query,saved,renderer,viewport){
   const preset=(query.get('quality')||saved)==='low'?'low':'balanced'
   const large=()=>viewport.innerWidth*viewport.innerHeight>=1800000
@@ -15,8 +14,7 @@ export function crewPacing(query,saved,renderer,viewport){
   return {preset,budget,applyResolution}
 }
 
-// Solo assembles its fleet before the first draw. Family rigs arrive in
-// batches, so refresh the shared range index once after each batch.
+// Fleet rigs arrive in batches. Refresh the range index once per batch.
 export function crewDetails(scene){
   let dirty=true
   return {

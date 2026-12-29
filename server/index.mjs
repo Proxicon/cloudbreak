@@ -86,7 +86,8 @@ export async function run(dir,port,origin,options={}){
     peaks={}
     return sample
   }
-  const blocked=()=>stopped||frozen||existsSync(flag('closed'))
+  let closing=false,apiDrained
+  const blocked=()=>closing||stopped||frozen||existsSync(flag('closed'))
   let draining=0
   const waterStatus=()=>{
     const solvers=[...game.land.values()].flatMap(w=>w.solver?[w.solver.stats()]:[])
@@ -273,7 +274,10 @@ export async function run(dir,port,origin,options={}){
         try{
           const reply=await api(req,res,req.url.slice(5))
           res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(reply))
-        }finally{busy--}
+        }finally{
+          busy--
+          if(!busy)apiDrained?.()
+        }
         return
       }
       if(req.url==='/favicon.ico'){res.writeHead(204);return res.end()}
@@ -605,9 +609,17 @@ export async function run(dir,port,origin,options={}){
   }
   schedule()
   return {game,async close(){
+    closing=true
     clearTimeout(clock);clearInterval(heartbeat)
     for(const id of clients.keys())drop(id)
-    await new Promise(ok=>http.close(ok))
+    // A proxy can leave a partial request open after the last pilot
+    // disconnects. Don't let it hold the checkpoint until systemd kills
+    // the process. Already accepted admin operations must still finish.
+    await new Promise(ok=>{
+      const grace=setTimeout(()=>http.closeAllConnections(),1500)
+      http.close(()=>{clearTimeout(grace);ok()})
+    })
+    if(busy)await new Promise(ok=>{apiDrained=ok})
     await Promise.all([...game.land.values()].map(w=>w.solver?.close()))
     if(worker){
       const exit=once(worker,'exit')
