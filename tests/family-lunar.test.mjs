@@ -447,3 +447,46 @@ test('a second deck handles overflow and a padless beacon leaves space for a nor
   assert.equal(b.v.air,false)
   assert.equal(b.v.pad,undefined)
 })
+
+test('a visitor can recall a parked ship off a revoked pad to clear ground nearby',()=>{
+  const f=fixture(),{g,p,v,rider}=f,{decks,site}=outpost(f)
+  above(g,v)
+  request(g,p,'land')
+  for(let i=0;i<400&&v.task;i++)g.step()
+  assert.equal(v.pad,decks[0].uid)
+  request(g,rider,'exit')
+  request(g,p,'exit')
+  site.grants[p.id]=[]
+  Object.assign(p,{x:126,y:g.world(MOON).floor(126,0),z:0})
+  request(g,p,'recall')
+  assert.equal(v.task.kind,'recall')
+  assert.equal(v.task.jump,undefined)
+  const goal=v.task.to
+  for(let i=0;i<400&&v.task;i++)g.step()
+  assert.equal(v.pad,undefined)
+  assert.equal(v.air,false)
+  assert.deepEqual([v.x,v.y,v.z],[goal.x,goal.y,goal.z])
+})
+
+test('a pad just across lunar longitude wrap is a short local approach',()=>{
+  const f=fixture(),{g,p,v}=f,{beacon,decks}=outpost(f,41592)
+  const [pad]=decks
+  pad.x-=83250
+  pad.y=g.world(MOON).floor(pad.x,pad.z)
+  above(g,v,beacon.x)
+  const walker=g.create('Walker','#7788cc',0)
+  g.connect(walker.id)
+  Object.assign(walker,{planet:MOON,x:pad.x+83250-16,y:pad.y+.18,z:0})
+  request(g,p,'land')
+  assert.equal(v.task,undefined)
+  g.disconnect(walker.id)
+  request(g,p,'land')
+  assert.equal(v.task?.pad,pad.uid)
+  assert.ok(v.task.duration<200)
+  for(let i=0;i<200&&v.task;i++){
+    g.step()
+    assert.ok(Math.abs(v.x)>41500)
+  }
+  assert.equal(v.pad,pad.uid)
+  assert.equal(v.x,pad.x)
+})

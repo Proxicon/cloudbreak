@@ -131,7 +131,11 @@ export function lunarStep(r,planet,at,dt,height,blocked,site=undefined){
     // the opposite longitude. Use the site's own chart for the final descent.
     const b=siteBearing(at,site),d=b.angle*(moon+y)
     r.speed=Math.min(speed,Math.sqrt(2*740*d)+30)
-    yaw=b.yaw;pitch=-.64
+    // Start and finish looking down the descent column. Nearby beacons
+    // only need a slight tilt instead of an immediate in-place yaw turn.
+    const edge=Math.min(d,bearing(at).angle*(moon+y))
+    const t=clamp(edge/2800,0,1),turn=t*t*(3-2*t)
+    yaw=b.yaw*turn;pitch=-1.55+.91*turn
     if(d<=r.speed*dt){
       x=site.x;z=site.z;r.leg='approach'
     }else{

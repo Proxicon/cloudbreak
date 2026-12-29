@@ -2,7 +2,7 @@ import {MOON,MOON_SEED,BELT,beginLunar,lunarAim,lunarSight,lunarStep} from './lu
 import {moduleBlocked} from './modules'
 import {undermines,type Destination} from './outpost'
 import {unsafeCrater} from './crater-risk'
-import {lunarObstruction,padApproach,padPose,samePad} from './lunar-pad'
+import {lunarObstruction,padApproach,padPose,padOffset,padRange,samePad} from './lunar-pad'
 import {steerGallery,type WingContact} from './wing-clearance'
 import {PlanetFluids} from './planet-fluids.js'
 import {amplitude,crest} from './swell'
@@ -593,11 +593,11 @@ export function expedition(
     const reserve=s.reserve
     if(reserve?.place===MOON){
       const [a,b,c]=reserve.hull.position
-      if(Math.abs(y-b)<12&&Math.hypot(a-x,c-z)<40)return true
+      if(Math.abs(y-b)<12&&padRange({x:a,z:c},q)<40)return true
     }
     if(y>h(x,z)+15)return false
     let busy=false
-    api.groundVehicles((a,b)=>{if(Math.abs(a-x)<23&&Math.abs(b-z)<23)busy=true},MOON)
+    api.groundVehicles((a,b)=>{if(Math.abs(padOffset(a-x))<23&&Math.abs(b-z)<23)busy=true},MOON)
     return busy
   }
   function clear(x: number, z: number, heading = s.yaw) {
@@ -1531,7 +1531,7 @@ export function expedition(
           world.prospect.blocksHull('Kestrel',next.x,next.y,next.z,next.yaw,ship)){
           clearLanding();sound.play('postAlert','interface',.48);notify('Approach obstructed • hovering')
         }else{
-          if(dt)flightSpeed=ship.distanceTo(next)/dt
+          if(dt)flightSpeed=Math.hypot(padRange(ship,next),ship.y-next.y)/dt
           ship.copy(next);s.view=s.yaw=next.yaw
           asteroidElapsed=elapsed
           if(elapsed>=plan.seconds){

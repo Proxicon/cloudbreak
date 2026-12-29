@@ -1,6 +1,8 @@
 // Optional in both lunar browser checks. LUNAR_SOAK=4 repeats the flight in
 // one context. LUNAR_FAR=1 starts the last return under the far-side marker.
-// LUNAR_REALTIME=1 disables crossing seeks. No screenshots or audio captures.
+// LUNAR_REALTIME=1 disables crossing seeks. LUNAR_OUTPOST=near or far
+// adds a lit industrial yard, deck landing and on-foot visit on every trip.
+// No screenshots or audio captures.
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {BELT,CROSSING,MOON,lunarAim} from '../src/lunar.js'
@@ -169,7 +171,9 @@ async function sample(page,cdp,family,workers,collect){
       else if(m)materials.add(m)
     })
     const {render,memory}=state
-    return {backend:family?window.crewReport().backend:state.backend,quality:state.quality,
+    const crew=family?window.crewReport():null
+    return {backend:family?crew.backend:state.backend,quality:state.quality,
+      effectivePreset:family?(crew.low?'low':'balanced'):state.quality,
       planet:family?state.planet:window.cloudbreakQA.trip.planet,
       at:family?state.at.toArray():window.cloudbreakQA.trip.ship.toArray(),
       calls:render.calls,triangles:render.triangles,geometries:memory.geometries,textures:memory.textures,
