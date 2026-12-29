@@ -9,7 +9,9 @@ export type DeckAnchor=Site&{hull:'Alpha'|'Bravo'}
 export type GroundVehicle={
   id:string, kind:GarageKind, place:number, body:Drive|null, deck?:DeckAnchor
 }
-export type Arrival={kind:GarageKind,place:number,site:Site,elapsed:number}
+export const deliveryTime={fetch:5,approach:3,deploy:3.4}
+export type Arrival={kind:GarageKind,place:number,site:Site,elapsed:number}&(
+  {stage:keyof typeof deliveryTime,from:Site}|{stage?:undefined,from?:undefined})
 export type GarageSave={
   version:1, vehicles:GroundVehicle[], rider:GarageKind|null, pending:Arrival|null, atv:Drive|null
 }
@@ -34,13 +36,20 @@ export function validGarage(g:GarageSave|undefined,e:State,place:number,quads:{p
     if(e.carrier.rider>=0||e.ride||e.sea.pilot>=0||e.sky.piloting||e.sky.level||e.rescue)return false
     if(g.rider!==null&&(!isGarage(g.rider)||g.pending!==null))return false
     const p=g.pending
-    if(p!==null&&(!p||!isGarage(p.kind)||p.place!==place||!finiteSite(p.site)||
-      !Number.isFinite(p.elapsed)||p.elapsed<0||p.elapsed>2))return false
+    if(p!==null){
+      if(!p||!isGarage(p.kind)||p.place!==place||!finiteSite(p.site)||!Number.isFinite(p.elapsed)||p.elapsed<0)return false
+      if(p.stage===undefined){
+        // The first version of ground calls saved only a two-second rift.
+        if(p.from!==undefined||p.elapsed>2)return false
+      }else if(!Object.hasOwn(deliveryTime,p.stage)||!finiteSite(p.from)||p.elapsed>deliveryTime[p.stage]||
+        e.sky.shipPlace!==place||e.sky.shipBay||e.summon||e.flight!=='hover'||e.sky.route||e.sky.dispatch)return false
+    }
   }
   const seen=new Set<string>()
   for(const v of g.vehicles){
     if(!v||!isGarage(v.kind)||v.id!=='solo-'+v.kind||seen.has(v.id))return false
     seen.add(v.id)
+    if(g.pending?.stage&&g.pending.kind===v.kind&&(g.pending.stage==='fetch')!==!!v.body)return false
     if(v.body===null){
       if(v.place!==-1||v.deck||g.rider===v.kind)return false
       continue

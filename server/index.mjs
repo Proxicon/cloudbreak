@@ -5,11 +5,10 @@ import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
-import {caveColumns} from '../src/crew-caves.js'
 import {nearby} from '../src/fluid-link.js'
 import {localPacket} from './local-water.mjs'
 import {waterJobs} from './water-jobs.mjs'
-import {packCaves,caveDelta} from './cave-runs.mjs'
+import {wireCaves,caveDelta} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
@@ -20,12 +19,11 @@ import {pathToFileURL} from 'node:url'
 import {WebSocketServer} from 'ws'
 import {store,token,digest,pinHash,check} from './storage.mjs'
 import {Game,firstWorld} from './game.mjs'
-export {Game,firstWorld,waterJobs}
+export {Game,firstWorld,waterJobs,store,pinHash}
 export {cutterPose} from '../src/cutter.ts'
 
 const insist=(ok,msg='Request rejected')=>{if(!ok)throw Error(msg)}
 const types={'.js':'text/javascript','.css':'text/css','.html':'text/html','.png':'image/png','.ogg':'audio/ogg','.json':'application/json','.webp':'image/webp','.svg':'image/svg+xml','.jpg':'image/jpeg','.wasm':'application/wasm','.woff2':'font/woff2'}
-const cookies=req=>Object.fromEntries((req.headers.cookie||'').split(/; */).map(s=>s.split('=')))
 const limits=new Map()
 function limit(id,n,period=60000){
   let item=limits.get(id)
@@ -39,14 +37,30 @@ function label(s){
 export async function run(dir,port,origin,options={}){
   const external=new URL(origin),secure=external.protocol==='https:'
   insist(external.origin===origin&&(secure||['127.0.0.1','localhost'].includes(external.hostname)),'Use HTTPS for LAN play')
+  // A temporary LAN preview can share the HTTPS host without accepting the
+  // root game's credentials. All deployments use the same client bundle.
+  const preview=options.preview===true
+  insist(!preview||secure,'Preview requires HTTPS')
+  const mount=preview?'/__flood-preview/':'/'
+  const prefix=preview?'__Secure-flood-':options.localRequest?'cloudbreak-local-'+port+'-':''
+  function cookies(req){
+    const values={}
+    for(const pair of (req.headers.cookie||'').split(/; */)){
+      const [name,value]=pair.split('=')
+      if(name===prefix+'device')values.device=value
+      if(name===prefix+'session')values.session=value
+    }
+    return values
+  }
   const db=store(dir),initial=db.read()
   // Preserve the complete pre-upgrade SQLite database including pilots.
   // Never serve a writable world until VACUUM and the rename have succeeded.
   const copies=initial.schema<5?['before-industry.sqlite']:[]
+  if(initial.schema<8)copies.push('before-oasis.sqlite')
   if(!initial.industry?.yard&&Object.keys(initial.players).length)copies.push('before-asteroid-mining.sqlite')
   if(initial.schema<6)copies.push('before-geology.sqlite')
   if(initial.schema<7)copies.push('before-moon.sqlite')
-  if(initial.schema<8&&Object.keys(initial.players).length)copies.push('before-moon-bases.sqlite')
+  if(initial.schema<9&&Object.keys(initial.players).length)copies.push('before-moon-bases.sqlite')
   if(initial.schema<4)copies.push(initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
   for(const file of copies){
     const backup=join(dir,file)
@@ -62,7 +76,19 @@ export async function run(dir,port,origin,options={}){
   insist(/^[a-zA-Z0-9_.-]{1,96}$/.test(version),'Invalid build identifier')
   let stopped=false,busy=0,emptySince=0,late=0,maxMs=0,saved=0,frozen=false,saveMs=0
   const start=performance.now(),firstTick=game.s.tick
-  const blocked=()=>stopped||frozen||existsSync(flag('closed'))
+  // Retain one bounded set of peaks per reporting interval. These are
+  // aggregate durations only. No per-pilot state goes into diagnostics.
+  let peaks={},lastBroadcast
+  function peak(name,ms){
+    if(ms>(peaks[name]||0))peaks[name]=Math.ceil(ms*100)/100
+  }
+  function windowPeaks(){
+    const sample=peaks
+    peaks={}
+    return sample
+  }
+  let closing=false,apiDrained
+  const blocked=()=>closing||stopped||frozen||existsSync(flag('closed'))
   let draining=0
   const waterStatus=()=>{
     const solvers=[...game.land.values()].flatMap(w=>w.solver?[w.solver.stats()]:[])
@@ -78,6 +104,7 @@ export async function run(dir,port,origin,options={}){
     try{
       write()
       saved=game.s.tick;saveMs=performance.now()-before
+      peak('commitMs',saveMs)
     }catch(e){
       stopped=true
       // No queued writer may encode an uncommitted seat or reward.
@@ -99,7 +126,7 @@ export async function run(dir,port,origin,options={}){
   // Only one full checkpoint can be in flight. Capturing its cursor here
   // keeps all subsequent action saves independent of the worker's latency.
   let worker,writing,dirty=false
-  const sent=new Map()
+  const sent=new Map(),topology=new Map()
   function writer(){
     if(!worker){
       worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:{dir,foreground}})
@@ -117,7 +144,9 @@ export async function run(dir,port,origin,options={}){
     return worker
   }
   function caveBatch(id,w){
-    const delta=caveDelta(w.p.caves,sent.get(id)??0,w.unsavedHeads)
+    const epoch=w.p.caveEpoch??0,reset=topology.get(id)!==epoch
+    const delta=caveDelta(w.p.caves,reset?0:sent.get(id)??0,w.unsavedHeads)
+    if(reset){delta.reset=true;topology.set(id,epoch)}
     sent.set(id,w.p.caves.length)
     return delta
   }
@@ -146,7 +175,7 @@ export async function run(dir,port,origin,options={}){
           copy.streams[key]=data;transfer.push(data.buffer)
         }
       }
-      if(copy.caves?.length){
+      if(copy.caves?.length||copy.caveEpoch){
         const delta=caveBatch(id,w)
         copy.caves=delta
         transfer.push(delta.runs.buffer,delta.heads.buffer)
@@ -169,7 +198,7 @@ export async function run(dir,port,origin,options={}){
     for(const [k,s] of sessions)if(filter(s)){sessions.delete(k);drop(s.id)}
   }
   function cookie(res,name,value,seconds){
-    res.setHeader('Set-Cookie',name+'='+value+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+seconds+(secure?'; Secure':''))
+    res.setHeader('Set-Cookie',prefix+name+'='+value+'; HttpOnly; SameSite=Strict; Path='+mount+'; Max-Age='+seconds+(secure?'; Secure':''))
   }
   async function api(req,res,path){
     insist(req.headers.origin===origin&&req.headers['content-type']==='application/json')
@@ -235,28 +264,44 @@ export async function run(dir,port,origin,options={}){
     res.setHeader('X-Content-Type-Options','nosniff')
     res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
     try{
+      insist(req.url.startsWith(mount))
+      if(preview)req.url=req.url.slice(mount.length-1)
       if(req.url==='/health'&&req.method==='GET'){
         res.writeHead(stopped?503:200,{'Content-Type':'application/json'})
         return res.end(JSON.stringify({version,tick:game.s.tick,open:!blocked()}))
       }
       insist(req.headers.host===external.host)
+      if(options.localRequest?.(req,res))return
       if(req.method==='POST'&&req.url.startsWith('/api/')){
         busy++
         try{
           const reply=await api(req,res,req.url.slice(5))
           res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(reply))
-        }finally{busy--}
+        }finally{
+          busy--
+          if(!busy)apiDrained?.()
+        }
         return
       }
       if(req.url==='/favicon.ico'){res.writeHead(204);return res.end()}
-      const url=req.url.split('?')[0],file=url==='/'?'crew.html':url.slice(1)
-      insist(req.method==='GET'&&(file==='crew.html'||/^(assets|audio|textures|vendor|licenses)\/[a-zA-Z0-9_./-]+$/.test(file))&&!file.includes('..'))
+      const url=req.url.split('?')[0]
+      insist(req.method==='GET'||req.method==='HEAD')
+      if(['/gelatin','/gelatin/','/gelatin/index.html'].includes(url)){
+        res.writeHead(302,{Location:mount+'index.html'+req.url.slice(url.length)})
+        return res.end()
+      }
+      const file=url==='/'||url==='/index.html'?'crew.html':url.slice(1)
+      insist((file==='crew.html'||/^(assets|audio|textures|vendor|licenses)\/[a-zA-Z0-9_./-]+$/.test(file))&&!file.includes('..'))
       const src=join(options.dist||'dist',file),size=statSync(src).size
       if(file==='crew.html'){
-        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
-        return res.end(readFileSync(src,'utf8').replace('<head>',`<head><meta name="cloudbreak-build" content="${version}">`))
+        let page=readFileSync(src,'utf8').replace('<head>',`<head><meta name="cloudbreak-build" content="${version}">`)
+        if(preview)page=page.replace('<title>Cloudbreak · Home Fleet</title>','<title>Cloudbreak · Flood preview</title>')
+          .replace('Crew access','Temporary LAN preview')
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Length':Buffer.byteLength(page)})
+        return res.end(req.method==='HEAD'?undefined:page)
       }
       res.writeHead(200,{'Content-Type':types[extname(file)]||'application/octet-stream','Content-Length':size})
+      if(req.method==='HEAD')return res.end()
       createReadStream(src).on('error',()=>res.destroy()).pipe(res)
     }catch(e){
       if(res.headersSent)return res.destroy()
@@ -271,10 +316,15 @@ export async function run(dir,port,origin,options={}){
     zlibDeflateOptions:{level:3}
   }})
   function broadcast(){
+    if(!clients.size){lastBroadcast=undefined;return}
+    const started=performance.now()
+    if(lastBroadcast!==undefined)peak('broadcastGapMs',started-lastBroadcast)
+    lastBroadcast=started
     // Only synchronous writes share this pass's public vehicle poses.
     // A queued writer will build its next snapshot from the latest state.
     const frames=new Map()
     for(const ws of clients.values())ws.publish(false,frames)
+    peak('broadcastMs',performance.now()-started)
   }
   function snapshot(ws,force,frames){
     if(ws.resync&&game.s.tick>=ws.nextSync)force=true
@@ -291,7 +341,8 @@ export async function run(dir,port,origin,options={}){
     }
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const travel=ws.planet!==p.id
-    const reset=force||travel||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    const reset=force||travel||ws.caveEpoch!==p.caveEpoch||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    ws.caveEpoch=p.caveEpoch
     // A full anchor list on join, travel or revision only. Absolute times
     // keep unchanged patches ageing without per-frame particle traffic.
     if(!reset&&ws.fireRevision===land.fires.revision)delete f.fires
@@ -309,7 +360,7 @@ export async function run(dir,port,origin,options={}){
     else ws.resources=resources
     ws.fleet(f,reset,publicFleet?.wire)
     if(reset||ws.rev!==p.revision){
-      const {flood,caves=[],ramps=[],streams,fluids,prospect,...full}=p
+      const {flood,caves=[],ramps=[],streams,fluids,prospect,grove,fillHistory,...full}=p
       // Skip unrelated map and building work only if every revision since
       // this socket's last delivery was an append. Mixed changes stay atomic.
       const delta=!reset&&(ws.caves<caves.length||ws.grades<ramps.length)&&ws.edits===p.changes.length&&
@@ -336,10 +387,7 @@ export async function run(dir,port,origin,options={}){
       ws.edits=p.changes.length
       f.offset=offset
       if(caves.length-offset>(delta?12:1024)){
-        const runs=packCaves(caves,offset)
-        const columns=runs.length>5000&&caveColumns(runs)
-        if(columns)f.caveColumns=columns
-        else f.caveRuns=runs
+        Object.assign(f,wireCaves(caves,offset))
       }else f.excavations=caves.slice(offset)
       ws.caves=caves.length
       f.map=map
@@ -372,7 +420,7 @@ export async function run(dir,port,origin,options={}){
     if(reset)ws.hydroTick=f.tick
     if(!high&&ws.wet.available(ws.window)){
       ws.water??=waterStream()
-      ws.water(f,land,pilot,reset,ws.window)
+      ws.water(f,land,pilot,reset,ws.window,ws.wet.bytes)
       if(f.flood||f.waterHeads||f.waterPart||f.tributaries){
         f.waterBase=ws.wet.base
         const size=JSON.stringify([f.flood,f.spills,f.waterPart,f.waterHeads,f.waterRuns,f.tributaries]).length
@@ -387,12 +435,13 @@ export async function run(dir,port,origin,options={}){
   http.on('upgrade',(req,socket,head)=>{
     socket.on('error',()=>socket.destroy())
     const {device,session}=cookies(req),s=sessions.get(session)
-    if(blocked()||req.url!=='/play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
+    if(blocked()||req.url!==mount+'play?v='+version||req.headers.origin!==origin||req.headers.host!==external.host||
        !s||s.device!==device||s.until<Date.now()||!db.validDevice(device)||clients.has(s.id))return socket.destroy()
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
-      ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames))
+      ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames),performance.now.bind(performance),
+        ms=>peak('socketMs',ms))
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
       ws.on('pong',()=>{ws.lastPong=performance.now()})
       ws.on('close',()=>{if(clients.get(s.id)===ws)drop(s.id)})
@@ -424,9 +473,12 @@ export async function run(dir,port,origin,options={}){
             if(commands===46)ws.send(JSON.stringify({error:'Actions arriving too quickly. Release and try again.'}))
             return
           }
-          if(game.action(s.id,msg)){
+          const changed=game.action(s.id,msg)
+          peak('actionMs',performance.now()-now)
+          if(changed){
             if(msg.op==='scanOre'||game.active.get(s.id)?.replayed===msg.seq){ws.publish(false,new Map());return}
-            if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op))dirty=true
+            if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op)||
+              msg.op==='oasis'&&['pump','refill','spray','restore'].includes(msg.action))dirty=true
             else save()
             broadcast()
           }
@@ -458,7 +510,7 @@ export async function run(dir,port,origin,options={}){
     while(requested){
       requested=false
       await writeFile(file+'.tmp',JSON.stringify({version,world:game.s.id,players:clients.size,busy,emptySince,excavation:excavationMemory(),
-      at:Date.now(),water:waterStatus(),tick:game.s.tick,saved,maxMs,late,saveMs,frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
+      at:Date.now(),water:waterStatus(),tick:game.s.tick,saved,maxMs,late,saveMs,peaks:windowPeaks(),frozen,firstTick,uptime:performance.now()-start,rss:process.memoryUsage().rss,closed:blocked(),failed:stopped}))
       await replaceStatus(file)
     }
     publishing=undefined
@@ -496,23 +548,36 @@ export async function run(dir,port,origin,options={}){
       // Bound idle work to three batches per worker so a later release
       // can drain. Keep joins and the heartbeat live. Once a pilot joins
       // the normal 20 Hz loop takes over without a burst of missed ticks.
-      if(!clients.size&&[...game.land.values()].some(w=>w.solver?.stats().pending>=12)){
+      if(!clients.size&&[...game.land.values()].some(w=>{
+        const s=w.solver?.stats()
+        return s&&s.pending>=(s.capacity??12)
+      })){
         next=start+50
         if(start>=heartbeatAt){heartbeatAt=start+1000;report()}
         return
       }
       if(start-next>50)late++
+      peak('lateMs',start-next)
       for(const w of game.land.values()){
-        if(!w.solver&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
+        if(!w.solver&&game.s.tick>=(w.restartWaterAt??0)&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
       }
       // Commit hits, inventory and automatic seat changes before exposing
       // the corresponding frame. Movement never queues behind serialization
       // of the whole map on the periodic worker.
-      if(game.step())save()
+      const due=game.step()
+      if(game.oasisDirty)dirty=true
+      peak('simulationMs',performance.now()-start)
+      if(due)save()
       next+=50
-      // Skip obsolete poses when catching up, retaining the newest edits.
-      if(n===5||performance.now()<next)broadcast()
-      if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%40===0)periodic()
+      // A slow step must not suppress every correction in a catch-up
+      // batch. Send a committed pose once a full interval has elapsed.
+      const now=performance.now()
+      if(n===5||now<next||lastBroadcast===undefined||now-lastBroadcast>=50)broadcast()
+      if(game.s.tick%200===0||dirty&&!writing&&game.s.tick%40===0){
+        const checkpoint=performance.now()
+        periodic()
+        peak('captureMs',performance.now()-checkpoint)
+      }
       maxMs=Math.max(maxMs,performance.now()-start)
       if(game.s.tick%20===0)report()
     }
@@ -538,19 +603,46 @@ export async function run(dir,port,origin,options={}){
     throw error
   }
   next=performance.now()+50
-  const clock=setInterval(advance,10)
+  // Schedule from the fixed simulation deadline, not the finish of the
+  // last callback. Yield to sockets between batches of five late ticks.
+  let clock
+  function schedule(){
+    const delay=draining?50:Math.max(1,Math.ceil(next-performance.now()))
+    clock=setTimeout(()=>{
+      advance()
+      if(!stopped)schedule()
+    },delay)
+  }
+  schedule()
   return {game,async close(){
-    clearInterval(clock);clearInterval(heartbeat)
+    closing=true
+    clearTimeout(clock);clearInterval(heartbeat)
     for(const id of clients.keys())drop(id)
-    await new Promise(ok=>http.close(ok))
+    // A proxy can leave a partial request open after the last pilot
+    // disconnects. Don't let it hold the checkpoint until systemd kills
+    // the process. Already accepted admin operations must still finish.
+    await new Promise(ok=>{
+      const grace=setTimeout(()=>http.closeAllConnections(),1500)
+      http.close(()=>{clearTimeout(grace);ok()})
+    })
+    if(busy)await new Promise(ok=>{apiDrained=ok})
     await Promise.all([...game.land.values()].map(w=>w.solver?.close()))
     if(worker){
       const exit=once(worker,'exit')
       worker.postMessage(null)
       await exit
     }
-    if(!stopped){flush();db.endPlay();db.checkpoint();await report()}
-    else process.exitCode=1
+    if(!stopped){
+      // A maintenance freeze has already drained every writer, saved the
+      // full world and verified it on disk. Taking a second snapshot here
+      // can exhaust the heap on a heavily excavated world. An ordinary
+      // shutdown (including a thawed game at the same tick) still saves.
+      const verified=frozen&&saved===game.s.tick
+      if(!verified)flush()
+      db.endPlay()
+      db.checkpoint({verify:!verified})
+      await report()
+    }else process.exitCode=1
     db.close()
   }}
 }
@@ -588,7 +680,7 @@ async function main(){
   const bind=env.CLOUDBREAK_BIND||'127.0.0.1'
   insist(bind==='127.0.0.1'||env.CLOUDBREAK_ORIGIN?.startsWith('https://'),'Configure internal HTTPS first')
   const server=await run(dir,port,env.CLOUDBREAK_ORIGIN||'http://127.0.0.1:'+port,
-    {bind,version:env.CLOUDBREAK_VERSION,control:env.CLOUDBREAK_CONTROL})
+    {bind,version:env.CLOUDBREAK_VERSION,control:env.CLOUDBREAK_CONTROL,preview:env.CLOUDBREAK_PREVIEW==='1'})
   console.log('Cloudbreak listening on port',port)
   let exiting=false
   for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{

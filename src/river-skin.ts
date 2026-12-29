@@ -1,7 +1,7 @@
 import {bendSurface} from './projection'
 import * as T from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
-import { normalGeometry, positionLocal, normalView, positionViewDirection, normalMap, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
+import { float, mix, normalGeometry, positionLocal, normalView, positionViewDirection, normalMap, step, texture, uniform, uv, varying, vec2, vec3 } from 'three/tsl';
 import { hash } from './terrain-data';
 
 // Differentiate a seamless random height field. Broad swells and little
@@ -61,7 +61,13 @@ export function riverSkin(modern: boolean) {
   waterMat.userData.surface=2
   waterMat.forceSinglePass = true;
   if (waterMat instanceof MeshStandardNodeMaterial) {
-    const p = uv();
+    // Match meridian.wgsl. Decode only the spill vertices before
+    // interpolation and keep ordinary river, pool and ocean UVs intact.
+    const coord=uv()
+    const flight=varying(coord.y.add(8191.5).abs().lessThanEqual(.5).select(coord.y.add(8192),float(-1)))
+    const spill=step(-.5,flight)
+    const travel=flight.mul(.86).sub(positionLocal.y.mul(.036)).sub(clock)
+    const p=vec2(coord.x,mix(coord.y,travel.mul(.42),spill))
     const a = texture(waterNormal, p.mul(0.56).add(vec2(0.002, -0.013).mul(clock))).xy.sub(0.5);
     const b = texture(
       waterNormal,
@@ -79,19 +85,23 @@ export function riverSkin(modern: boolean) {
     // Store the unperturbed wave field in blue. Both fallback renderers
     // use it to carry lighter aerated water down the face of a drop.
     const slope=normalGeometry.xz.length().smoothstep(.12,.58)
-    const chute=vec2(positionLocal.x.add(positionLocal.z.mul(.81)).mul(.21),positionLocal.y.mul(-.073).sub(clock.mul(.53)))
-    const ribbon=texture(waterNormal,chute.add(a.mul(.16))).b.add(b.x.mul(.71)).smoothstep(.35,.76).mul(slope)
+    const surface=vec2(positionLocal.x.add(positionLocal.z.mul(.81)).mul(.21),positionLocal.y.mul(-.073).sub(clock.mul(.53)))
+    const chute=mix(surface,vec2(coord.x.mul(1.86),travel.mul(.24)),spill)
+    const foam=texture(waterNormal,chute.add(a.mul(.16))).b.add(b.x.mul(.71)).smoothstep(.35,.76)
+    const froth=flight.smoothstep(.015,.41).mul(.43).add(.32).add(flight.smoothstep(.65,1).mul(.24))
+    const ribbon=foam.mul(mix(slope,froth,spill))
     waterMat.emissiveNode=vec3(.29,.44,.57).mul(fres.mul(.54).add(glimmer.mul(.17))).add(vec3(.42,.56,.58).mul(ribbon))
-    waterMat.opacityNode=fres.mul(.25).add(.75).max(ribbon)
+    waterMat.opacityNode=mix(fres.mul(.25).add(.75).max(ribbon),fres.mul(.09).add(.73).add(ribbon.mul(.18)),spill)
     waterMat.normalNode = normalMap(vec3(a.mul(0.49).add(b.mul(0.34)).add(c.mul(0.22)).add(0.5), 1));
   } else {
     waterMat.normalMap = waterNormal;
     waterMat.onBeforeCompile = (shader) => {
       shader.uniforms.riverTime = clock;
-      const varying='varying vec3 riverFace;\n'
+      const varying='varying vec4 riverFace;\n'
       shader.vertexShader=varying+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
-        riverFace=vec3(.21*(position.x+.81*position.z),-.073*position.y,length(normal.xz));
+        float flight=abs(uv.y+8191.5)<=.5 ? uv.y+8192. : -1.;
+        riverFace=vec4(.21*(position.x+.81*position.z),-.073*position.y,length(normal.xz),flight);
       `)
       shader.fragmentShader = varying+
         'uniform float riverTime;\n' +
@@ -103,10 +113,12 @@ export function riverSkin(modern: boolean) {
              outgoingLight+=hot/(1.+hot*1.7)-hot;
              float grazing=pow(max(0.,1.-abs(dot(normal,normalize(vViewPosition)))),4.);
              outgoingLight+=vec3(.29,.44,.57)*(.54*grazing+.17*smoothstep(.26,.67,a.x+b.y+c.x));
-             vec2 chute=riverFace.xy-vec2(0.,.53*riverTime);
-             float ribbon=smoothstep(.35,.76,texture2D(normalMap,chute+a*.16).b+.71*b.x)*smoothstep(.12,.58,riverFace.z);
+             vec2 chute=mix(riverFace.xy-vec2(0.,.53*riverTime),vec2(p.x*1.86,travel*.24),spill);
+             float foam=smoothstep(.35,.76,texture2D(normalMap,chute+a*.16).b+.71*b.x);
+             float froth=.32+.43*smoothstep(.015,.41,flight)+.24*smoothstep(.65,1.,flight);
+             float ribbon=foam*mix(smoothstep(.12,.58,riverFace.z),froth,spill);
              outgoingLight+=vec3(.42,.56,.58)*ribbon;
-             diffuseColor.a=max(.75+.25*grazing,ribbon);
+             diffuseColor.a=mix(max(.75+.25*grazing,ribbon),.73+.09*grazing+.18*ribbon,spill);
              #include <opaque_fragment>
              `)
           .replace(
@@ -114,7 +126,8 @@ export function riverSkin(modern: boolean) {
             T.ShaderChunk.normal_fragment_maps.replace(
               /vec3 mapN = texture2D[^;]+;/,
               `
-    vec2 p=vNormalMapUv;
+    float flight=riverFace.w,spill=step(-.5,flight),travel=.86*flight+(.036/.073)*riverFace.y-riverTime;
+    vec2 p=vec2(vNormalMapUv.x,mix(vNormalMapUv.y,travel*.42,spill));
     vec2 a=texture2D(normalMap,p*.56+vec2(.002,-.013)*riverTime).xy-.5;
     vec2 b=texture2D(normalMap,mat2(1.21,-.72,.72,1.21)*p+vec2(-.024,-.035)*riverTime+a*.027).xy-.5;
     vec2 c=texture2D(normalMap,p*3.19+vec2(.029,-.082)*riverTime+b*.023).xy-.5;

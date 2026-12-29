@@ -32,7 +32,7 @@ export function postContext(g,p){
 
 export function savePosts(g,ctx){
   g.s.industry.outposts=ctx.state
-  g.s.schema=Math.max(g.s.schema,8)
+  g.s.schema=Math.max(g.s.schema,9)
 }
 
 // The ship quoted to a builder may have taken off without changing the

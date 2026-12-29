@@ -82,7 +82,7 @@ export function industrySchema(s){
       if(m.k===12)check(Object.hasOwn(i.stores,m.uid))
       if(m.k===14)check(pads.has(m.uid))
     }
-    return 8
+    return 9
   }
   return 5
 }

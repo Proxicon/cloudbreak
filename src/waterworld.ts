@@ -6,6 +6,7 @@ import {fieldAltitude,orbitCeiling} from './orbital-flight.js'
 import {ORBIT,worlds} from './orbital'
 import {approachShip,counts,distanceXZ,loadCount,manifest,names as heavyNames,overlaps,transportPanel,type Rendezvous,type Card} from './transport'
 import {garageKinds,heavyBays,type GarageKind} from './garage'
+import {deliveryTime} from './ground-save'
 import type {soloRoads} from './solo-roads'
 import {blendShot,constrainCamera} from './crew-camera.js'
 import {asteroidCamera} from './asteroid-camera.js'
@@ -391,7 +392,8 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   sound.play(load?'click':id<2?'splash':'mech','vehicles',.69,.85)
   if(load||!board)save()
  }
- function drawBeam(){
+ function drawBeam(transfer=to){
+  const to=transfer
   beam.visible=!!to;passengerModel.visible=false
   if(!to)return
   const {id,from,target}=to
@@ -443,7 +445,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(v.place===-1)aboard.push({name:names[i?3:0]+' • '+other,detail:'Tab then F to transfer crew for deployment',choices:[]})
   })
   if(state.reserve?.stowed!=null)aboard.push({name:'ATV '+(state.reserve.stowed+1)+' • '+other,detail:'Tab then F to transfer crew to drive out',choices:[]})
-  return transportPanel('Kestrel transport',counts(state)+' · Ground '+ground+'/'+garageKinds.length,[['In tractor range',nearby],['On board',aboard]])
+  return transportPanel(trip.shipName()+' transport',counts(state)+' · Ground '+ground+'/'+garageKinds.length,[['In tractor range',nearby],['On board',aboard]])
  }
  function choose(code:string){
   if(/^Digit[1-9]$/.test(code))code=el('book-content').querySelectorAll<HTMLButtonElement>('button')[+code.slice(-1)-1]?.dataset.command||''
@@ -940,7 +942,11 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    root.position.copy(q);root.rotation.set(0,v.place===-2?fort.root.rotation.y:v.yaw,0)
    update(d,time,id===i?clamp(Math.abs(drive)/12,0,1):0,i>=2&&id===i&&p.y>floor(p.x,p.z,p.y)+.55,a.mode,id===i,low)
   })
-  drawBeam()
+  const drop=groundFleet.state().pending
+  drawBeam(drop?.stage==='deploy'?{
+    id:5+garageKinds.indexOf(drop.kind),from:ship.clone().add(new V(0,-3,0)),target:pt(drop.site),
+    t:1.5*drop.elapsed/deliveryTime.deploy,load:false,board:false
+  }:to)
   guide.visible=shipRide&&loads.length>0&&ship.y<145&&!to&&!job&&trip.state.flight!=='park'
   if(guide.visible){
    const q=ship.clone();guide.material.color.set(loads.some(i=>!dropIssue(i))?0x50ffe0:0xff6442)
@@ -1005,7 +1011,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(active&&!trip.menu&&driver&&blend<.035){
    cabinParts(driver.kind,driver.speed,driver.y,driver.yaw+Math.PI,0,0,driver)
   }else if(active&&inside&&!trip.menu){
-   cabinParts(shipRide?'Kestrel':['Anchor','Bubble','Sol','Nova'][id],shipRide?(trip.state.lunar?.speed??trip.state.velocity):drive,
+   cabinParts(shipRide?trip.shipName():['Anchor','Bubble','Sol','Nova'][id],shipRide?(trip.state.lunar?.speed??trip.state.velocity):drive,
     p.y,shipRide?trip.state.yaw:yaw,p.y-height,id===1?waterAt(p.x,p.y,p.z):0)
   }else cabinParts()
   life.update(dt,low);smoke(dt,low)
@@ -1062,7 +1068,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
    const y=waterAt(x,atY,z)
    return y===.6?w.sampleWater(x,atY,z,time).height:y
  }
- return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&(job.stage!=='approach'||!!rover(job.id))},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
+ return {get aim(){return {pitch,yaw}},get clock(){return time},surface,step,render,action,closeBook,fire,reset,life,machines,wake,validDrop,get delivery(){return groundFleet.state().pending?.stage},get transfer(){return !!to},get busy(){return !!to||!!book||!!job&&(job.stage!=='approach'||!!rover(job.id))},get holding(){return !!job||!!to||!!book},get phase(){return job?.stage??(to?(to.load?'lifting':'deploying'):'')},get shipSpeed(){return shipSpeed},get open(){return !!book},get speed(){return drive},
    spaceWalk,setGroundFleet,look(dx:number,dy:number){
     yaw-=dx
     pitch=clamp(pitch-dy,s().pilot===4?-1.5:-1.34,s().pilot===1||s().pilot===4?1.5:1.1)

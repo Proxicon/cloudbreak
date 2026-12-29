@@ -15,14 +15,16 @@ Every pilot also has these three vehicles from the first visit. You can call one
 ## Call, board and recover
 
 1. Stand on firm, reasonably level ground. Leave room for the vehicle and an open door. Stay clear of people, ramps, tracks, deep water, moving ice and exposed lava.
-2. Open **Tab → Ground fleet**. In solo use **G** from the book, then **1**, **2** or **3**. In family choose the model and **Call**. You can press **X** on foot to cancel the rift.
-3. The destination is checked again after two seconds. If the ground changes or someone walks into the opening, the vehicle stays where it was. Move into an open area and try again.
+2. Hold **C** until the communicator opens. Browse the pictures with **←** and **→**. Press **E** to confirm or **Esc** to close. You can still use **Tab → Ground fleet**. In solo use **G** from the book, then **1**, **2** or **3**. In family choose the model and **Call**.
+3. Leave the landing area clear. An empty Kestrel needs about three seconds to approach and 3.4 seconds to lower a vehicle from its bay. Add five seconds if it has to fly out and teleport the vehicle aboard first. The camera pulls back to show the tractor beam and eases back after touchdown. Walking away releases the camera. Press **X** to cancel. If delivery stops before pickup, the vehicle stays where it was. After pickup, a blocked or cancelled drop leaves it in the bay. Move to open ground and call again.
 4. Walk up and press **E**. In family play the owner takes the wheel. Friends can board the other seats. Keep **W** down to pull away. Use **A/D** to steer, **S** to slow and reverse and **Space** to brake. **K** switches between chase and cabin views. Mouse aim is independent of steering.
 5. Stop, then press **E** to park and step out. The same vehicle can be called to another planet once empty and stationary. A passenger or a reconnect reservation keeps it in place. A family pilot has a 15-second reconnect window. The Kestrel's ATV bay stays available for a quad.
 
 ## Headlights and braking
 
-The Kudu, Springbok, Pangolin, ATV, tracked fortresses and train start each drive with automatic lights. The headlights and red taillights come on at dusk, in caves and in covered rail tunnels. Press **L** to switch the lights on or off for the rest of this drive. Moving the camera leaves the beams pointing down the road. In family play, only the driver controls these lights. Passengers and other pilots see the same settings. Your on-foot torch keeps its own setting.
+The Kudu, Springbok, Pangolin, ATV, tracked fortresses and train start each drive with automatic lights. Low beams and red taillights come on at dusk, in caves and in covered rail tunnels.
+
+Press **L** or click the lights button to cycle through low beams, low beams plus a wide Helios-style roof flood, then off. When automatic low beams are already on, the first press adds the flood. It reaches at least 180 m ahead to light cavern walls and ceilings. The beams follow the vehicle as you turn or climb. Only the driver controls them. Passengers and other pilots see the same setting. Your on-foot torch keeps its own setting.
 
 Hold **S** while moving forward to brake. The rear lamps shine bright red even when the headlights are off. As you start backing up, the white reversing lamps light the ground behind you. **Space** holds the brakes on a wheeled vehicle or train. A family fortress uses **Space** to lift off, so use opposing throttle to brake on the tracks. The fortress retains its flight, landing and hangar controls when off the tracks.
 
@@ -30,7 +32,7 @@ Parked vehicles go dark when you leave. A summoned train can run with automatic 
 
 ## Kestrel transport
 
-Kudu, Springbok and Pangolin each have a dedicated bay alongside the ATV and the four heavy bays. A rift and a bay use the same vehicle. If you left one on another planet, call it to you on foot before picking it up.
+Kudu, Springbok and Pangolin each have a dedicated bay alongside the ATV and the four heavy bays. The wrist display and bay controls move the same vehicle. If you left one on another planet, call it to you on foot before picking it up.
 
 - Hover over clear, level ground. Press **H**, choose a vehicle, then deploy it or take the controls at touchdown. In solo keep the ship at least 13 m above the ground.
 - To pick up a parked vehicle, use **H** within tractor range. In family you can also hover directly over the highlighted vehicle and press **X**.
@@ -60,7 +62,7 @@ Use Node 24 and pnpm 11.25.0 with a fresh checkout. Build with `pnpm install --f
 | Springs, braking, gravity, steering, bumps, contacts and timing | `pnpm test` |
 | Solo terrain, all 28 combinations, old saves and recovery | `node tests/solo-roads.mjs` |
 | Kestrel bays, pickup, cancellation and checkpoint restore | `node tests/solo-cargo.mjs` and `node --test tests/family-cargo.test.mjs` |
-| Family authority, seats, rifts, storage and stale input | `pnpm run test:family` |
+| Family authority, seats, deliveries, storage and stale input | `pnpm run test:family` |
 | Lamp placement, priority, shared controls and station stops | `node --test tests/road-lights.test.mjs tests/family-road-lights.test.mjs` |
 | Two real family clients | Set `FAMILY_GROUND=1` and run `node tests/family-browser.mjs`. |
 | Travel with delayed updates | `node tests/family-coast.mjs` |

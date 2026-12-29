@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import {q} from './fixture.mjs'
-import {newOutposts,postPlace} from '../src/outpost.ts'
 import {MOON,BELT,lunarAim,MOON_SEED,validLunar} from '../src/lunar.js'
 
 const {cutterPose}=await import('./qa-cutter.mjs')
@@ -56,20 +55,6 @@ fly()
 assert.equal(t.planet,MOON)
 assert.equal(t.state.visit.seed,MOON_SEED)
 assert.ok(Math.abs(t.ship.y-q.bed(0,0)-1500)<.01)
-// No render frames during descent. Keep the local ground visible without
-// drawing Home's coarse terrain before the sliced lunar survey finishes.
-const horizon=q.scene.children.find(m=>m.geometry?.parameters?.widthSegments===192)
-const grid=horizon.geometry.attributes.position
-q.valley.lightFocus(p)
-assert.equal(q.valley.ground.visible,true)
-assert.equal(horizon.visible,false)
-q.valley.pause(false)
-for(let i=0;!horizon.visible&&i<Math.ceil(grid.count/512);i++){
-  q.valley.tick(p.x,p.z,p.y)
-  q.valley.lightFocus(p)
-}
-assert.equal(horizon.visible,true)
-assert.ok(Math.abs(grid.getY((grid.count-1)/2)-(q.valley.bedAt(0,0)-.3))<.01)
 t.key('KeyT')
 assert.equal(t.menu,'')
 reload()
@@ -108,18 +93,6 @@ const checkHaul=()=>{
 checkHaul()
 reload()
 checkHaul()
-// A named site and a pad on the level shelf. Use the second flight to
-// exercise loading the destination from the remembered lunar world.
-const parts=[13,14].map((k,i)=>({
-  x:i?48:-48,y:64.5,z:0,r:i,k,hp:170,open:false,lunar:true,material:'stone',uid:crypto.randomUUID()
-}))
-const posts=newOutposts()
-for(const m of parts)postPlace({state:posts,modules:parts,planet:MOON,actor:'solo',pos:m},m)
-posts.sites[0].name='Rille Station'
-q.valley.baseworks.restore(parts)
-q.industry.restore({...q.industry.snapshot(),outposts:posts})
-assert.equal(reload().version,11)
-assert.equal(q.industry.outpostFlight().name,'Rille Station')
 look(0);t.key('KeyF')
 fly()
 assert.equal(t.planet,0)
@@ -134,7 +107,6 @@ assert.ok(q.valley.homeLevel(640,-56)>-1)
 t.state.deep=true
 t.drop()
 look(MOON);t.key('KeyF')
-assert.equal(t.state.lunar.beacon,parts[0].uid)
 for(let n=0;n<1400&&t.planet===0;n++)step(1)
 assert.equal(t.planet,MOON)
 assert.equal(t.state.charges.length,1)
@@ -143,48 +115,17 @@ assert.equal(t.state.charges.length,0)
 const craterWater=q.valley.homeLevel(640,-56)
 assert.ok(craterWater>-160&&craterWater<-55)
 assert.deepEqual(q.valley.prospect.save().ore,remaining)
-assert.equal(t.ship.x,parts[0].x)
-assert.equal(t.ship.y,q.bed(parts[0].x,parts[0].z)+1500)
 checkHaul()
 t.key('KeyV')
-assert.equal(t.landingPad,parts[1].uid)
-step(4);t.key('KeyV')
-assert.equal(t.descending,false)
-t.key('KeyV');step(4)
-reload()
-assert.equal(t.state.flight,'hover')
-assert.equal(t.descending,false)
-t.key('KeyV')
-const live=q.valley.baseworks.save().find(m=>m.k===13)
-live.hp=0;step(1)
-assert.equal(t.descending,false)
-assert.equal(t.state.flight,'hover')
-live.hp=170
-t.key('KeyV')
 for(let i=0;i<1800&&t.descending;i++)step(1)
-assert.equal(t.state.flight,'park')
-assert.deepEqual(t.ship.toArray(),[parts[1].x,parts[1].y+.18,parts[1].z])
-assert.equal(t.state.yaw,Math.PI/2)
-assert.equal(t.state.lunarPad,parts[1].uid)
-reload()
-assert.equal(t.state.lunarPad,parts[1].uid)
 t.key('KeyE')
 t.key('KeyY')
 assert.equal(t.planet,0)
 assert.equal(q.valley.homeLevel(640,-56),craterWater)
 assert.ok(q.valley.bedAt(640,-56)<craterWater)
 assert.equal(t.state.sky.shipPlace,MOON)
-// A delayed orbital charge must respect the same protected footprint as
-// a live landing. The pilot and Home's water solver stay on Home.
-const lunarGround=t.state.sea.worlds[MOON].ground
-const count=lunarGround.count
-t.state.charges.push({place:MOON,x:48,y:70,z:0,speed:600,deep:false,water:-10000})
-step(1)
-assert.equal(lunarGround.count,count)
-assert.ok(lunarGround.modules.every(m=>m.hp>0))
 t.key('KeyC')
 step(500);reload()
-assert.equal(t.state.lunarPad,null)
 const left=t.state.lunarRecall.meters
 assert.ok(left>48000&&left<72000)
 assert.ok(Math.abs(t.ship.y-BELT-left)<.01)

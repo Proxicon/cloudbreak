@@ -12,9 +12,8 @@ import {validSupplies,validPlacement,validStock,maxHP,materials,type Supplies} f
 import {validYard} from './shipyard'
 import {validGeology} from './geology.js'
 import {validProspect} from './prospect-save'
-import {validOutposts} from './outpost'
 export type Playground = {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
   industry?: Supplies;
   garage?: GarageSave;
   expedition?: import('./expedition').State;
@@ -43,10 +42,9 @@ export function valid(s: unknown): s is Playground {
     v.length === 3 &&
     v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < (a.version>=6 || a.version===2 ? 300000 : 10000));
   if (
-    !Number.isInteger(a.version)||a.version<2||a.version>11 ||
-    (a.version>=10&&!validSupplies(a.industry)) ||
-    (a.version===11)!==(a.industry?.outposts!==undefined) ||
-    (a.industry?.yard!==undefined&&(a.version<10||!validYard(a.industry.yard,validStock))) ||
+    (a.version !== 2 && a.version !== 3 && a.version !== 4 && a.version !== 5 && a.version !== 6 && a.version !== 7 && a.version !== 8 && a.version !== 9 && a.version !== 10) ||
+    (a.version===10&&!validSupplies(a.industry)) ||
+    (a.industry?.yard!==undefined&&(a.version!==10||!validYard(a.industry.yard,validStock))) ||
     !Number.isInteger(a.seed) ||
     (a.weatherTime!==undefined&&(!Number.isFinite(a.weatherTime)||a.weatherTime<0||a.weatherTime>1e10)) ||
     !Number.isFinite(a.hour) ||
@@ -165,24 +163,13 @@ export function valid(s: unknown): s is Playground {
            !Array.isArray(v.visited)||!v.visited.every(n=>idx(n,0,255))||!v.damage||typeof v.damage!=='object'||
            !valid({...a,version:2,industry:undefined,world:v.ground,seed:v.ground.seed}))return rejectField('away terrain')
       }
-      if(a.version<11&&e.lunarPad!=null)return rejectField('unversioned lunar landing')
-      if(a.version>=10){
+      if(a.version===10){
         const crates=new Set<string>()
-        let moon:import('./modules').Module[]=[]
         const places: [number,unknown][]=[[0,a.world],[place,e.visit],...Object.entries(m.worlds).map(([id,v]):[number,unknown]=>[+id,v.ground])]
         for(const [id,g] of places){
           const parts=(g as {modules?:import('./modules').Module[]}|null)?.modules
           if(parts==null)continue
           if(!Array.isArray(parts))return rejectField('stored buildings')
-          if(id===MOON){
-            if(a.version<11&&parts.length)return rejectField('unversioned Moon workshop')
-            const seen=new Set<string>()
-            for(const part of parts){
-              if(!part?.uid||seen.has(part.uid))return rejectField('missing or duplicate lunar part ID')
-              seen.add(part.uid)
-            }
-            moon=parts
-          }
           for(const part of parts)if(part?.k===12){
             const key='crate-'+id+'-'+part.uid
             if(crates.has(key))return rejectField('duplicate storage crate')
@@ -191,18 +178,6 @@ export function valid(s: unknown): s is Playground {
         }
         for(const id of Object.keys(a.industry!.stores))
           if(id.startsWith('crate-')&&!crates.has(id))return rejectField('missing storage crate')
-        if(a.version===11){
-          const fleet=a.industry!.yard?.ships
-          if(!fleet||!validOutposts(a.industry!.outposts!,moon,id=>id==='solo',
-            id=>id==='Kestrel'||/^Miner-[1-9]\d*$/.test(id)&&Number(id.slice(6))<fleet.length))
-            return rejectField('lunar outposts')
-          if(e.lunarPad!=null){
-            const pad=moon.find(q=>q.uid===e.lunarPad&&q.k===14&&q.hp)
-            if(!pad||e.sky.shipPlace!==MOON||e.flight!=='park'||e.dock>=0||e.summon||e.lunarRecall||e.sky.dispatch||
-              e.ship[0]!==pad.x||e.ship[2]!==pad.z||Math.abs(e.ship[1]-pad.y-.18)>.001)
-              return rejectField('lunar landing pad')
-          }
-        }
         if(a.industry!.lights?.some(l=>l.planet!==0&&l.planet!==place&&!m.worlds[l.planet]))
           return rejectField('floodlight on unvisited planet')
       }
@@ -214,7 +189,8 @@ export function valid(s: unknown): s is Playground {
         for(const k of locations)if(k&&k>0&&k!==place&&!m.worlds[k])return rejectField('carrier planet')
       }
       for(const k of [...m.craft.map(v=>v.place),...m.atvs.filter((_,i)=>i!==e.carrier.slot)])if(k>0&&k!==place&&!m.worlds[k])return rejectField('vehicle planet')
-      if((a.version===9||a.version>=10&&a.garage!==undefined)&&!validGarage(a.garage,e,place,a.vehicles))return rejectField('ground fleet')
+      if((a.version===9||a.version===10&&a.garage!==undefined)&&
+        (!validGarage(a.garage,e,place,a.vehicles)||a.garage?.pending?.stage&&a.industry?.yard?.active))return rejectField('ground fleet')
     }
     const r = e.rail;
     const onTrack = (x: number, z: number) =>
@@ -289,8 +265,7 @@ export function valid(s: unknown): s is Playground {
       [world.ice.cuts,world.ice.floes,world.ice.waves].some((list,i)=>!Array.isArray(list)||list.length>100000||
         list.some(a=>!Array.isArray(a)||a.length!==(i===1?5:3)||!a.every(n=>Number.isFinite(n)&&Math.abs(n)<1e8)||a[2]<=0||a[2]>2048))))||
     (world.prospect!==undefined&&(!validProspect(world.prospect)||world.prospect.seed!==world.seed))||
-    (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||!validPlacement(m)||![m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>(world.seed===MOON_SEED?14:12)||m.r<0||m.r>3||typeof m.open!=='boolean'||
-      (world.seed===MOON_SEED?m.lunar!==true:m.lunar!==undefined&&m.lunar!==false)||
+    (world.modules!==undefined&&(!Array.isArray(world.modules)||world.modules.length>4096||world.modules.some(m=>!m||m.leaf!==undefined&&![-1,0,1].includes(m.leaf)||m.cycle!==undefined&&(!Number.isSafeInteger(m.cycle)||Math.abs(m.cycle)>6)||m.fill!==undefined&&(!Number.isFinite(m.fill)||m.fill<0||m.fill>6)||!validPlacement(m)||![m.k,m.r,m.hp].every(Number.isSafeInteger)||Math.max(Math.abs(m.x),Math.abs(m.y),Math.abs(m.z))>300000||m.k<0||m.k>12||m.r<0||m.r>3||typeof m.open!=='boolean'||
       m.material!==undefined&&(typeof m.material!=='string'||!Object.hasOwn(materials,m.material))||
       (m.k>=11||m.uid!==undefined)&&(!m.uid||typeof m.uid!=='string'||!/^[0-9a-f-]{36}$/.test(m.uid))||
       m.hp<0||m.hp>maxHP(m.material))))||
@@ -413,7 +388,6 @@ export async function createSaves(status: (text: string) => void,practice=false)
   }
   return {
     async beforeWater(value:Playground){
-      if(value.version<11)await writeOnce('before-moon-bases',value)
       if(!value.industry?.yard)await writeOnce('before-asteroid-mining',value)
       if(!(value.world as {geology?:unknown}).geology)await writeOnce('before-geology',value)
       if(value.version<10)await writeOnce('before-mining',value)

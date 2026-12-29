@@ -1,6 +1,8 @@
 // Timed manoeuvres are part of the saved world. One ship owns a transfer
 // until the final tick. Cargo stays attached until touchdown.
 import {isRoad} from '../src/driving.ts'
+import {parked,tankerBlocked} from './tanker-fit.mjs'
+import {water} from './oasis-water.mjs'
 import {hullBlocked,landingDeck,fieldAltitude} from '../src/orbital-flight.js'
 import {planAsteroidLanding,planAsteroidRecall,sampleAsteroidLanding} from '../src/asteroid-landing.js'
 import {nearMeridianHull,onMeridianRoof} from '../src/meridian-roof.js'
@@ -19,17 +21,8 @@ const lerp=(a,b,t)=>a+(b-a)*t
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const range=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pickupRise=(a,b)=>Math.min(36,range(a,b)*.3)
-import {pose,heavy,mech,fort,relative,local,hangar} from './fleet-pose.mjs'
-export {heavy,mech,fort,relative,local,hangar}
-export function approach(g,v,to,kind,seconds,extra={}){
-  check(!v.task,'Manoeuvre in progress')
-  delete v.dockPilot
-  delete v.pad
-  if(extra.dock&&v.kind==='Kestrel')extra.dockPilot=v.driver??v.owner
-  if(fort(v.kind))v.trackSpeed=0
-  Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
-    task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
-}
+import {approach,pose,heavy,mech,fort,relative,local,hangar} from './fleet-pose.mjs'
+export {approach,heavy,mech,fort,relative,local,hangar}
 // Heavy craft share the hold. Each road model has its own slot.
 function freeBay(g,v,o){
   const cargo=values(g.s.fleet).filter(c=>c.carrier===v.id)
@@ -168,6 +161,8 @@ export function recallInOrbit(g,p,v){
 // A pad reservation lives on the authoritative landing task. Once the
 // task ends the parked hull itself occupies that space until it leaves.
 function lunarTraffic(g,v,q,pad){
+  for(const t of g.s.tankers)if(parked(t)&&t.planet===MOON&&Math.abs(t.y-q.y)<10&&
+    Math.abs(padOffset(t.x-q.x))<23&&Math.abs(t.z-q.z)<23)return true
   for(const o of values(g.s.fleet)){
     if(o===v||o.carrier)continue
     if(pad&&o.task?.pad===pad)return true
@@ -197,6 +192,7 @@ export function lunarBusy(g,v,q,pad){
 function blockedApproach(g,v,q,pad){
   const w=g.world(MOON)
   return lunarBusy(g,v,q,pad)||q.y<w.floor(q.x,q.z)-.05||
+    water.level(g,MOON,q.x,q.z)>q.y+.02||
     w.prospect.blocksHull(v.kind,q.x,q.y,q.z,q.yaw)
 }
 
@@ -384,6 +380,8 @@ export function advance(g,v){
     if(u===1)Object.assign(next,to)
     // Check the actual changing yaw and altitude, including approaches
     // restored from a checkpoint. A rift only touches its destination.
+    if(v.kind==='Kestrel'&&tankerBlocked(g,v,next,crossing?next:v))
+      return abortApproach(g,v,'Tanker clearance blocked · hovering')
     if(v.kind==='Kestrel'&&(!crossing||t.route)&&(
       hullBlocked(next.planet,crossing?next:v,next,crossing?next.yaw:v.yaw,next.yaw,g.s.asteroids)||
       (kind==='land'||recall&&t.route&&!t.route.hover)&&to.y>=fieldAltitude&&landingDeck(to.planet,to,g.s.asteroids)!==to.y)){

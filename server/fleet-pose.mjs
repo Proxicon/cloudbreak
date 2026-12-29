@@ -16,3 +16,14 @@ export function hangar(v,p){
   const {x,z}=local(v,p)
   return Math.abs(x)<440&&z>=72&&z<=452&&p.y>v.y+10&&p.y<v.y+150
 }
+
+// All fleet manoeuvres use the same saved pose, timing and controls reset.
+export function approach(g,v,to,kind,seconds,extra={}){
+  if(v.task)throw Error('Manoeuvre in progress')
+  delete v.dockPilot
+  delete v.pad
+  if(extra.dock&&v.kind==='Kestrel')extra.dockPilot=v.driver??v.owner
+  if(fort(v.kind))v.trackSpeed=0
+  Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
+    task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
+}

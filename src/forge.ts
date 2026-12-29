@@ -2,29 +2,21 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-// A small neutral panorama for the fleet. Broad skylight, horizon and two strip
-// reflections give the metal a readable curvature even with a static sky.
-function studio(){
- const w=128,h=64,data=new Uint8Array(w*h*4)
+import {fleetReflection} from './reflection.js'
+
+function brushed(){
  const brush=new Uint8Array(128*128*4)
  for(let i=0;i<128*128;i++){
   const y=i>>7,x=i&127,v=199+Math.round(Math.sin(y*139.32)*26+Math.cos(y*71.5+x*.23)*10+Math.sin(i*32.71)*8)
   brush.set([v,v,v,255],i*4)
-  if(y>=h)continue
-  const t=y/h,light=.12+.51*t+.19*Math.exp(-Math.pow((t-.49)*16,2))
-  const panel=(Math.abs(x-21)<3||Math.abs(x-96)<6)&&t>.34&&t<.88
-  const c=panel?238:Math.round(light*216)
-  data.set([c,c+4,c+14,255],i*4)
  }
- const env=new T.DataTexture(data,w,h)
- env.mapping=T.EquirectangularReflectionMapping;env.needsUpdate=true
  const texture=new T.DataTexture(brush,128,128)
  texture.wrapS=texture.wrapT=T.RepeatWrapping
  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter
  texture.generateMipmaps=true;texture.needsUpdate=true
- return {env,texture}
+ return texture
 }
-const {env,texture}=studio()
+const texture=brushed()
 export const Ti=0xb8c3cc, Au=0xe2b873, carbon=0x202737, joint=0x101521, nickel=0x596578, windowBlue=0x12354a, ice=0x87f9ff
 export const alloy = new Set([Ti,Au,carbon,joint,nickel,windowBlue])
 const cache=new Map<number,T.MeshStandardMaterial>()
@@ -33,7 +25,7 @@ export function metal(c:number){
  if(!m){
   const glass=c===windowBlue
   m=new T.MeshStandardMaterial({color:c,roughness:glass?.12:c===Au?.32:c===joint?.67:c===carbon?.46:.38,
-   metalness:glass?.43:c===joint?.29:.72,envMap:env,envMapIntensity:glass?.46:c===joint?.24:.82,
+   metalness:glass?.43:c===joint?.29:.72,envMap:fleetReflection.cube,envMapIntensity:glass?.68:c===joint?.32:1,
    roughnessMap:glass?null:texture})
   cache.set(c,m)
  }

@@ -2,6 +2,7 @@ import {MOON,beginLunar,lunarAim,lunarSight,lunarStep} from '../src/lunar.js'
 import {hullBlocked} from '../src/orbital-flight.js'
 import {nearMeridianHull} from '../src/meridian-roof.js'
 import {clearPath} from './clearance.mjs'
+import {tankerBlocked} from './tanker-fit.mjs'
 import {destination} from '../src/outpost.ts'
 import {lunarObstruction} from '../src/lunar-pad.ts'
 
@@ -84,6 +85,7 @@ function acquire(g,v,a,drive){
 }
 
 function collision(g,v,id,from,to,yaw){
+  if(tankerBlocked(g,v,{...to,planet:id,yaw},{...from,planet:id,yaw:v.yaw}))return true
   if(hullBlocked(id,from,to,v.yaw,yaw,g.s.asteroids))return true
   const ark=g.s.fleet.meridian
   if(id===ark.planet&&Math.abs(to.y-ark.y)<500){

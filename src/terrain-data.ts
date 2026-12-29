@@ -324,8 +324,14 @@ export function surfaceColor(p: number, y: number) {
   const t = clamp(y / 120, 0, 1);
   if(p===7)return lunarColour(y)
   if(p===6)return y< -100?[.06,.13,.25]:y< -28?[.11,.34,.38]:y< -4?[.38,.65,.52]:y<10?[.94,.74,.42]:[.13,.53,.29]
+  // Match the pack in WebGL and on the orbital mesh. Keep the seabed
+  // blue, but leave room for sun and sky light above the snow line.
+  if(p===2){
+    const shore=smooth(-12,4,y)
+    return [.25+.23*shore+.20*t,.46+.12*shore+.15*t,.58+.08*shore+.12*t]
+  }
   return palette[p].map((v, i) =>
-    p === 4 && y < 16 ? [1.8, 0.16, 0.004][i] : v * (0.58 + 1.2 * t) + (p === 2 || p === 5 ? t * 0.21 : 0),
+    p === 4 && y < 16 ? [1.8, 0.16, 0.004][i] : v * (0.58 + 1.2 * t) + (p === 5 ? t * 0.21 : 0),
   );
 }
 export function terrainMesh(data: TerrainData, cx: number, cz: number, step: number) {

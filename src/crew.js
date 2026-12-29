@@ -9,11 +9,14 @@ import {asteroidApproach} from './asteroid-landing.js'
 import {fieldAltitude} from './orbital-flight.js'
 import {items} from './industry'
 import './tools.css'
-import {toolBar,cycle} from './tool-view.js'
+import {toolBar} from './tool-view.js'
+import {hotbar,cycleSlot,isRoot,rootName} from './shortcuts'
+import {oasisInput,toolModes} from './oasis-input.js'
 import {head} from './cutter'
 import {isRoad,profiles} from './driving'
-import {driving,headlights,manual} from './road-signals'
+import {driving,headlights,manual,roofFlood} from './road-signals'
 import {isGarage} from './garage'
+import {fleetChoices} from './hail-panel'
 import {flameNames} from './ignition.js'
 import {hourAt} from './sky-clock.js'
 import {stops} from './transit'
@@ -25,13 +28,15 @@ import {drawDial,drawSelection} from './crew-dial'
 import {receiveFleet} from './crew-fleet.js'
 import {receiveWater} from './crew-water.js'
 import {developmentConsole} from './development-view'
+import {basePath,preview} from './deployment.js'
 
 const $=id=>document.getElementById(id)
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value}
 const logbook=$('logbook')
 const lessMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
 const settings={weatherQuality:'medium',alwaysRun:true,quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:lessMotion,reducedMotion:lessMotion,master:sound.previous}
-try{Object.assign(settings,JSON.parse(localStorage.getItem('crew-settings')))}catch{}
+const settingsKey=preview?'flood-preview-crew-settings':'crew-settings'
+try{Object.assign(settings,JSON.parse(localStorage.getItem(settingsKey)))}catch{}
 if(!['low','medium','high'].includes(settings.weatherQuality))settings.weatherQuality='medium'
 const mix=mountMixer($('master'))
 for(const key of Object.keys(settings)){
@@ -45,7 +50,7 @@ for(const key of Object.keys(settings)){
     if(key==='weatherQuality')sound.play('skyselect','interface',.56)
     if(key==='alwaysRun')sound.play('runshift','interface',.55,settings.alwaysRun?1.1:.9)
     if(key==='master'){sound.unlock();sound.setVolume(settings.master);mix()}
-    try{localStorage.setItem('crew-settings',JSON.stringify(settings))}catch{}
+    try{localStorage.setItem(settingsKey,JSON.stringify(settings))}catch{}
   }
 }
 sound.setVolume(settings.master);mix()
@@ -110,7 +115,7 @@ const motion=stop=>{
 motion(matchMedia('(prefers-reduced-motion: reduce)').matches)
 $('motion').onclick=()=>motion(!document.body.classList.contains('still'))
 async function api(path,data={}){
-  const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const res=await fetch(basePath+'api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
   const body=await res.json()
   if(!res.ok)throw Error(body.error)
   return body
@@ -220,9 +225,36 @@ $('entry').onsubmit=async e=>{
     connect(login.id)
   }catch(err){showError(err);$('join').disabled=false}
 }
-let lunarSteer=0
+let lunarLook
 let retry=0,yaw=0,pitch=-.24,callTimer,callStart
-const equipment=toolBar($('hud'))
+const equipment=toolBar($('hud')),bar=hotbar(settingsKey)
+let waterMode=false,root='',pipeRequest=0,mouseBeforeModes=false
+const water=oasisInput({
+  send:(action,data)=>send('oasis',{action,...data}),read:()=>frame?.oasis,notify,
+  active:()=>!!frame&&!suspended&&!leaving&&!me.transit&&!modes.visible&&$('wheel').hidden&&
+    !view.hail.active()&&!view.editor.enabled&&!kit?.isOpen&&!logbook.open&&!consoleUI?.open,
+  aim(action){
+    if(action==='spray')return view.oasisAim()
+    if(station!==undefined)return {yaw,pitch,station}
+    const aim=view.cutDirection(vehicle()?.kind||'Pilot')
+    return {yaw:aim?.cutYaw??yaw,pitch:aim?.cutPitch??pitch}
+  }
+})
+const modes=toolModes($('hud'),{
+  open(){
+    mouseBeforeModes=locked()
+    water.clear()
+    shooting=drillHeld=false
+    keys.clear()
+    send('hold')
+    releaseMouse()
+  },
+  close(){
+    resume()
+    if(mouseBeforeModes)captureMouse()
+  },
+  choose(open){selectTool(3,open,false)}
+})
 let digging=false,drillHeld=false,chosen=0
 let station,bridgeView
 let followHorizon=false
@@ -230,7 +262,8 @@ let harvestPress=0
 let firstPerson=true,diveEyes=false,cabin=false,lastJump=-1000,shooting=false,nextShot=0
 function camera(stepping=false){
   if(station!==undefined)yaw=limitPan(yaw)
-  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson,stepping,digging,station)
+  const mode=root?'plant':!digging?'':!waterMode?'restore':vehicle()?'pipe':'spray'
+  view.camera(yaw,pitch,vehicle()?cabin:me?.vy< -7?diveEyes:firstPerson,stepping,digging,station,mode)
 }
 function changeView(){
   if(vehicle()){
@@ -242,9 +275,9 @@ function changeView(){
   camera();sound.play('click')
 }
 function connect(id){
-  const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play?v='+version)
+  const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+basePath+'play?v='+version)
   ws=socket;seq=0;frame=null
-  const water=receiveWater()
+  const receive=receiveWater()
   outstanding.length=0;lastInput=lastSync=-Infinity
   socket.onmessage=e=>{
     if(ws!==socket)return
@@ -254,18 +287,23 @@ function connect(id){
     while(outstanding.length&&outstanding[0]<=f.ack)outstanding.shift()
     if(f.map&&f.editOffset===undefined)lastSync=-Infinity
     const p=f.pilots.find(q=>q.id===id),old=vehicle()
-    const receipt=water(f,p)
+    const receipt=receive(f,p)
     if(!receipt||!view.accept(f,p))return send('sync')
     const first=!frame,change=first||me.transit&&!p.transit||frame.planet!==f.planet||me.seat!==p.seat||old?.epoch!==f.fleet.find(v=>v.id===p.seat)?.epoch
-    const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel')
+    const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel'&&!q.miner)
+    const incoming=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel'&&q.task?.kind==='recall')
+    const landed=!first&&frame.planet===f.planet&&f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel'&&
+      q.recalled&&q.recalled!==frame.fleet.find(prev=>prev.id===q.id)?.recalled)
     const previousShip=frame?.fleet.find(q=>q.id===personal?.id)
     if(!first&&p.stun>f.tick&&p.stun!==me.stun)notify('Guard strike · Use plasma or return to the ship shield')
-    else if(personal?.task&&personal.task.start!==previousShip?.task?.start)notify(personal.task.kind==='recall'?'Kestrel inbound':personal.task.kind==='dock'?'Approaching Meridian':'Kestrel · '+personal.task.kind)
+    else if(incoming&&incoming.task.start!==frame?.fleet.find(q=>q.id===incoming.id)?.task?.start)
+      notify((incoming.miner?'Miner '+incoming.serial:'Kestrel')+' inbound')
+    else if(personal?.task&&!personal.task.delivery&&personal.task.kind!=='recall'&&personal.task.start!==previousShip?.task?.start)notify(personal.task.kind==='dock'?'Approaching Meridian':'Kestrel · '+personal.task.kind)
     else if(!first&&p.discoveries.length>me.discoveries.length){
       notify('Relic collected · Kestrel cargo '+personal.items.length+'/3')
       sound.play('reward','interface',.65)
-    }else if(!first&&personal?.recalled&&personal.recalled!==previousShip?.recalled&&frame.planet===f.planet){
-      notify('Kestrel ready · '+Math.round(Math.hypot(p.x-personal.x,p.z-personal.z))+' m')
+    }else if(landed){
+      notify((landed.miner?'Miner '+landed.serial:'Kestrel')+' ready · '+Math.round(Math.hypot(p.x-landed.x,p.z-landed.z))+' m')
       sound.play('scan','interface',.48)
     }else if(!first&&personal&&previousShip?.items.length>personal.items.length){
       notify('Relics delivered · Gallery '+f.gallery.length)
@@ -292,6 +330,15 @@ function connect(id){
     }
     const previous=frame
     frame=f;me=p;retry=0;paintSky()
+    const seat=vehicle()
+    if(change){
+      water.clear(true);modes.cancel();root='';waterMode=false;pipeRequest=0
+      bar.profile(p.id,seat?.miner?'Miner':seat?.kind||'Pilot',seat?.miner?['Fracture cannon']:arsenal(seat)||['Plasma'],!!head(seat?.kind||'Pilot'))
+      updateBindings()
+    }
+    if(seat?.kind==='Kestrel'&&waterMode&&f.ack>=pipeRequest&&!f.oasis?.ship?.open){
+      water.clear(true);waterMode=false;camera()
+    }
     showIndustry(f,previous,change)
     if(diving){
       if(p.vy< -7&&!diveEyes)pitch=Math.min(pitch,-.78)
@@ -299,7 +346,7 @@ function connect(id){
     }
     if(change){
       $('port').hidden=true;$('hud').hidden=false
-      digging=drillHeld=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
+      digging=drillHeld=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();cancelCall();yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
       station=bridgeView=undefined
       const gun=vehicle()
       // A reconnect to a hovering ship is not a planetary transfer. With
@@ -320,8 +367,13 @@ function connect(id){
     const v=vehicle()
     if(v?.lunar&&!v.lunar.paused&&v.driver===p.id){
       followHorizon=false
-      if(lunarSteer<.12){yaw=v.yaw;pitch=v.pitch;camera(true)}
-    }else lunarSteer=0
+      // Guidance owns the hull. Carry the pilot's view offset across
+      // snapshots, including the seat epoch change at lunar approach.
+      if(lunarLook?.ship!==v.id)lunarLook={ship:v.id,yaw:0,pitch:0}
+      yaw=v.yaw+lunarLook.yaw
+      pitch=clampPitch(v.pitch+lunarLook.pitch)
+      camera(true)
+    }else lunarLook=undefined
     if(followHorizon&&v?.kind==='Kestrel'){
       if(!v.air||v.cruise||v.docked||v.task&&v.task.kind!=='land')followHorizon=false
       else if(v.task?.soft){
@@ -343,16 +395,17 @@ function connect(id){
     const swift=settings.alwaysRun?'Shift Slow':'Shift Boost'
     const lights=canDriveLights(v)
     $('torch').hidden=!lights&&!canIlluminate(v)
-    text('torch',lights?(v.signals&manual?'Lights · L':'Auto lights · L'):searchlights(v)?'Searchlights · L':'Torch · L')
+    const beam=lights&&(v.signals&roofFlood?'Roof flood':v.signals&headlights?(v.signals&manual?'Low beam':'Auto low'):v.signals&manual?'Lights off':'Auto lights')
+    text('torch',lights?beam+' · L':searchlights(v)?'Searchlights · L':'Torch · L')
     $('torch').setAttribute('aria-pressed',String(lights?!!(v.signals&headlights):!!settings.torch))
     $('field-switch').hidden=v?.kind!=='Kestrel'||v.driver!==id||!!(v.task||v.docked||v.air||v.spool)
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
-    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · C View · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
-      v.lunar?v.driver!==id?'Passenger · Assisted flight':v.lunar.paused?'Aim at Home or the Moon · F Resume':'F Hover · Steer to disengage':
+    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · Tap C View · Hold C Call · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
+      v.lunar?v.driver!==id?'Passenger · Assisted flight':v.lunar.paused?'Aim at Home or the Moon · F Resume':'Mouse Look around · F Hover':
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
       'W/S Drive or reverse · A/D Steer · Space Brake · L Lights · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
-      'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V '+(landing(v)?'Cancel':'Land')+' · E Exit':
-      (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
+      'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · R Drop · B Mode · V '+(landing(v)?'Cancel':'Land')+' · E '+(use?.label??'Exit'):
+      (arsenal(v)?arsenal(v).map((_,i)=>bar.key('gun'+i)).join('/')+' Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
     const ark=f.fleet.find(o=>o.kind==='Meridian')
     const approach=v?.driver===id&&shelfFor(v,f)
     const orbitalHint=approach?.rock?(v.air?'V Land on asteroid · '+Math.round(approach.distance)+' m':'Space Lift off · E Exit '+(v.miner?'miner':'Kestrel')):
@@ -360,16 +413,19 @@ function connect(id){
     const atLift=ark&&!v&&Math.hypot(p.x-ark.x-116,p.z-ark.z-233)<12&&p.y>ark.y&&p.y<ark.y+150
     const job=v?.task||frame.fleet.find(o=>o.id===v?.lock)?.task, cargo=f.pickups.map(id=>f.fleet.find(o=>o.id===id)?.kind)
     const atPortal=p.points?.some(q=>q&&q.planet===p.planet&&dist(q)<4&&Math.abs(p.y-q.y)<4)
-    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?(job.route?'Asteroid landing · ':'Landing · ')+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
+    const status=arrival?arrival.kind+' · '+(arrival.stage==='fetch'?'Kestrel retrieving':arrival.stage==='approach'?'Kestrel inbound':'Tractor drop')+' · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?(job.route?'Asteroid landing · ':'Landing · ')+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
       v?.docked?'M Launch · T Jump with Meridian · E Hangar':
       v?.lunar?v.lunar.paused?'Aim at either world · F Resume':'Assisted flight · F Hover':
-      f.planet===7&&v?.kind==='Kestrel'?'Aim at Home · F Return · 4 Extract':
+      f.planet===7&&v?.kind==='Kestrel'?(v.driver===id?(v.air?'V Land · ':v.pad?'On pad · Space Lift off · ':''):'')+
+        'Aim at Home · F Return · '+bar.key('excavator')+' Extract':
       orbitalHint||(['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(v.kind==='Kestrel'&&v.driver===id?'V Land · ':'')+(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
       cargo.length?'X Pick up '+cargo[0]:!v&&atPortal?'V Use linked portal':
-      !v&&personal?.task?.kind==='recall'?'Approaching · '+Math.round(Math.hypot(dist(personal),personal.y-p.y))+' m':
-      v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · V Land':
+      !v&&incoming?'Approaching · '+Math.round(Math.hypot(dist(incoming),incoming.y-p.y))+' m':
+      v&&['Sol','Nova'].includes(v.kind)?bar.key('gun0')+' Pulse · '+bar.key('gun1')+' Cannon · '+bar.key('gun2')+' Flame · V Land':
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.miner?'H Shipyard':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':'')
-    text('contextHint',v?.lunar||!use||arrival||p.transit||landing(v)?status:!v||!status||use.salvage?'E '+use.label:
+    const tap=!v&&f.oasis?.refill
+    text('contextHint',tap?(use?'Tap E · '+use.label+' · ':'')+'Hold E · Fill pack':
+      v?.lunar||!use||arrival||p.transit||landing(v)?status:!v||!status||use.salvage||use.link?'E '+use.label:
       status.includes('E ')?status:status+' · E '+use.label)
     const checkpoint=!f.saved?'Saving…':f.tick-f.saved>250?'Save delayed':'Saved · '+Math.floor((f.tick-f.saved)/20)+'s ago'
     text('checkpoint',f.excavationFull?checkpoint+' · Drilling paused to protect saves':checkpoint)
@@ -378,16 +434,13 @@ function connect(id){
       f.applied?.seq>=harvestPress))harvestPress=0
     if(!cut||change)contactUntil=-Infinity
     if(cut?.contact)contactUntil=f.tick+(v?7:14)
-    const enabled=!p.transit&&!view.editor.enabled&&!view.helios.active&&(!v||v.driver===p.id)
-    equipment(enabled?v?.miner?['Fracture cannon']:arsenal(v)||['Plasma']:[],digging?3:chosen,!!head(v?.kind||'Pilot'),
-      digging&&p.y>=22000?v?'Click to lock':'Click to cut · Hold to drill':
-      digging?(cut?.blocked||(cut?.ready?(f.tick<=contactUntil?'Cutting':'Seeking rock'):shooting?'Charging':'Click to lock · Hold to dig')):'Tab · Actions')
+    drawBar(cut)
     text('help',p.transit?'Meridian hangar pod · Automatic stop':hint+(['Sol','Nova','ATV','Bubble','Anchor'].includes(v?.kind)?' · C Recover':'')+(v?' · K Cabin':'')+' · Tab Actions · Esc Cursor')
     if(performance.now()>noticeAt)text('notice','')
   }
   socket.onclose=()=>{
     if(ws!==socket||leaving)return
-    view.driver.clear();keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
+    water.clear(true);modes.cancel();cancelCall();view.driver.clear();keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
     if(++retry<=4)setTimeout(()=>{if(ws===socket&&!leaving)connect(id)},1200*retry)
     else location.reload()
   }
@@ -404,11 +457,12 @@ const paid=new Set([...yardCommands,'outpost','craft','transferStock','placeModu
 function equipLight(){
   if(vehicle()||me.transit)return
   if(view.editor.enabled)view.editor.key('Digit5')
-  shooting=digging=drillHeld=false
+  stopTool()
   if(frame?.asteroids)send('orbitCut',{cancel:true})
   controls(true,!!harvestPress)
   industryWarm()
-  view.helios.arm(true)
+  view.helios.arm(true,bar.key('helios'))
+  camera()
 }
 function bindIndustry(){
   if(import.meta.env?.VITE_CLOUDBREAK_DEBUG==='1'){
@@ -437,6 +491,9 @@ function bindIndustry(){
     read:()=>frame?.industry||{stock:{},stores:[],station:false},
     command:send,canBuild:()=>!vehicle()&&!me?.transit,
     canLight:()=>!vehicle()&&!me?.transit,equipLight,
+    shortcuts:bar.read,oasis:()=>frame?.oasis,player:()=>me.id,drag:()=>settings.drag,
+    assign(id,index){const msg=bar.assign(id,index);updateBindings();return msg},
+    equip:selectSlot,prepareBuild:prepareBuild,
     enter(){kitFocus=locked();suspend();releaseMouse()},
     leave(){if(!frame||leaving)return;resume();if(kitFocus&&!settings.drag)captureMouse()}
   })
@@ -484,12 +541,13 @@ function showIndustry(f,old,change){
 function send(op,data={},edge=false){
   if(!frame||ws?.readyState!==1)return
   const now=performance.now()
-  if(paid.has(op)){
+  if(op==='oasis')data={...data,planet:frame.planet}
+  if(paid.has(op)||op==='oasis'&&data.action==='buildTanker'){
     data={...data,cmd:Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),planet:frame.planet,rev:frame.industry?.rev}
     if(frame.planet===7&&['outpost','craft','placeModule'].includes(op))data.supplyShip=frame.industry?.outpost?.ship?.id??''
     if(op==='craft')data.stationId=frame.industry?.stationId
     if(op==='placeModule')data.container=kit?.selected
-  }else if(op==='scanOre'||op==='useModule')data={...data,planet:frame.planet}
+  }else if(op==='scanOre'||op==='useModule'||op==='recall')data={...data,planet:frame.planet}
   if(op==='input'){
     // A delayed acknowledgement must never swallow a key press or release.
     if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<(data.cut||data.drillAim||harvestPress?120:250))return
@@ -503,8 +561,9 @@ function send(op,data={},edge=false){
     lastSync=now
   }
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
-  if(op==='recall'&&!me.seat)view.hail()
+  if(op==='recall'&&!me.seat&&!view.hail.active())view.hail.begin(!!data.target)
   if(op==='development')return data.cmd
+  if(op==='oasis')return seq
   if(op==='input'){
     view.driver.input(seq,data,now)
     if(data.cancelHarvest)harvestPress=0
@@ -516,19 +575,82 @@ function send(op,data={},edge=false){
   if(op==='fire'||op==='drop')view.predict(op,seq,vehicle(),data.yaw??yaw,data.pitch??pitch,data.focus)
 }
 function notify(str){text('notice',str);noticeAt=performance.now()+3600}
-function selectTool(i){
+function updateBindings(){
+  view.editor.setShortcut(bar.key('build')||5)
+  if(view.helios.active)view.helios.arm(true,bar.key('helios')||6)
+}
+function equipped(){return root?'root:'+root:digging?'excavator':view.helios.active?'helios':'gun'+chosen}
+function drawBar(cut){
+  const v=vehicle(),o=frame.oasis,primary=settings.drag?'P':'Left',id=equipped()
+  const enabled=!me.transit&&!view.editor.enabled&&!view.helios.active&&(!v||v.driver===me.id)
+  const mode='Hold '+bar.key('excavator')+' · Modes'
+  const msg=root?primary+' · Plant     Right · Cancel':
+    !digging?'Scroll · Tools     Tab · Actions':
+    waterMode?v?'Water   '+primary+' · Fill    Right · Pour    '+mode:
+      'Water   '+primary+' · Dig    Right · Spray'+(o?.sprayHere?' ('+o.sprayHere.targets+')':'')+'    '+mode:
+    me.y>=22000?v?primary+' · Lock':primary+' · Cut    Hold to drill':
+    water.action==='restore'?'Restore · Free    Raise · 1 Stone per pulse':
+    cut?.blocked||(cut?.ready?(frame.tick<=contactUntil?'Cutting':'Seeking rock'):shooting?'Charging':
+      'Ground   '+primary+' · Dig    Right · Restore / raise    '+mode)
+  equipment(enabled,bar.read(),id,frame.industry?.stock??{},o,msg,water.action,waterMode)
+}
+function stopTool(){
+  water.clear()
+  modes.cancel()
+  shooting=digging=drillHeld=false
+  if(waterMode&&vehicle()?.kind==='Kestrel')send('oasis',{action:'pipe',open:false})
+  waterMode=false
+  root=''
   view.helios.arm(false)
-  if(i===3)industryWarm()
+}
+function prepareBuild(){
+  stopTool()
+  controls(true,!!harvestPress)
+  camera()
+}
+function toggleBuild(){
+  if(vehicle())return notify('Exit your vehicle to build.')
+  prepareBuild()
+  view.editor.key('Digit5')
+}
+function selectSlot(id){
+  if(!id||me.transit||vehicle()&&vehicle().driver!==me.id)return
+  modes.cancel()
+  if(id==='build')return toggleBuild()
+  if(view.editor.enabled)view.editor.key('Digit5')
+  if(id==='helios')return view.helios.active?view.helios.arm(false):equipLight()
+  if(isRoot(id)){
+    if(vehicle())return
+    if(!frame.oasis?.roots?.[id.slice(5)])return notify('Collect another '+rootName(id.slice(5))+'.')
+    stopTool()
+    root=id.slice(5)
+    controls(true,!!harvestPress)
+    camera()
+    drawBar()
+    return
+  }
+  selectTool(id==='excavator'?3:Number(id.slice(-1)))
+}
+function selectTool(i,open=digging&&waterMode,cyclePod=true){
   const v=vehicle()
   if(me.transit||view.editor.enabled||v&&v.driver!==me.id)return
   if(i===3?!head(v?.kind||'Pilot'):i>=(arsenal(v)?.length||1))return
+  water.clear()
+  root=''
+  view.helios.arm(false)
   shooting=drillHeld=false
   digging=i===3
+  const next=digging&&open&&(!v||v.kind==='Kestrel')
+  if(v?.kind==='Kestrel'&&next!==waterMode)
+    pipeRequest=send('oasis',{action:'pipe',open:next})??0
+  waterMode=next
   if(digging&&isFortress(v?.kind)){
-    bridgeView??={yaw,pitch,cabin}
-    station=nextStation(station??-1)
-    yaw=pitch=0;cabin=true
-    stationSound(sound)
+    if(cyclePod||station===undefined){
+      bridgeView??={yaw,pitch,cabin}
+      station=nextStation(station??-1)
+      yaw=pitch=0;cabin=true
+      stationSound(sound)
+    }
   }else if(bridgeView){
     ;({yaw,pitch,cabin}=bridgeView)
     station=bridgeView=undefined
@@ -538,22 +660,26 @@ function selectTool(i){
   if(!digging){
     chosen=i
     if(arsenal(v))send('tool',{tool:i})
-  }else sound.warm(['cuton','cutbeam','cutoff','cutload','cutstone','cutfall'])
+  }else{
+    industryWarm()
+    sound.warm(['cuton','cutbeam','cutoff','cutload','cutstone','cutfall'])
+  }
   controls(true,!!harvestPress)
-  equipment(v?.miner?['Fracture cannon']:arsenal(v)||['Plasma'],i,!!head(v?.kind||'Pilot'),digging?(me.y>=22000?v?'Click to lock':'Click to cut · Hold to drill':'Click to lock · Hold to dig'):'Tab · Actions')
+  drawBar()
 }
 function shoot(){
-  if(digging||view.helios.active)return
+  if(digging||root||view.helios.active||view.editor.enabled)return
   send('fire',vehicle()||me.bootSurface?view.aim(yaw,pitch):{yaw,pitch})
   const v=vehicle()
   nextShot=performance.now()+(arsenal(v)===mechWeapons&&v.tool===2?485:v?845:385)
 }
 addEventListener('mouseup',e=>{
+  water.end(e.button)
   if(e.button===0&&view?.editor.dragging){
     if(!suspended&&!kit?.isOpen&&!vehicle())send('placeModule',view.editor.selection())
     view.editor.cancel();return
   }
-  if(e.button===0||digging&&e.button===2){
+  if(e.button===0&&locked()){
     if(shooting&&!digging&&charging(vehicle())&&locked()&&!suspended)shoot()
     shooting=drillHeld=false
     if(digging)controls(true)
@@ -563,10 +689,34 @@ const clampPitch=p=>Math.max(-1.5,Math.min(1.5,p))
 let suspended=false,restoreMouse=false
 const locked=()=>view&&document.pointerLockElement===view.canvas
 function releaseMouse(){if(locked())document.exitPointerLock()}
-function suspend(){view?.editor.cancel();shooting=drillHeld=false;clearTimeout(callTimer);suspended=true;keys.clear();send('hold')}
+function cancelCall(){
+  clearTimeout(callTimer)
+  callTimer=null
+  view?.hail.cancel()
+}
+function chooseShip(){
+  clearTimeout(callTimer)
+  callTimer=null
+  if(!frame||me.seat||me.transit||frame.garage?.some(o=>o.status==='Arriving')||suspended||leaving||!$('wheel').hidden||logbook.open||kit?.isOpen||consoleUI?.open)return
+  water.clear();modes.cancel()
+  shooting=drillHeld=false
+  view.editor.cancel()
+  keys.clear()
+  controls(true)
+  const miners=frame.industry?.yard?.calls??[]
+  const ships=[{id:'Kestrel',name:'Kestrel'},...miners]
+  view.hail.open(fleetChoices(ships,frame.garage??[]),id=>{
+    if(isGarage(id))return send('groundCall',{kind:id,planet:frame.planet})
+    send('recall',id==='Kestrel'?{}:{target:id})
+  })
+}
+function suspend(){
+  water.clear();modes.cancel()
+  view?.editor.cancel();shooting=drillHeld=false;cancelCall();suspended=true;keys.clear();send('hold')
+}
 function resume(){if(consoleUI?.open)return;suspended=false;send('resume')}
 function captureMouse(){
-  if(settings.drag||logbook.open||kit?.isOpen||consoleUI?.open)return
+  if(settings.drag||modes.visible||logbook.open||kit?.isOpen||consoleUI?.open)return
   const fallback=()=>{text('capture','Mouse capture unavailable · Drag to look or use arrows');resume()}
   if(!view.canvas.requestPointerLock)return fallback()
   view.canvas.focus({preventScroll:true})
@@ -591,12 +741,36 @@ function pressCutter(){
   shooting=!harvestPress
   controls(true,!!harvestPress,true)
 }
+function primary(button){
+  if(water.action||view.editor.enabled||view.helios.active)return
+  const v=vehicle()
+  if(v&&v.driver!==me.id)return
+  if(root){
+    if(!frame.oasis?.roots?.[root])return notify('Select another root in your pack.')
+    return send('oasis',{action:'plant',species:root,yaw,pitch})
+  }
+  if(digging&&waterMode&&v)return water.start('pump',button,{mode:'fill'})
+  shooting=true
+  if(digging)pressCutter()
+  else if(charging(v))send('charge')
+  else shoot()
+}
+function secondary(button=2){
+  if(root){selectTool(3,false);return}
+  const v=vehicle()
+  if(!digging){if(v?.kind==='Kestrel')send('drop');return}
+  if(water.action)return
+  shooting=drillHeld=false
+  controls(true,!!harvestPress)
+  if(waterMode&&v)water.start('pump',button,{mode:'pour'})
+  else water.start(waterMode?'spray':'restore',button)
+}
 function bindMouse(canvas,replacing=false){
   $('capture').hidden=settings.drag||locked()
   canvas.tabIndex=-1
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
-    if(!frame||logbook.open||kit?.isOpen||!$('wheel').hidden)return
+    if(!frame||modes.visible||view.hail.active()||logbook.open||kit?.isOpen||!$('wheel').hidden)return
     if(view.helios.active&&(locked()||settings.drag)){
       if(suspended)resume()
       const target=view.helios.command
@@ -608,20 +782,24 @@ function bindMouse(canvas,replacing=false){
       view.editor.begin();return
     }
     if(!locked()){
-      if(settings.drag){if(suspended)resume();if(e.button===2){if(digging)pressCutter();else shoot()}}
+      if(settings.drag&&e.button===2){
+        if(suspended)resume()
+        if(root||digging)secondary()
+        else shoot()
+      }
       else if(e.button===0)captureMouse()
       return // the click to capture must never fire a weapon
     }
     const v=vehicle()
     if(v&&v.driver!==me.id)return
     if(!v&&view.editor.enabled)return
-    if(e.button===0){shooting=true;digging?pressCutter():charging(v)?send('charge'):shoot()}
-    if(e.button===2&&v?.kind==='Kestrel')send('drop')
+    if(e.button===0)primary(0)
+    if(e.button===2)secondary()
   })
   if(replacing)return
   document.addEventListener('pointerlockchange',()=>{
     $('capture').hidden=settings.drag||locked()
-    if(!frame||logbook.open||kit?.isOpen||consoleUI?.open||!$('wheel').hidden||leaving){releaseMouse();return}
+    if(!frame||modes.visible||logbook.open||kit?.isOpen||consoleUI?.open||!$('wheel').hidden||leaving){releaseMouse();return}
     if(locked())resume()
     else{ suspend();text('capture','Click to resume mouse control') }
   })
@@ -629,11 +807,15 @@ function bindMouse(canvas,replacing=false){
     if(frame&&$('wheel').hidden&&!locked()){resume();text('capture','Drag to look or use arrows · Click to retry')}
   })
   document.addEventListener('mousemove',e=>{
-    if(kit?.isOpen||view.editor.drag(e.movementX,e.movementY))return
+    if(modes.visible||view.hail.active()||kit?.isOpen||view.editor.drag(e.movementX,e.movementY))return
     if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==view.canvas)))return
     if(e.movementX||e.movementY)followHorizon=false
-    if(vehicle()?.lunar&&!vehicle().lunar.paused)lunarSteer+=Math.hypot(e.movementX,e.movementY)*.0025*settings.sensitivity
     yaw-=e.movementX*.0025*settings.sensitivity;pitch=clampPitch(pitch-e.movementY*.0025*settings.sensitivity)
+    if(lunarLook){
+      const v=vehicle()
+      lunarLook.yaw=yaw-v.yaw
+      lunarLook.pitch=pitch-v.pitch
+    }
     camera()
   })
 }
@@ -643,7 +825,7 @@ const searchlights=v=>v?.kind==='Kestrel'&&v.y>=fieldAltitude
 const shelfFor=(v,f=frame)=>searchlights(v)&&!v.docked&&!v.task&&f.asteroids?asteroidApproach(f.planet,v,f.asteroids):undefined
 function controls(edge=false,cancelHarvest=false,press=false){
   const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
-  if(!frame||!$('wheel').hidden||document.hidden||logbook.open||suspended)return
+  if(!frame||modes.visible||!$('wheel').hidden||document.hidden||logbook.open||suspended)return
   if(!edge&&shooting&&!charging(vehicle())&&locked()&&performance.now()>=nextShot)shoot()
   if(!edge&&keys.has('ArrowLeft'))yaw+=.095
   if(!edge&&keys.has('ArrowRight'))yaw-=.095
@@ -657,11 +839,12 @@ function controls(edge=false,cancelHarvest=false,press=false){
   const cut=digging&&shooting&&!view.editor.enabled
   if(station!==undefined)yaw=limitPan(yaw)
   const hit=station!==undefined&&cut?view.stationTarget(v,station,yaw,pitch):undefined
+  const spray=!v&&digging&&waterMode&&!cut?view.oasisAim():undefined
   const aim=drillHeld&&digging&&!v?{drillAim:view.orbitAim()}:
     station!==undefined?{station,harvestOnly:!!hit,lockHarvest:hit?.id,lockKind:hit?.kind}:
-    cut?view.cutDirection(v?.kind||'Pilot'):undefined
+    cut?view.cutDirection(v?.kind||'Pilot'):spray?{cutYaw:spray.yaw,cutPitch:spray.pitch}:undefined
   if(aim&&!press){delete aim.lockHarvest;delete aim.lockKind}
-  if(!v||v.driver===me.id&&!v.inLock)send('input',{breakLunar:lunarSteer>=.12||keys.has('ArrowUp')||keys.has('ArrowLeft')||keys.has('ArrowRight')||keys.has('ArrowDown')||undefined,cut,...aim,cancelHarvest:cancelHarvest||undefined,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,pole:v?.kind==='Kestrel'?!!v.pole:undefined,torch:v?undefined:!!settings.torch},edge)
+  if(!v||v.driver===me.id&&!v.inLock)send('input',{breakLunar:keys.has('ArrowUp')||keys.has('ArrowLeft')||keys.has('ArrowRight')||keys.has('ArrowDown')||undefined,cut,...aim,cancelHarvest:cancelHarvest||undefined,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,pole:v?.kind==='Kestrel'?!!v.pole:undefined,torch:v?undefined:!!settings.torch},edge)
   camera(!edge)
 }
 setInterval(controls,50)
@@ -682,6 +865,8 @@ function currentUse(){
   const action=(label,op,data)=>({label,act:()=>send(op,data)})
   if(me.transit)return
   if(v){
+    const hitch=frame.oasis?.hitch
+    if(v.driver===me.id&&hitch?.ready)return {...action('Link tanker','oasis',{action:'hitch',target:hitch.id}),link:true}
     if(v.kind==='Bubble'&&v.driver===me.id&&view.salvage())return {...action('Pick up relic','salvage'),salvage:true}
     return action(v.docked||v.kind==='Meridian'?'Enter hangar':'Exit '+(v.miner?'miner':v.kind),'exit')
   }
@@ -692,6 +877,8 @@ function currentUse(){
     else if(use.k===12)kit?.open('pack',use.target)
     else send('useModule',{target:use.target})
   }}
+  const valve=frame.oasis?.valve
+  if(valve)return action(valve.open?'Close outlet':'Open outlet','oasis',{action:'valve',target:valve.id,open:!valve.open})
   if(frame.quad)return action('Drive ATV','unloadATV')
   if(frame.ramp)return action('Rear ramp','ramp')
   const portal=me.points?.findIndex(q=>q&&q.planet===me.planet&&dist(q)<4&&Math.abs(me.y-q.y)<4)
@@ -756,9 +943,9 @@ function groundFleet(){
     const location=planet===undefined?status:status+' · '+worlds[planet]
     const vehicle=sub(kind,kind,roles[kind]+' · '+profiles[kind].seats+' seats',()=>{
       const current=frame.garage.find(o=>o.kind===kind)
-      if(current.status==='Arriving')return [choose('Cancel','undo','Close this rift and leave '+kind+' in place.','groundCancel')]
+      if(current.status==='Arriving')return [choose('Cancel','undo','Abort Kestrel delivery of '+kind+'.','groundCancel')]
       const available=['Stored','Parked','Aboard'].includes(current.status)
-      return [available?choose('Call','warp','Bring '+kind+' to open, level ground nearby.','groundCall',{kind,planet:frame.planet},'2 s · X to cancel'):
+      return [available?choose('Call','warp','Have the Kestrel lower '+kind+' onto clear ground nearby.','groundCall',{kind,planet:frame.planet},'X to cancel'):
         choose('Back','undo',kind+' is unavailable. Wait for the crew to step out.','submenu',groundFleet,current.status)]
     })
     vehicle.spec=location
@@ -773,7 +960,7 @@ function toggleTorch(){
   const v=vehicle()
   if(canDriveLights(v)){
     send('roadLights',{planet:frame.planet})
-    sound.play('roadlight','interface',.68,(v.signals&headlights)?.94:1.08)
+    sound.play('roadlight','interface',.68,(v.signals&roofFlood)?.94:1.08)
     return
   }
   if(!canIlluminate(vehicle()))return
@@ -792,9 +979,12 @@ function menu(){
     choose('Inventory','build','Check supplies, scan or craft.','fieldKit',{},'I · Field kit'),
     choose(searchlights(v)?'Searchlights':'Torch','beacon','Switch the forward beam '+(settings.torch?'off':'on')+'.',toggleTorch,{},'L · '+(settings.torch?'On':'Off')),
     ...(v?.kind==='Kestrel'?[choose('Shield','surface','Switch the parked Kestrel field '+(v.shield?'off':'on')+'.','shield',{},'Y · '+(v.shield?'On':'Off'))]:[])])
+  const {valve,rescue:recovery,ship}=frame.oasis??{}
   if(!v)return [
     sub('Board','board','Choose a craft or join another pilot.',boardList),
-    choose('Recall','radio','Bring your empty Kestrel from any planet. Leave room for landing.','recall',{},'Hold C or press H'),
+    ...(recovery?[choose('Return to ship','home','Return to your loaded ship on '+worlds[recovery.planet]+'.','oasis',{action:'waterRescue',target:recovery.id})]:[]),
+    ...(valve?[choose(valve.open?'Close outlet':'Open outlet','gate','Control irrigation from the parked tanker.','oasis',{action:'valve',target:valve.id,open:!valve.open})]:[]),
+    choose('Recall','radio','Bring your empty Kestrel from any planet. Leave room for landing.','recall',{},'H · Hold C to choose'),
     sub('Ground fleet','Kudu','Call your trail 4×4, buggy or rover to clear ground.',groundFleet),
     plasma,
     choose(me.jet?'Pack off':'Jetpack','deploy','Space climbs, Q descends. Hold Shift to '+(settings.alwaysRun?'slow down.':'boost.'),'jet',{},'J · Toggle'),
@@ -811,19 +1001,20 @@ function menu(){
       ...(frame.shuttle?[sub('Hangar pod','nav','Choose a pickup point.',shuttle)]:!me.planet?[choose('Call train','radio','Meet the empty train at the nearest track.','trainCall')]:[]),
       ...(frame.ramp?[ramp]:[]),
       ...(frame.dam?[sub('Beacon Dam','gate','Operate nearby controls.',damActions)]:[]),
-      choose('Habitat','build','Choose and rotate building parts.',()=>view.editor.key('Digit5'),{},'5 · Editor')])]
-  const exit=choose('Exit','exit','Step out here. The pack catches you in open air.','exit',{},'E · Leave seat')
+      choose('Habitat','build','Choose and rotate building parts.',toggleBuild,{},bar.key('build')+' · Editor')])]
+  const exit=choose('Exit','exit','Step out here. The pack catches you in open air.','exit',{},frame.oasis?.hitch?.ready?'Leave seat':'E · Leave seat')
   if(v.driver!==me.id)return [...(!v.driver?[choose('Take helm','helm','Volunteer after the 15-second pilot hold.','take')]:[]),exit,rescue]
   const guns=arsenal(v)
   const list=guns?guns.map((name,tool)=>choose(name,['plasma','surface','depth'][tool],
     (guns===mechWeapons?['One pulse from each arm.','Punch a deep opening in rock.','Six bursts of flame at close range.']:
       ['Hold fire to build power.','A much wider blast. Keep your distance.','Fire both emitters at once.'])[tool],
-    'tool',{tool},(tool+1)+' · '+((v.tool||0)===tool?'Equipped':'Select'))):[plasma]
+    'tool',{tool},bar.key('gun'+tool)+' · '+((v.tool||0)===tool?'Equipped':'Select'))):[plasma]
+  if(ship?.tanker)list.push(choose('Detach tanker','deploy','Park the tanker on clear ground or return it to the rack.','oasis',{action:'detach'}))
   if(canIlluminate(v))list.push(utilities)
   const shelf=shelfFor(v)
   if(v.kind==='Kestrel')list.push(
-    choose('Surface','surface','Right click to drop. Explodes on first contact.','arm',{mode:'surface'},'Contact fuse · 70 m'),
-    choose('Seabed','depth','Right click to drop. Breaks through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
+    choose('Surface','surface','Press R to drop. Explodes on first contact.','arm',{mode:'surface'},'Contact fuse · 70 m'),
+    choose('Seabed','depth','Press R to drop. Breaks through ice and sinks to the bottom.','arm',{mode:'seabed'},'Depth fuse · 23 m/s'),
     landing(v)?choose('Cancel landing','land','Stop the approach and hover here.','cancel',{},'V · Cancel'):
       shelf?.rock?choose(v.air?'Land on asteroid':'On asteroid','land',v.air?'Fly around the rim and touch down on the shelf.':'Press Space to lift off.',v.air?'land':()=>notify('Space to lift off'),{asteroid:shelf.rock.id},v.air?'V · '+Math.round(shelf.distance)+' m':'Space · Lift off'):
       shelf?.reason?choose('Shelf unavailable','land',shelf.reason,()=>notify(shelf.reason)):
@@ -855,7 +1046,8 @@ function highlight(i){
 function openWheel(list=menu()){
   if(!list.length){closeWheel();notify('Nothing in range');return}
   if($('wheel').hidden)restoreMouse=locked()
-  shooting=false;clearTimeout(callTimer);keys.clear();send('hold');actions=list;$('wheel').hidden=false
+  water.clear();modes.cancel()
+  shooting=drillHeld=false;cancelCall();keys.clear();send('hold');actions=list;$('wheel').hidden=false
   releaseMouse()
   text('context',worlds[me.planet]+' / '+(vehicle()?.kind||'Explorer'))
   text('hub',vehicle()?.driver===me.id?'Stabilised':me.seat?'Passenger':'On foot')
@@ -892,10 +1084,17 @@ function roll(n){
 }
 addEventListener('wheel',e=>{if(frame&&!logbook.open&&!kit?.isOpen){e.preventDefault()
     if(!$('wheel').hidden)return roll(Math.sign(e.deltaY))
-    if(!e.deltaY||view.editor.enabled)return
-    const v=vehicle()
-    selectTool(cycle(arsenal(v)?.length||1,digging?3:chosen,!!head(v?.kind||'Pilot'),e.deltaY))}},{passive:false})
+    if(!e.deltaY||modes.visible||view.editor.enabled||view.hail.active())return
+    selectSlot(cycleSlot(bar.read().slots,equipped(),e.deltaY,id=>id!=='build'&&
+      (id!=='helios'||frame.industry?.stock?.helios)&&(!isRoot(id)||frame.oasis?.roots?.[id.slice(5)])))}},{passive:false})
 addEventListener('keydown',e=>{
+  if(modes.visible){e.preventDefault();if(!e.repeat)modes.key(e.code);return}
+  if(callTimer&&e.timeStamp-callStart>=450)chooseShip()
+  if(view?.hail.active()){
+    e.preventDefault()
+    if(!e.repeat)view.hail.key(e.code)
+    return
+  }
   if(frame&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.code==='Backquote'||e.key==='~'||e.key==='`')){
     e.preventDefault()
     if(e.repeat)return
@@ -934,13 +1133,22 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyU'&&me.planet!==7&&!v?.lunar&&(v?.kind==='Kestrel'||me.y>=22000))return view.scanFields()
   if(me.transit)return
   if((canIlluminate(v)||canDriveLights(v))&&e.code==='KeyL')return toggleTorch()
-  if(!v&&e.code==='Digit6')return view.helios.active?view.helios.arm(false):equipLight()
+  if(/^Digit[1-7]$/.test(e.code)){
+    if(v&&v.driver!==me.id||view.editor.dragging)return
+    const id=bar.read().slots[Number(e.code.slice(-1))-1]
+    if(id==='excavator'){
+      if(view.editor.enabled)view.editor.key('Digit5')
+      return modes.press(e.code,!v||v.kind==='Kestrel'?{ship:!!v}:false,waterMode,()=>selectSlot(id))
+    }
+    return selectSlot(id)
+  }
   if(!v&&view.editor.key(e.code)){shooting=false;controls(true);return}
   if(!v&&view.editor.enabled&&['KeyX','KeyZ'].includes(e.code))return send(e.code==='KeyZ'?'undoModule':'removeModule',view.editor.target)
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')
   if(!v&&e.code==='KeyB')send('useModule')
   if(e.code==='KeyE'){
     const use=currentUse()
+    if(!v&&frame.oasis?.refill)return water.downE(use)
     if(use)use.act()
     else notify('Move closer to a usable object')
     return
@@ -952,24 +1160,23 @@ addEventListener('keydown',e=>{
   if(frame.dam&&['KeyU','Backslash','KeyO'].includes(e.code))send(({KeyU:'gate',Backslash:'breach',KeyO:'pump'})[e.code])
   if(e.code==='KeyK')changeView()
   if(!v){
-    if(e.code==='KeyC'){
+    if(e.code==='KeyC'&&!callTimer){
       callStart=e.timeStamp
-      callTimer=setTimeout(()=>{callTimer=null;send('recall')},450)
+      callTimer=setTimeout(chooseShip,450)
     }
-    if(e.code==='KeyH')send('recall')
+    if(e.code==='KeyH'){cancelCall();send('recall')}
     if(e.code==='Space'){
       if(performance.now()-lastJump<330&&!me.jet&&!me.swim)send('jet')
       lastJump=performance.now()
     }
     if(e.code==='KeyJ')send('jet')
-    if(/^Digit[1-4]$/.test(e.code))selectTool(Number(e.code.slice(-1))-1)
     if(e.code==='KeyV')send('portal')
     if(e.code==='KeyX')send(frame.garage?.some(o=>o.status==='Arriving')?'groundCancel':'removePoint')
   }
   if(!v&&e.code==='KeyY')send('rescue')
+  if(e.code==='KeyP'&&settings.drag&&(digging||root))return primary('KeyP')
   if(!v&&e.code==='KeyP')frame.shuttle?openWheel(shuttle()):shoot()
   if(v?.driver===me.id){
-    if(/^Digit[1-4]$/.test(e.code))selectTool(Number(e.code.slice(-1))-1)
     if(e.code==='KeyF')v.kind==='Kestrel'?send('flight',{planet:frame.planet,yaw,pitch}):shoot()
     if(e.code==='KeyT'&&me.planet!==7&&!v.lunar&&(v.docked||['Kestrel','Meridian'].includes(v.kind)))openWheel(travel())
     if(e.code==='KeyC'&&canRetrieve(v))send('retrieve')
@@ -1000,9 +1207,15 @@ addEventListener('keydown',e=>{
   }
 })
 addEventListener('keyup',e=>{
+  if(e.code==='KeyE')water.upE()
+  modes.up(e.code)
+  if(e.code==='KeyP'&&settings.drag){
+    water.end('KeyP')
+    if(digging){shooting=drillHeld=false;controls(true)}
+  }
   if(e.code==='KeyC'&&keys.has('KeyC')&&!vehicle()&&callTimer){
     clearTimeout(callTimer);callTimer=null
-    if(e.timeStamp-callStart>=450)send('recall')
+    if(e.timeStamp-callStart>=450)chooseShip()
     else changeView()
   }
   if(keys.delete(e.code)&&movement.test(e.code))controls(true)

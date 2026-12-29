@@ -1,11 +1,9 @@
+import {columnWriter} from '../src/crew-caves.js'
+
 // A bore visits successive heights within each column. Preserve insertion
 // order exactly because live water updates address cells by absolute index.
 // Format is [x, firstY, z, waterHead, count, ...]. No head quantization.
-export function packCaves(rows,start=0,transfer=false){
-  // Write straight into transferable storage for the checkpoint worker.
-  // Only the used prefix is read. WebSocket and SQLite use plain arrays.
-  const runs=transfer?new Float64Array((rows.length-start)*5):[]
-  let n=0
+function visitRuns(rows,start,add){
   for(let i=start;i<rows.length;){
     const c=rows[i]
     let j=i+1
@@ -13,10 +11,38 @@ export function packCaves(rows,start=0,transfer=false){
       const b=rows[j]
       if(b[0]!==c[0]||b[1]!==c[1]+(j-i)||b[2]!==c[2]||b[3]!==c[3])break
     }
-    runs[n++]=c[0];runs[n++]=c[1];runs[n++]=c[2];runs[n++]=c[3];runs[n++]=j-i
+    if(!add(c[0],c[1],c[2],c[3],j-i))return false
     i=j
   }
+  return true
+}
+
+export function packCaves(rows,start=0,transfer=false){
+  // A transfer moves the entire backing buffer even for a short subarray.
+  // Count very large journals before allocating a worst-case five doubles
+  // per cell on each of the checkpoint, coordinator and pressure workers.
+  let size=rows.length-start
+  if(transfer&&size>=262144){
+    size=0
+    visitRuns(rows,start,()=>{size++;return true})
+  }
+  const runs=transfer?new Float64Array(size*5):[]
+  let n=0
+  visitRuns(rows,start,(x,y,z,h,count)=>{
+    runs[n++]=x;runs[n++]=y;runs[n++]=z;runs[n++]=h;runs[n++]=count
+    return true
+  })
   return transfer?runs.subarray(0,n):runs
+}
+
+// Joining a large world used to materialise a second multi-million-number
+// run array immediately before JSON encoding the pilot's entire map.
+export function wireCaves(rows,start=0){
+  if(rows.length-start>1000){
+    const {add,columns}=columnWriter()
+    if(visitRuns(rows,start,add)&&columns.counts.length>1000)return {caveColumns:columns}
+  }
+  return {caveRuns:packCaves(rows,start)}
 }
 
 export function unpackCaves(runs){
@@ -91,21 +117,29 @@ export class CheckpointCaves {
       depth.fill(heads[i+(ranges?2:1)],start,end)
     }
   }
-  apply(delta){
+  apply(delta,paged=false){
     this.update(delta)
-    const {heads:depth,columns:cols,size}=this
-    const packed=[]
+    if(paged&&this.size>1024)return {runs:this}
+    const packed=this.pages(Infinity).next().value??[]
+    return this.size>1024?{runs:packed}:unpackCaves(packed)
+  }
+  // The periodic writer consumes each page before the next batch can
+  // change heads. Keep consecutive cells in one run across page edges.
+  *pages(limit=65535){
+    const {heads:depth,columns:cols}=this
+    let packed=[]
     for(let i=0,start=0;i<cols.length;i+=4){
       const end=start+cols[i+3]
       for(let j=start;j<end;){
         let k=j+1
         while(k<end&&depth[k]===depth[j])k++
         packed.push(cols[i],cols[i+1]+(j-start),cols[i+2],depth[j],k-j)
+        if(packed.length>=limit){yield packed;packed=[]}
         j=k
       }
       start=end
     }
-    return size>1024?{runs:packed}:unpackCaves(packed)
+    if(packed.length)yield packed
   }
 }
 

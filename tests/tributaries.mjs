@@ -1,8 +1,8 @@
-// Run after fixture.mjs regenerates the local test modules.
+import './fixture.mjs'
 import assert from 'node:assert/strict'
-import {TerrainData,riverX,lakeWidth} from './qa-terrain-data.mjs'
-import {springs,streamZ,mountainFlow,validStreams} from './qa-headwaters.mjs'
-import {newSea,route} from './qa-tides.mjs'
+const {TerrainData,riverX,lakeWidth}=await import('../src/terrain-data.ts')
+const {springs,streamZ,mountainFlow,validStreams}=await import('../src/headwaters.ts')
+const {newSea,route}=await import('../src/tides.ts')
 const land=new TerrainData(2841,new Float32Array(289*265))
 const bed=(x,z)=>land.height(x,z),bank=z=>riverX(z)+lakeWidth(z)
 const streams=mountainFlow(bed,bank)

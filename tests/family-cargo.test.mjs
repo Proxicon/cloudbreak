@@ -112,15 +112,17 @@ test('personal transfers recheck landing space, pickup and reservations before c
   assert.equal(restored.connect(p.id).seat,ship.id)
 })
 
-test('a personal rift and Kestrel cannot take the same vehicle, even on first deployment',()=>{
+test('Kestrel delivery reserves the ship, supports cancellation and skips the fetch for a loaded bay',()=>{
   const {g,p,ship}=crew(),kind='Pangolin',target=p.id+'-'+kind
   const walk=()=>{act(g,p,'exit');Object.assign(p,{x:380,y:10,z:100,vy:0,jet:false,swim:false})}
   const board=()=>{Object.assign(p,{x:ship.x,y:ship.y,z:ship.z});act(g,p,'board',{target:ship.id})}
   walk()
   act(g,p,'groundCall',{kind})
-  board()
-  assert.throws(()=>act(g,p,'deploy',{target}),/unavailable/)
+  assert.equal(ship.task.stage,'fetch')
+  assert.throws(()=>board(),/closer/)
   act(g,p,'groundCancel')
+  assert.equal(g.s.fleet[target],undefined)
+  board()
   act(g,p,'deploy',{target})
   step(g,20)
   act(g,p,'cancel')
@@ -128,11 +130,71 @@ test('a personal rift and Kestrel cannot take the same vehicle, even on first de
   assert.equal(car.carrier,ship.id)
   walk()
   act(g,p,'groundCall',{kind})
-  step(g,40)
+  assert.equal(ship.task.stage,'approach')
+  assert.equal(ship.task.duration,60)
+  step(g,60)
+  assert.equal(ship.task.kind,'deploy')
+  assert.equal(ship.task.cargo,target)
+  assert.ok(ship.task.delivery)
+  assert.equal(car.lock,ship.id)
+  step(g,68)
   assert.equal(g.s.fleet[target],car)
   assert.equal(car.carrier,null)
   board()
-  assert.throws(()=>act(g,p,'load',{target}),/hover/i)
+  assert.ok(g.frame(p.id).pickups.includes(target))
+})
+
+test('an empty Kestrel fetches exactly one remote car, survives restarts and can cancel under the beam',()=>{
+  const {g,p,guest,ship}=crew(),kind='Kudu',target=p.id+'-'+kind
+  Object.assign(guest,{x:ship.x,y:ship.y,z:ship.z})
+  act(g,guest,'board',{target:ship.id})
+  act(g,p,'exit')
+  Object.assign(p,{x:330,y:10,z:120,vy:0,jet:false,swim:false})
+  assert.throws(()=>act(g,p,'groundCall',{kind}),/Kestrel/)
+  g.disconnect(guest.id)
+  assert.throws(()=>act(g,p,'groundCall',{kind}),/Kestrel/)
+  g.connect(guest.id)
+  act(g,guest,'exit')
+  const car=g.s.fleet[target]={...g.s.fleet[p.id+'-ATV'],kind,id:target,carrier:null,x:790,y:10,z:110}
+  const locker='vehicle-'+target
+  g.s.industry.stores[locker]={shared:false,stock:{iron:11}}
+  act(g,p,'groundCall',{kind})
+  assert.throws(()=>act(g,p,'recall'),/occupied/)
+  step(g,99)
+  assert.equal(car.x,790)
+  assert.ok(ship.y>100&&Math.hypot(ship.x-p.x,ship.z-p.z)>130)
+  step(g,1)
+  assert.equal(car.carrier,ship.id)
+  assert.equal(car.x,ship.x)
+  assert.equal(car.road,undefined)
+  const restart=game=>{
+    const next=new Game(structuredClone(game.snapshot()))
+    plain(next)
+    return next
+  }
+  const next=restart(g)
+  step(next,84)
+  const corrupt=structuredClone(next.snapshot())
+  corrupt.groundCalls[p.id].until++
+  assert.throws(()=>new Game(corrupt),/ground fleet/)
+  const again=restart(next),pilot=again.connect(p.id)
+  const kestrel=again.s.fleet[ship.id],cargo=again.s.fleet[target]
+  assert.equal(kestrel.task.stage,'deploy')
+  act(again,pilot,'groundCancel')
+  assert.equal(cargo.lock,undefined)
+  assert.equal(cargo.carrier,ship.id)
+  assert.equal(kestrel.task,undefined)
+  act(again,pilot,'groundCall',{kind})
+  assert.equal(kestrel.task.stage,'approach')
+  again.disconnect(pilot.id)
+  step(again,128)
+  assert.equal(again.s.fleet[target],cargo)
+  assert.equal(cargo.carrier,null)
+  assert.equal(cargo.epoch,car.epoch+1)
+  assert.ok(cargo.road?.grounded)
+  assert.deepEqual(again.s.industry.stores[locker].stock,{iron:11})
+  assert.ok(Math.abs(kestrel.y-cargo.y-23)<.001)
+  assert.ok(again.connect(pilot.id).groundNotice.message.includes('ready'))
 })
 
 test('recall stops over the pad for eight ticks before vertical touchdown, including after a restore',()=>{

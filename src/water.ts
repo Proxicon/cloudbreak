@@ -14,15 +14,26 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
   const surface = waterSurface(group,material);
   // Keep transferred depths in binary form between saves.
   let packet: ReturnType<ReturnType<typeof basin>['packet']> | undefined;
+  // Only return a superseded cell array to the worker. The current one
+  // must survive a save, worker failure or cave exchange while it runs.
+  let spare: Float64Array | undefined;
+  function requestPacket(message: object) {
+    if (!worker) return;
+    if (!spare) return worker.postMessage(message);
+    const reuse = spare;
+    spare = undefined;
+    worker.postMessage({ ...message, reuse }, [reuse.buffer]);
+  }
   let dirtyVolume=false
   function flushVolume(){
     if(!dirtyVolume||!local)return
-    dirtyVolume=false;packet=local.packet();rebuild()
+    dirtyVolume=false;packet=local.packet(packet?.cells);rebuild()
   }
   function snapshot():Flood {
     flushVolume()
     if(packet){
       state={...packet,cells:Array.from(packet.cells)};
+      if(worker)spare=packet.cells;
       packet=undefined;
     }
     return state;
@@ -76,6 +87,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
   function fallback() {
     worker?.terminate();
     worker = undefined;
+    spare = undefined;
     busy = false;
     waiting = 0;
     state = reconnect(snapshot());
@@ -109,6 +121,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
     if (planet(data.seed)) return;
     worker?.terminate?.();
     worker = undefined;
+    spare = undefined;
     dirtyVolume=false;home = data;
     packet=undefined;
     samples.clear();
@@ -151,7 +164,8 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
         }
         // A step can finish after a shore was cut. Only the packet
         // containing every issued cut can replace the visible surface.
-        if(data.revision!==editRevision)return
+        if(data.revision!==editRevision){spare=data.flood.cells;return}
+        if(packet)spare=packet.cells;
         packet = data.flood;
         spills = data.spills ?? [];
         rebuild();
@@ -171,10 +185,10 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
     start();
     if (local) {
       local.breach(x, z, r, previous);
-      packet = local.packet();
+      packet = local.packet(packet?.cells);
       spills = [];
       rebuild();
-    } else worker?.postMessage({ type: 'edit', revision:++editRevision, x, z, r, edits, previous });
+    } else if(worker)requestPacket({ type: 'edit', revision:++editRevision, x, z, r, edits, previous });
   }
   function rebuild() {
     surface.receive((packet??state).cells);
@@ -196,24 +210,29 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
         if (local) {
           spills = [];
           for (let i = 0; i < steps; i++) local.step(i === steps - 1 ? spills : undefined,time-(steps-i-1)*.1);
-          packet = local.packet();
+          packet = local.packet(packet?.cells);
           rebuild();
         } else if (worker) {
           busy = true;
           waiting = 0;
-          worker.postMessage({ steps,time });
+          requestPacket({ steps,time });
         }
       }
     }
-    const redraw = dirty && time >= last;
-    if(group.visible && (redraw || !dirty)) surface.draw(cx,cz);
-    if (group.visible && redraw) {
+    if (!group.visible) return
+    // Keep presentation moving between solver messages, even while the
+    // next foam selection is rate limited. The authoritative clock can
+    // stall or catch up without interrupting this short visual transition.
+    const now=performance.now()*.001
+    surface.draw(cx,cz,authoritative?now:undefined)
+    if (dirty && now >= last) {
       dirty = false;
-      last = time + (low ? .16 : .085);
-      samples.clear();
+      last = now + (low ? .16 : .085);
       foam.refresh(spills, cx, cz);
     }
-    if (group.visible) foam.animate(time, sun, low);
+    // Spray, rings and sheet landing points follow the drawn waterline.
+    if(spills.length)samples.clear();
+    foam.animate(authoritative?now:time, sun, low);
   }
   function push(x: number, z: number, yaw: number, amount: number) {
     if (!home || level(x, z) <= home.height(x, z)) return;
@@ -227,9 +246,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
       // A coupled basin must have one writer. Take over its last committed
       // worker packet before the first finite exchange, then step it locally.
       if(!local){
-        const cells=(packet??state).cells,k=cell(x,z)
-        let i=0;while(i<cells.length&&cells[i]!==k)i+=2
-        if(i===cells.length&&request>=0)return request
+        if(request>=0&&!surface.hasCell(cell(x,z)))return request
         fallback()
       }
       const amount=local!.exchange(x,z,request,head)
@@ -245,7 +262,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
       spills=edges
       if(!home)return
       worker?.terminate()
-      worker=undefined;local=undefined;busy=false;packet=undefined
+      worker=undefined;local=undefined;busy=false;packet=undefined;spare=undefined
       state=saved
       rebuild()
     },
@@ -264,6 +281,7 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
     dispose() {
       foam.dispose();
       worker?.terminate();
+      worker=undefined;spare=undefined;packet=undefined
       surface.dispose();
     },
   };

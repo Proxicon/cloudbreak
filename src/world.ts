@@ -11,6 +11,8 @@ import {squall} from './squall'
 import {livingField,specimen} from './field'
 import {lunarCover} from './field-tile'
 import {climate} from './climate'
+import {skyLight} from './sky-light'
+import {fleetReflection} from './reflection.js'
 import {icePack,type IceState} from './pack'
 import {amplitude,crest} from './swell'
 import {sound} from './audio'
@@ -55,7 +57,15 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const original=createValley(scene,seed,authoritative),ground=new THREE.Group(); ground.name='Streamed 256-region world';scene.add(ground);
   original.ground.visible=false;const scatter=scene.getObjectByName('Ground scatter and saltbush');if(scatter)scatter.visible=false;
   const sky=scene.getObjectByName('Clouds, canyon haze and sky')!;
-  const sun=sky.children.find(o=>o instanceof THREE.DirectionalLight&&o.castShadow) as THREE.DirectionalLight;
+  const {sun,bounce,fill,solarRig,zenith,horizon:rim}=original
+  const lightField=skyLight(),groundLight=new THREE.Color()
+  scene.userData.surfaceLight=lightField.data
+  let previousPlanet=-1,probeAge=0
+  function centreShadows(x:number,y:number,z:number){
+    solarRig.position.set(x,y,z)
+    sun.target.position.copy(solarRig.position)
+    sun.target.updateMatrixWorld()
+  }
   scene.add(sun.target);
   function home(){const values=new Float32Array(289*265);for(let z=0;z<=264;z++)for(let x=0;x<=288;x++)values[z*289+x]=original.heightAt(-576+x*4,-672+z*4);return values;}
   let data=new TerrainData(seed,home()),generation=0,edits=0,busy=false,paused=false,horizonDirty=true;
@@ -80,7 +90,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         }
       }
     }
-    const bare=caverns(scene,()=>data,water,baseworks.save,authoritative,waterMat,flow.inlets)
+    const bare=caverns(scene,()=>data,water,baseworks.save,authoritative,waterMat,flow.inlets,
+      (x,z)=>local.id===2&&(local.lookup(x,z)?.lid||ice.top(x,z)>.6)?-10000:source(x,z,true))
     const ice=icePack(scene,()=>data,(x,z,r)=>{
       motion.hit(x,.6,z,Math.min(7,.45+r*.091))
       if(r>=10)sound.play('debris','environment',.71,r>30?.76:1.17,{x,z},660,.14)
@@ -96,6 +107,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       return store
     }
     let local:PlanetFluids=localState(),coating=-1,observed=-1
+    const snowWork:THREE.BufferGeometry[]=[]
     const phases=phaseView(scene,bare.floor,waterMat)
     let parked=(x:number,z:number,y:number,top:number,r=0)=>false
     const homeExchange=(x:number,z:number,q:number,head?:number)=>streams.exchange(x,z,q,head)??flow.exchange(x,z,q,head)
@@ -153,6 +165,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         runSound=runoffSound(e)
       }
       if(inland){
+        // Runoff can move a bank after it was sampled for the next flood.
+        spill?.edit(x,z,radius)
         streams.edit(x,z,radius);streamDirty=true
         if(authoritative)flow.refresh(x,z,radius)
         else flow.edit(x,z,radius,Object.fromEntries([...tiles].map(id=>[id,data.edits[id]])),before)
@@ -186,12 +200,15 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const horizonGeometry=new THREE.PlaneGeometry(6144,6144,192,192);horizonGeometry.rotateX(-Math.PI/2);
   // Streaming removes triangles from the draw list. Compute lighting on the
   // full grid so uncovered vertices already have valid normals on the next frame.
-  const fullGrid=horizonGeometry.index!.array.slice()
+  const fullGrid=horizonGeometry.index!.clone()
   function lightHorizon(){
-    horizonGeometry.index!.array.set(fullGrid)
-    horizonGeometry.computeVertexNormals()
+    // A height change needs normals from every face, but does not change
+    // which faces are covered by streamed tiles. Preserve the draw index.
+    const masked=horizonGeometry.index!
+    horizonGeometry.setIndex(fullGrid)
+    try{horizonGeometry.computeVertexNormals()}
+    finally{horizonGeometry.setIndex(masked)}
     horizonGeometry.computeBoundingSphere()
-    horizonDirty=true
     maskHorizon()
   }
   const huv=horizonGeometry.getAttribute('uv'),hp=horizonGeometry.getAttribute('position')
@@ -239,6 +256,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
    horizon.position.set(hx,0,hz)
    horizonColors.set(tints)
    horizonSeed=data.seed
+   horizonDirty=true
    hp.needsUpdate=true;horizonGeometry.getAttribute('color').needsUpdate=true;lightHorizon()
   }
   function refreshHorizon(){
@@ -265,7 +283,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       const a=z*stride+x
       const wx=hx+hp.getX(a),wz=hz+hp.getZ(a)
       if(Math.abs(wx-hx)<=1536&&Math.abs(wz-hz)<=1536&&chunks.get(key(Math.floor(wx/128),Math.floor(wz/128)))?.group.visible)continue
-      for(let i=0;i<6;i++)index.setX(count++,fullGrid[6*(a-z)+i])
+      for(let i=0;i<6;i++)index.setX(count++,fullGrid.array[6*(a-z)+i])
     }
     index.needsUpdate=true;horizonGeometry.setDrawRange(0,count)
   }
@@ -316,8 +334,17 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     rocks.castShadow=true
     chunk.group.add(rocks)
   }
-  function drop(k:string){const c=chunks.get(k);if(!c)return;wilds.unload(k);ground.remove(c.group);c.mesh.dispose();c.mesh.geometry.dispose();c.group.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose();});chunks.delete(k);horizonDirty=true;}
-  function install(m:MeshData){const k=key(m.cx,m.cz);if(want.get(k)?.step!==m.step)return;drop(k);caves.cut(m.cx,m.cz,m.step,m.indices);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(m.positions,3));geometry.setAttribute('color',new THREE.BufferAttribute(m.colors,3));geometry.setIndex(new THREE.BufferAttribute(m.indices,1));geometry.setAttribute('normal',new THREE.BufferAttribute(m.normals,3));const uvs=new Float32Array(m.positions.length/3*2);for(let i=0;i<uvs.length/2;i++){uvs[i*2]=m.positions[i*3]/12;uvs[i*2+1]=m.positions[i*3+2]/12;}geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,terrainMat);mesh.castShadow=m.step===4;mesh.receiveShadow=true;const group=new THREE.Group();group.visible=!arriving;group.add(mesh);const c={group,mesh,step:m.step,cx:m.cx,cz:m.cz};vegetation(c);chunks.set(k,c);ground.add(group);}
+  function drop(k:string,nextVisible=false){
+    const c=chunks.get(k)
+    // Replacing a visible tile after a blast or LOD change leaves the
+    // same hole in the horizon. Only a coverage change needs a new mask.
+    if((c?.group.visible??false)!==nextVisible)horizonDirty=true
+    if(!c)return
+    wilds.unload(k);ground.remove(c.group);c.mesh.dispose();c.mesh.geometry.dispose()
+    c.group.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose()})
+    chunks.delete(k)
+  }
+  function install(m:MeshData){const k=key(m.cx,m.cz);if(want.get(k)?.step!==m.step)return;drop(k,!arriving);caves.cut(m.cx,m.cz,m.step,m.indices);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(m.positions,3));geometry.setAttribute('color',new THREE.BufferAttribute(m.colors,3));geometry.setIndex(new THREE.BufferAttribute(m.indices,1));geometry.setAttribute('normal',new THREE.BufferAttribute(m.normals,3));const uvs=new Float32Array(m.positions.length/3*2);for(let i=0;i<uvs.length/2;i++){uvs[i*2]=m.positions[i*3]/12;uvs[i*2+1]=m.positions[i*3+2]/12;}geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,terrainMat);mesh.castShadow=m.step===4;mesh.receiveShadow=true;const group=new THREE.Group();group.visible=!arriving;group.add(mesh);const c={group,mesh,step:m.step,cx:m.cx,cz:m.cz};vegetation(c);chunks.set(k,c);ground.add(group);}
   let centerX=NaN,centerZ=NaN;
   function select(x:number,z:number){const cx=Math.floor(x/128),cz=Math.floor(z/128);if(cx===centerX&&cz===centerZ)return;const distance=Math.max(Math.abs(x-hx),Math.abs(z-hz))
     if(distance>512){
@@ -328,7 +355,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     centerX=cx;centerZ=cz;want.clear();
     for(let ring=0;ring<=LIMITS.far;ring++)for(let dz=-ring;dz<=ring;dz++)for(let dx=-ring;dx<=ring;dx++){
       if(Math.max(Math.abs(dx),Math.abs(dz))!==ring)continue;const a=cx+dx,b=cz+dz;want.set(key(a,b),{cx:a,cz:b,step:ring<=LIMITS.near||caves.detailed(a,b)?4:16});}
-    for(const k of chunks.keys())if(!want.has(k)){drop(k);redraw.delete(k);horizonDirty=true}
+    for(const k of chunks.keys())if(!want.has(k)){drop(k);redraw.delete(k)}
   }
   // Multiple shots in one tile coalesce. Only the current generation
   // can install geometry, and stale completions leave the request queued.
@@ -374,12 +401,12 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(paused)return
     if(orbitalHome&&y>=7500)return
     orbitalHome=false
+    if(!planet(data.seed))(spill??=spillMap(data)).prepare()
     select(x,z);surveyStep();ice.stream(x,z);caves.stream(x,z);
     trees.invalidateStructures(baseworks.save())
     trees.step(x,z,data,cleared)
     if(result){
       const k=key(result.cx,result.cz)
-      if(!chunks.has(k))horizonDirty=true
       redraw.delete(k)
       install(result)
       result=null
@@ -388,7 +415,6 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     const center=want.get(key(centerX,centerZ))
     if(center&&chunks.get(key(centerX,centerZ))?.step!==4){
       install({...terrainMesh(data,centerX,centerZ,4),...center,generation})
-      horizonDirty=true
     }
     maskHorizon()
     if(!busy){
@@ -404,7 +430,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         worker.postMessage({...next,generation,edits:nearby})
       }
     }
-    sky.position.set(x,0,z);sun.target.position.set(x,0,z);sun.target.updateMatrixWorld();
+    sky.position.set(x,0,z);centreShadows(x,0,z)
   }
   select(4,77);for(const v of want.values())if(Math.max(Math.abs(v.cx),Math.abs(v.cz))<=2)install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation});
   const midnight=new THREE.Color('#274765'),noon=new THREE.Color('#ffffff');
@@ -448,7 +474,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(z>damZ+80&&top>.608&&top>base&&Math.abs(x-riverX(z))>32&&wave(hyd,z)>.008&&!reaches(x,z,top))return base
     return top
   }
-  const motion=surfaceMotion(scene,()=>planet(data.seed),(x,z)=>data.height(x,z),water,()=>[flow.spills(),streams.edges],caves.roof,()=>local)
+  const motion=surfaceMotion(scene,()=>planet(data.seed),(x,z)=>data.height(x,z),water,()=>[flow.spills(),streams.edges],caves.roof,()=>local,ice.shelf)
   type Deck={overHull:(x:number,z:number)=>boolean,root:THREE.Object3D,deck:number}
   let decks:Deck[]=[]
   const branches:{x:number,y:number,z:number,r:number}[]=[]
@@ -472,6 +498,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function update(dt:number,hour:number,quality:'low'|'balanced'|'high',fog=1,simulation=dt,light=false,wind=1,seconds=weatherTime+simulation,observer=sky.position,reduced=false,advection=seconds){
     if(planet(data.seed)===4&&!paused)lava.step(data,bare.passages,observer.x,observer.z,lavaRevision,simulation,local.rock)
     weatherTime=seconds
+    if(local.id===2)local.weatherTime=seconds
     observerX=observer.x;observerZ=observer.z
     if(!paused&&!authoritative&&simulation>0&&Math.floor(seconds/10)>data.geology.last){
       const event=rainfall(data,seconds,[observer],prospect,clearedForRunoff)
@@ -489,12 +516,21 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       local.step(simulation,seconds,hour,wind)
     }
     phases.update(local,observer.x,observer.z,lava.crust(),paused?0:dt,id===4?lava.center:undefined)
-    if(id===2&&coating!==Math.floor(seconds*2)){
-      coating=Math.floor(seconds*2)
-      for(const c of chunks.values())if(c.step<=8&&Math.abs(c.cx-centerX)<=3&&Math.abs(c.cz-centerZ)<=3)
-        snowTint(c.mesh.geometry,local,seconds)
-      ice.coat(g=>snowTint(g,local,seconds))
-    }else if(id!==2&&local.water.size&&coating!==Math.floor(seconds*4)){
+    if(id===2){
+      // A front changes many thousands of vertices together. Spread just
+      // their colour uploads over frames, leaving contact and time alone.
+      if(!snowWork.length&&coating!==Math.floor(seconds*2)){
+        coating=Math.floor(seconds*2)
+        for(const c of chunks.values())if(c.step<=8&&Math.abs(c.cx-centerX)<=3&&Math.abs(c.cz-centerZ)<=3)
+          snowWork.push(c.mesh.geometry)
+        ice.coat(g=>snowWork.push(g))
+      }
+      if(snowWork.length){
+        const until=performance.now()+1.4
+        do snowTint(snowWork.pop()!,local,seconds)
+        while(snowWork.length&&performance.now()<until)
+      }
+    }else if(local.water.size&&coating!==Math.floor(seconds*4)){
       coating=Math.floor(seconds*4)
       for(const c of chunks.values())if(c.step===4&&Math.abs(c.cx-centerX)<=1&&Math.abs(c.cz-centerZ)<=1)
         coastTint(c.mesh.geometry,local)
@@ -506,9 +542,40 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     // Valley caches the light while the clock is stopped. Derive the
     // weather adjustment from daylight each frame so it cannot compound.
     const daylight=THREE.MathUtils.smoothstep(Math.sin((hour-6)*Math.PI/12),-.27,.48)
-    sun.intensity=(.76+2.28*daylight)*(1+below*(.36*air.flash-.18*air.cloud))
+    const vacuum=id===7?1:THREE.MathUtils.smoothstep(observer.y,1200,9000)
+    const cover=id===7?0:below*THREE.MathUtils.clamp(air.cloud,0,1)
+    const changed=id!==previousPlanet
+    probeAge+=dt
+    if(changed||probeAge>=.12){
+      const {x,z}=observer,bed=data.height(x,z),region=homeRegion(x,z)?biome(x,z):'Grasslands'
+      const earth=id?surfaceColor(id,bed):region==='Desert valley'?[.59,.37,.19]:[.22,.31,.12]
+      const depth=water(x,z)-bed
+      if(depth>.12){
+        const deep=THREE.MathUtils.smoothstep(depth,.35,id===6?21:6)
+        groundLight.setRGB(.006,.339-.176*deep,.328-.147*deep)
+      }else groundLight.fromArray(groundTint(x,z,data.seed,bed,region,earth))
+      if(id===2&&ice.top(x,z)>ice.bottom)groundLight.setRGB(.61,.76,.86)
+      groundLight.lerp(noon,THREE.MathUtils.smoothstep(observer.y,800,14000)*.26)
+      groundLight.multiplyScalar(1-.85*THREE.MathUtils.smoothstep(observer.y,8000,40000))
+    }
+    const shelter=observer.y<1200&&Number.isFinite(caves.roof(observer.x,observer.y+1,observer.z))
+    const open=shelter ? .14 : 1
+    sun.intensity=(.76+2.28*daylight)*(1+below*.36*air.flash-.18*cover)
+    lightField.update(sun,zenith,rim,groundLight,daylight,cover,air.tint,vacuum,open,dt,changed)
+    previousPlanet=id
+    if(!scene.userData.nativeOcean){
+      const day=.12+.88*daylight
+      sun.intensity*=(1-.35*cover)*open
+      bounce.color.copy(lightField.sky).multiplyScalar(.8).addScalar(.038+.22*day*open*(1-vacuum))
+      bounce.groundColor.copy(lightField.ground)
+      bounce.intensity=1.52
+      fill.intensity=(.22+.09*cover)*open*(1-.77*vacuum)
+      if(changed||probeAge>=.12)fleetReflection.paint(lightField)
+    }
+    if(changed||probeAge>=.12)probeAge=0
     waterMat.color.copy(midnight).lerp(noon,sunLevel);
     clock.value=time
+    scene.userData.riverTime=time
     windTime+=dt*wind
     scene.userData.windTime=windTime
     for(const c of chunks.values()){
@@ -705,7 +772,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       }
       return result
     },
-    forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:(x:number,y:number,z:number,r:number,h:number)=>wilds.obstructs(x,y,z,r,h)||prospect.obstructs(x,y,z,r,h),exchange,homeExchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){prospect.releaseOre(at.x,at.z,titan?18:10);edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined,rows=>!supportRisk(rows)&&prospect.safeCut(rows));if(!changed.size)return false;edits++;rebuild(changed,at,40);fell(prospect.recheck(at.x,at.z,40));return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data,homeLand);detailAt(p);sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;sun.target.position.copy(sky.position);sun.target.updateMatrixWorld()},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
+    forestNear,treeOccupied,reserveTrees:trees.reserve,treeRecovery:trees.recovery,protect:(check:typeof parked)=>{parked=check},fluids:()=>local,grip:(x:number,y:number,z:number)=>local.grip(x,y,z),cutSpeed:Infinity,sampleWater,ice,bedAt:(x:number,z:number)=>data.height(x,z),motion,ridge:(x:number,y:number,z:number,r:number,h:number)=>wilds.obstructs(x,y,z,r,h)||prospect.obstructs(x,y,z,r,h),exchange,homeExchange,homeLevel:(x:number,z:number)=>Math.max(flow.level(x,z),streams.sample(x,z)),baseworks,caves,drill(at:THREE.Vector3,dir:THREE.Vector3,titan=false){if(ice.solid(at.x,at.y,at.z))return ice.cut(at.x,at.z,titan?55:15);if(local.rock.mine(at.x,at.y,at.z,titan?12:4)){prospect.releaseOre(at.x,at.z,titan?18:10);edits++;return true}const changed=caves.carve(at,dir,titan,planet(data.seed)===4?row=>local.rock.cut([row]):undefined,rows=>!supportRisk(rows)&&prospect.safeCut(rows));if(!changed.size)return false;edits++;rebuild(changed,at,40);fell(prospect.recheck(at.x,at.z,40));return true},modern,coastRevision:()=>coastRevision,lightFocus:(p:THREE.Vector3)=>{distant.update(p,data,homeLand);detailAt(p);sky.position.y=Math.max(0,p.y-800);sky.position.x=p.x;sky.position.z=p.z;centreShadows(p.x,p.y,p.z)},spills:()=>flow.spills(),tributarySpills:()=>streams.edges,birds,homeData:()=>data.home,scorch,grows:(x:number,z:number)=>!bare.opened(x,z)&&!cleared.has(key(Math.floor(x/4),Math.floor(z/4)))&&Math.abs(data.raw(x,z)-data.height(x,z))<1,waterMat,displace:(x:number,z:number,yaw:number,amount:number)=>local.owns(x,z)?local.disturb(x,z,amount):flow.push(x,z,yaw,amount),air:()=>scene.userData.atmosphere as ReturnType<typeof skyModel>,weatherTime:(seconds=weatherTime)=>weatherTime=seconds,haze:()=>baseFog,bend,landscapes,wash:field.wash,hydro,feed,streamStats:()=>streams.stats(),saveStreams:()=>streams.save(),water,reaches,flood:flow.snapshot,seed:()=>data.seed,sky,prepare(x:number,z:number){select(x,z);for(const v of want.values())if(v.step===4&&!chunks.has(key(v.cx,v.cz)))install({...terrainMesh(data,v.cx,v.cz,v.step),...v,generation})},ground,heightAt:(x:number,z:number)=>Math.max(data.height(x,z),ice.top(x,z),local.rock.floor(x,z)),rayHit,update,tick,
     settled:()=>!busy&&!result&&[...want.entries()].every(([k,v])=>!redraw.has(k)&&chunks.get(k)?.step===v.step),
     ready:(x:number,z:number)=>chunks.get(key(Math.floor(x/128),Math.floor(z/128)))?.step===4,
     // A server edit already chose the seabed or the ice and advanced the water.
@@ -769,7 +836,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         data=new TerrainData(seed,home())
       }
       if(!body&&!orbitalHome){homeLand=data;flow.init(data)}
-      prospect.restore();local=localState();coating=observed=-1;cleared.clear();edits=0
+      prospect.restore();local=localState();coating=observed=-1;snowWork.length=0;cleared.clear();edits=0
       // The globe covers the approach. Let tick stream the terrain in rings
       // instead of building 81 close tiles on the frame we change worlds.
       arriving=false
@@ -793,7 +860,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       fires.reset(weatherTime)
       data.restoreGeology(upgradeGround(saved))
       initWorker();distant.invalidate();rubble?.clear();runSound=undefined
-      local=localState();coating=observed=-1
+      local=localState();coating=observed=-1;snowWork.length=0
       local.restore(saved.fluids)
       if(!authoritative&&planet(data.seed)===4)local.rock.cut(saved.fluids?[]:saved.caves??[],saved.ramps)
       if(!authoritative&&!saved.fluids&&[0,2,4,6].includes(planet(data.seed))){

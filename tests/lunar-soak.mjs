@@ -172,8 +172,8 @@ async function sample(page,cdp,family,workers,collect){
     })
     const {render,memory}=state
     const crew=family?window.crewReport():null
-    return {backend:family?crew.backend:state.backend,quality:state.quality,
-      effectivePreset:family?(crew.low?'low':'balanced'):state.quality,
+    return {backend:family?crew.backend:state.backend,quality:family?state.preset:state.quality,
+      effectivePreset:family?state.preset:state.quality,pixelRatio:state.pixelRatio,
       planet:family?state.planet:window.cloudbreakQA.trip.planet,
       at:family?state.at.toArray():window.cloudbreakQA.trip.ship.toArray(),
       calls:render.calls,triangles:render.triangles,geometries:memory.geometries,textures:memory.textures,
@@ -321,7 +321,7 @@ export async function lunarSoak(page,{tag,backend,miner,quality='balanced',error
     const expected=family?{native:'Gelatin WebGPU',webgl:'WebGL 2',compat:'WebGL 2'}:
       {native:'WebGPUBackend',webgl:'WebGLRenderer',compat:'WebGLBackend'}
     assert.equal(report.initial.backend,expected[backend])
-    if(!family)assert.equal(report.initial.quality,quality)
+    assert.equal(report.initial.quality,family&&quality!=='low'?'balanced':quality)
     for(let i=1;i<=repeats;i++){
       const f={trip:i,farSide:yard?.far||far&&i===repeats}
       flights.push(f)

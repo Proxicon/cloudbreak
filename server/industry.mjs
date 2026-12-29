@@ -13,6 +13,7 @@ import {validCommand} from './industry-save.mjs'
 import {continueDeposit,harvestPulse,lunarBeams} from '../src/harvest.ts'
 import {postView,postCommand,tickOutposts} from '../src/outpost.ts'
 import {postContext,savePosts,lunarRight,lunarControl,supply,checkShip} from './outposts.mjs'
+import {harvestGrove} from './oasis-grove.mjs'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 // The compiler eliminates the grant path from production. A development
@@ -274,7 +275,10 @@ export function cutResource(g,w,p,pose,a,press,expected,interval){
     const result=w.prospect.strike(hit,now)
     if(!result)return hit.rock?'Clear the fall zone':'Target unavailable'
     pose.harvest=harvestPulse(hit,result.falls?.[0],now,interval)
-    if(result.finished&&hit.kind!=='ore')a.felledPress=press
+    if(result.finished&&hit.kind!=='ore'){
+      a.felledPress=press
+      harvestGrove(g,w,p,hit)
+    }
     if(result.rows.length){
       w.append(result.rows)
       w.prospect.releaseOre(hit.x,hit.z,hit.r)
@@ -298,7 +302,7 @@ export function cutResource(g,w,p,pose,a,press,expected,interval){
       Object.assign(receipt,{inHold:true,total:bag[item]})
       g.s.industry.rev++
     }
-    sound(g,w.p.id,p.id,action,hit,item,amount,receipt)
+    sound(g,w.p.id,p.id,finished&&hit.kind==='stump'?'uproot':action,hit,item,amount,receipt)
     w.saveProspect()
     g.industryDirty=true
     return 'cut'
@@ -310,7 +314,7 @@ export function cutResource(g,w,p,pose,a,press,expected,interval){
   const result=w.excavate(pose)
   if(result==='cut'&&pose.strike){
     const [x,y,z]=pose.strike
-    const yieldStone=g.s.tick>=(a.stoneAt??0)&&(bag.stone??0)<MAX_STACK
+    const yieldStone=!w.refilled?.(x,y,z)&&g.s.tick>=(a.stoneAt??0)&&(bag.stone??0)<MAX_STACK
     if(yieldStone){
       addStock(bag,'stone',1)
       if(ship)g.s.industry.rev++

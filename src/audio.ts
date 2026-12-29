@@ -1,20 +1,21 @@
 // Phase 7. All sound, including menu feedback, leaves through one master.
+import {preview} from './deployment.js'
 export const defaults = {music:.65,vehicles:.78,environment:.83,combat:.74,interface:.86}
 export type Bus = keyof typeof defaults
 type Point={x:number,z:number,y?:number}
 type Clip={files:string[],loop:boolean,score:boolean}
 type Voice={key:string,file:string,bus:Bus,source:AudioBufferSourceNode,level:GainNode,pan:StereoPannerNode,
   filter:BiquadFilterNode,dying:boolean,mark:number}
-const root='./audio/phase-7/', storeKey='gelatin-mix-v1', budget=96*1048576
+const root='./audio/phase-7/', storeKey=preview?'flood-preview-mix-v1':'gelatin-mix-v1', budget=96*1048576
 const common='menu click firecatch firebrush fireout firequench roadlight step grass steel paddle spark laser pulse splash scan rain thunder packfire packburn packbrake fanstart fanhover flyby vectorwash fanstop rampdrive fieldrise fieldhold fielddrop lampswitch rainfall iceburst packwater rockburst oreland packstep cruiserush runshift'.split(' ')
-common.push('lunarLock','lunarBurn','lunarIgnite','lunarBrake','lunarArrive','lunarRecall','wingbump','warp','skyflare','landing','arrive','rift','shield')
+common.push('baylink','lunarLock','lunarBurn','lunarIgnite','lunarBrake','lunarArrive','lunarRecall','wingbump','warp','skyflare','landing','arrive','rift','shield')
 const clamp=(x:number)=>Math.min(1,Math.max(0,x))
 const size=(b:AudioBuffer)=>b.numberOfChannels*b.length*4
 function mix(){
   const levels={...defaults}
   let previous=.4
   try{
-    const prior=localStorage.getItem('cloudbreak-mix-v1')
+    const prior=!preview&&localStorage.getItem('cloudbreak-mix-v1')
     if(prior&&!localStorage.getItem(storeKey))localStorage.setItem(storeKey,prior)
     const x=JSON.parse(localStorage.getItem(storeKey)||'{}')
     for(const k of Object.keys(levels) as Bus[])if(Number.isFinite(x[k]))levels[k]=clamp(x[k])

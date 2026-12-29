@@ -2,6 +2,9 @@ import {postPanel} from './outpost-ui'
 import type {PostView} from './outpost'
 import {moonParts,parts} from './modules'
 import {fixedGrade,additives,buildCost,forgeRecipe,items,materials,recipes,worldsOf,total,manufactured,type Stock} from './industry'
+import {kitIcon as icon,partIcon} from './kit-art'
+import {esc,kitFooter,oasisPanel,packPanel,tankerOrder,type OasisKit} from './kit-panels'
+import {isRoot,type Loadout} from './shortcuts'
 import {heliosPreview} from './helios-view'
 import {type YardView} from './shipyard'
 import {materialGuide,yardPanel,yardSelection} from './shipyard-ui'
@@ -19,18 +22,10 @@ type Options={
   read:()=>Manifest,position:()=>Point,planet:()=>number,
   editor:ReturnType<typeof habitat>,command:(op:string,data:Record<string,unknown>)=>void,
   enter:()=>void,leave:()=>void,canBuild:()=>boolean,canLight:()=>boolean,equipLight:()=>void
+  shortcuts:()=>Loadout,assign:(id:string,index:number)=>string,equip:(id:string)=>void
+  oasis:()=>OasisKit|undefined,prepareBuild:()=>void,player:()=>string,drag:()=>boolean
 }
-const esc=(s:string)=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')
 const name=(id:string)=>items[id]?.name??'Unknown'
-const icon=(id:string)=>{
-  if(id==='helios')return '<img class="kitLamp" alt="" src="'+heliosPreview()+'">'
-  const color='#'+(items[id]?.color??0x89dacc).toString(16).padStart(6,'0')
-  const path=/timber|hardwood|exotic/.test(id)?'M2 20 20 9 29 13 11 25Z M2 17V10L20 1 29 5 11 15V22L29 12V5':
-    /Ore|stone|granite|basalt|obsidian|crystal|iridium|vanadium|ilmenite/.test(id)?'M2 15 8 5 19 2 29 13 22 24 9 24Z M8 5 14 15 19 2 M2 15H14L22 24 M14 15 29 13':
-    /Scanner/.test(id)?'M10 20 5 15 13 7 24 16 18 23Z M20 4Q28 4 28 11 M19 8Q23 8 23 12':
-    'M2 16 6 9 19 3 27 6 30 14 15 23 2 19Z M6 9 15 12 27 6 M15 12V23'
-  return '<svg aria-hidden="true" viewBox="0 0 32 27"><path stroke="#102127" stroke-width="1.3" stroke-linejoin="round" fill="'+color+'" d="'+path+'"/></svg>'
-}
 function surveyLabel(r:Reading){
   const detail=(r.size??'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase()
   if(r.item==='timber'&&detail)return esc(detail[0].toUpperCase()+detail.slice(1))
@@ -46,25 +41,30 @@ export function industryUI(o:Options){
   dialog.id='industry';pin.id='kitPin';pin.hidden=true
   dialog.setAttribute('aria-label','Inventory and workshop')
   document.body.append(dialog,pin)
-  const tabs={pack:'Inventory',craft:'Smelt & craft',build:'Build',scan:'Survey',outpost:'Outpost'}
+  const tabs={pack:'Inventory',craft:'Smelt & craft',build:'Build',scan:'Survey',oasis:'First Oasis',outpost:'Outpost'}
+  let chosen='',dragged='',showHold=false,objective=0
+  const key=(id:string)=>o.shortcuts().slots.indexOf(id)+1
   let tab:keyof typeof tabs='pack',selected='',mat='timber',k=1,w=1,l=1,last='',timer=0
   let mark:Reading|undefined,world=-1,readings:Reading[]=[],msg=''
   let shipyard=false,pick=yardSelection()
   function container(state:Manifest){return state.stores.find(v=>v.id===selected)}
   function bags(s=o.read(),build=true){
-    const c=container(s),post=s.outpost,list=[s.stock]
+    const c=container(s),post=o.planet()===7?s.outpost:undefined,list=[s.stock]
     if(post?.ship)list.push(post.ship.hold)
     if(build&&post)list.push(post.supply)
-    if(c&&(o.planet()!==7||c.id.startsWith('vehicle-')||c.id.startsWith('locker-')))list.push(c.stock)
+    // Lunar crates remain transfer targets. Only authorised linked outputs
+    // may fund construction, and they never pay for a new beacon or smelting.
+    if(c&&!(o.planet()===7&&c.id.startsWith('part-')))list.push(c.stock)
     return list
   }
-  const lightGuide='<small>On foot or by jetpack, press 6 and click rock within 24 m. Aim at your light and click to recover it.</small>'
+  const lightGuide=()=>'<small>On foot or by jetpack, press '+(key('helios')||'the Helios key')+' and click rock within 24 m. Aim at your light and click to recover it.</small>'
   function guideMarkup(id:string){
-    if(id==='helios')return '<div class="kitLampGuide"><img src="'+heliosPreview()+'" alt="Helios triple lens and swivel mount"><strong>Helios floodlight</strong>'+lightGuide+'</div>'
+    if(id==='helios')return '<div class="kitLampGuide"><img src="'+heliosPreview()+'" alt="Helios triple lens and swivel mount"><strong>Helios floodlight</strong>'+lightGuide()+'</div>'
     return materialGuide(id,icon)
   }
   function render(force=false){
-    if(!dialog.open)return
+    if(!dialog.open||dragged)return
+    const oasis=o.oasis(),loadout=o.shortcuts(),dig=key('excavator'),build=key('build')
     const s=o.read(),c=container(s),p=o.position(),supply=bags(s,tab!=='craft'&&!(tab==='build'&&k===13))
     if(!c)selected=''
     const supplies=(cost:Stock,n=1)=>Object.entries(cost).map(([id,v])=>{
@@ -76,14 +76,14 @@ export function industryUI(o:Options){
     }).join('  /  ')
     function stacks(stock:Stock,take:boolean){
       return Object.entries(stock).map(([id,n])=>'<div class="kitLine">'+icon(id)+'<strong>'+name(id)+'</strong><b>'+n+'</b>'+
-        (id==='helios'&&!take?'<button data-light '+(o.canLight()?'':'disabled')+'>Equip · 6</button>':'')+
         (c?[1,...n>1?[n]:[]].map(v=>'<button data-move="'+id+'" data-n="'+v+'" data-take="'+Number(take)+'">'+(take?'Take':'Store')+' '+(v===1?1:'all')+'</button>').join(''):'')+'</div>').join('')||'<p>Empty</p>'
     }
     const base=s.base,lunar=o.planet()===7,choices=lunar?moonParts:parts
-    const fieldNotes='<h3>Lunar prospecting</h3><p>Press 4 and hold on bare rock to dig. Release, then click a visible seam to mine. Click again to stop.</p><p>The Kestrel uses one beam. A mining ship can work four exposed sections at once. Ship cargo stays in its hold. Your hand cutter fills your pack.</p><p>Look for violet ilmenite. Each unit makes a titanium ingot. Dig four stone and place a stone refinery in Build. Open Outpost for cargo and beacon controls.</p>'
+    const primary=o.drag()?'P':'left click'
+    const fieldNotes='<h3>Lunar prospecting</h3><p>Select '+(dig||'the excavator')+' and hold '+primary+' on bare rock to dig. Release, then target a visible seam to mine. Use '+primary+' again to stop.</p><p>The Kestrel uses one beam. A mining ship can work four exposed sections at once. Ship cargo stays in its hold. Your hand cutter fills your pack.</p><p>Each violet ilmenite makes one titanium ingot. Dig four stone and place a stone refinery in Build. Open Outpost for cargo and beacon controls.</p>'
     const built=o.editor.save()
     const local=(part:number)=>built.some(m=>m.hp&&m.k===part&&Math.hypot(m.x-p.x,m.y-p.y,m.z-p.z)<65)
-    const next=!local(11)&&!s.station&&total(supply,'timber')<2?'Find a tree with Survey. Press 4 and click its trunk. Click again to cancel. Leave the stump to regrow.':
+    const next=!local(11)&&!s.station&&total(supply,'timber')<2?'Find a tree with Survey. Select '+(dig||'the excavator')+' and click its trunk. Click again to cancel. Leave the stump to regrow.':
       !local(11)&&!s.station&&total(supply,'stone')<2?'Cut an exposed stone deposit or dig ground for stone.':
       !local(11)&&!s.station?'Choose Build and place a workbench on clear ground. Approach it to smelt.':
       !local(4)&&total(supply,'iron')<2&&total(supply,'ironOre')<4?'Mine the exposed iron near Beacon Falls. Return to the bench with 4 iron ore.':
@@ -97,14 +97,19 @@ export function industryUI(o:Options){
     const station=s.station?'Forge in reach':'No forge nearby'
     let left='',right='',header=''
     if(tab==='pack'){
-      left='<h3>Personal pack</h3>'+stacks(s.stock,false)+(s.stock.helios?lightGuide:'')
-      if(s.hold&&Object.keys(s.hold).length)left+='<h3>Ship hold</h3>'+Object.entries(s.hold).map(([id,n])=>
-        '<div class="kitLine">'+icon(id)+'<strong>'+name(id)+'</strong><b>'+n+'</b></div>').join('')+'<button data-yard>Deliver at Meridian</button>'
-      right=c?'<h3>'+esc(c.name)+'</h3>'+stacks(c.stock,true)+(c.canShare?'<button data-share="store">'+(c.shared?'Make private':'Share locker with crew')+'</button>':''):
+      const supplyShip=lunar&&!s.hold?s.outpost?.ship:undefined
+      const pack=packPanel(s.stock,s.hold??supplyShip?.hold,loadout,oasis,showHold,chosen,supplyShip?.name)
+      left=pack.left
+      right=pack.detail+(c?'<h3>'+esc(c.name)+'</h3>'+stacks(c.stock,true)+(c.canShare?'<button data-share="store">'+(c.shared?'Make private':'Share locker with crew')+'</button>':'')+
+        '<h3>Store from pack</h3>'+stacks(s.stock,false):
         lunar?fieldNotes+'<button data-tab="scan">Survey the Moon</button>':
-        '<h3>First shelter</h3><p>'+next+'</p>'+kitAction+'<p>Press 4 to mine. Use 5 for construction. Open this kit with I to check materials or track a signal.</p>'
+        '<h3>First shelter</h3><p>'+next+'</p>'+kitAction+'<p>'+(dig?'Press '+dig+' to mine. ':'')+(build?'Use '+build+' for construction. ':'')+'Open this kit with I to check materials or track a signal.</p>')
+      if(oasis&&!c)right+='<button class="kitOasis" data-tab="oasis">'+icon('water')+'<span><strong>First Oasis</strong><small>Build a pond and grow a grove</small></span>›</button>'
+      if(!showHold&&o.canLight()&&s.stock.helios)right+='<p><button data-light>Equip Helios · '+key('helios')+'</button></p>'
       if(base)right+='<h3>Fortress '+esc(base.id.replace('base-','#'))+'</h3>'+(base.owner?'Raids only while the primary owner is online. Protection extends 12 m beyond the base.':'Protected until a parent assigns an owner.')+(base.canShare?
         '<p><button data-share="base">'+(base.shared?'Lock storage':'Share storage')+'</button> <button data-share="build">'+(base.build?'Stop crew building':'Allow crew building')+'</button></p>':'')
+    }else if(tab==='oasis'&&oasis){
+      ;({left,right}=oasisPanel(oasis,dig,objective,o.player(),o.drag()))
     }else if(tab==='craft'){
       left=Object.entries(recipes).map(([id,r])=>{
         const [product,quantity]=Object.entries(r.out)[0]
@@ -119,21 +124,26 @@ export function industryUI(o:Options){
       right='<h3>'+station+'</h3><p>Use a workbench or board a fortress or mothership. Keep the scanner in your pack to use it.</p><p>'+supplies(buildCost(11,'timber'))+'</p><button data-station>Set up workbench</button><h3>Available</h3>'+Object.keys(items).filter(i=>total(supply,i)).map(i=>'<div>'+total(supply,i)+' × '+name(i)+'</div>').join('')
       right='<div class="kitGuide">'+guideMarkup(pick.material)+'</div>'+(lunar?'<p>Stand beside a stone refinery to smelt. Spend ore from your pack or a nearby authorised hold.</p><button data-station>Build refinery · 4 stone</button>':right)
     }else if(tab==='outpost'){
-      ;({left,right,header}=postPanel(s.outpost,lunar))
+      ;({left,right,header}=postPanel(s.outpost,lunar,dig))
     }else if(tab==='build'&&shipyard&&s.yard){
       ;({left,right,header}=yardPanel(s.yard,s.stock,s.hold,pick,esc,icon))
+      if(oasis)left=tankerOrder(s.stock,s.yard.present)+left
     }else if(tab==='build'){
       const fixed=fixedGrade(k,lunar)
       const id=fixed||mat,m=materials[id]
       const dimension=(text:string,id:string,n:number)=>'<label>'+text+' <select id="'+id+'">'+[1,2,3,4,5].map(v=>'<option '+(n===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
-      left=(base?'<small>Nearby fortress '+esc(base.id.replace('base-','#'))+(base.canShare?' · Yours':base.build?' · Crew building':' · Building restricted')+'</small>':'')+'<h3>Choose a part</h3><div class="kitParts">'+choices.map((part,i)=>'<button data-build="'+i+'" aria-pressed="'+(k===i)+'">'+part+'</button>').join('')+'</div>'
+      left=(base?'<small>Nearby fortress '+esc(base.id.replace('base-','#'))+(base.canShare?' · Yours':base.build?' · Crew building':' · Building restricted')+'</small>':'')+
+        '<div class="kitSub">'+choices.map((part,i)=>'<button data-build="'+i+'" aria-pressed="'+(k===i)+'">'+part+'</button>').join('')+'</div>'+
+        '<h4>'+choices[k]+'</h4><div class="kitGrid">'+(fixed?[fixed]:Object.keys(materials)).map(a=>
+          '<button class="kitTile" data-material="'+a+'" aria-pressed="'+(a===id)+'" title="'+materials[a].name+' '+choices[k]+'">'+
+          partIcon(k,a,lunar)+'<span>'+materials[a].name+'</span><b>×'+total(supply,a)+'</b></button>').join('')+'</div>'
       right='<h3>'+choices[k]+'</h3><label>Material <select id="kitMaterial" '+(fixed?'disabled':'')+'>'+Object.entries(materials).map(([a,v])=>'<option value="'+a+'" '+(a===id?'selected':'')+'>'+v.name+' · '+total(supply,a)+'</option>').join('')+'</select></label><p>'+m.hp+' strength · '+(m.armor?'Power '+m.armor+'+ to breach':'Any weapon')+'</p>'+
         (k<3?dimension('Width','kitWidth',w):'')+(k===0||k===2?dimension('Length','kitLength',l):'')+
         '<p>'+supplies(buildCost(k,id,undefined,lunar),w*l)+'</p><button id="kitDeploy" '+(o.canBuild()?'':'disabled')+'>Preview on site</button><p>'+(o.canBuild()?
-          (k===14?'Find a clear 44 m square under your beacon. Keep the deck within 2 m of the ground. Use V from your ship to land.':
-          k>=11?'Drag to adjust in 5 cm steps. Release to place. Walk up and press E to use.':
-          'Drag to extend. Release to pay and place. Match a damaged part to repair it or change material to upgrade.'):'Step out on foot to build.')+'</p><small>R rotate · PgUp / Dn height · 5 finish</small>'
-      if(s.yard)left='<button class="kitLine" data-yard><strong>Shipyard</strong><span>Mining ship · Meridian ›</span></button>'+left
+          (k===14?'Find a clear 44 m square within your beacon’s range. Keep the deck within 2 m of the ground. Use V from your ship to land.':
+          k>=11?'Drag in 5 cm steps to position. Release to place. Walk up and press E to use.':
+          'Drag to extend. Release to pay and place. Match a damaged part to repair it or change material to upgrade.'):'Step out on foot to build.')+'</p>'+(build?'<small>R rotate · PgUp / Dn height · '+build+' finish</small>':'')
+      if(s.yard)left='<button class="kitLine" data-yard><strong>Shipyard</strong><span>Miner & tanker · Meridian ›</span></button>'+left
     }else{
       readings=[...s.guide??[],...s.scan??[]]
       left='<h3>Field readings</h3>'+readings.map((v,i)=>'<button class="kitLine" data-pin="'+i+'">'+icon(v.item??'')+'<strong>'+(v.item?name(v.item):'Mineral signal')+'</strong><span>'+bearing(p,v)+' · '+surveyLabel(v)+'</span></button>').join('')
@@ -142,7 +152,8 @@ export function industryUI(o:Options){
     }
     const html='<header><h2>Field kit</h2><span>'+station+'</span><button id="kitClose" aria-label="Close inventory">Close · I</button></header><nav>'+Object.entries(tabs).map(([id,t])=>'<button data-tab="'+id+'" aria-pressed="'+(tab===id)+'">'+t+'</button>').join('')+'</nav>'+
       '<div class="kitSource">'+(header||'<label>'+(lunar?'Storage':'Spend from')+' <select id="kitStore"><option value="">Personal pack'+(lunar?' + authorised supplies':' only')+'</option>'+s.stores.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected?'selected':'')+'>'+(lunar?'':'Pack, then ')+esc(v.name)+'</option>').join('')+'</select></label>')+'<span role="status">'+esc(msg)+'</span></div>'+
-      '<div class="kitCols"><section>'+left+'</section><section>'+right+'</section></div>'
+      '<div class="kitCols"><section>'+left+'</section><section>'+right+'</section></div>'+
+      (tab==='pack'?kitFooter(loadout,s.stock,oasis?.roots??{},chosen):'')
     if(html===last||!force&&document.activeElement?.id==='postName')return
     const scroll=Array.from(dialog.querySelectorAll('section'),v=>v.scrollTop)
     const old=document.activeElement as HTMLElement|null
@@ -183,6 +194,41 @@ export function industryUI(o:Options){
     if(el.id==='kitHull')pick.target=el.value
     render()
   }
+  function assign(id:string,index:number){
+    msg=o.assign(id,index)
+    chosen=''
+    render()
+  }
+  const slotAt=(e:DragEvent)=>(e.target as Element).closest<HTMLElement>('[data-slot]')
+  dialog.ondragstart=e=>{
+    const id=(e.target as Element).closest<HTMLElement>('[data-shortcut]')?.dataset.shortcut
+    if(!id||!e.dataTransfer)return
+    dragged=id
+    e.dataTransfer.setData('text/plain',id)
+    e.dataTransfer.effectAllowed='move'
+  }
+  dialog.ondragover=e=>{
+    const el=slotAt(e)
+    if(!dragged||!el)return
+    e.preventDefault()
+    el.classList.add('kitDrop')
+  }
+  dialog.ondragleave=e=>slotAt(e)?.classList.remove('kitDrop')
+  dialog.ondrop=e=>{
+    const el=slotAt(e),id=dragged
+    if(!id||!el)return
+    e.preventDefault()
+    dragged=''
+    el.classList.remove('kitDrop')
+    assign(id,Number(el.dataset.slot))
+  }
+  dialog.ondragend=()=>{
+    dragged=''
+    dialog.querySelectorAll('.kitDrop').forEach(el=>el.classList.remove('kitDrop'))
+  }
+  function bindable(){
+    return chosen&&!showHold&&(o.shortcuts().tools[chosen]||isRoot(chosen)&&o.shortcuts().tools.build)
+  }
   dialog.onclick=e=>{
     const btn=(e.target as Element).closest('button')
     if(!btn||btn.disabled)return
@@ -202,6 +248,22 @@ export function industryUI(o:Options){
       return
     }
     if(d.tab){shipyard=false;tab=d.tab as keyof typeof tabs;if(tab==='craft')pick.material='helios';render(true);return}
+    if(d.bag){showHold=d.bag==='hold';chosen='';render(true);return}
+    if(d.item){chosen=chosen===d.item?'':d.item;render();return}
+    if(d.defaults!==undefined)return assign('reset',0)
+    if(d.unbind!==undefined)return assign('',key(chosen)-1)
+    if(d.slot!==undefined){
+      if(bindable())return assign(chosen,+d.slot)
+      showHold=false;chosen=o.shortcuts().slots[+d.slot];render();return
+    }
+    if(d.equip){o.equip(d.equip);dialog.close();return}
+    if(d.material){mat=d.material;render();return}
+    if(d.step!==undefined){objective=+d.step;render();return}
+    if(d.oasis){
+      o.command('oasis',{action:d.oasis,...(d.pilot?{pilot:d.pilot}:{}),
+        ...(d.index!==undefined?{step:d.index===''?null:+d.index}:{})})
+      return
+    }
     if(d.light!==undefined&&o.canLight()){o.equipLight();dialog.close();return}
     if(d.yard!==undefined){tab='build';shipyard=true;pick=yardSelection();render(true);return}
     if(d.guide){pick.material=d.guide;highlight(d.guide);return}
@@ -212,7 +274,12 @@ export function industryUI(o:Options){
     if(d.share==='store')o.command('shareStore',{container:selected,shared:!container(s)?.shared})
     else if(d.share&&base)o.command('shareBase',{base:base.id,shared:d.share==='base'?!base.shared:base.shared,build:d.share==='build'?!base.build:base.build})
     if(d.build!==undefined||d.station!==undefined){tab='build';k=Number(d.build??11);l=w=1}
-    if(btn.id==='kitDeploy'&&o.canBuild()){o.editor.configure(k,mat,w,l);dialog.close();return}
+    if(btn.id==='kitDeploy'&&o.canBuild()){
+      o.prepareBuild()
+      o.editor.configure(k,fixedGrade(k,o.planet()===7)||mat,w,l)
+      dialog.close()
+      return
+    }
     if(btn.id==='kitScan')o.command('scanOre',{})
     if(d.pin!==undefined){mark=readings[+d.pin];world=o.planet();dialog.close();return}
     if(d.clear!==undefined)mark=undefined
@@ -221,22 +288,28 @@ export function industryUI(o:Options){
   function open(section:keyof typeof tabs='pack',store?:string){
     if(dialog.open)return
     industryWarm();industrySound('inventory')
-    if(o.planet()===7&&mat==='timber')mat='stone'
-    if(o.planet()!==7&&k>=13)k=1
     if(o.editor.enabled){const a=o.editor.settings();k=a.k;mat=a.material;w=a.width;l=a.length}
+    else if(o.planet()===7&&mat==='timber')mat='stone'
+    if(o.planet()!==7&&k>=parts.length)k=1
     if(store!==undefined)selected=store
     shipyard=false;pick=yardSelection()
+    chosen='';showHold=false
+    objective=o.oasis()?.activity?.pin??0
     if(section==='craft')pick.material='helios'
     msg='';last='';tab=section;dialog.showModal();o.editor.cancel();o.enter();render(true)
     dialog.querySelector('button')?.focus()
   }
-  dialog.onclose=()=>{industrySound('inventory');o.leave()}
+  dialog.onclose=()=>{dragged='';industrySound('inventory');o.leave()}
   window.addEventListener('keydown',e=>{
     if(!dialog.open)return
     e.stopImmediatePropagation()
     if(e.target instanceof HTMLInputElement&&e.code!=='Escape'){
-      if(e.code==='Enter')dialog.querySelector<HTMLButtonElement>('[data-post="rename"]')?.click()
+      if(e.code==='Enter'&&!e.repeat&&!e.isComposing)dialog.querySelector<HTMLButtonElement>('[data-post="rename"]')?.click()
       return
+    }
+    if(tab==='pack'&&/^Digit[1-7]$/.test(e.code)&&bindable()&&!(e.target instanceof HTMLSelectElement)){
+      e.preventDefault()
+      if(!e.repeat)assign(chosen,+e.code.slice(-1)-1)
     }
     if(e.code==='KeyI'||e.code==='KeyE'||e.code==='Escape'){e.preventDefault();if(!e.repeat)dialog.close()}
   },true)

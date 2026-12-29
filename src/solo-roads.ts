@@ -1,9 +1,10 @@
 import * as T from 'three'
 import {createDrive,profiles,roadSiteFree,stepDrives,wheelStep,type Drive,type Driver,type RoadKind,type RoadSurface} from './driving'
 import {findGarageSite,garageKinds,validGarageSite,type GarageKind} from './garage'
-import {freshGarage,type GarageSave,type GroundVehicle,type Site} from './ground-save'
+import {deliveryTime,freshGarage,type GarageSave,type GroundVehicle,type Site} from './ground-save'
 import {createGroundModel,poseGround,groundRift,tyreWake} from './ground-models'
 import {groundRiftSound} from './drive-sound'
+import {sound} from './audio'
 import {atvFull} from './transport'
 import {gates} from './course'
 import {worlds} from './orbital'
@@ -21,13 +22,18 @@ type Options={
   scene:T.Scene,world:ReturnType<typeof createWorld>,trip:ReturnType<typeof expedition>,
   nav:ReturnType<typeof createNavigation>,fort:Fort,reserve:()=>Fort|undefined,quads:Quad[],
   onFoot:()=>boolean,notify:(s:string)=>void,commit:(g:GarageSave)=>Promise<boolean>,
+  dispatch:(prepare:(reserve:boolean)=>undefined|(()=>void))=>void
   save:()=>void,reduced:()=>boolean,heading:()=>number
   trees:NonNullable<Driver['trees']>,flatten:NonNullable<Driver['flatten']>
 }
-const duration=2
 const pos=(b:Site)=>new T.Vector3(b.x,b.y,b.z)
 const resting=(b:Drive)=>b.grounded&&Math.hypot(b.vx,b.vy,b.vz)<.24
 const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
+function waypoint(site:Site,right=0,up=23,forward=0):Site{
+  const yaw=site.yaw-Math.PI,c=Math.cos(yaw),s=Math.sin(yaw)
+  return {x:site.x+right*c-forward*s,y:site.y+up,z:site.z-right*s-forward*c,yaw}
+}
+const distant=(site:Site)=>waypoint(site,56,110,145)
 
 export function soloRoads(options:Options){
   const {scene,world,trip,nav,fort,quads,notify}=options
@@ -224,12 +230,12 @@ export function soloRoads(options:Options){
     }
     return sample(x,y,z)
   }
-  function clearSite(kind:GarageKind,x:number,y:number,z:number,yaw:number){
+  function clearSite(kind:GarageKind,x:number,y:number,z:number,yaw:number,delivery=false){
     if(world.prospect.blocksHull(kind,x,y,z,yaw))return false
     const r=profiles[kind].halfLength+1.5
     if(Math.abs(player.y-y)<profiles[kind].height&&Math.hypot(player.x-x,player.z-z)<r||close(x,y,z,r))return false
     if(!trip.away&&(track(x,z).d<r+6||gates.some(([u,w])=>Math.abs(x-u)<r+4&&Math.abs(z-w)<r+13)))return false
-    if(trip.ark.local()&&Math.abs(trip.ship.y-y)<12&&Math.hypot(x-trip.ship.x,z-trip.ship.z)<r+17)return false
+    if(!delivery&&trip.ark.local()&&Math.abs(trip.ship.y-y)<12&&Math.hypot(x-trip.ship.x,z-trip.ship.z)<r+17)return false
     const a=options.reserve()
     if(trip.ark.here()&&(fort.overHull(x,z,r)||fort.rampTip().distanceTo(point.set(x,y,z))<r+16)||
       a?.root.visible&&(a.overHull(x,z,r)||a.rampTip().distanceTo(point.set(x,y,z))<r+16))return false
@@ -238,8 +244,7 @@ export function soloRoads(options:Options){
     if(!outline({x,y,z,yaw},kind,(u,w)=>world.ready(u,w)&&!nav.blocked(u,y,w,.6,profiles[kind].height+.25)))return false
     return roadSiteFree(profiles[kind],x,y,z,yaw,options.trees,world.rockRise)&&!!exit({x,y,z,yaw},kind,true)
   }
-  // Both the rift and the Kestrel refer to these same three rows. Leave
-  // the source body intact until the beam hands it off, even during a save.
+  // Manual tractor transfers and automatic deliveries share these three rows.
   const vehicle=(kind:GarageKind)=>data.vehicles.find(v=>v.kind===kind)!
   const bays={
     vehicle,
@@ -267,6 +272,7 @@ export function soloRoads(options:Options){
     model(kind:GarageKind){
       let model=models.get(kind)
       if(!model){model=createGroundModel(scene,kind,0);models.set(kind,model)}
+      if(!vehicle(kind).body)poseGround(model,kind,null,player.distanceTo(trip.ship),0)
       return model.root
     }
   }
@@ -291,42 +297,65 @@ export function soloRoads(options:Options){
     const s=sample(player.x,player.y,player.z)
     return Math.abs(player.y-s.floor)<.85&&player.y>=(s.water??-Infinity)-.1&&!s.unstable&&!s.lava
   }
+  function deliveryClear(kind:GarageKind,x:number,y:number,z:number,yaw:number){
+    return clearSite(kind,x,y,z,yaw,true)&&!Number.isFinite(world.caves.roof(x,y,z))&&
+      !world.prospect.blocksHull(kind,x,y+23,z,yaw,{x,y,z,yaw})&&
+      !world.prospect.blocksHull('Kestrel',x,y+23,z,yaw-Math.PI,{x,y:y+64,z,yaw:yaw-Math.PI})&&
+      !world.baseworks.blocked(x,y+23,z,12,9)
+  }
+  const pose=()=>({x:trip.ship.x,y:trip.ship.y,z:trip.ship.z,yaw:trip.state.yaw})
   function call(kind:GarageKind){
     const v=data.vehicles.find(v=>v.kind===kind)
     if(data.pending||writing||!v)return false
     if(!canCall()){notify('Step onto stable ground to call a vehicle');return false}
     if(v.body&&!resting(v.body)){notify('Wait for '+kind+' to stop');return false}
     const from={x:player.x,y:player.y,z:player.z,yaw:options.heading()}
-    const site=findGarageSite(kind,from,sample,(...args)=>clearSite(kind,...args))
+    const site=findGarageSite(kind,from,sample,(...args)=>deliveryClear(kind,...args))
     if(!site){notify('Find a wider, level patch away from ramps and water');return false}
-    data.pending={kind,site,place:trip.planet,elapsed:0}
-    notify(kind+' arriving through the rift · X Cancel')
-    groundRiftSound(site)
-    if(v.body&&live(v)&&pos(v.body).distanceTo(player)>12)groundRiftSound(v.body,false)
-    options.save()
-    return true
+    let scheduled=false
+    // If a miner is active, exchange it at Meridian and save the reservation
+    // together with the Kestrel's own cargo, gear and flight pose.
+    options.dispatch(reserve=>{
+      const start=v.body?waypoint(site,0,64,16):distant(site)
+      const rollback=trip.dispatchHull(start.yaw,reserve,start)
+      if(!rollback)return
+      data.pending={kind,site,place:trip.planet,elapsed:0,stage:v.body?'fetch':'approach',from:pose()}
+      scheduled=true
+      notify('Kestrel '+(v.body?'fetching ':'delivering ')+kind+' · X Cancel')
+      if(!reserve)options.save()
+      return ()=>{data.pending=null;rollback()}
+    })
+    return scheduled
   }
-  function cancel(message='Rift closed · Vehicle retained'){
+  function cancel(message='Delivery cancelled'){
     if(!data.pending||writing)return false
+    const {kind}=data.pending
+    if(!vehicle(kind).body)message+=' · '+kind+' aboard Kestrel'
     data.pending=null;stopRift();notify(message);options.save()
     return true
   }
-  async function arrive(){
+  async function handoff(){
     const pending=data.pending!
-    const {kind,site,place}=pending
-    const v=data.vehicles.find(v=>v.kind===kind)!
-    if(place!==trip.planet||!canCall()||player.distanceTo(pos(site))>40||v.body&&!resting(v.body)||
-      !validGarageSite(kind,site,sample,(...args)=>clearSite(kind,...args))){
-      cancel('Site changed · Stand on open ground and call again')
+    const {kind,site,place,stage}=pending
+    const body=vehicle(kind).body
+    if(place!==trip.planet||!canCall()||player.distanceTo(pos(site))>40||(stage==='fetch')!==!!body||body&&!resting(body)||
+      !validGarageSite(kind,site,sample,(...args)=>deliveryClear(kind,...args))){
+      cancel('Site changed · Find open ground and call again')
       return
     }
-    // Keep the old body and its deck attachment live until the exact
-    // destination has committed. A reload before this resumes the same call.
+    if(stage==='approach'){
+      data.pending={kind,site,place,stage:'deploy',from:pose(),elapsed:0}
+      sound.play('baylink','vehicles',.54,.78,trip.ship,180)
+      return
+    }
+    // Each change of custody is atomic. Failed pickup leaves the source
+    // parked, while a failed drop leaves the same ID safely aboard.
+    const fetching=stage==='fetch'
     const target=structuredClone(data)
-    target.pending=null
+    target.pending=fetching?{kind,site,place,stage:'approach',from:pose(),elapsed:0}:null
     const row=target.vehicles.find(item=>item.kind===kind)!
-    row.place=place
-    row.body=createDrive(kind,site.x,site.y,site.z,site.yaw)
+    row.place=fetching?-1:place
+    row.body=fetching?null:createDrive(kind,site.x,site.y,site.z,site.yaw)
     delete row.deck
     writing=true
     let ok=false
@@ -334,37 +363,66 @@ export function soloRoads(options:Options){
     catch(error){console.error('Ground fleet save failed',error)}
     finally{writing=false}
     if(data.pending!==pending)return
-    if(!ok){cancel('Could not save the arrival · Vehicle retained');return}
+    if(!ok){cancel('Could not save delivery · Vehicle retained');return}
     data=target
     stopRift()
     draw(0,1)
     world.refreshShadows()
-    notify(kind+' ready · Walk over and press E')
+    if(fetching){
+      groundRiftSound(trip.ship,true,480)
+      notify(kind+' aboard Kestrel · Returning')
+    }else{
+      sound.play('mech','vehicles',.69,.85,site)
+      notify(kind+' ready · Walk over and press E')
+    }
   }
-  function rift(dt:number){
+  function deliver(dt:number){
     const p=data.pending
     if(!p||writing)return
     if(!options.onFoot()||p.place!==trip.planet){cancel();return}
+    // Resume a legacy pending request through the normal dispatch checks.
+    if(!p.stage){data.pending=null;call(p.kind);return}
+    const {stage,from,site}=p,duration=deliveryTime[stage]
+    if(stage==='fetch'&&!p.elapsed)sound.play('flyby','vehicles',.81,.92,trip.ship,400)
+    const previous=p.elapsed
     p.elapsed=Math.min(duration,p.elapsed+dt)
-    const phase=p.elapsed/duration
-    arrival??=groundRift(scene)
-    arrival.show(p.site,phase,options.reduced())
-    const v=data.vehicles.find(v=>v.kind===p.kind)!
-    if(v.body&&live(v)){
-      departure??=groundRift(scene)
-      departure.show(v.body,phase,options.reduced(),false)
+    if(stage!=='deploy'){
+      // Rise before crossing the terrain, then descend directly over the pad.
+      const to=stage==='fetch'?distant(site):waypoint(site)
+      const u=p.elapsed/duration,{smoothstep,lerp}=T.MathUtils,k=smoothstep(u,.24,.83)
+      const x=lerp(from.x,to.x,k),z=lerp(from.z,to.z,k),yaw=from.yaw+wrap(to.yaw-from.yaw)*k
+      const top=Math.max(from.y,to.y)+25
+      const y=lerp(lerp(from.y,top,smoothstep(u,0,.35)),to.y,smoothstep(u,.56,1))
+      if(y<world.heightAt(x,z)-.15||world.prospect.blocksHull('Kestrel',x,y,z,yaw,pose())||
+        world.baseworks.blocked(x,y,z,9,9)){cancel('Kestrel flight path blocked');return}
+      trip.ship.set(x,y,z);trip.state.yaw=trip.model.rotation.y=yaw
+      const v=vehicle(p.kind)
+      if(stage==='fetch'&&p.elapsed>duration-.7&&live(v)&&v.body){
+        departure??=groundRift(scene)
+        departure.show(v.body,1-(duration-p.elapsed)/.7,options.reduced(),false)
+        if(previous<=duration-.7)groundRiftSound(v.body,false)
+      }
+      if(stage==='approach'&&p.elapsed<.7&&pos(from).distanceTo(pos(distant(site)))<.01){
+        arrival??=groundRift(scene)
+        arrival.show(pose(),p.elapsed/.7,options.reduced())
+      }else if(arrival)arrival.root.visible=false
     }
-    if(phase>=1)void arrive()
+    if(p.elapsed>=duration)void handoff()
+  }
+  function shot(){
+    const p=data.pending
+    if(!p||p.stage!=='deploy'&&(p.stage!=='approach'||p.elapsed<deliveryTime.approach-1.2))return
+    return {site:p.site,hover:waypoint(p.site),seconds:p.elapsed+(p.stage==='deploy'?deliveryTime.approach:0)}
   }
   function panel(){
     const ready=canCall()
     const help=!ready?'Step out onto solid ground to call a vehicle.':
-      data.pending?'A vehicle is arriving. Close this menu and press X to cancel.':'Call through a rift or use H from the Kestrel to deploy.'
+      data.pending?'A vehicle is arriving. Close this menu and press X to cancel.':'Call a Kestrel delivery or use H from the '+trip.shipName()+' to deploy.'
     return '<small>FLEET &nbsp; / &nbsp; '+worlds[trip.planet]+'</small><h2 id="book-title">Ground fleet</h2><p>'+help+'</p>'+
       data.vehicles.map((v,i)=>{
         const label=data.pending?.kind===v.kind?'Arriving':data.rider===v.kind?'Occupied':v.body?
           (v.deck?v.deck.hull+' deck':resting(v.body)?'Parked':'Moving')+' · '+worlds[v.place]+
-          (v.place===trip.planet?' · '+Math.round(player.distanceTo(pos(v.body)))+' m':''):'Aboard Kestrel'
+          (v.place===trip.planet?' · '+Math.round(player.distanceTo(pos(v.body)))+' m':''):'Aboard '+trip.shipName()
         const enabled=ready&&!data.pending&&(!v.body||resting(v.body))
         return '<article><div><strong>'+v.kind+'</strong><span>'+description[v.kind]+'</span><span class="garage-status">'+label+
           '</span></div><div class="cargo-actions"><button type="button" data-command="Digit'+(i+1)+'" '+(enabled?'':'disabled')+
@@ -473,6 +531,6 @@ export function soloRoads(options:Options){
     clock=0
     return true
   }
-  return {snapshot,restore,active,root,draw,rift,rampUsers,rampBlocker,park,setQuad,nearest,exit,mount,sample,bays,
+  return {snapshot,restore,active,root,draw,deliver,shot,rampUsers,rampBlocker,park,setQuad,nearest,exit,mount,sample,bays,
     fleet:()=>data.vehicles,state:()=>data,panel,choose,close,call,cancel,advance,move,get writing(){return writing}}
 }

@@ -187,9 +187,12 @@ test('Frostfall impact retains the ice material after the shelf opens for both p
   const hit=g.frame(p.id).events.find(e=>e.ice)
   assert(hit)
   assert.deepEqual(g.frame(q.id).events.find(e=>e.ice),hit)
-  const ice=g.world(2).p.ice
+  const frost=g.world(2),ice=frost.p.ice
   assert(ice.cuts.length>0)
   assert(ice.floes.length>0)
+  assert.equal(g.frame(p.id).events.filter(e=>e.ice).length,2)
+  assert.equal(frost.p.changes.length,0,'both plasma bolts spent their energy on the shelf')
+  assert.equal(frost.local.water.size,0,'no accidental seabed crater beneath the ripple')
   const restored=new Game(structuredClone(g.snapshot()))
   assert.deepEqual(restored.world(2).p.ice.cuts,ice.cuts)
 })

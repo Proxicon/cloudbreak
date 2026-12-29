@@ -204,7 +204,7 @@ function pilot(c:PostContext,id:unknown):asserts id is string{
   check(safe(id)&&id!==c.actor&&c.pilots?.some(p=>p.id===id),'Select another pilot')
 }
 function ownPart(c:PostContext,m:Module){
-  return c.actor==='solo'||m.owner===c.actor
+  return m.owner===c.actor
 }
 function shell(c:PostContext,site:Site){
   const b=moduleAt(c.modules,site.id)!
@@ -353,7 +353,7 @@ export function tickOutposts(c:PostContext,now:number){
   let changed=false
   for(const s of c.state.sites){
     if(!s.mill)continue
-    // Carry fractional time across uneven solo frames. Paused machines
+    // Keep the processing remainder between server updates. Paused machines
     // advance the clock too, so resuming cannot manufacture backlogged ore.
     const elapsed=s.clock>0?Math.floor((now-s.clock)*2+1e-8):0
     if(s.clock>0&&elapsed<=0)continue
@@ -424,7 +424,7 @@ export type PostView=ReturnType<typeof postView>
 
 // Validate references after all visited worlds have been restored. No save
 // may refer to a second site's machines or invent a customer or supply ship.
-export function validOutposts(state:Outposts,modules:Module[],pilot:(id:string)=>boolean=id=>id==='solo',
+export function validOutposts(state:Outposts,modules:Module[],pilot:(id:string)=>boolean,
   ship:(id:string)=>boolean=()=>true):boolean{
   const object=(o:unknown)=>o!=null&&typeof o==='object'&&!Array.isArray(o)
   const validPilot=(p:string)=>safe(p)&&pilot(p)

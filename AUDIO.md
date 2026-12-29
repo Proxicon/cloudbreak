@@ -39,11 +39,12 @@ The orbital bank uses local Stable Audio 3 Small SFX renders. The edited Ogg fil
 | Combat | Miner volley and physical asteroid contact | `starcannon`, `starcrack` |
 | Combat | Giant or medium rock splits, pitched by parent size | `starsplit` |
 | Vehicles | Suit boots seat on an asteroid face | `starboots` |
+| Interface | Previous or next vehicle on the wrist display | `wristselect` |
 | Interface | Glove communicator button press | `wristcall` |
 | Combat | Beam attaches, pulls and ends on arrival or cancellation | `starlock`, `startractor` (loop per emitter), `starrelease` |
 | Interface | Pilot scans, delivers material or finishes a hull | `starsonar`, `stardock`, `starforge` |
 
-The three local one-shots use Stable Audio 3 Small SFX. A split adds a rolling rock tail to the existing plasma contact. The boot cue plays once per attachment, including nearby pilots. The wrist response is local to the caller. Hand drilling uses the extraction beam and stops on release. Landing and searchlights use the same ship and switch sounds as their existing controls. Camera movement, field markers, distant regrowth and unpowered berths are silent. Slots use the ship ID or the active extraction number. Closing the session retires transient pulls. Use `tests/orbital-mining-browser.mjs` and `tests/shipyard-browser.mjs` to record the game after the compressor. Check the approaches with the view inside and outside the ship. Listen through the change to hover and confirm there is no continuing thrust or tractor loop.
+The local one-shots use Stable Audio 3 Small SFX. A split adds a rolling rock tail to the existing plasma contact. The boot cue plays once per attachment, including nearby pilots. The wrist response is local to the caller. Browsing plays one short radio switch sound per selection. Holding or dismissing the screen is silent. The existing confirmation sounds at finger contact. The rebuilt miner retains its thrust, landing, ramp and four-beam sounds. The lighting changes and camera moves are silent. The new vehicle-channel bay latch plays once when the Kestrel begins lowering a personal ground vehicle. The flight and tractor loops fade independently. Hand drilling uses the extraction beam and stops on release. Landing and searchlights use the same ship and switch sounds as their existing controls. Camera movement, field markers, distant regrowth and unpowered berths are silent. Slots use the ship ID or the active extraction number. Closing the session retires transient pulls. Use `tests/orbital-mining-browser.mjs` and `tests/shipyard-browser.mjs` to record the game after the compressor. Check the approaches with the view inside and outside the ship. Listen through the change to hover and confirm there is no continuing thrust or tractor loop.
 
 ## Ground fires and driving lights
 
@@ -55,7 +56,7 @@ Five new mono clips come from local Stable Audio 3 Small SFX recordings. Listen 
 | Environment | Sustained fire | `firebrush` from the closest patch, fading with distance and at burnout |
 | Environment | Natural end | `fireout` as the last flame subsides |
 | Environment | Water quenches a patch or a hot shot hits ice | `firequench` with the steam |
-| Interface | The driver switches headlights with **L** | `roadlight` once |
+| Interface | The driver cycles low beams, roof flood and off with **L** | `roadlight` once per press |
 
 Scorch recovery, drifting embers, automatic headlights, brake and reversing lights and the glow around existing engines are silent. Engine and weapon sounds keep their own channels. Joining an existing fire starts its nearby crackle without replaying the original hit.
 
@@ -125,7 +126,7 @@ The solo and family clients share the same local Stable Audio 3 Small SFX cues. 
 
 | Action | Cues and listening check |
 | --- | --- |
-| Call or recall | Listen for `roadgate` at the rift. A rejected reservation stays silent. |
+| Call or recall | Listen for the Kestrel approach, `roadgate` during remote pickup, then `baylink` as the bay engages and `liftbeam` during unloading. A rejected reservation has no delivery sound. |
 | Start and stop | `wheelstart` and `wheelstop` serve the ATV, Kudu and Springbok. The Pangolin uses `pwrstart` and `pwrstop`. |
 | Driving | Compare `quadload`, `kududrive`, `bokdrive` and `pangodrive` at idle, full throttle and on an incline. The ATV retains its original idle. |
 | Road contact | `tyregrit`, `snowroll` and `roadwet` follow the contact surface. `tyreskid` follows measured slip. `climbgrip` follows suspension articulation and grade. |
@@ -318,4 +319,29 @@ The Kestrel braking thrusters use the new single take `skyflare` on Vehicles. Th
 
 The phase 7 bank includes eleven locally generated Stable Audio 3 Small effects. `postBuild` and `postUpgrade` mark successful construction and refits. `postBeacon` confirms the local pilot’s navigation choice. `postAlert` warns of a lost approach. `padAim`, `padTouch` and `padCargo` follow alignment, contact and accepted transfers. The refinery uses `kilnStart`, the positional `kilnRun` loop, `kilnLoad` for completed work, and `kilnStop` when work ceases. The antenna and idle deck lights are silent.
 
-Use the [outpost route](docs/moon/outposts.md) in each mode. Listen on foot near the processor, fly out of range and return. Stop the machine with ore remaining, resume, empty it and change worlds. In family play, repeat with another pilot operating the machine and with an unoccupied ship on the pad. Check the environment bus for machinery and the interface bus for navigation feedback. A stopped or distant machine should leave no audible loop.
+Use the [outpost route](docs/moon/outposts.md) on the Moon. Listen on foot near the processor, fly out of range and return. Stop the machine with ore remaining, resume, empty it and change worlds. Repeat with another pilot operating the machine and with an unoccupied ship on the pad. Check the environment bus for machinery and the interface bus for navigation feedback. A stopped or distant machine should leave no audible loop.
+
+## First Oasis
+
+Ten new local Stable Audio 3 Small effects live in the phase 7 bank. The private production catalogue records the original takes. Ship only the edited Ogg clips and their bank entries. The mixer follows confirmed server actions and visible movement. A parked tanker is quiet with its valve shut. Natural irrigation, soil drying and time passing are silent. The first visible growth and full crown each have a foliage cue.
+
+| Event | Cue | Mixer |
+| --- | --- | --- |
+| Fabrication, hitch and landing feet | oasislink | Vehicles |
+| Pipe, pump and outlet switching | oasisvalve | Vehicles |
+| Moving pipe and pump load | oasisdrive, oasispump | Vehicles |
+| Discharge and unattended outlet | oasisflow | Environment |
+| Filling a pack and spraying | oasisdraw, oasishose | Vehicles |
+| Reverse beam in contact | oasisearth | Vehicles |
+| Uprooting and planting | oasisplant | Environment |
+| New leaves | oasisgreen | Environment |
+
+Use a fresh `WWQA` folder, the built client and server, and a free `FAMILY_PORT`. Run these in sequence.
+
+```sh
+node tests/family-tanker.mjs listen
+node tests/family-oasis-grove-browser.mjs listen
+node tests/oasis-listening.mjs
+```
+
+The first two capture the piloting and gardening actions with the normal mix. The third records a second pilot and a parked outlet with the score muted. Review the three stereo captures and event reports for masking, repeated starts and an audible stop when a control is released. The tap reads only the game output after its limiter.

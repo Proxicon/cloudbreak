@@ -1,8 +1,5 @@
 import {MOON,MOON_SEED,BELT,beginLunar,lunarAim,lunarSight,lunarStep} from './lunar.js'
 import {moduleBlocked} from './modules'
-import {undermines,type Destination} from './outpost'
-import {unsafeCrater} from './crater-risk'
-import {lunarObstruction,padApproach,padPose,padOffset,padRange,samePad} from './lunar-pad'
 import {steerGallery,type WingContact} from './wing-clearance'
 import {PlanetFluids} from './planet-fluids.js'
 import {amplitude,crest} from './swell'
@@ -18,7 +15,7 @@ import {recoverSoloAsteroids} from './asteroid-recovery.js'
 import {canBoardInOrbit,orbitalPickupAltitude,planAsteroidLanding,planAsteroidRecall,sampleAsteroidLanding} from './asteroid-landing.js'
 import {fieldAltitude,hullBlocked,landingDeck,transit,manualScale} from './orbital-flight.js'
 import {arrivalAltitude,arrivalPitch,brakingHeight,descentHeight} from './orbit-approach'
-import {ORBIT,CX,CZ,CEILING,FLOOR,orbitMix,inBay,newSky,worlds,liftX,liftZ} from './orbital'
+import {ORBIT,CX,CZ,CEILING,FLOOR,orbitMix,inBay,newSky,worlds,liftX,liftZ,pad as shipBerth} from './orbital'
 import {carrier} from './carrier'
 import {batch} from './forge'
 import {sound} from './audio'
@@ -52,7 +49,6 @@ export type Reserve={
 const start = () => ({
   lunar:null as ReturnType<typeof beginLunar>|null,
   lunarRecall:null as ReturnType<typeof beginLunar>|null,
-  lunarPad:null as string|null,
   reserve:null as Reserve|null,
   sea:newSea(),sky:newSky(),bravo:false,
   dropId:0,charges:[] as {place:number;x:number;y:number;z:number;speed:number;deep:boolean;water:number;entered?:boolean;seed?:number;age?:number;id?:number}[],deep:false,cooldown:0,floodClock:0,
@@ -125,13 +121,10 @@ export function expedition(
   // in hover. Keep elapsed time and the route out of the persisted sky.
   type Approach=Extract<ReturnType<typeof planAsteroidLanding>,{legs:unknown[]}>
   type Pickup=Extract<ReturnType<typeof planAsteroidRecall>,{legs:unknown[]}>
-  let outpostFlight:(id?:string)=>Destination|undefined=()=>undefined
-  let padRoute:NonNullable<ReturnType<typeof padApproach>>|undefined
   let orbitalPickup:Pickup|undefined
   let asteroidRoute:Approach|undefined,asteroidElapsed=0
   function clearLanding(){
     landing=null
-    padRoute=undefined
     orbitalPickup=undefined
     asteroidRoute=undefined
     asteroidElapsed=0
@@ -158,7 +151,7 @@ export function expedition(
     if(recall||orbitalPickup||s.sky.route||s.sky.portal||s.sky.dispatch||s.rescue||jumping!==-1||menu){
       notify('Wait for the ship to finish its approach');return
     }
-    if(boardingRange()){notify('Starship in reach • E Board');return}
+    if(boardingRange()){notify(api.shipName()+' in reach • E Board');return}
     const caller={...p,yaw,jet:s.sea.pilot===4,bootSurface:s.sea.bootSurface}
     const route=planAsteroidRecall(place,caller,s.sky.asteroids,pickupBlocked)
     if(!route||!('legs' in route)){notify(route?.reason||'Move clear and hail again');return}
@@ -400,17 +393,7 @@ export function expedition(
   function groundAt(id:number){
     return id===place?world.snapshot():id?s.sea.worlds[id]?.ground:base
   }
-  // Only a completed V landing grants access to a pad's unloading link.
-  // Never infer delivery from proximity, a cancelled approach or a recall.
-  function checkBerth(){
-    if(!s.lunarPad)return
-    const parts=place===MOON?world.baseworks.save():s.sea.worlds[MOON]?.ground.modules
-    const deck=parts?.find(m=>m.k===14&&m.uid===s.lunarPad&&m.hp)
-    if(!deck||s.sky.shipPlace!==MOON||s.flight!=='park'||recall||s.lunarRecall||s.sky.dispatch||
-      ship.x!==deck.x||ship.z!==deck.z||Math.abs(ship.y-deck.y-.18)>.001)s.lunarPad=null
-  }
   function snapshot() {
-    checkBerth()
     s.sea.hydro.streams=world.saveStreams();
     s.ship = ship.toArray();
     s.orbit = menu === 'space';
@@ -452,8 +435,6 @@ export function expedition(
     sites();
     wild.reset(!!s.visit&&place!==MOON);
     ship.fromArray(s.ship);ark.reset();
-    s.lunarPad??=null
-    checkBerth()
     recoverSoloAsteroids(s,place,p,ship)
     m.ramp.rotation.x = s.flight === 'park' ? 0.135 : -Math.PI / 2;
     if (s.summon) recall = vec(s.summon);
@@ -586,20 +567,6 @@ export function expedition(
         return false;
     return true;
   }
-  function blockedPad(q:{x:number,y:number,z:number,yaw:number},pad:string){
-    const {x,y,z,yaw}=q
-    if(lunarObstruction(world.baseworks.save(),q,pad)||y<h(x,z)-.05||
-      padBusy(probe.set(x,y,z))||world.prospect.blocksHull('Kestrel',x,y,z,yaw))return true
-    const reserve=s.reserve
-    if(reserve?.place===MOON){
-      const [a,b,c]=reserve.hull.position
-      if(Math.abs(y-b)<12&&padRange({x:a,z:c},q)<40)return true
-    }
-    if(y>h(x,z)+15)return false
-    let busy=false
-    api.groundVehicles((a,b)=>{if(Math.abs(padOffset(a-x))<23&&Math.abs(b-z)<23)busy=true},MOON)
-    return busy
-  }
   function clear(x: number, z: number, heading = s.yaw) {
     if (
       (ark.here()&&fortress.overHull(x,z,16))||
@@ -609,7 +576,6 @@ export function expedition(
     )
       return false;
     const y = h(x, z);
-    if(place===MOON&&lunarObstruction(world.baseworks.save(),{x,y,z}))return false
     if(padBusy(new V(x,y,z))||world.baseworks.blocked(x,y,z,15,9)||world.caves.floor(x,z,y)<y-1.6)return false
     for (const d of [-4, 4, 10]) {
       const a = x + Math.sin(heading) * d,
@@ -677,6 +643,76 @@ export function expedition(
     }
     return null;
   }
+  function surfacePickup(fromBerth=false){
+    const swimming=world.baseworks.waterLevel(p.x,p.y,p.z,world.caves.level(p.x,p.y,p.z))>p.y+.7
+    recall=swimming?meetDiver():site(p,25)
+    if(recall){
+      if(fromBerth){
+        ship.copy(recall);ship.y+=148
+        s.sky.shipPlace=place;s.sky.shipBay=false
+        sound.play('rift','vehicles',.64,1,ship,220)
+      }
+      s.sea.afloat=false;s.dock=-1;s.flight='hover'
+      clearLanding()
+    }
+    sound.play(recall?'scan':'menu','interface',.49,recall?1:.58)
+    notify(recall?swimming?'Follow Pickup • ship landing on floats':'Ship on the way':
+      swimming?'No open water nearby • Y Rescue':'No landing site • press Y for rescue')
+  }
+  // A reserve hull leaves Meridian while the old hull takes its berth.
+  // Keep the original pose available until the shipyard commits the swap.
+  function dispatchHull(yaw:number,reserve:boolean,delivery?:import('./ground-save').Site){
+    const a=s.sky
+    if(s.ride||a.piloting||s.rescue||s.lunar||s.lunarRecall||a.route||a.portal||a.dispatch||
+       a.follow||a.reserveETA||menu||jumping!==-1||landing||lift||recall||orbitalPickup||
+       !(s.sea.pilot===-1||s.sea.pilot===4&&inPickupZone())){
+      notify('Wait for the current approach to finish');return
+    }
+    if(a.shipPlace===MOON&&place!==MOON){
+      if(reserve||delivery)notify('Recall the ship from the Moon first')
+      else recallMoon()
+      return
+    }
+    if(ark.local()&&api.obstructed()){notify('Clear the ship ramp first');return}
+    const onDeck=ark.here()&&fortress.aboard(p)
+    const inHall=!delivery&&ark.inHall()&&!onDeck
+    const berth=vec(shipBerth)
+    if(!reserve&&inHall&&a.shipBay){notify('Ship ready • Meridian berth');return}
+    if(inHall&&(p.distanceTo(berth)<12||padBusy(berth)||ark.busy(berth))){
+      notify('Clear the Meridian berth');return
+    }
+    const origin=ship.clone(),before={ship:s.ship,flight:s.flight,yaw:s.yaw,dock:s.dock,velocity:s.velocity,summon:s.summon}
+    const sky={shipPlace:a.shipPlace,shipBay:a.shipBay,afterburner:a.afterburner,dispatch:a.dispatch}
+    const wet=s.sea.afloat
+    function rollback(){
+      clearLanding();recall=null
+      ship.copy(origin);Object.assign(s,before);Object.assign(a,sky);s.sea.afloat=wet
+    }
+    if(delivery){
+      if(place===MOON&&(reserve||a.shipPlace!==place)){notify('Bring your Kestrel across the lunar route first');return}
+      // The garage owns this approach. Leave the pilot on foot and make the
+      // same ship, its hold and its bay available locally for the entire run.
+      if(reserve||!ark.local()||a.shipBay||ship.distanceTo(p)>220||Math.abs(ship.y-p.y)>155||
+        Number.isFinite(world.caves.roof(ship.x,ship.y,ship.z))){
+        ship.set(delivery.x,delivery.y,delivery.z);s.yaw=delivery.yaw
+        sound.play('rift','vehicles',.64,1,ship,260)
+      }
+      s.velocity=a.afterburner=0;s.sea.afloat=false;s.flight='hover';s.dock=-1
+      a.shipPlace=place;a.shipBay=false
+      return rollback
+    }
+    if(reserve||inHall){
+      ship.copy(berth);s.dock=-1;s.flight='park';s.yaw=s.velocity=a.afterburner=0
+      a.shipPlace=a.meridian;a.shipBay=true;s.sea.afloat=false
+    }
+    if(inHall)notify('Ship ready • Meridian berth')
+    else if(onDeck)requestDeck()
+    else if(inPickupZone())hail(yaw)
+    else surfacePickup(a.shipBay||!ark.local())
+    if(!inHall&&!recall&&!orbitalPickup){rollback();return}
+    if(!reserve){save();return}
+    return rollback
+  }
   function near() {
     let best = -1,
       d = Infinity;
@@ -726,7 +762,7 @@ export function expedition(
   }
   function interaction() {
     if(!menu&&!s.ride&&!s.sky.piloting&&[-1,4].includes(s.sea.pilot)&&boardingRange())
-      return {label:'Board starship',act:board}
+      return {label:'Board '+api.shipName(),act:board}
     if (menu || lift > 0||s.sea.afloat&&s.ride==='ship'||s.sea.pilot>=0) return null;
     const act = (label: string, fn: () => void) => ({
       label,
@@ -779,7 +815,7 @@ export function expedition(
         move(q);
         sound.play('portal','environment',.84);sound.play('menu','interface',.26,1.17);notify('Warp complete');
       });
-    if (ark.local()&&p.distanceTo(ship) < (s.sky.shipBay?17:s.sea.afloat?22:13) && !recall && s.flight === 'park') return act('Board starship', board);
+    if (ark.local()&&p.distanceTo(ship) < (s.sky.shipBay?17:s.sea.afloat?22:13) && !recall && s.flight === 'park') return act('Board '+api.shipName(), board);
     if (!place) {
       if (Math.abs(p.x - 12) < 23 && Math.abs(p.z - 43) < 5)
         return act('Discovery gallery • ' + s.gallery.length + '/18', () => {
@@ -960,19 +996,6 @@ export function expedition(
           notify('Fly clear of the cavern before landing');return true
         }
         s.dock=-1
-        if(place===MOON&&code==='KeyV'){
-          const target=outpostFlight()
-          const plan=padApproach(target,{x:ship.x,y:ship.y,z:ship.z,yaw:s.yaw},blockedPad)
-          if(plan!==undefined){
-            clearLanding();s.flight='hover';s.velocity=s.sky.afterburner=0
-            s.sky.queued=followHorizon=false
-            if(!plan){sound.play('postAlert','interface',.48);notify('All pads occupied or obstructed • hovering');return true}
-            padRoute=plan
-            landing=new V().copy(plan.to)
-            sound.play('padAim','vehicles',.52);notify(target!.name+' • aligning with pad • V Cancel')
-            return true
-          }
-        }
         landing = above?choosePad(ship,false):waterPad(ship.x,ship.z)??site(ship);
         if(above&&!landing){notify('Deck blocked • clear the landing area');return true}
         const find = finds.findIndex(o => o.visible && landing && Math.hypot(o.position.x - landing.x, o.position.z - landing.z) < 151);
@@ -1022,14 +1045,7 @@ export function expedition(
       if(inPickupZone()){hail(s.view);return true}
       if(ark.here()&&fortress.aboard(p)){requestDeck();return true}
       if(!ark.local()||ark.inHall()||s.sky.shipBay){notify('Use C on the fortress deck • Y Rescue');return true}
-      const swimming=world.baseworks.waterLevel(p.x,p.y,p.z,world.caves.level(p.x,p.y,p.z))>p.y+.7
-      recall = swimming?meetDiver():site(p,25);
-      if (recall) {
-        s.sea.afloat=false;s.dock=-1;
-        s.flight = 'hover';
-        clearLanding()
-      }
-      sound.play(recall?'scan':'menu','interface',.49,recall?1:.58);notify(recall ? swimming?'Follow Pickup • ship landing on floats':'Ship on the way' : swimming?'No open water nearby • Y Rescue':'No landing site • press Y for rescue');
+      surfacePickup()
     } else if (code === 'KeyY') {
       s.sea.bootSurface=undefined
       if(recallMoon()||ark.rescue())return true
@@ -1210,9 +1226,6 @@ export function expedition(
         }else if(record&&frozen&&!c.deep){
           remoteFires(record,c.place).ice(x,lid,z)
           fracture(record.ice??=freshIce(),x,z,145)
-        }else if(c.place===MOON&&data&&record?.modules?.length&&
-          unsafeCrater(data,x,z,145,160,(q,r)=>undermines(record.modules!,q,r))){
-          notify('Charge stopped • lunar foundations protected')
         }else if(record&&data&&(!wet||c.deep)&&awayRocks(record,c.place,remoteFlow(record,c.place)).rocks.safeErosion(x,z,145,160)){
           const impact=wet?undefined:remoteFires(record,c.place).prepare(point,145)
           // A charge dropped from the belt can hit after departure. Capture the
@@ -1232,7 +1245,7 @@ export function expedition(
           invalidateFlood(record.caves)
           impact?.finish()
           record.count++
-          if(c.place!==MOON)for(const m of record.modules??[])if(Math.hypot(m.x-x,m.y-target,m.z-z)<145)m.hp=0
+          for(const m of record.modules??[])if(Math.hypot(m.x-x,m.y-target,m.z-z)<145)m.hp=0
         }
       }
       save()
@@ -1302,11 +1315,9 @@ export function expedition(
     lunarLock+=dt
     if(!instant&&lunarLock<1-1e-7)return false
     clearLanding();s.sky.queued=false;s.dock=-1
-    const site=aim.to!==MOON?undefined:r?.to===MOON?
-      r.beacon?outpostFlight(r.beacon):undefined:outpostFlight()
-    s.lunar=beginLunar(place,ship,aim.to,r,site)
+    s.lunar=beginLunar(place,ship,aim.to,r)
     s.flight='cruise';s.velocity=0;resetLunarLock()
-    notify(aim.to?(site?.name??'Moon')+' locked • F to hover':'Home locked • returning to the belt')
+    notify(aim.to?'Moon locked • F to hover':'Home locked • returning to the belt')
     return true
   }
   function guide(dt:number,steer:boolean,working:boolean){
@@ -1318,16 +1329,13 @@ export function expedition(
     if(!route)return false
     if(route.paused)return true
     const oldPlace=place
-    const target=route.beacon?outpostFlight(route.beacon):undefined
     const next=lunarStep(route,place,ship,dt,lunarGround,
       (id:number,from:T.Vector3,to:T.Vector3,yaw:number)=>{
         const end=probe.set(to.x,to.y,to.z)
         return ark.nearHull(end)||hullBlocked(id,from,end,s.yaw,yaw,s.sky.asteroids)||
           (end.y<2000&&(end.y<h(end.x,end.z)||Number.isFinite(world.caves.roof(end.x,end.y,end.z))||
           world.prospect.blocksHull('Kestrel',end.x,end.y,end.z,yaw,{x:from.x,y:from.y,z:from.z,yaw:s.yaw})))
-      },target)
-    if(next.diverted)sound.play('postAlert','interface',.48)
-    if(next.diverted&&!next.blocked)notify('Beacon unavailable • continuing to the usual Moon arrival point')
+      })
     if(next.planet!==place){
       travel(next.planet,false,false,true)
       if(place!==next.planet){stopLunar();return true}
@@ -1338,8 +1346,7 @@ export function expedition(
     s.sky.afterburner=next.boost;flightSpeed=route.speed
     if(next.done){
       s.lunar=null;stopLunar()
-      notify(next.blocked?next.diverted?'Beacon unavailable • hovering clear':'Course blocked • hovering':
-        place===MOON?(target?.name??'Moon')+' • 1.5 km above terrain • V to land':'Home • outside the asteroid belt')
+      notify(next.blocked?'Course blocked • hovering':place===MOON?'Moon • 1.5 km above terrain • V to land':'Home • outside the asteroid belt')
       save()
     }else if(oldPlace!==place)save()
     return true
@@ -1376,7 +1383,6 @@ export function expedition(
     sound.play('lunarArrive','interface',.56);save()
   }
   function step(dt: number, keys: Set<string>,holding=false,excavating=false) {
-    checkBerth()
     age += dt;if(!menu&&!holding){falling(dt);returnStep(dt)}
     if(s.lunar&&!s.lunar.paused)breakaway=Math.max(0,breakaway-dt*.09)
     if(s.reserve&&s.reserve.dock>=0&&(s.flight!=='park'||s.dock>=0||s.sky.shipBay))s.reserve.dock=-1;
@@ -1449,7 +1455,7 @@ export function expedition(
           clearLanding()
           s.flight=route.hover?'hover':'park'
           if(!route.hover)sound.play('landing','vehicles',.7,1,ship,220)
-          notify(boardingRange()?'Ship ready • E Board':'Ship ready • approach to board')
+          notify(api.shipName()+' ready • '+(boardingRange()?'E Board':'approach to board'))
           save()
         }
       }
@@ -1493,7 +1499,7 @@ export function expedition(
           recall = null;s.sky.dispatch=null;
           s.flight = 'park';
           unload();
-          sound.play('landing','vehicles',.7,1,ship,220);notify('Ship ready • ' + bearing(ship));
+          sound.play('landing','vehicles',.7,1,ship,220);notify(api.shipName()+' ready • ' + bearing(ship));
           save();
         }
       }
@@ -1512,7 +1518,6 @@ export function expedition(
       if (lift > 0) {
         lift = Math.max(0, lift - dt);
         if (!lift) {
-          s.lunarPad=null
           s.dock=-1;s.sky.shipBay=false;s.flight = 'hover';
           ship.y += 3;
         }
@@ -1522,26 +1527,6 @@ export function expedition(
         boost = down('ShiftLeft') || down('ShiftRight');
       if(guide(dt,!!(right||forward<0||down('Space')||down('KeyQ')||down('ControlLeft')),excavating||!!api.mining())){
         bank=0
-      }else if(landing&&padRoute){
-        const plan=padRoute,site=outpostFlight(plan.beacon)
-        const elapsed=Math.min(plan.seconds,asteroidElapsed+dt),next=padPose(plan,elapsed)
-        if(!samePad(site,plan.pad,plan.to)){
-          clearLanding();sound.play('postAlert','interface',.48);notify('Beacon or pad unavailable • hovering')
-        }else if(blockedPad(plan.to,plan.pad)||blockedPad(next,plan.pad)||
-          world.prospect.blocksHull('Kestrel',next.x,next.y,next.z,next.yaw,ship)){
-          clearLanding();sound.play('postAlert','interface',.48);notify('Approach obstructed • hovering')
-        }else{
-          if(dt)flightSpeed=Math.hypot(padRange(ship,next),ship.y-next.y)/dt
-          ship.copy(next);s.view=s.yaw=next.yaw
-          asteroidElapsed=elapsed
-          if(elapsed>=plan.seconds){
-            s.flight='park';s.sea.afloat=false;s.velocity=flightSpeed=0
-            s.lunarPad=plan.pad
-            clearLanding();p.copy(ship)
-            sound.play('padTouch','vehicles',.58);notify('On the pad • E to explore')
-            save()
-          }
-        }
       }else if(landing&&asteroidRoute){
         const route=asteroidRoute,elapsed=Math.min(route.seconds,asteroidElapsed+dt)
         const next=sampleAsteroidLanding(route,elapsed)
@@ -1580,7 +1565,6 @@ export function expedition(
           ship.y=Math.max(clearance,landing.y+descentHeight(before.y-landing.y,dt))
         }
         if(ark.aboveHull(ship)||hullBlocked(place,before,ship,s.yaw,s.yaw,s.sky.asteroids)||
-           place===MOON&&lunarObstruction(world.baseworks.save(),ship)||
            world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,before)){
           ship.copy(before)
           s.dock=-1
@@ -1662,8 +1646,6 @@ export function expedition(
           }
         }
         if(hullBlocked(place,before,ship,heading,s.yaw,s.sky.asteroids)||
-           place===MOON&&ship.y<2000&&lunarObstruction(world.baseworks.save(),ship)&&
-           !lunarObstruction(world.baseworks.save(),before)||
            world.prospect.blocksHull('Kestrel',ship.x,ship.y,ship.z,s.yaw,
           {x:before.x,y:before.y,z:before.z,yaw:heading})){
           ship.copy(before)
@@ -2007,15 +1989,13 @@ export function expedition(
   const api = {
     get wingBump(){return wingBump},
     parkedRelics(check:(index:number)=>boolean){storedRelic=check},
-    outpostFlight(resolve:typeof outpostFlight){outpostFlight=resolve},
-    get landingPad(){return padRoute?.pad},
     get lunarLock(){return lunarLock},mining:()=>false,
     construction:(_x:number,_z:number,_r:number)=>false,
     groundVehicles:(_check:(x:number,z:number)=>void,_place?:number)=>{},
     regenerate:async(_id:number)=>false,transferCrew:()=>{},groundAt,ark,travel,canDrop,drop,clock:(_n?:number)=>0,get planet(){return place},board,refresh,cancel(){s.sky.dispatch=null;clearLanding();recall=null;lift=0;s.summon=null;s.dock=-1},
     preparePlanet:space.prepare,wild,model:m.ship,coach:m.coachBody,door:m.ramp,hull:m.hull,get bank(){return m.lift.rotation.z},autobank(value:number){m.lift.rotation.z=value},
     get warping(){return jumping>=0},
-    requestDeck,
+    requestDeck,dispatchHull,shipName:()=>'Kestrel',
     rescue(slot:number){s.dock=-1;recall=null;clearLanding();s.rescue={slot,stage:0};s.flight='hover';s.velocity=0},
     encounters(dt: number, atv: boolean, reduced: boolean) {
       if (!menu&&place!==MOON) wild.step(dt, world.seed(), p, ship, ark.local()&&s.flight === 'park'&&!s.sky.shipBay&&p.y<ORBIT, p.y>=ORBIT||s.sky.piloting||!!s.ride||s.sea.pilot!==-1, atv, finds, reduced, s.damage);

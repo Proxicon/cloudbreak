@@ -1,15 +1,12 @@
 import {deliver,fit,funded,takeCargo} from '../src/shipyard.ts'
 import {MAX_STACK} from '../src/industry.ts'
 import {hangar,relative,openPad} from './operations.mjs'
+import {atDock,onDeck,present} from './yard-access.mjs'
 
 const check=(ok,message)=>{if(!ok)throw Error(message)}
 const ships=g=>Object.values(g.s.fleet).filter(v=>v.kind==='Kestrel')
 const yard=g=>g.s.industry.yard??={version:1,orders:{},holds:{}}
 export const oreHold=(g,v)=>yard(g).holds[v.id]??={}
-const atDock=(v,ark)=>v?.kind==='Kestrel'&&v.docked===ark.id&&v.planet===ark.planet&&!v.task&&!v.lock
-const onDeck=(p,ark)=>!p.seat&&!p.jet&&!p.swim&&!p.transit&&hangar(ark,p)&&Math.abs(p.y-ark.y-20)<1
-const present=(g,p)=>onDeck(p,g.s.fleet.meridian)||atDock(g.s.fleet[p.seat],g.s.fleet.meridian)||
-  p.seat===g.s.fleet.meridian.id
 const label=v=>v.miner?'Miner '+v.serial:'Kestrel'
 const vacant=(g,v)=>!v.driver&&!v.task&&!v.lock&&v.claimAt<=g.s.tick&&
   !Object.values(g.s.players).some(p=>p.seat===v.id)
@@ -45,7 +42,8 @@ export function yardView(g,p){
   const ark=g.s.fleet.meridian,seat=g.s.fleet[p.seat],data=g.s.industry.yard
   const here=present(g,p),hand=p.handGear??{}
   const hold=seat?.kind==='Kestrel'?data?.holds[seat.id]??{}:undefined
-  const available=ships(g).filter(v=>here&&(atDock(v,ark)||v.carrier===ark.id)&&
+  const fleet=ships(g)
+  const available=fleet.filter(v=>here&&(atDock(v,ark)||v.carrier===ark.id)&&
     (v.owner===p.id||v.dockPilot===p.id))
   const source=available.find(v=>v.id===p.seat&&v.dockPilot===p.id)??available.find(v=>v.dockPilot===p.id)
   const orders=Object.values(g.s.players).map(o=>({owner:o.id,name:o.name,paid:data?.orders[o.id]??{}}))
@@ -55,7 +53,8 @@ export function yardView(g,p){
     unload:atDock(v,ark)&&v.dockPilot===p.id,own:v.owner===p.id,
     stowed:v.carrier===ark.id,free:vacant(g,v)
   }))
-  const calls=!seat&&!here?ships(g).filter(v=>v.miner&&v.owner===p.id).map(v=>({id:v.id,name:label(v)})):undefined
+  // Wrist calls can reach personal miners outside the current planet or hangar.
+  const calls=seat?undefined:fleet.filter(v=>v.miner&&v.owner===p.id).map(v=>({id:v.id,name:label(v)}))
   return {hold,yard:{present:here,orders,ships:hulls,source:source?.id,seated:p.seat,hand,board:onDeck(p,ark),calls}}
 }
 

@@ -17,7 +17,7 @@ function nearbySpills(edges,x,z){
 // Remember the depth actually delivered to this browser. Slow changes
 // accumulate, and crossing a wet/dry boundary always reaches the renderer.
 export function surfaceLink(){
-  let patch,hadSpills=false,front=-Infinity
+  let patch,hadSpills=false,front=-Infinity,frontStep=-1,cut
   const same=(d,old)=>Math.abs(d-old)<.001&&(d>.003)===(old>.003)&&(d===0)===(old===0)
   // Store 32 adjacent cells together. Two presence masks distinguish
   // this scan from the last one, even when only part of a row leaves
@@ -37,13 +37,31 @@ export function surfaceLink(){
   let pending=new Float64Array(0),offset=-1
   return (f,land,pilot,reset,fast=false)=>{
     if(!land.flow)return
-    const {x,z}=pilot,edits=land.p.changes.length
+    const {x,z}=pilot,changes=land.p.changes,edits=changes.length,start=patch?.edits??edits
+    // A ship can open a bank well beyond the patch under its hull. Track
+    // one recent impact per viewer for the duration of a wide crater fill.
+    // Both sources are authoritative. Joining never replays the edit history.
+    const live=fast&&land.flow.depthAt
+    if(live){
+      const visible=(u,v)=>Math.abs(x-u)<=256&&Math.abs(z-v)<=256
+      if(cut&&(f.tick-cut.tick>=600||!visible(cut.x,cut.z)))cut=undefined
+      for(let i=edits-1;i>=start;i--){
+        const e=changes[i]
+        if(e.drift||!visible(e.x,e.z))continue
+        cut={x:e.x,z:e.z,tick:f.tick}
+        break
+      }
+      const hit=f.confirmed
+      if(hit?.contact&&hit.strike&&!hit.harvest&&(!cut||hit.hitTick>=cut.tick)){
+        const [u,,v]=hit.strike
+        if(visible(u,v))cut={x:u,z:v,tick:hit.hitTick}
+      }
+    }
     const moved=!patch||Math.abs(x-patch.x)>640||Math.abs(z-patch.z)>640
     if(moved||edits!==patch.edits||f.tick-patch.tick>=(fast&&offset<0?4:40)){
       const {cells,ticks}=land.flow.nearby(x,z)
       for(const r of rows.values()){r.before=r.now;r.now=0}
-      const rings=new Map(),changes=land.p.changes
-      const start=patch?.edits??edits
+      const rings=new Map()
       // On first sight every cell queues. Reserve some room for a growing
       // bank, and release a large buffer when the viewer moves to dry land.
       const capacity=3*Math.ceil(cells.length/2*1.125)
@@ -96,22 +114,31 @@ export function surfaceLink(){
       r.depth[j]=d
       r.since[j]=NaN
     }
-    // A far bank may still be streaming two seconds later. Sample the
-    // 44 m square at the pilot on the water clock, reserving space for
-    // the distant queue even when every nearby cell changes at once.
-    const live=fast&&land.flow.depthAt
-    if(live&&!reset&&f.tick-front>=2){
-      front=f.tick
-      for(let a=-5;a<=5;a++)for(let b=-5;b<=5;b++){
+    function foreground(x,z,radius){
+      for(let a=-radius;a<=radius;a++)for(let b=-radius;b<=radius;b++){
         const k=cell(x+a*4,z+b*4),d=land.flow.depthAt(k)
         if(d===undefined)continue
         const r=row(k),j=k&31
         if(!(r.now&1<<j)||!same(d,r.depth[j]))put(k,d)
       }
     }
+    // A full scan can be two seconds apart. Read the 44 m square at the
+    // pilot and 28 m at the cut every water step, sharing delivered depths.
+    // A rescan or first packet can land on the opposite phase to the
+    // solver. Follow its committed tick so a 10 Hz flow doesn't alternate
+    // 50 and 150 ms deliveries. Retain the periodic read for stationary
+    // solvers while the pilot changes position.
+    if(live&&!reset&&(land.flow.ticks!==frontStep||f.tick-front>=2)){
+      front=f.tick
+      frontStep=land.flow.ticks
+      foreground(x,z,5)
+      if(cut&&(Math.abs(x-cut.x)>8||Math.abs(z-cut.z)>8))foreground(cut.x,cut.z,3)
+    }
     // Start with the closest water on descent. Re-read pending depths
     // on send so a late packet cannot undo a newer foreground sample.
-    const limit=reset?Math.min(patch.nearby,fast?960:8192):f.spills?.length?cells.length+128:480
+    // Keep the old spill cap of 121+64 cells. At most 121+49 are live,
+    // leaving at least 15 slots for old banks, or 70 without spill data.
+    const limit=reset?Math.min(patch.nearby,fast?960:8192):f.spills?.length?Math.min(cells.length+128,370):480
     while(offset>=0&&cells.length<limit){
       const k=pending[offset],d=pending[offset+1]
       offset=pending[offset+2]
@@ -241,8 +268,8 @@ export function waterStream(){
   const surface=surfaceLink()
   const tributaries=tributaryLink()
   let caves=waterLink()
-  let pending='',preferCaves=false,version=0,part=0,revision,appended,edits,rows
-  function pressure(frame,land,pilot){
+  let pending='',preferCaves=false,version=0,part=0,revision,appended,edits,rows,history,rowCount
+  function pressure(frame,land,pilot,budget=waterBudget){
     if(!pending){
       const data={tick:frame.tick}
       caves(data,land,pilot)
@@ -250,7 +277,8 @@ export function waterStream(){
       delete data.tick
       data.waterVersion=++version
       revision=land.p.revision
-      appended=land.appended;edits=land.p.changes.length;rows=land.p.caves
+      appended=land.appended;history=land.p.changes;edits=history.length
+      rows=land.p.caves;rowCount=rows.length
       part=0
       const encoded=JSON.stringify(data)
       if(encoded.length<=waterBudget){
@@ -260,20 +288,21 @@ export function waterStream(){
       pending=encoded
     }
     frame.waterVersion=version;frame.waterIndex=part++;frame.waterRevision=revision
-    frame.waterPart=pending.slice(0,waterBudget)
-    pending=pending.slice(waterBudget)
+    frame.waterPart=pending.slice(0,budget)
+    pending=pending.slice(budget)
     if(!pending)frame.waterEnd=true
   }
-  return (frame,land,pilot,reset,fast=false)=>{
+  return (frame,land,pilot,reset,fast=false,outstanding)=>{
     tributaries(frame,land.streams,pilot)
     if(pending&&land.p.revision!==revision){
-      // A receipt window may span several map packets. Use the same
-      // append-only invariant as sendState, including revisions we skipped.
-      // Existing row indices still address the same cells. The enclosing
-      // fragment carries the revision of the compatible map at delivery.
-      if(!reset&&rows===land.p.caves&&edits===land.p.changes.length&&
-         land.p.revision-revision===land.appended-appended){
-        revision=land.p.revision;appended=land.appended
+      // A cut can both lower the surface and append cave rows. Neither
+      // operation renumbers an existing row. Restarting a long snapshot
+      // on every cut prevents either viewer from ever applying its heads.
+      // The current map arrives before this fragment on the ordered wire.
+      const more=land.p.changes.length
+      if(!reset&&rows===land.p.caves&&rows.length>=rowCount&&history===land.p.changes&&
+         (more>edits||more===edits&&land.p.revision-revision===land.appended-appended)){
+        revision=land.p.revision;appended=land.appended;edits=more;rowCount=rows.length
       }else{
         pending='';caves=waterLink();frame.waterDiscard=true
       }
@@ -284,7 +313,11 @@ export function waterStream(){
       surface(frame,land,pilot,reset,true)
       if(frame.flood){preferCaves=true;return}
     }
-    if((fast||preferCaves)&&!reset)pressure(frame,land,pilot)
+    // Only use the larger fragment when a windowed client has already
+    // acknowledged every previous byte. A slow peer keeps small pieces
+    // and surface turns. Never put a large pressure layout and flood
+    // patch on the same frame, even if the layout now fits one piece.
+    if((fast||preferCaves)&&!reset)pressure(frame,land,pilot,fast&&outstanding===0?3*waterBudget:waterBudget)
     if((!frame.waterPart&&!frame.waterHeads)||fast&&!frame.waterPart)surface(frame,land,pilot,reset,fast)
     if(!fast&&!preferCaves&&!frame.flood&&!reset)pressure(frame,land,pilot)
     preferCaves=!!frame.flood

@@ -5,7 +5,7 @@ import {grassSlots,grassSlotSize} from './grass'
 import * as T from 'three'
 import {WebGpuCinemaRenderer} from '@gelatin/engine/gpu'
 import {OrbitCameraController} from '@gelatin/engine/viewer'
-import {createScene} from '@gelatin/engine'
+import {createScene} from '@gelatin/engine/core'
 import {reliefMap,mipTexture} from './relief.js'
 import {makeWaterGrain} from '../vendor/wateryjs/src/microstructure.js'
 import {createOceanSpectrum} from '../vendor/wateryjs/src/offshore/spectrum.js'
@@ -14,6 +14,8 @@ import {seaShaders} from '../vendor/wateryjs/src/offshore/swell-shader.js'
 import meridian from './meridian.wgsl?raw'
 import impostorShader from './impostor.wgsl?raw'
 import {firePass} from './fire-pass.js'
+import {createRiverPass} from './river-pass.js'
+import riverShader from './river-grid.wgsl?raw'
 const wgsl=meridian+'\n'+seaShaders().shade.wgsl
 
 const vertexBuffers=[
@@ -25,13 +27,20 @@ const blend={color:{operation:'add',srcFactor:'src-alpha',dstFactor:'one-minus-s
 const additive={color:{...blend.color,dstFactor:'one'},alpha:{operation:'add',srcFactor:'zero',dstFactor:'one'}}
 export async function createCinema(){
   const canvas=document.createElement('canvas')
-  const engine=new WebGpuCinemaRenderer({powerPreference:'high-performance',msaa:1,ssao:false,ssgi:false,ssr:false,taa:false,shadows:false,pbrTexSize:256})
+  const query=new URLSearchParams(location.search)
+  const timestampQueries=location.hostname==='127.0.0.1'&&query.has('qa')&&query.has('gpuTimings')
+  const engine=new WebGpuCinemaRenderer({powerPreference:'high-performance',msaa:1,ssao:false,ssgi:false,ssr:false,taa:false,shadows:false,pbrTexSize:256,timestampQueries})
   const adapter=await engine.init(canvas)
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
+  const river=await createRiverPass(device,riverShader).catch(error=>{
+    console.warn('Using CPU river geometry',error)
+    return null
+  })
   const camera=new OrbitCameraController()
   const orbitalOffset=340+12*8
-  const frame=new Float32Array(orbitalOffset+4)
+  const surfaceOffset=orbitalOffset+4
+  const frame=new Float32Array(surfaceOffset+16)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   // One immutable destination per swath, shared across tiles, views and shadows.
   // Keep the standard vertex layout for all geometry, including non-grass.
@@ -99,10 +108,11 @@ export async function createCinema(){
   const frustum=new T.Frustum(),vp=new T.Matrix4(),shadowVP=new T.Matrix4()
   const trackBounds=new T.Sphere()
   const tmp=new T.Matrix4(),mat=new T.Matrix4(),target=new T.Vector3(),dir=new T.Vector3(),up=new T.Vector3()
-  const solid=[],glass=[],casters=[],lights=[],lines=[],points=[],bolts=[]
+  const solid=[],land=[],sky=[],glass=[],casters=[],lights=[],lines=[],points=[],bolts=[]
   let records=new Float32Array(24*8192),instances,used=0,ratio=1,width=1,height=1,raf,loop,serial=0
   const cache=new Map(),unit=new T.Color(),quad=new T.PlaneGeometry()
-  const info={render:{calls:0,triangles:0},memory:{geometries:0,textures:1}}
+  const info={render:{calls:0,triangles:0,river:river?.stats},memory:{geometries:0,textures:1}}
+  if(timestampQueries)Object.defineProperty(info.render,'timings',{enumerable:true,get:()=>engine.getTimings()})
   const upload=(prev,typed,index=false,prefix=0)=>{
     const size=(typed.byteLength+3)&~3
     if(!prev||prev.size<size){
@@ -118,6 +128,7 @@ export async function createCinema(){
     if(!entry)return
     g.removeEventListener('dispose',releaseGeometry)
     cache.delete(g)
+    entry.river?.dispose()
     entry.buffers.forEach(b=>b.destroy())
   }
   function geometry(g){
@@ -140,11 +151,21 @@ export async function createCinema(){
       queue.writeBuffer(grassTargets,g.userData.grassSlot*grassSlotSize*48,packed)
       data.grass=true
     }
+    const grid=river&&g.userData.riverGrid
+    if(grid)river.stage(g,data,count)
+    else if(data.river){
+      // A new drop can turn an ordinary grid into a refined waterfall.
+      // Repopulate the same three streams with the new CPU attributes.
+      data.river.dispose()
+      data.river=undefined
+      data.attrs.fill(undefined,0,3)
+    }
     const list=[at.position,at.normal,at.color,g.index]
-    for(let i=0;i<4;i++){
+    for(let i=grid?3:0;i<4;i++){
       const a=list[i]
       if(i===3&&!a)continue
-      if(!grew&&data.attrs[i]===a&&data.stamp[i]===(a?.version??-1))continue
+      if(!grew&&data.attrs[i]===a&&data.stamp[i]===(a?.version??-1)&&
+         !(dynamic&&i===3&&g.drawRange.count>data.indexUsed))continue
       let array=a?.array
       if(i!==3){
         if(!a)array=new Float32Array(capacity*3).fill(i===2?1:0)
@@ -163,6 +184,7 @@ export async function createCinema(){
       // Static meshes and arbitrary indexed draws retain full uploads.
       const prefix=dynamic?(i===3?(a.version?g.drawRange.count:0):count*3):g.userData.discharge&&i===2&&data.buffers[i]?a.updateRanges[0]?.count:0
       data.buffers[i]=upload(data.buffers[i],array,i===3,prefix)
+      if(dynamic&&i===3)data.indexUsed=prefix||array.length
       data.attrs[i]=a; data.stamp[i]=a?.version??-1
       if(a?.updateRanges?.length)a.clearUpdateRanges()
     }
@@ -214,14 +236,25 @@ export async function createCinema(){
     textures.get(target)?.texture.destroy()
     textures.delete(target)
   }
-  function draw(pass,group,list,pipeline){
+  function draw(pass,group,list,pipeline,variants){
     if(!list.length)return
     pass.setBindGroup(0,group)
     pass.setVertexBuffer(3,instances)
-    let last=null,lastMap=null
+    let last=null,lastMap=null,active=pipeline
     for(const o of list){
-      if(pipeline&&o.map!==lastMap){
-        pass.setBindGroup(1,materialGroup(o.map,pipeline));lastMap=o.map
+      if(variants){
+        // Opaque cave walls and river surfaces can use early depth
+        // rejection below the altitude that needs horizon clipping.
+        const variant=eye.y>260&&o.kind!==24?undefined:variants[o.kind]
+        const next=variant?.pipeline??pipeline
+        if(active!==next){
+          active=next;lastMap=null
+          pass.setPipeline(next)
+          pass.setBindGroup(0,variant?.group??group)
+        }
+      }
+      if(active&&o.map!==lastMap){
+        pass.setBindGroup(1,materialGroup(o.map,active));lastMap=o.map
       }
       const buffers=o.geo.buffers
       if(last!==buffers){
@@ -234,19 +267,54 @@ export async function createCinema(){
       else pass.draw(o.size,o.n,o.start,o.first)
     }
   }
-  for(const list of [solid,glass,bolts,lines,points]){
-    const transparent=list!==solid
+  // Both maps are consumed by the custom world draws. Record them in the
+  // same Gelatin frame, after current transforms and uniforms are uploaded.
+  // The sun map uses our own projection, independent of stock scene shadows.
+  let pending,lastEnvironment=-1
+  engine.addComputePass({id:'cloudbreak-prepare',stage:'preShadow',
+    execute:(encoder,context)=>{
+      // Gelatin can decline a frame when the queue is full. Traverse and
+      // upload only after its render graph has actually accepted the frame.
+      prepare(pending.scene,pending.cam,pending.view)
+      if(!api.shadowMap.enabled)return
+      const pass=encoder.beginRenderPass({label:'Cloudbreak sun depth',colorAttachments:[],
+        timestampWrites:timestampQueries?context.acquireTimestampWrites()??undefined:undefined,
+        depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
+      pass.setPipeline(shadow);draw(pass,shadowGroup,casters)
+      if(treeCasters.length){pass.setPipeline(treeShadow);draw(pass,treeShadowGroup,treeCasters,treeShadow)}
+      pass.end()
+    }})
+  if(river)engine.addComputePass({id:'cloudbreak-river',stage:'preOpaque',execute:river.execute})
+  engine.addComputePass({id:'cloudbreak-swell',stage:'preOpaque',
+    shouldDispatch:()=>!!spectrum,
+    execute:encoder=>spectrum.sim.update(api.time,frame[125],frame[125],undefined,encoder)})
+  for(const list of [solid,land,sky,glass,bolts,lines,points]){
+    const transparent=list!==solid&&list!==land&&list!==sky
     const topology=list===points?'point-list':list===lines?'line-list':'triangle-list'
-    engine.addRenderPass({id:list===bolts?'cloudbreak-discharge':transparent?'cloudbreak-'+topology:'cloudbreak-world',topology,stage:transparent?'transparent':'postOpaque',
+    const id=list===land?'cloudbreak-land':list===sky?'cloudbreak-sky':list===bolts?'cloudbreak-discharge':transparent?'cloudbreak-'+topology:'cloudbreak-world'
+    engine.addRenderPass({id,topology,stage:transparent?'transparent':'postOpaque',
+      fragmentEntry:list===land?'fs_land':list===sky?'fs_sky':'fs_main',
       needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:list===bolts?additive:transparent?blend:undefined,wgsl,vertexBuffers,
-      createResources:({pipeline})=>({group:bind(pipeline),pipeline,spectrum}),
+      createResources:({pipeline,described})=>{
+        const state={group:bind(pipeline),pipeline,spectrum}
+        // Preserve the order of interleaved solid and transparent meshes.
+        // Derive variants from Gelatin's live HDR, blend and depth descriptor.
+        if((list===glass||list===solid)&&described?.fragment){
+          const variant=entryPoint=>({pipeline:device.createRenderPipeline({...described,
+            fragment:{...described.fragment,entryPoint}})})
+          state.variants=list===solid?{20:variant('fs_cave')}:
+            {5:variant('fs_falls'),15:variant('fs_flow'),24:variant('fs_weather')}
+        }
+        return state
+      },
       draw:(pass,{resources,opaqueColorView,resolvedDepthView})=>{
         const color=list===glass?opaqueColorView:null,bed=list===glass?resolvedDepthView:null
         if(resources.spectrum!==spectrum||resources.color!==color||resources.bed!==bed){
           resources.color=color;resources.bed=bed
           resources.group=bind(resources.pipeline,false,color??emptyColor,bed??depth);resources.spectrum=spectrum
+          if(resources.variants)for(const v of Object.values(resources.variants))v.group=bind(v.pipeline,false,color??emptyColor,bed??depth)
         }
-        draw(pass,resources.group,list,resources.pipeline)
+        draw(pass,resources.group,list,resources.pipeline,resources.variants)
       }})
   }
   // Only distant trees write fragment depth. This pass uses one compact
@@ -277,19 +345,27 @@ export async function createCinema(){
   const cloudTint=new T.Color()
   let sun,eye,rotation
   const collect=o=>{
-    if(o.isDirectionalLight&&o.userData.sun)sun=o
     if(o.isPointLight&&o.intensity>0){lights.push(o);return}
     if(!(o.isMesh||o.isSprite||o.isLineSegments||o.isPoints)||o.count===0||!o.material)return
     if(o.material.userData?.surface===33){
       if(o.geometry.instanceCount>0){cards.push(o);info.render.triangles+=o.geometry.instanceCount*2}
       return
     }
+    // cloudDeck discards every fragment underwater. Skip only that
+    // weather layer, leaving the sky, water and moving shadows intact.
+    if(api.submerged&&o.material.userData?.surface===24)return
     if(o.renderOrder===-25||o.name==='High graphics canyon haze volume')return
     const g=o.isSprite?quad:o.geometry
     if(!g?.attributes.position?.count)return
     // Culling in the tangent plane can otherwise remove patches that bend into view.
-    if(o.frustumCulled&&!o.isSprite&&!frustum.intersectsObject(o)){
-      if(eye.y<250||(!o.userData.flowing&&o.material.userData?.surface!==1&&o.material.userData?.surface!==13))return
+    let shadowOnly=false
+    if(o.frustumCulled&&!o.isSprite&&!frustum.intersectsObject(o)&&
+       (eye.y<250||(!o.userData.flowing&&o.material.userData?.surface!==1&&o.material.userData?.surface!==13))){
+      // An off-screen wing or pilot can still shade the visible landing pad.
+      // Keep these out of the colour pass and skip them completely on Low.
+      if(!api.shadowMap.enabled||!o.castShadow||!o.material.envMap||
+         target.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)>10000)return
+      shadowOnly=true
     }
     const m=Array.isArray(o.material)?o.material[0]:o.material
     if(!m||!m.visible||m.opacity<.002||!m.colorWrite)return
@@ -325,6 +401,9 @@ export async function createCinema(){
       // Two unused components of the affine matrix carry the interpolation
       // weight and vertex offset. No extra upload or instance per blade.
       if(grass){records[offset+7]=grass[j];records[offset+11]=targetOffset}
+      // The horizon and uncoated chunks have no snow channel. Declare
+      // presence per draw so a UV fallback cannot masquerade as snow.
+      else if(kind===1&&g.attributes.snowDepth)records[offset+7]=1
       records[offset+16]=c.r*(a?.[3*j]??1)
       records[offset+17]=c.g*(a?.[3*j+1]??1)
       records[offset+18]=c.b*(a?.[3*j+2]??1)
@@ -335,11 +414,16 @@ export async function createCinema(){
     }
     const n=used-first
     if(!n)return
-    const item={map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
+    const item={kind,map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
+    if(shadowOnly){casters.push(item);return}
     if(kind===27){bolts.push(item);return}
     if(o.isPoints){points.push(item);return}
     if(o.isLineSegments){lines.push(item);return}
     if((kind===17||m.userData?.lunarShell)?m.opacity<1:m.transparent||kind===2||kind===4||kind===5)glass.push(item)
+    // Draw solid objects before the expensive rock shading. At higher
+    // altitudes the ordinary shader also clips the planet's far side.
+    else if(kind===1&&eye.y<=260)land.push(item)
+    else if(kind===6)sky.push(item)
     else solid.push(item)
     // Terrain and foliage store coordinates inside their geometry or instance matrices.
     if(o.castShadow){
@@ -352,16 +436,28 @@ export async function createCinema(){
   }
   const hsl={},center=new T.Vector3(),axis=new T.Vector3(),pos=new T.Vector3()
   function render(scene,cam){
-    if(engine.deviceLost)return
-    serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=bolts.length=0
-    cards.length=treeCasters.length=0
-    info.render.triangles=0
+    if(engine.deviceLost)return false
+    scene.userData.riverCompute=!!river
     scene.updateMatrixWorld();cam.updateMatrixWorld()
     eye=cam.position;rotation=cam.quaternion
-    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
     cam.getWorldDirection(dir); target.copy(eye).addScaledVector(dir,10);up.set(0,1,0).applyQuaternion(rotation)
     camera.setPose({eye:eye.toArray(),target:target.toArray(),up:up.toArray(),fovDeg:cam.fov,near:cam.near,far:cam.far},{immediate:true})
     const view=camera.getCameraState(cam.aspect,true)
+    if(!sun||pending?.scene!==scene)scene.traverse(o=>{if(o.isDirectionalLight&&o.userData.sun)sun=o})
+    pending={scene,cam,view}
+    if(serial%12===0&&lastEnvironment!==serial){
+      lastEnvironment=serial
+      const day=daylight()
+      engine.setEnvironment({sunDir:axis.copy(sun?.position??up).normalize().toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
+    }
+    return engine.render(view,api.time)
+  }
+  function daylight(){return sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6}
+  function prepare(scene,cam,view){
+    serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=bolts.length=0
+    cards.length=treeCasters.length=land.length=sky.length=0
+    info.render.triangles=0
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
     scene.traverseVisible(collect)
     glass.sort((a,b)=>a.order-b.order||b.d-a.d)
     if(used)instances=upload(instances,records,false,used*24)
@@ -369,7 +465,7 @@ export async function createCinema(){
     // Age out still-live geometry only when it leaves the active area.
     if(serial%60===0)for(const [g,o] of cache)if(serial-o.frame>90)releaseGeometry({target:g})
     if(serial%60===0)for(const [map,o] of textures)if(serial-o.frame>180)releaseAtlas({target:map})
-    const day=sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6
+    const day=daylight()
     axis.copy(sun?.position??up).normalize()
     center.copy(eye).addScaledVector(dir,52)
     lightCam.position.copy(center).addScaledVector(axis,300);lightCam.lookAt(center);lightCam.updateMatrixWorld()
@@ -377,7 +473,6 @@ export async function createCinema(){
       (api.world===0&&(eye.z>(resolution?2690:3020)||Math.abs(eye.x)>8100||eye.z< -7300)))
     seaState(atSea?(api.detail===0?64:api.detail===3?256:128):0)
     const gain=api.world===2||api.world===0&&Math.abs(eye.z)>67000?.65:1
-    spectrum?.sim.update(api.time,gain,gain)
     info.render.ocean=spectrum?.size??0
     frame.set(view.viewProjReversedZ);frame.set(shadowVP.multiplyMatrices(lightCam.projectionMatrix,lightCam.matrixWorldInverse).elements,16)
     frame.set(eye.toArray(),32);frame[35]=api.time
@@ -388,9 +483,13 @@ export async function createCinema(){
     if(scene.userData.roadLights)frame.set(scene.userData.roadLights,280)
     if(scene.userData.floodlights)frame.set(scene.userData.floodlights,340)
     // During a lunar crossing, the limb must track the tilted Home globe.
+    if(scene.userData.surfaceLight)frame.set(scene.userData.surfaceLight,surfaceOffset)
     const globe=scene.userData.orbitalSurface
     if(globe?.visible)target.copy(eye).sub(globe.position).normalize().toArray(frame,orbitalOffset)
     else frame[orbitalOffset+1]=1
+    // The spare component carries the same short cosmetic clock as WebGL.
+    // Casting a week-old server time to f32 loses 62.5 ms between values.
+    frame[orbitalOffset+3]=scene.userData.riverTime??api.time
     const subject=scene.userData.swimmer
     if(subject){
       subject.helmet.toArray(frame,172);frame[175]=.325
@@ -460,27 +559,22 @@ export async function createCinema(){
     lights.sort((a,b)=>pos.setFromMatrixPosition(a.matrixWorld).distanceToSquared(eye)-pos.setFromMatrixPosition(b.matrixWorld).distanceToSquared(eye))
     lights.slice(0,8).forEach((l,i)=>{const j=48+i*8;frame.set(pos.setFromMatrixPosition(l.matrixWorld).toArray(),j);frame[j+3]=l.intensity;frame.set(l.color.toArray(),j+4);frame[j+7]=l.distance||100})
     queue.writeBuffer(uniform,0,frame)
-    if(api.shadowMap.enabled){
-      const enc=device.createCommandEncoder()
-      const pass=enc.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
-      pass.setPipeline(shadow);draw(pass,shadowGroup,casters)
-      if(treeCasters.length){pass.setPipeline(treeShadow);draw(pass,treeShadowGroup,treeCasters,treeShadow)}
-      pass.end();queue.submit([enc.finish()])
-    }
-    if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
-    info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length+bolts.length+cards.length;info.memory.geometries=cache.size+cards.length
+    info.memory.textures=textures.size+3;info.render.calls=solid.length+land.length+sky.length+glass.length+points.length+lines.length+bolts.length+cards.length;info.memory.geometries=cache.size+cards.length
     fire.update(scene.userData.fireVolume)
     if(scene.userData.fireVolume?.count){
       info.render.calls++
       info.render.triangles+=12*scene.userData.fireVolume.count
       info.memory.textures++
     }
-    engine.render(view,api.time)
   }
   function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}
   const api={domElement:canvas,info,render,shadowMap:{enabled:true,type:0},time:0,world:0,detail:1,submerged:false,
     adapterInfo:adapter?.adapterInfo??engine.adapter?.info,engine,compileAsync:async()=>{},
     release(){
+      if(pending?.scene){
+        pending.scene.userData.riverCompute=false
+        pending.scene.traverse(o=>o.userData.restoreRiver?.())
+      }
       fire.release()
       loading?.abort()
       for(const g of cache.keys())releaseGeometry({target:g})

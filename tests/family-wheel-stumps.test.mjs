@@ -37,7 +37,7 @@ test('Pangolin holds a front tyre on a felled oak across restart and settles whe
 
   Object.assign(driver,{x:252,z:100,y:w.floor(252,100),yaw:0})
   act(driver,'groundCall',{kind:'Pangolin'})
-  step(40) // The tree finishes falling during the rift.
+  step(g.s.groundCalls[driver.id].until-g.s.tick) // The tree finishes falling during delivery.
   let v=g.s.fleet[driver.id+'-Pangolin']
   const cfg=profiles.Pangolin,n=cfg.axles.length,front=cfg.axles.at(-1)
   const x=oak.x-cfg.track,z=oak.z-front-2

@@ -11,7 +11,6 @@ import {east,south} from './flow'
 import {wave} from './tides'
 import {weatherAudio} from './squall'
 import {sound} from './audio'
-import {factorySound} from './industry-audio'
 import {suitContact,warmSuit} from './suit-audio'
 import type {Gait} from './gait'
 import type {Drive,RoadKind} from './driving'
@@ -46,7 +45,6 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
   const {play,bed}=sound
   let motorId='',kind:RoadKind='ATV',tracking=false
   const moonSound=lunarAudio(sound)
-  const machines=factorySound()
   const contacts={speed:0,land:0,bump:0,rock:0,boulder:0,trunk:0,sapling:0}
   return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void,
     drive?:Drive|null,vehicleId?:string,inside=false,gait?:Gait)=>{
@@ -67,7 +65,6 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     const drowned=water>p.y+.08
     orbit=p.y>=(orbit?1465:1500)
     sound.begin(n,eye,m[0],m[2],under?.81+depth/110:cab?.62:tunnel?.49:0,!!s.lunar)
-    machines(w.baseworks.plants)
     if(changed){motorId='';tracking=false;sound.warm(['roadgate','wheelstart','pwrstart','trackbrake'])}
     const next=drive?(vehicleId||drive.kind):''
     if(motorId&&next!==motorId)ignition(kind,false)
@@ -236,6 +233,8 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     if(cab||sub)bed('cabin','vehicles',.28,sub?.8:1)
     if(ocean.phase==='approach')bed('cruise','vehicles',.22+unit(ocean.shipSpeed/160)*.35,.8+unit(ocean.shipSpeed/220)*.5,trip.ship,740,true,'recall')
     if(ocean.phase==='surface')bed('sub','vehicles',.36,1.2)
+    if(ocean.delivery==='deploy')bed('liftbeam','vehicles',.48,.94,trip.ship,180,true,'delivery')
+    else if(ocean.delivery)bed('cruise','vehicles',.44,.91,trip.ship,470,true,'deliveryFlight')
     if(s.rescue||ocean.transfer)bed('liftbeam','vehicles',.48,s.rescue?1.23:.83)
     if(!changed&&s.ride!==ride)play('click','vehicles',.53,ship?.86:1.18)
     if(boat){

@@ -171,7 +171,7 @@ export function habitat(scene:T.Scene){
   let target:Module,material='timber',width=1,length=1,grab:Span|undefined,deltaX=0,deltaY=0
   let grabX=0,grabZ=0
   let supply:(at?:Module)=>Stock[]=()=>[],effect=(action:string,m:Module)=>{},canRemove=(_m:Module)=>true
-  let pressStart=-1e4
+  let pressStart=-1e4,shortcut=5
   function selection():Span{return grab??{...target,material,width,length}}
   function dimensions(){
     if(![0,1,2].includes(index))width=1
@@ -350,6 +350,7 @@ export function habitat(scene:T.Scene){
       for(const m of list)if(m.hp&&Math.hypot(m.x-p.x,m.y-p.y,m.z-p.z)<radius&&hitModule(m,radius)){rebuild(m);effect(m.hp?'hit':'breach',m)}
       seal()
     },
+    setShortcut(n:number){shortcut=n},
     key(code:string){
       if(code==='Digit5'){on=!on;grab=undefined;ghost.visible=on;obstruction.visible=false;up=0;return true}
       if(!on)return false
@@ -451,7 +452,7 @@ export function habitat(scene:T.Scene){
       ghost.material.color.setHex(ok?ice:0xff7459)
       const size=station?' · '+x.toFixed(2)+', '+z.toFixed(2)+' m · Drag 5 cm':w*h>1?' · '+w*12+(h>1?' × '+h*12:'')+' m':''
       const coverage=site?' · '+site.name+' '+Math.round(groundRange(site,pick))+'/'+tiers[site.tier]+' m':''
-      return (ok?'✓ ':'× ')+materials[grade].name+' '+names()[index]+size+coverage+' · '+detail+'   I Kit · R Rotate · PgUp/Dn · Drag · X Remove · 5 Close'
+      return (ok?'✓ ':'× ')+materials[grade].name+' '+names()[index]+size+coverage+' · '+detail+'   I Kit · R Rotate · PgUp/Dn · Drag · X Remove · '+shortcut+' Close'
     },
     save:()=>list,
     restore(items:Module[]=[],keep=false){

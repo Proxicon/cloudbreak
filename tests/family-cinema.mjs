@@ -71,8 +71,12 @@ try{
     return list
   }
   await page.keyboard.down('c')
-  await page.waitForFunction(()=>crewReport().shot?.kind==='recall')
+  await page.waitForSelector('#hail-screen')
   await page.keyboard.up('c')
+  await page.waitForTimeout(530)
+  await snap('wrist')
+  await page.keyboard.press('e')
+  await page.waitForFunction(()=>crewReport().shot?.kind==='recall')
   await page.waitForFunction(()=>crewReport().shot?.phase==='outside'&&document.querySelector('#tags')?.textContent.includes('Kestrel inbound'))
   await snap('inbound')
   await page.waitForFunction(()=>crewReport().shot?.ship?.[1]<=17)

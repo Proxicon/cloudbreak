@@ -292,6 +292,16 @@ export function harbour(scene:T.Scene,w:World,notice:(s:string)=>void){
    on.setXYZ(i,gx,1,gz)
   }
   colour.needsUpdate=op.needsUpdate=on.needsUpdate=true
+  // Within the focused 2 m lattice the lip and midpoint of each 4 m
+  // spill coincide with actual sea vertices, including swell and hits.
+  if(cuts)w.caves.seaLips(ox,oz,seaLip)
+ }
+ function seaLip(x:number,z:number){
+  const stride=cols+2*border+1,mid=(rowsAtSea/2+border)*stride+cols/2+border
+  const u=(x-op.getX(mid))/2,v=(z-op.getZ(mid))/2
+  if(Math.abs(u)>=46||Math.abs(v)>=37||!Number.isInteger(u)||!Number.isInteger(v))return
+  const i=mid+u+v*stride
+  if(faces[i]&&op.getX(i)===x&&op.getZ(i)===z)return op.getY(i)
  }
  const gates:T.Group[]=[],spills:T.Group[]=[],falls:T.Mesh[]=[]
  const portal=(x:number,y:number,z:number,a:number,b:number,c:number)=>box(wall,steel,x,y,z,a,b,c)

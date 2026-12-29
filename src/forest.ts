@@ -7,7 +7,7 @@ import {biome,damX,damZ,habitatAt,hash,key,lakeWidth,planet,riverX,shore,track,t
 
 // Typical height, space reserved for the stem and roots, and crown reach in metres.
 // The baked models have unit height. Both clients use the same size distribution.
-const shapes={
+export const shapes={
   oak:[17,1.1,8],beech:[19,.85,6.8],birch:[14,.44,3.7],scotsPine:[17,.62,4.5],
   sycamore:[19,.94,7.4],cypress:[17,.92,4.7],riverGum:[21,.85,6.2],
   spruce:[21,.7,4.6],fir:[25,.76,5.3],larch:[19,.65,5],
@@ -26,6 +26,19 @@ export type ForestTree={
   key:string,cell:string,habitat:ForestHabitat,species:Species,seed:number,
   x:number,y:number,z:number,yaw:number,scale:number,height:number,
   trunk:number,crown:number,landmark:boolean
+}
+// Planted trees keep one seed, location and species through harvest, drought
+// and recovery. Their separate ledger is also used by the cutter and roads.
+export type GroveTree={
+  id:string,species:Species,seed:number,x:number,y:number,z:number,yaw:number,
+  litres:number,age:number,stump:boolean,dead:boolean,wear:number,stress:number
+}
+export function cultivated(t:GroveTree):ForestTree{
+  const [h,trunk,crown]=shapes[t.species]
+  const scale=t.stump?1:Math.max(.045,t.litres/500)
+  const spread=scale*(1+.22*Math.min(1,t.age/86400))
+  return {key:t.id,cell:t.id,x:t.x,y:t.y,z:t.z,yaw:t.yaw,scale,seed:t.seed,
+    habitat:'bank',species:t.species,height:h*scale,trunk:trunk*spread,crown:crown*spread,landmark:false}
 }
 type Blocked=(x:number,z:number,r:number)=>boolean
 

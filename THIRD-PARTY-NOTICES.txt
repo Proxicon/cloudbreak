@@ -24,7 +24,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
-@gelatin/engine 1.7.3
+@gelatin/engine 1.9.0
 MIT License
 
 Copyright (c) 2026 Ian Cadle / Gelatin Contributors
@@ -157,9 +157,9 @@ implementations in two distinct categories:
               `src/viewer/webgl2.mjs`
    - PCG32 RXS-M-XS hash (`747796405`, `2891336453`, `277803737`; Apache-2.0 / MIT):
      Melissa O'Neill / Mark Jarzynski & Marc Olano (JCGT 2020)
-     Used in: `src/fx/index.mjs`, `src/gpu/pathtrace.mjs`, `src/gpu/pbr-include.mjs`,
-              `src/meshlet/index.mjs`, `src/meshlet/visbuffer.mjs`, `src/viewer/software.mjs`,
-              `src/viewer/webgl2.mjs`
+     Used in: `src/bake/lighting.mjs`, `src/fx/index.mjs`, `src/gpu/pathtrace.mjs`, `src/gpu/pbr-include.mjs`,
+              `src/gpu/rt-shaders.mjs`, `src/meshlet/index.mjs`, `src/meshlet/visbuffer.mjs`,
+              `src/viewer/software.mjs`, `src/viewer/webgl2.mjs`
 
 10. Subsurface Scattering, Hair/Strand Shading & Stochastic Transparency Papers
    - Separable Subsurface Scattering (SSSS):
@@ -215,6 +215,8 @@ language governing permissions and limitations under the License.
 
 WateryJS 0.8.4 (MIT) https://github.com/maxliebscher/WateryJS
 Pinned at 3218d932d4525248f0940272cbab082c363b7e18, runtime source only.
+Local change in src/offshore/transform.js allows a caller-owned command
+encoder so Gelatin can submit the spectral transform with the frame.
 src/meridian.wgsl adapts the falling-sheet detail from src/surface-wgsl.js
 for world-space river slopes and the Gelatin render passes.
 MIT License
@@ -279,3 +281,12 @@ Kapoulkine (MIT, https://github.com/zeux/meshoptimizer).
 fflate 0.8.3 (MIT) https://github.com/101arrowz/fflate
 The tree mesh decoder uses the fflate module supplied with Three.js.
 See public/fflate-LICENSE.txt for the copyright and licence.
+
+GroundsJS 0.3.0 by Max Liebscher
+https://github.com/maxliebscher/GroundsJS/tree/eee4dfd0efb38089d8eda4dfe4fd87df71a79129
+The subset in vendor/groundsjs includes the shared hash and surface helpers,
+sand, clay fissures and the washed-silt floodplain. earth-beds.js retains
+only the renderer-independent stream, point bar, wash and floodplain functions.
+Cloudbreak samples these fields on the existing terrain in src/oasis-soil.js.
+Apache 2.0 licence and attribution in vendor/groundsjs/LICENSE and NOTICE,
+also distributed in public/GroundsJS-LICENSE.txt and public/GroundsJS-NOTICE.txt.

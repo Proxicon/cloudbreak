@@ -273,7 +273,7 @@ test('an owner can move while their Kestrel flies back and picks a clear local b
 function outpost(f,x=0,z=0,pads=1){
   const {g,p,home}=f,w=g.world(MOON),s=g.s
   const modules=w.p.modules??=[],state=s.industry.outposts=newOutposts()
-  s.schema=8
+  s.schema=9
   const station=(k,u,r)=>{
     const base='base-'+s.nextId++
     s.industry.bases[base]={id:base,owner:home.id,planet:MOON,shared:false,build:false}
@@ -322,7 +322,7 @@ test('an authorised far-side flight arcs above the Moon with a passenger and the
     assert.equal(rider.planet,MOON)
     assert.equal(rider.x,v.x)
     assert.equal(rider.z,v.z)
-    assert.equal(g.s.schema,8)
+    assert.equal(g.s.schema,9)
   }
   assert.ok(arc>600)
   assert.equal(v.lunar,undefined)
@@ -446,6 +446,28 @@ test('a second deck handles overflow and a padless beacon leaves space for a nor
   for(let i=0;i<400&&b.v.task;i++)b.g.step()
   assert.equal(b.v.air,false)
   assert.equal(b.v.pad,undefined)
+})
+
+test('a loaded tanker follows a beacon landing, while a parked tank or flooded deck diverts it',()=>{
+  const f=fixture(),{g,p,v}=f,{decks}=outpost(f,0,0,2)
+  const [first,second]=decks,w=g.world(MOON)
+  above(g,v)
+  const attached={id:'tanker-'+g.s.nextId++,ship:v.id,waterL:50000,open:false}
+  const parked={id:'tanker-'+g.s.nextId++,planet:MOON,x:first.x+10,y:first.y,z:first.z,yaw:0,
+    feet:[0,0,0,0],open:false,waterL:5000}
+  g.s.tankers.push(attached,parked)
+  request(g,p,'land')
+  assert.equal(v.task.pad,second.uid)
+  request(g,p,'cancel')
+  parked.x+=200
+  assert.equal(w.exchange(first.x,first.z,-16),-16)
+  request(g,p,'land')
+  assert.equal(v.task.pad,second.uid)
+  for(let i=0;i<400&&v.task;i++)g.step()
+  assert.equal(v.pad,second.uid)
+  assert.equal(attached.ship,v.id)
+  assert.equal(attached.waterL,50000)
+  assert.equal(parked.waterL,5000)
 })
 
 test('a visitor can recall a parked ship off a revoked pad to clear ground nearby',()=>{

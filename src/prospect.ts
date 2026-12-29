@@ -2,15 +2,19 @@
 // Rendering, collision and cutter contact all use the same convex stone faces.
 import {biome,habitatAt,hash,key,planet,smooth,track,type TerrainData} from './terrain-data'
 import {radii} from './globe'
-import {acceptsGround,forestTile,plant,type ForestTree} from './forest'
+import {acceptsGround,cultivated,forestTile,plant,type ForestTree,type GroveTree} from './forest'
 import {Outcrops,type Formation,type Fall} from './outcrops'
-import type {Pose,Grade} from './cutter'
+import {cutRange,type Pose,type Grade} from './cutter'
+import {miningModifiers} from './shipyard'
 import type {VoidCell} from './caverns'
 import {validTime,validProspect,stoneLimit,type ProspectState,type Mark,type Cut,type Drop,type Specimen} from './prospect-save'
 import type {StoneShape,wheelRocks} from './wheel-rocks'
 import {validSpecimens} from './test-sites.js'
 export {validProspect,type ProspectState} from './prospect-save'
 
+// The chase-camera check starts one metre behind the eye. The final
+// resource ray always comes from the operator and uses the equipped range.
+const maxShipSight=cutRange('Kestrel')*miningModifiers({range:true}).reach+1
 type Point={x:number,y:number,z:number}
 type Env={
   data:()=>TerrainData
@@ -191,7 +195,7 @@ const stumpRadius=(t:ForestTree)=>stem(t)*1.1
 const range=(p:Point,q:Point)=>Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)
 const tile=(v:number)=>Math.floor(v/pitch)
 const near=(p:Point,x:number,z:number,r:number)=>(p.x-x)**2+(p.z-z)**2<=r*r
-type Contact={epoch:number,pose:Pose,tree?:ForestTree,body?:Deposit,patch?:number,rock?:Formation}
+type Contact={epoch:number,pose:Pose,tree?:ForestTree,planting?:GroveTree,body?:Deposit,patch?:number,rock?:Formation}
 function trunkHit(t:ForestTree,p:Pose,stump:boolean){
   const radius=stump?stumpRadius(t):stem(t),top=stump?stumpHeight:t.height*.56
   const x=p.x-t.x,y=p.y+p.eye-t.y,z=p.z-t.z
@@ -222,6 +226,8 @@ export class Prospect{
     this.stones.set(id,{wear,x:(a+.5)*size,z:(b+.5)*size,radius:size===8?480:1900})
   }
   private trees=new Map<string,Cut>()
+  private tended:GroveTree[]=[]
+  setGrove(sites:GroveTree[]){this.tended=sites}
   private roadGroves=new Map<string,ForestTree[]>()
   private cache=new Map<string,Deposit|null>()
   private contacts=new WeakMap<Hit,Contact>()
@@ -452,6 +458,11 @@ export class Prospect{
   invalidateTrees(){this.roadGroves.clear()}
   roadStumps(x:number,z:number,r:number,now=this.seconds):RoadStump[]{
     const result:RoadStump[]=[]
+    for(const site of this.tended)if(site.stump&&near(site,x,z,r+3)){
+      if(this.env.opened(site.x,site.z))continue
+      const tree=cultivated(site),radius=stumpRadius(tree)
+      if(near(tree,x,z,r+radius))result.push({x:site.x,y:site.y,z:site.z,tree,r:radius,height:stumpHeight})
+    }
     if(!this.trees.size)return result
     const span=r+3,cleared=this.env.cleared()
     // Search the same cached plantings as the bumper, including debug
@@ -472,6 +483,11 @@ export class Prospect{
   }
   roadTrees(x:number,z:number,r:number,now:number):RoadTree[]{
     const result:RoadTree[]=[],e=this.env,cleared=e.cleared()
+    for(const site of this.tended)if(!site.stump&&site.litres>0&&near(site,x,z,r+3)){
+      if(e.opened(site.x,site.z))continue
+      const tree=cultivated(site),radius=stem(tree)
+      if(near(tree,x,z,r+radius))result.push({x:site.x,y:site.y,z:site.z,tree,r:radius,height:tree.height,small:false})
+    }
     // Include roots across a section edge. Even the widest landmark stem
     // is under 3 m. Only cache plantings, never live clearance or growth.
     const span=r+3
@@ -516,11 +532,14 @@ export class Prospect{
   }
   target(p:Pose,now=this.seconds){
     if(!validTime(now)||![p.x,p.y,p.z,p.dx,p.dy,p.dz,p.flat,p.eye,p.reach].every(Number.isFinite)||
-       p.reach<0||p.reach>100)return
+       p.reach<0||p.reach>(p.kind==='Kestrel'?maxShipSight:100))return
     const x=p.x,y=p.y+p.eye,z=p.z,dx=p.dx*p.flat,dy=p.dy,dz=p.dz*p.flat
     let distance=p.reach+.00001,found:Hit|undefined
     const contact:Contact={epoch:this.epoch,pose:{...p}}
-    this.visited(x,z,p.reach,b=>{
+    // Enclose the projected segment rather than searching a full range
+    // behind the ship. A vertical shot needs only the sites under the eye.
+    const half=p.reach*.5
+    this.visited(x+dx*half,z+dz*half,Math.abs(p.flat)*half,b=>{
       for(let n=0;n<b.patches.length;n++){
         const a=b.patches[n],health=a.max-this.wear(b,n)
         if(health<=0)continue
@@ -542,7 +561,8 @@ export class Prospect{
         shape:{type:'rock',x:f.x,y:f.y,z:f.z,form:f.form,yaw:f.yaw,height:f.height,scale:f.scale}}
       contact.rock=f
     }
-    this.trunkSites(x,z,distance+3,t=>{
+    const trunkHalf=distance*.5
+    this.trunkSites(x+dx*trunkHalf,z+dz*trunkHalf,Math.abs(p.flat)*trunkHalf+3,t=>{
       const m=this.trees.get(t.key),stump=m?.cut!==undefined
       if(m?.removed||m?.crushed||stump&&(now-m.cut!<fallDuration||now-m.cut!>=sprout))return
       const d=trunkHit(t,p,stump)
@@ -555,6 +575,22 @@ export class Prospect{
         shape:{type:'stem',x:t.x,y:t.y,z:t.z,species:t.species,yaw:t.yaw,height:t.height,seed:t.seed,radius:stem(t)}}
       contact.tree=t
     })
+    // A cultivated stump uses the same ray and cutting cadence as its wild
+    // counterpart. Only mature trees yield timber, preventing repeated
+    // harvesting of a newly watered shoot.
+    for(const site of this.tended){
+      if(!site.stump&&!site.dead&&site.litres<500||!near(site,x,z,distance+3))continue
+      if(this.env.opened(site.x,site.z))continue
+      const t=cultivated(site),stump=site.stump,d=trunkHit(t,p,stump)
+      if(d===undefined||d>=distance)continue
+      distance=d
+      const max=stump?2:Math.min(7,Math.ceil(2+stem(t)*2))
+      found={id:t.key,item:wood(t),kind:stump?'stump':'tree',x:x+dx*d,y:y+dy*d,z:z+dz*d,
+        r:stump?2:Math.max(2,t.height*.6),health:max-site.wear,max,
+        amount:stump||site.dead?0:Math.max(10,Math.round(t.height*1.45)),
+        shape:{type:'stem',x:t.x,y:t.y,z:t.z,species:t.species,yaw:t.yaw,height:t.height,seed:t.seed,radius:stem(t)}}
+      contact.planting=site
+    }
     const stone=this.env.stone?.(x,y,z,dx,dy,dz,distance)
     if(stone){
       const {id,item,rock,d,max,amount,shape}=stone
@@ -589,6 +625,9 @@ export class Prospect{
     if(current.shape.type==='stone'){
       if(this.stoneGone(current.id)||!this.stones.has(current.id)&&this.stones.size>=stoneLimit)return
       this.wearStone(current.id,finished?0:current.max-current.health+1)
+    }else if(c.planting){
+      // The server applies completed harvests and root credits together.
+      c.planting.wear=finished?0:c.planting.wear+1
     }else if(c.tree){
       const t=c.tree
       if(!this.trees.has(t.key)&&this.trees.size>=100000)return

@@ -19,7 +19,8 @@ function ember(kind){
       epoch:game.s.fleet[pilot.seat]?.epoch,planet:1,...args})
   }
   act('groundCall',{kind})
-  for(let i=0;i<40;i++)game.step()
+  const until=game.s.groundCalls[pilot.id].until
+  while(game.s.tick<until)game.step()
   let car=game.s.fleet[pilot.id+'-'+kind]
   Object.assign(pilot,{x:car.x+3,y:car.y,z:car.z})
   act('board',{target:car.id})
@@ -153,7 +154,8 @@ function homeLane(kind,x,z){
   const act=(op,args={})=>g.action(p.id,{op,seq:g.active.get(p.id).seq+1,seat:p.seat,
     epoch:g.s.fleet[p.seat]?.epoch,planet:0,...args})
   act('groundCall',{kind})
-  for(let i=0;i<40;i++)g.step()
+  const until=g.s.groundCalls[p.id].until
+  while(g.s.tick<until)g.step()
   const v=g.s.fleet[p.id+'-'+kind]
   Object.assign(v,{x,z,y:w.floor(x,z),yaw:Math.PI})
   delete v.road

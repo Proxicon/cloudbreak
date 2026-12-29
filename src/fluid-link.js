@@ -111,6 +111,9 @@ export function nearby(store,ws,point,reset,revision){
 const received=new WeakMap()
 export function receiveNearby(store,msg){
  const [water,gone]=msg.water,[rock,removed]=msg.lava
+ // Changes in current speed and water height leave powder untouched.
+ // A new or removed cell switches between local and background snow.
+ let snowChanged=msg.reset||gone.length>0
  if(msg.reset||gone.length)store.lidsChanged++
  if(msg.reset)store.water.clear()
  for(const id of gone)store.water.delete(id)
@@ -122,8 +125,10 @@ export function receiveNearby(store,msg){
    store.water.set(id,c)
   }
   if(c.lid!==!!lid)store.lidsChanged++
+  if(c.pack!==pack)snowChanged=true
   c.bed=bed;c.h=h;c.pack=pack;c.lid=!!lid;c.wet=wet/1000;c.foam=foam/1000;c.u=u/1000;c.v=v/1000
  }
+ if(store.id===2&&snowChanged)store.snowRevision=(store.snowRevision??store.revision)+1
  if(msg.reset||rock.length||removed.length){
   let layers=received.get(store)
   // Retain links and animation phase on an ordinary depth/velocity delta.

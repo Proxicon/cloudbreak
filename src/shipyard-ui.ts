@@ -16,7 +16,7 @@ export function materialGuide(id:string,icon:Format){
   const recipe=recipes[id],ore=id+'Ore'
   const name=items[id].name
   const method=id==='ilmenite'?
-    'Find violet ilmenite on the Moon. Expose buried faces with tool 4, then click a face to mine it. Smelt 1 ilmenite into 1 titanium ingot.':
+    'Find violet ilmenite on the Moon. Expose buried faces with the excavator, then click a face to mine it. Smelt 1 ilmenite into 1 titanium ingot.':
     items[ore]?
     'Use the cutter '+sites[id]+'. '+
       (['iron','copper','titanium'].includes(id)?'Or scan above Home, fracture an asteroid and beam the exposed seam or drifting pieces. ':'')+
@@ -61,13 +61,13 @@ export function yardPanel(y:YardView,pack:Stock,current:Stock|undefined,pick:Sel
   if(hold)right+='<h3>'+(selected?esc(selected.name):'Ship')+' hold</h3><small>'+(stockText(hold)||'Empty')+'</small>'+
     (selected?.own&&Object.keys(hold).length?button('Move remaining cargo to pack','takeCargo',true,selected.id):'')
   if(y.calls?.length)right+='<h3>Personal fleet</h3>'+y.calls.map(v=>button('Recall '+esc(v.name),'recall',true,v.id)).join('')
-  const ships=y.ships.filter(h=>h.own&&(h.stowed||!y.solo||h.unload))
+  const ships=y.ships.filter(h=>h.own)
   if(y.present&&ships.length){
     right+='<h3>Meridian berths</h3>'+ships.map(v=>'<div class="kitLine"><strong>'+esc(v.name)+
       '<small>'+(v.id===y.seated?'Current ship':v.stowed?'Stowed':v.free?'Docked':'In use')+'</small></strong>'+
       (v.id===y.seated?'':button('Board','boardHull',y.board&&v.free,v.id))+
-      (!y.solo&&!v.stowed&&v.id!==y.seated?button('Stow','stow',y.board&&v.free,v.id):'')+'</div>').join('')+
-      (!y.board?'<small>'+(y.solo?'Park your ship on Meridian to switch.':'Step onto the hangar deck to board an empty ship.')+'</small>':'')
+      (!v.stowed&&v.id!==y.seated?button('Stow','stow',y.board&&v.free,v.id):'')+'</div>').join('')+
+      (!y.board?'<small>Step onto the hangar deck to board an empty ship.</small>':'')
   }
   const target=ships.find(h=>h.id===pick.target),gear=target?.gear??y.hand
   right+='<h3>Equipment</h3><label>Fit to <select id="kitHull">'+option('hand','Handheld',target?'':'hand')+

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import './fixture.mjs'
-const {islandGroves}=await import('./qa-coast.mjs')
-const {ravine}=await import('./qa-ravine.mjs')
+const {islandGroves}=await import('../src/coast.ts')
+const {ravine}=await import('../src/ravine.ts')
 const grow=islandGroves()
 function tile(fine,level,cleared=new Set()){
  const group=new T.Group()
@@ -27,9 +27,9 @@ const cell=p=>Math.floor(p.x/4)+','+Math.floor(p.z/4)
 const cleared=new Set(rich.children.flatMap(batch=>batch.userData.positions.map(cell)))
 assert.equal(tile(true,46,cleared).children.length,0)
 assert.equal(tile(true,0).children.length,0)
-const {TerrainData}=await import('./qa-terrain-data.mjs')
-const {forestTile}=await import('./qa-forest.mjs')
-const {treeModel,treeVariants}=await import('./qa-tree-models.mjs')
+const {TerrainData}=await import('../src/terrain-data.ts')
+const {forestTile}=await import('../src/forest.ts')
+const {treeModel,treeVariants}=await import('../src/tree-models.ts')
 const home=new TerrainData(2841,new Float32Array(289*265))
 // The outcrop occupies the old ridge sample. Check clearing on its wooded neighbour.
 assert.equal(forestTile(home,12,-26,new Set()).length,0,'basalt outcrop should remain bare')

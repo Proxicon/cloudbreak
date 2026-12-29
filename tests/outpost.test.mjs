@@ -1,4 +1,4 @@
-// Pure solo/family rules. No terrain fixture, live server or shared saves.
+// Shared outpost rules. No terrain fixture, live server or shared saves.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {activeSite,destination,groundRange,newOutposts,padTerrain,postAccess,postBags,
@@ -30,7 +30,7 @@ const link=(c,part,mode)=>cmd(c,'link',{part,mode})
 const industrial=c=>cmd(c,'industrial',{part:'mill'})
 const valid=c=>validOutposts(c.state,c.modules,id=>c.pilots.some(p=>p.id===id),id=>c.ships.some(v=>v.id===id))
 
-test('uneven solo frames preserve the same half-second processing clock as family',()=>{
+test('uneven updates preserve the half-second processing clock',()=>{
   for(const fps of [10,20,37,60,120]){
     const {c,site}=setup()
     c.pack={iron:4,copper:2}

@@ -10,6 +10,7 @@ import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {recheckRadius} from '../src/bore-stations.js'
 import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms,moonParts} from '../src/modules.ts'
+import {fillIndex} from './oasis-ground.mjs'
 import {bore,passage,openDrop} from '../src/excavation.ts'
 import {network,cellId,signature} from '../src/cave-water.ts'
 import {riverX,lakeWidth,shore} from '../src/terrain-data.ts'
@@ -17,9 +18,10 @@ import {mountainFlow} from '../src/headwaters.ts'
 import {homeElevations} from '../src/valley.ts'
 import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
 import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
-import {basin,channelDepths,natural} from '../src/flow.ts'
+import {basin,cell,channelDepths,natural} from '../src/flow.ts'
 import {newSea,route,level,breach} from '../src/tides.ts'
 import {PlanetFluids} from '../src/planet-fluids.js'
+import {retireSnowGrid} from './frostfall.mjs'
 import {swashKernel} from './swash.mjs'
 import {inlandKernel} from './inland.mjs'
 import {hourAt} from '../src/sky-clock.js'
@@ -29,15 +31,41 @@ import {amplitude,crest,homeSwell} from '../src/swell.ts'
 export function planet(id,seed){
   return {id,seed,geology:freshGeology(),changes:[],buildings:[],ice:freshIce(),revision:0,hydro:id===0?newSea().hydro:undefined}
 }
+
+// Nearby pilots, cutter rays and water repeatedly sample the same four
+// corners. Cache only Home's unedited substrate. TerrainData.vertex still
+// checks live edits and rail clearance before it asks for a raw height.
+class HomeTerrain extends TerrainData {
+  #keys=new Int32Array(16384)
+  #heights=new Float64Array(this.#keys.length)
+  restoreGeology(state){
+    super.restoreGeology(state)
+    this.#keys.fill(0)
+  }
+  raw(x,z,classic,meridian,legacyIce){
+    const i=x/4,j=z/4
+    if(classic||meridian||legacyIce||!Number.isInteger(i)||!Number.isInteger(j)||!homeRegion(x,z))
+      return super.raw(x,z,classic,meridian,legacyIce)
+    // The surface solver's nonzero cell key is unique inside homeRegion.
+    const key=cell(x,z),slot=(Math.imul(i,73856093)^Math.imul(j,19349663))&(this.#keys.length-1)
+    if(this.#keys[slot]!==key){
+      this.#heights[slot]=super.raw(x,z)
+      this.#keys[slot]=key
+    }
+    return this.#heights[slot]
+  }
+}
 export class Land {
   appended=0
   hasWetCaves=false
   constructor(record,{mirror=false,game}={}){
     this.game=game
     this.p=record
+    fillIndex(this)
     const actors=game?[...Object.values(game.s.players),...Object.values(game.s.fleet)].filter(a=>a.planet===record.id):[]
     const geology=upgradeGround(record,actors)
-    this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights,geology)
+    this.terrain=record.id?new TerrainData(record.seed,new Float32Array(0),geology):
+      new HomeTerrain(record.seed,homeElevations(record.seed).heights,geology)
     const through=record.waterEditsThrough??record.changes.length
     delete record.waterEditsThrough
     const restored=record.changes.slice(0,through)
@@ -46,7 +74,11 @@ export class Land {
     this.local.solver.kernel=swashKernel()
     this.local.shore=(x,z,t)=>amplitude(record.id,x,z)*crest(x,z,t,record.id)
     this.iceNodes=record.id===2?new Map():undefined
-    this.local.lid=(x,z)=>iceTop(this.terrain,record.ice,x,z,undefined,this.iceNodes)
+    // A drifting shard can support a pilot, but it cannot reseal a
+    // 4 m ocean column. The shelf cache is invalidated on each fracture.
+    const shelf={floes:[],get cuts(){return record.ice.cuts}}
+    this.local.lid=(x,z,fixed)=>iceTop(this.terrain,fixed?shelf:record.ice,x,z,undefined,this.iceNodes)
+    this.local.weatherTime=(game?.s.tick??0)/20
     this.local.shelter=(x,y,z)=>record.modules?.some(m=>m.hp&&m.y>=y-.3&&Math.abs(m.x-x)<6&&Math.abs(m.z-z)<6)
     this.local.wall=(a,b)=>record.modules?.length&&moduleBlocked(record.modules,(a.x+b.x)/2,Math.max(a.low??a.bed,b.low??b.bed),(a.z+b.z)/2,.1,.2)
     // Airlock leaves move without replacing the panel or changing its open flag.
@@ -55,6 +87,8 @@ export class Land {
       return signature(parts)+';'+parts.filter(m=>m.k===6).map(m=>m.leaf??0).join()
     }
     if(record.fluids)this.local.restore(record.fluids)
+    if(record.id===2&&!mirror&&record.fluids?.precipitation>0&&!record.fluids.snowModel)
+      retireSnowGrid(this.local,record)
     if(record.id===4){
       this.local.rock.cut(record.fluids?[]:record.caves??[],record.ramps)
       if(!record.fluids)for(const e of record.changes)this.local.patch(e.x,e.z,e.radius,true)
@@ -114,12 +148,16 @@ export class Land {
         fits:()=>!this.lowMemory()
       })
       this.prospect.restore(record.prospect,record.caves,members(record),(game?.s.tick??0)/20)
+      this.prospect.setGrove(record.grove?.trees??[])
       if(!record.prospect)this.saveProspect()
       if(this.cells.size)this.collapse()
     }
   }
-  exchange=(x,z,q,head)=>this.local.owns(x,z)?this.local.exchange(x,z,q,head):
-    this.streams?.exchange(x,z,q,head)??this.flow?.exchange(x,z,q,head)??0
+  exchange=(x,z,q,head)=>{
+    if(this.local.inland&&q<0)this.local.ensure(x,z)
+    return this.local.owns(x,z)?this.local.exchange(x,z,q,head):
+      this.streams?.exchange(x,z,q,head)??this.flow?.exchange(x,z,q,head)??0
+  }
   hazard(x,z,r){
     if(routeGuard(this.terrain,x,z,r)||this.guarded({x,z,y:0,h:100000},r,true))return true
     const state=this.game?.s
@@ -168,7 +206,8 @@ export class Land {
     if(this.full&&tick%20===0)this.lowMemory()
     if(p.id!==7&&tick%200===0)this.erode(tick/20)
     if(tick%20===0&&this.prospect?.step(tick/20))this.saveProspect()
-    if((p.id===2||p.id===6)&&this.waterTick%10===0){
+    if(p.id===2)this.local.weatherTime=tick/20
+    if(p.id===6&&this.waterTick%10===0){
       for(const actor of people)if(actor.planet===p.id&&actor.y<200){
         if(this.solver)this.solver.observe(actor.x,actor.z,tick/20)
         else this.local.observe(actor.x,actor.z,tick/20)
@@ -202,9 +241,20 @@ export class Land {
     this.waterTick++
     this.solver?.step()
   }
-  surfaceStep(){
+  // Cave removal changes row identities. Retire the drained pressure
+  // graph, then let the normal worker startup seed the replacement.
+  takeGraph(){
+    if(!this.solver)return true
+    if(!this.solver.acquire())return false
+    const old=this.solver
+    this.solver=undefined
+    this.restartWaterAt=(this.game?.s.tick??0)+40
+    void old.close()
+    return true
+  }
+  surfaceStep(focus){
     this.spills.length=0
-    this.flow.step(this.spills,this.seconds,1280)
+    this.flow.step(this.spills,this.seconds,1280,focus)
   }
   noteHead(i){
     this.dirtyBlocks.add(i>>>10);this.unsavedHeads.add(i)
@@ -220,9 +270,9 @@ export class Land {
     if(!this.solver&&this.waterTick%2===1&&this.cells.size){
       // Dry tunnels on planets without an ocean have no source
       // until a room, a pump or an existing water head needs the graph.
-      if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.knownHeads.length&&!p.modules?.length)return
+      if(!this.flow&&!this.local.water.size&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.knownHeads.length&&!p.modules?.length)return
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.noteHead(i),this.ramps)
-      if(this.graph.tick((x,z)=>this.water(x,z,true),this.exchange))this.wetRevision++
+      if(this.graph.tick((x,z,col)=>this.water(x,z,true,col),this.exchange))this.wetRevision++
     }
   }
   snapshot(){
@@ -393,13 +443,17 @@ export class Land {
     if(room.fill===6)return Math.max(ambient,room.y+6)
     return room.fill>0?room.y+room.fill:-10000
   }
-  water(x,z,pressure=false){
+  water(x,z,pressure=false,column){
     if(this.local.owns(x,z))return this.local.level(x,z)
     if(this.p.id)return -10000
+    // Only the fixed aperture coordinates and terrain recipe are stable.
+    // Read the current channel, reservoir, river wave and floor every step.
+    const site=column&&(column.site??={distance:Math.abs(x-riverX(z)),coast:shore(x),width:lakeWidth(z),
+      slot:undefined,empty:undefined})
     // The ocean boundary in level() overrides both inland samples.
-    if(z>=shore(x)-26)return .6
+    if(z>=(site?.coast??shore(x))-26)return .6
     const stream=pressure?this.streams.pressure(x,z):this.streams.sample(x,z)
-    const top=level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),stream))
+    const top=level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z,site),stream),site)
     if(!pressure&&this.cells.size&&this.support.columns.has(Math.floor(x/4)*160001+Math.floor(z/4))&&
        (this.streams.upland(x,z)||z>damZ&&natural(x,z)))
       return openDrop(this.cells,this.terrain,x,z,this.ramps)?.water??top
@@ -457,8 +511,8 @@ export class Land {
       this.rockRise?.invalidate()
       this.prospect?.invalidateTrees()
       this.iceNodes?.clear()
-      if(this.p.id===4)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)
-      if(this.local.owns(x,z)||this.p.id===4)this.local.patch(x,z,radius)
+      if(this.p.id===4&&depth>0)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)
+      if(this.local.owns(x,z)||this.p.id===4||this.local.inland&&this.local.water.size)this.local.patch(x,z,radius)
     }
     this.graph?.refresh(tiles)
     this.streams?.edit(x,z,radius)

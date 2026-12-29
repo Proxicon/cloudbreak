@@ -8,11 +8,11 @@ const bearing=(yaw:number)=>String(((Math.round(-yaw*180/Math.PI)%360)+360)%360)
 // All readings use the interpolated vehicle origin. Orbiting the camera or
 // moving between seats must never change the sounder or compass.
 export function readGauges(kind:string,speed:number,y:number,yaw:number,bed:number,water:number,road?:DrivePose,elevation?:number){
- const sub=kind==='Bubble',train=kind==='Rail'
+ const sub=kind==='Bubble',train=kind==='Rail',ship=kind==='Kestrel'||kind==='Miner'
  const velocity=Math.abs(speed)*(road||train?3.6:1)
  const left:Gauge={label:'SPEED',unit:road||train?'KM/H':'M/S',value:velocity,
-  limit:road?160:train?400:sub?24:kind==='Kestrel'?700:100,detail:'HEADING',reading:bearing(yaw)}
- const right:Gauge={label:'ALTITUDE',unit:'M',value:y,limit:kind==='Meridian'?20000:kind==='Kestrel'?22000:800,
+  limit:road?160:train?400:sub?24:ship?700:100,detail:'HEADING',reading:bearing(yaw)}
+ const right:Gauge={label:'ALTITUDE',unit:'M',value:y,limit:kind==='Meridian'?20000:ship?22000:800,
   detail:'STATION',reading:kind.toUpperCase()}
  if(sub){
   const floor=Math.max(0,y-bed)

@@ -2,7 +2,7 @@
 
 [Feature index](../README.md) · [Moon flight and mining](README.md) · [Workshop and equipment](../../MINING.md)
 
-The Kestrel and mining ship can both start an outpost with empty cargo holds. The same recipes and construction tools work in solo and family play.
+The Kestrel and mining ship can both start an outpost with empty cargo holds. Each pilot uses the same Field kit and shares the world with the crew.
 
 ## Your first workshop
 
@@ -43,7 +43,7 @@ On foot, stand within **40 m** of a landed ship. Open **I → Outpost → Supply
 
 Construction spends the pack first, then the available hold, then eligible connected storage. Manual smelting can draw from the pack and hold. To use a loose crate, transfer its contents to your pack. A ship’s locker is separate from its mining hold. Choosing a crate in Inventory for a manual transfer does not grant permission to spend shared supplies.
 
-## Share an outpost in family play
+## Share an outpost
 
 At the beacon, **Private** limits navigation and pad use to the owner. **Invited** uses the individual Visit switches. **Family** opens navigation and landing to every pilot. Other permissions stay separate.
 
@@ -76,6 +76,6 @@ Choose the beacon in **I → Outpost → Moon approach** before departure. Aim a
 3. At your landed ship, open **Supply ship** and choose the ores to unload at this site. The filter belongs to this hull and one outpost at a time. A confirmed landing on an input pad transfers only selected ore that fits. Other cargo stays aboard.
 4. To feed the machine by hand, stand within **14 m** of the industrial refinery and use **Queue** in the Outpost tab. Each button shows the amount of ore it takes. Check **Intake**, **Pending output** and **Processed**. Pause or resume at the beacon.
 
-A working refinery completes one recipe every half second of simulation time. Intake and pending output each hold up to **2,048 units**. When output backs up, empty a connected crate or link another. Accepted ore stays in the machine after takeoff. Solo processing continues while exploring other worlds and stops while paused or closed. The running family server continues even with nobody online.
+A working refinery completes one recipe every half second of simulation time. Intake and pending output each hold up to **2,048 units**. When output backs up, empty a connected crate or link another. Accepted ore stays in the machine after takeoff. The server keeps the refinery running while you explore other worlds or the crew is offline.
 
 **Check a delivery.** Select only ilmenite, land with 12 ilmenite and 8 iron ore, and allow the processor to finish. An empty output crate should now contain 12 titanium. The 8 iron ore should still be aboard.

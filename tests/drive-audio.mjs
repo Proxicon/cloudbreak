@@ -265,7 +265,10 @@ try{
         await ev(([x,z])=>{const q=cloudbreakQA;q.mount(0);q.roads.move(x,q.sample(x,z),z,0)},[x,z])
       }else{
         assert(await ev(k=>cloudbreakQA.roads.call(k),kind),'call '+kind)
-        if(!i)await capture('road-rift',1700,'roadgate')
+        if(!i){
+          await page.waitForFunction(()=>cloudbreakQA.roads.state().pending?.stage==='approach'&&cloudbreakQA.roads.state().pending.elapsed>=2.55)
+          await capture('bay-lock',1700,'baylink')
+        }
         await page.waitForFunction(k=>cloudbreakQA.roads.fleet().some(v=>v.kind===k&&v.body),kind)
         assert(await ev(k=>cloudbreakQA.roads.mount(k),kind))
       }
@@ -335,7 +338,9 @@ try{
     await wait(1600)
     const kind=obstacles?'Pangolin':'Kudu',motor=obstacles?'pangodrive':'kududrive'
     act('groundCall',{kind})
-    await wait(2100)
+    const end=Date.now()+25000
+    while(g.s.groundCalls?.[other.id]&&Date.now()<end)await wait(100)
+    assert(!g.s.groundCalls?.[other.id],'Kestrel delivery did not finish')
     const v=Object.values(g.s.fleet).find(v=>v.kind===kind)
     assert(v,'remote arrival')
     function lineUp({x,z}=lane){

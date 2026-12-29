@@ -1,8 +1,8 @@
 import {ores,tiers,rights,filters,upgrades,millCost,type PostView} from './outpost'
 import {items,stockText,type Stock} from './industry'
 import {moonParts} from './modules'
+import {esc} from './kit-panels'
 
-const esc=(s:string)=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const label=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1)
 function button(action:string,id:string,text:string,on?:boolean,details:Record<string,string>={}){
   const attrs=Object.entries(details).map(([k,v])=>' data-'+k+'="'+esc(v)+'"').join('')
@@ -12,14 +12,14 @@ function button(action:string,id:string,text:string,on?:boolean,details:Record<s
 const balance=(bag:Stock)=>Object.keys(bag).length?stockText(bag):'Empty'
 const box=(title:string,body:string)=>'<div class="postBox"><h3>'+esc(title)+'</h3>'+body+'</div>'
 const row=(title:string,body:string)=>'<div class="postRow"><strong>'+esc(title)+'</strong>'+body+'</div>'
-export function postPanel(v:PostView|undefined,lunar:boolean){
+export function postPanel(v:PostView|undefined,lunar:boolean,excavator:number){
   if(!v)return {left:'Waiting for navigation',right:'',header:''}
   const {actor,site:s,ship}=v
   const others=v.pilots.filter(q=>q.id!==actor)
   let left=box('Moon approach',button('select','','Normal arrival',!v.target)+
     v.destinations.map(d=>button('select',d.id,d.name,d.id===v.target?.id)).join('')+
     '<p>Aim at the Moon and engage F. At 1.5 km, press V for assisted landing. An unavailable destination redirects to normal arrival.</p>')
-  let right=box('First steps','<p>Land and step out. Use 4 to dig four stone. Build a stone refinery, then smelt local ore. A beacon needs two iron, two copper and one titanium.</p>'+
+  let right=box('First steps','<p>Land and step out. Select '+(excavator||'the excavator')+' to dig four stone. Build a stone refinery, then smelt local ore. A beacon needs two iron, two copper and one titanium.</p>'+
     '<p>Build close to your landed ship to spend ore and stone directly. Set up a beacon before placing a landing pad.</p>'+
     (lunar?'<button data-build="11">Stone refinery</button><button data-build="13">Beacon</button>':''))
   const header='<strong>'+esc(v.target?.name??'Normal arrival')+' · Moon</strong>'

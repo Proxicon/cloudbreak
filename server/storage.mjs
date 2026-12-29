@@ -1,10 +1,11 @@
 import {validGeology,validDrift} from '../src/geology.js'
-import {deflateRawSync,inflateRawSync} from 'node:zlib'
+import {constants,deflateRawSync,inflateRawSync} from 'node:zlib'
 import {lastGrades,recoverActions} from './action-save.mjs'
 import {industrySchema} from './industry-save.mjs'
 import {groundSchema} from './ground-save.mjs'
 import {lunarSchema} from './lunar-save.mjs'
-import {packCaves,unpackCaves} from './cave-runs.mjs'
+import {oasisSchema} from './oasis-save.mjs'
+import {CheckpointCaves,packCaves,unpackCaves} from './cave-runs.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,7 +26,7 @@ export async function check(value,record){
 
 import {validFluids} from '../src/planet-fluids.js'
 import {validBelt} from '../src/asteroids.js'
-function encode(world){
+function prepared(world){
   const planets={...world.planets}
   if(!validBelt(world.asteroids))throw Error('Invalid orbital checkpoint')
   for(const [id,p] of Object.entries(planets)){
@@ -36,14 +37,79 @@ function encode(world){
     // need only the final surface of each cell, just like solo snapshots.
     if(p.ramps?.length)planets[id]={...planets[id],ramps:lastGrades(p.ramps)}
   }
-  return JSON.stringify({...world,planets,schema:Math.max(world.schema,groundSchema(world),industrySchema(world),lunarSchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))})
+  return {...world,planets,schema:Math.max(world.schema,groundSchema(world),industrySchema(world),lunarSchema(world),oasisSchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))}
+}
+const encode=world=>JSON.stringify(prepared(world))
+
+// Keep one JSON document on disk. Walk only the containers of the large
+// numeric arrays. Stringify all smaller records, keys and values normally.
+// At a million water cells this avoids a second full set of boxed numbers
+// and a full-world UTF-8 buffer in the checkpoint worker.
+function* checkpointJSON(world){
+  const state=prepared(world)
+  const containers=new Set([state,state.planets])
+  for(const p of Object.values(state.planets)){
+    containers.add(p)
+    for(const part of [p.caves,p.flood,p.fluids,p.streams])if(part&&!Array.isArray(part))containers.add(part)
+  }
+  function* pages(value){
+    if(value instanceof CheckpointCaves)return yield* value.pages()
+    // A shore row contains 15 values. Limit nested arrays separately.
+    const size=Array.isArray(value[0])?4096:65536
+    for(let i=0;i<value.length;i+=size){
+      if(Array.isArray(value)){yield value.slice(i,i+size);continue}
+      const n=Math.min(size,value.length-i)
+      const page=new Array(n)
+      for(let j=0;j<n;j++)page[j]=value[i+j]
+      yield page
+    }
+  }
+  function* parts(value){
+    if(containers.has(value)){
+      yield '{'
+      let separator=''
+      for(const [key,item] of Object.entries(value)){
+        if(item===undefined)continue
+        yield separator+JSON.stringify(key)+':'
+        yield* parts(item)
+        separator=','
+      }
+      yield '}'
+    }else if(value instanceof CheckpointCaves||value instanceof Float64Array||Array.isArray(value)&&value.length>4096){
+      yield '['
+      let separator=''
+      for(const page of pages(value)){
+        yield separator
+        yield JSON.stringify(page).slice(1,-1)
+        separator=','
+      }
+      yield ']'
+    }else yield JSON.stringify(value)
+  }
+  yield* parts(state)
+}
+
+// Z_FULL_FLUSH ends on a byte boundary and resets the dictionary. Only
+// the last block carries the end marker so existing inflateRaw readers
+// still see the complete document, including checkpoints after a crash.
+function* checkpointBlocks(world,hash){
+  let pending=''
+  for(const part of checkpointJSON(world)){
+    pending+=part
+    if(pending.length<1024*1024)continue
+    hash.update(pending)
+    yield deflateRawSync(pending,{level:1,finishFlush:constants.Z_FULL_FLUSH})
+    pending=''
+  }
+  hash.update(pending)
+  yield deflateRawSync(pending,{level:1})
 }
 
 function decode(saved){
   if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
   const state=JSON.parse(saved.data)
   if(!validBelt(state.asteroids))throw Error('Invalid orbital checkpoint')
-  if(![1,2,3,4,5,6,7,8].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+  if(![1,2,3,4,5,6,7,8,9].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
   for(const p of Object.values(state.planets)){
     if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
     if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
@@ -52,7 +118,12 @@ function decode(saved){
     if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)
   }
   if(groundSchema(state)>state.schema)throw Error('Unversioned ground fleet')
-  if(industrySchema(state)>state.schema)throw Error('Unversioned industry')
+  // The pre-release lunar yard used 8 before First Oasis shipped with
+  // that number. Validate its entire ledger, preserve the on-disk version
+  // for backup and inspection, then promote it in Game on writable startup.
+  const industry=industrySchema(state)
+  if(industry>state.schema&&!(state.schema===8&&industry===9))throw Error('Unversioned industry')
+  if(oasisSchema(state)>state.schema)throw Error('Unversioned First Oasis')
   if(lunarSchema(state)>state.schema)throw Error('Unversioned lunar flight')
   return state
 }
@@ -87,16 +158,30 @@ export function store(dir,initial){
   // Write the inactive slot one block at a time. A single UPDATE of the
   // multi-megabyte world would hold SQLite's writer lock across the whole
   // transfer. Only the final pointer switch retires covered actions.
-  function stage(data,checksum,through,beforeWrite){
+  function stage(world,through,beforeWrite){
     const slot=1-(db.prepare('SELECT slot FROM latest').get()?.slot??0)
-    const raw=deflateRawSync(data,{level:1})
+    const hash=createHash('sha256')
     const put=db.prepare('INSERT OR REPLACE INTO blocks VALUES (?,?,?)')
     let count=0
-    const size=256*1024
-    for(let i=0;i<raw.length;i+=size){
+    // Group small compressed pieces before taking the writer lock. Bound
+    // each transaction and keep FULL durability at every commit.
+    let pending=[],bytes=0
+    function write(){
       beforeWrite?.()
-      put.run(slot,count++,raw.subarray(i,i+size))
+      put.run(slot,count++,Buffer.concat(pending,bytes))
+      pending=[];bytes=0
     }
+    const size=1024*1024
+    for(const piece of checkpointBlocks(world,hash)){
+      for(let i=0;i<piece.length;){
+        const n=Math.min(size-bytes,piece.length-i)
+        pending.push(piece.subarray(i,i+n))
+        i+=n;bytes+=n
+        if(bytes===size)write()
+      }
+    }
+    if(bytes)write()
+    const checksum=hash.digest('hex')
     beforeWrite?.()
     transaction('BEGIN IMMEDIATE',()=>{
       db.prepare('INSERT OR REPLACE INTO latest VALUES (1,?,?,?)').run(slot,count,checksum)
@@ -163,8 +248,7 @@ export function store(dir,initial){
       })
     },
     periodic(world,through,beforeWrite){
-      const data=encode(world)
-      stage(data,digest(data),through,beforeWrite)
+      stage(world,through,beforeWrite)
     },
     save(world,profile,periodic=false){
       const data=encode(world),checksum=digest(data)
@@ -185,7 +269,10 @@ export function store(dir,initial){
     approve(key,label){db.prepare('INSERT INTO devices VALUES (?,?)').run(digest(key),label)},
     revoke(id){db.prepare('DELETE FROM devices WHERE id=?').run(id)},
     pin:id=>db.prepare('SELECT pin FROM pilots WHERE id=?').get(id)?.pin,
-    checkpoint(){db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return read()},
+    checkpoint({verify=true}={}){
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      if(verify)return read()
+    },
     backup(path){db.prepare('VACUUM INTO ?').run(path)},
     close(){db.close()}
   }

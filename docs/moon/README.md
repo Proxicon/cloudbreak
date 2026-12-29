@@ -11,7 +11,7 @@ Open **I → Outpost** to choose a destination before departure. **Normal arriva
 3. The main crossing starts beyond the outer belt at 44 km. Allow about a minute from there. The ship slows to hover 1.5 km above the lunar surface.
 4. Look for clear ground and press **V** to land. Press **V** again to cancel a descent. Move clear of rocks, people and parked ships if the approach is blocked.
 
-During the crossing **F** can pause flight. Aim at the Moon or Home and engage again to continue or reverse course. The current pilot controls the route in family play. A disconnected pilot may need to resume after reconnecting.
+During the crossing **F** can pause flight. Aim at the Moon or Home and engage again to continue or reverse course. The current pilot controls the route. A disconnected pilot may need to resume after reconnecting.
 
 ## Extract minerals
 

@@ -42,7 +42,7 @@ export function flightYard(game,pilot){
   assert.equal(site.members.length,modules.length)
   if(family){
     assert(padTerrain(pad,(a,b)=>w.floor(a,b)),'Fixture pad needs level rock')
-    game.s.schema=8
+    game.s.schema=9
     w.p.modules=modules
     game.s.industry.outposts=state
   }

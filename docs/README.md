@@ -6,6 +6,7 @@ Use this index to find a mechanic by activity or location. For installation and 
 | --- | --- |
 | [Moon](moon/README.md) | Assisted travel from Home, landing, prospecting and the return flight |
 | [Moon outposts](moon/outposts.md) | Build from local ore, connect storage, set pilot permissions, return to a pad and run a refinery |
+| [First Oasis](../README.md#first-oasis) | Build a pond, transport water, plant roots and maintain an irrigated grove |
 | [Mining](mining/README.md) | Where ore goes after a cut, how to survey and what each storage type can supply |
 | [Workshop and construction](../MINING.md) | Asteroid flight, recipes, workshop controls, building materials and storage |
 | [Vehicles](../DRIVING.md) | Ground fleet, seats, loading, lighting and recovery |
@@ -13,7 +14,7 @@ Use this index to find a mechanic by activity or location. For installation and 
 | [Water World](../WATERWORLD.md) | Ocean exploration and vehicles |
 | [Living landscapes](../TREES.md) | Vegetation and harvesting |
 | [Fire](../FIRE.md) | Fire spread, terrain effects and extinguishing |
-| [Family play](../MULTIPLAYER.md) | Joining, shared vehicles, saving and reconnecting |
+| [Crew access](../MULTIPLAYER.md) | Joining, shared vehicles, saving and reconnecting |
 | [Sound](../AUDIO.md) | Sound controls and playback checks |
 
 ## Change history

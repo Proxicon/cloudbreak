@@ -40,7 +40,10 @@ function foil(g:T.Group,c:number,s:number,t0:number,t1:number,u0:number,u1:numbe
 export function starship(ship:T.Group){
  const lift=layer(ship,'Kestrel • flight frame');lift.position.y=4
  const hull=layer(lift,'Kestrel • pressurised hull');hull.position.y=-4
- const skin=layer(hull,'Armour'),fine=layer(hull,'Service details'),trim=layer(hull,'Trim')
+ // The miner swaps the airframe as a unit. The ramp, landing gear, floats
+ // and exhaust stay attached to the same flight and boarding pivots.
+ const shell=layer(hull,'Kestrel • flight surfaces')
+ const skin=layer(shell,'Armour'),fine=layer(shell,'Service details'),trim=layer(shell,'Trim')
  range(fine,96,57);range(trim,205,63)
  // Forward observation blister and stepped nose glazing.
  loft(skin,carbon,[[-16.6,4.14,.45,.3],[-16.32,4.13,1.52,.69],[-15.3,4.1,2.61,1.14],[-13.5,4.28,3.08,1.44],[-11.4,4.58,2.88,1.47],[-9.6,4.94,2.08,1.2],[-7.8,5.04,1.65,1.07]],.83,40)

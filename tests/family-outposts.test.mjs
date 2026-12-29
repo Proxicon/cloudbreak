@@ -1,24 +1,16 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {copyFileSync,mkdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {registerHooks,stripTypeScriptTypes} from 'node:module'
-import {readFileSync} from 'node:fs'
-registerHooks({
-  resolve(s,ctx,next){
-    if(ctx.parentURL?.endsWith('.ts')&&s.startsWith('.')&&!/\.[jt]s$/.test(s))s+='.ts'
-    return next(s,ctx)
-  },
-  load(url,ctx,next){
-    if(url.endsWith('.ts'))return {format:'module',shortCircuit:true,source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8'),{mode:'transform'})}
-    return next(url,ctx)
-  }
-})
+import {DatabaseSync} from 'node:sqlite'
+import './fixture.mjs'
 const {Game,firstWorld}=await import('../server/game.mjs')
+const {run}=await import('../server/index.mjs')
+const {water}=await import('../server/oasis-water.mjs')
 const {oreHold,spawnMiner}=await import('../server/shipyard.mjs')
 const {actionSave,cursors}=await import('../server/action-save.mjs')
-const {store,token}=await import('../server/storage.mjs')
+const {store,token,digest}=await import('../server/storage.mjs')
 const {industrySchema}=await import('../server/industry-save.mjs')
 const {advanceOutposts,cutResource}=await import('../server/industry.mjs')
 const {lunarControl}=await import('../server/outposts.mjs')
@@ -74,6 +66,99 @@ function factory(){
 const park=(v,pad)=>Object.assign(v,{planet:7,x:pad.x,z:pad.z,y:pad.y+.18,pad:pad.uid,air:false,docked:null})
 const advance=(g,n)=>{for(let i=0;i<n;i++){g.s.tick+=10;advanceOutposts(g)}}
 
+function rollback(dir){
+  const copy=join(dir,'rollback')
+  mkdirSync(copy)
+  copyFileSync(join(dir,'before-moon-bases.sqlite'),join(copy,'family.sqlite'))
+  const db=store(copy)
+  try{return db.read()}finally{db.close()}
+}
+
+test('schema 8 Oasis keeps its water and grove through the first lunar construction and a recovered action',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'cloudbreak-oasis-post-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const {g,w,p,act,at}=scene()
+  p.stock={iron:2,copper:2,titanium:1}
+  p.roots={oak:2}
+  p.packL=75
+  const ship=g.s.fleet[p.id+'-Kestrel']
+  ship.waterL=3000
+  g.s.tankers.push({id:'tanker-'+g.s.nextId++,ship:ship.id,waterL:50000,open:false})
+  assert.ok(w.dig(102,102,7,2.3))
+  assert.equal(water.transfer(g,7,102,100,102,5000,'pipe'),5000)
+  at(102,109)
+  act('oasis',{action:'plant',species:'oak',yaw:0})
+  g.disconnect(p.id)
+  const initial=store(dir,{admin:token(),world:g.snapshot()})
+  initial.close()
+  const server=await run(dir,0,'http://127.0.0.1')
+  try{
+    assert.equal(server.game.s.schema,8)
+    assert.equal(server.game.s.industry.outposts,undefined)
+  }finally{await server.close()}
+  const prior=rollback(dir)
+  assert.equal(prior.id,g.s.id)
+  assert.equal(prior.schema,8)
+  assert.equal(prior.industry.outposts,undefined)
+  assert.equal(prior.players[p.id].packL,75)
+  assert.deepEqual(prior.planets[7].grove,w.p.grove)
+  const db=store(dir)
+  try{
+    const next=new Game(db.read()),a=pilot(next,next.s.players[p.id])
+    const base=cursors(next.s)
+    db.startPlay()
+    a.at(102,102)
+    assert.ok(a.act('oasis',{action:'refill'}))
+    const beacon=a.build(13,60,48)
+    assert.equal(next.s.schema,9)
+    db.action(actionSave(next,base),1)
+    const recovered=new Game(db.read()),s=recovered.s
+    assert.equal(s.schema,9)
+    assert.equal(s.industry.outposts.sites[0].id,beacon.uid)
+    assert.deepEqual(s.players[p.id].stock,{})
+    assert.deepEqual(s.players[p.id].roots,{oak:1})
+    assert.equal(s.players[p.id].packL,100)
+    assert.equal(s.fleet[ship.id].waterL,3000)
+    assert.deepEqual(s.tankers,g.s.tankers)
+    assert.deepEqual(s.planets[7].grove,prior.planets[7].grove)
+    const remaining=[...recovered.world(7).local.water.values()].reduce((n,c)=>n+c.h*16000,0)
+    assert.ok(Math.abs(remaining-4975)<.001)
+    db.periodic(recovered.snapshot(),1)
+    assert.deepEqual(db.read().industry.outposts,s.industry.outposts)
+  }finally{db.close()}
+})
+
+test('a prototype schema 8 lunar checkpoint is validated and backed up before promotion to 9',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'cloudbreak-post-preview-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const {g,site,stock}=factory()
+  stock.titanium=7
+  const initial=store(dir,{admin:token(),world:g.snapshot()})
+  initial.close()
+  // Reproduce the old writer in this disposable fixture only.
+  const db=new DatabaseSync(join(dir,'family.sqlite'))
+  try{
+    const state=JSON.parse(db.prepare('SELECT data FROM world WHERE id=1').get().data)
+    state.schema=8
+    const data=JSON.stringify(state)
+    db.prepare('UPDATE world SET data=?,checksum=? WHERE id=1').run(data,digest(data))
+  }finally{db.close()}
+  const server=await run(dir,0,'http://127.0.0.1')
+  try{assert.equal(server.game.s.schema,9)}finally{await server.close()}
+  const old=rollback(dir)
+  assert.equal(old.schema,8)
+  assert.equal(old.industry.outposts.sites[0].id,site.id)
+  const current=store(dir)
+  try{
+    const state=current.read()
+    assert.equal(state.schema,9)
+    assert.deepEqual(state.industry,old.industry)
+    state.industry.outposts.sites[0].members.push('part-999999')
+    assert.throws(()=>current.save(state),/checkpoint/)
+    assert.deepEqual(current.read().industry,old.industry)
+  }finally{current.close()}
+})
+
 test('empty arrival to lunar workshop, ingot, filled crate and idempotent SQLite recovery',t=>{
   const {p,g,w,act,build,view}=scene(),a=g.active.get(p.id)
   const db=checkpoint(t,g),base=cursors(g.s)
@@ -114,7 +199,7 @@ test('empty arrival to lunar workshop, ingot, filled crate and idempotent SQLite
   g.disconnect(p.id)
   db.action(actionSave(g,base),1)
   const state=db.read()
-  assert.equal(state.schema,8)
+  assert.equal(state.schema,9)
   const next=new Game(state),r=pilot(next,next.s.players[p.id])
   r.act('transferStock',deposit)
   assert.deepEqual(next.s.industry.stores[crate.uid].stock,{titanium:1})
@@ -246,7 +331,7 @@ test('only a completed pad delivery feeds filtered ore, continues offline and re
   assert.deepEqual(result.stores[crate.uid].stock,{titanium:100})
   assert.deepEqual(result.yard.holds[v.id],{ironOre:40})
   assert.equal(result.outposts.sites[0].processed,100)
-  assert.equal(industrySchema(next.s),8)
+  assert.equal(industrySchema(next.s),9)
   const corrupted=structuredClone(next.s)
   corrupted.industry.outposts.sites[0].members.push('part-999')
   assert.throws(()=>industrySchema(corrupted),/checkpoint/)
@@ -266,6 +351,27 @@ test('blocked output stays buffered and flushes to the next linked crate',()=>{
   assert.deepEqual(site.ready,{})
   assert.equal(stock.iron,MAX_STACK)
   assert.deepEqual(g.s.industry.stores[second.uid].stock,{iron:4})
+})
+
+test('a pad cannot be built through a parked tanker or an unwatered root',()=>{
+  const {g,w,p,build,at,act}=scene()
+  p.stock={stone:60,iron:30,copper:18,titanium:30}
+  build(13,60,48)
+  const stock={...p.stock}
+  const tank={id:'tanker-'+g.s.nextId++,planet:7,x:132,y:w.floor(132,48),z:48,yaw:0,
+    feet:[0,0,0,0],open:false,waterL:50000}
+  g.s.tankers.push(tank)
+  assert.throws(()=>build(14,120,48,64.8),/Clear the build site/)
+  assert.equal(tank.waterL,50000)
+  assert.deepEqual(p.stock,stock)
+  g.s.tankers.pop()
+  at(132,51)
+  p.roots={oak:1}
+  act('oasis',{action:'plant',species:'oak',yaw:0})
+  assert.throws(()=>build(14,120,48,64.8),/planted roots/)
+  assert.deepEqual(p.stock,stock)
+  assert.equal(w.p.grove.trees[0].litres,0)
+  assert.equal(w.p.modules.length,1)
 })
 
 test('lunar supports reject direct, graded, blast and secondary rockfall damage before mutation',()=>{
@@ -315,7 +421,7 @@ test('repair in overlapping coverage restores the beacon identity and charges on
   assert.equal(r.view().outpost.destinations.length,2)
   assert.deepEqual(r.view().outpost.supply,{})
   assert.deepEqual(next.s.industry.stores[crate.uid].stock,untouched)
-  assert.equal(industrySchema(next.s),8)
+  assert.equal(industrySchema(next.s),9)
 })
 
 test('both cutters can dig alongside a parked ship without touching the pad, even when the builder signs out',()=>{

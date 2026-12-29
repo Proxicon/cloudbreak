@@ -3,10 +3,12 @@ import {buildCost,spanParts,spend,stockText,missing} from '../src/industry.ts'
 import {adjacent,bounds,canBuild,distance,members,shield,trace} from './bases.mjs'
 import {activeSite,siteFor,padTerrain,postBefore,postPlace,postCanRemove,postRemove} from '../src/outpost.ts'
 import {lunarControl,lunarRight,supply} from './outposts.mjs'
+import {parked} from './tanker-fit.mjs'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 function occupants(g,p){
   const bodies=[...Object.values(g.s.players),...Object.values(g.s.fleet)]
+  for(const tank of g.s.tankers??[])if(parked(tank))bodies.push({...tank,kind:'Tanker'})
   for(const v of Object.values(g.s.fleet))for(const site of [v.task?.to,v.task?.site])
     if(site)bodies.push({...site,kind:v.kind,planet:site.planet??v.planet})
   for(const call of Object.values(g.s.groundCalls??{}))bodies.push({...call.site,planet:call.planet,kind:call.kind})
@@ -16,7 +18,7 @@ function clearOf(bodies,part){
   return !bodies.some(q=>{
     const road=q.kind&&q.road
     const fort=['Alpha','Bravo','Delta'].includes(q.kind),ship=q.kind==='Kestrel'
-    const r=fort?55:ship?19:road?2.7:q.kind?3:.4,h=fort?39:ship?15:q.kind?5:1.7
+    const r=fort?55:ship?19:q.kind==='Tanker'?4.6:road?2.7:q.kind?3:.4,h=fort?39:ship?15:q.kind==='Tanker'?8:q.kind?5:1.7
     if(part.k===14&&Math.abs(part.x-q.x)<22+r&&Math.abs(part.z-q.z)<22+r&&q.y<part.y+16&&q.y+h>part.y-2)return true
     if((fort||ship)&&distance(bounds(part),{x:q.x,y:q.y+h/2,z:q.z,w:r,d:r,h:h/2})<.2)return true
     if(moduleBlocked([part],q.x,q.y,q.z,r,h))return true
@@ -92,6 +94,10 @@ function location(w,part,near){
     if(part.lunar){
       const dx=Math.max(0,Math.abs(box.x)-box.w),dz=Math.max(0,Math.abs(box.z)-box.d)
       check(Math.hypot(dx,dz)>22||box.y+box.h<w.terrain.height(0,0)-6,'Keep the Moon arrival site clear')
+      // Include roots that have not yet sprouted. A later irrigation tick
+      // must not grow a tree through an already accepted lunar platform.
+      check(!w.p.grove?.trees.some(t=>Math.abs(box.x-t.x)<box.w+1&&Math.abs(box.z-t.z)<box.d+1&&
+        t.y<box.y+box.h+2&&t.y>box.y-box.h-2&&!w.opened(t.x,t.z)),'Clear the planted roots first')
       if(k===14){
         check(padTerrain(part,(u,v,h)=>w.passage(u,h,v)?.bottom??w.terrain.height(u,v)),'Choose a level site for the landing pad')
         for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){

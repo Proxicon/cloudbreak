@@ -14,6 +14,7 @@ registerHooks({
   }
 })
 const {Game,firstWorld}=await import('../server/game.mjs')
+const {planet}=await import('../server/land.mjs')
 const {oreHold,spawnMiner}=await import('../server/shipyard.mjs')
 const {advance,relative}=await import('../server/operations.mjs')
 const {miningModifiers,deliveryPlan,deliver,minerCost,validYard}=await import('../src/shipyard.ts')
@@ -126,13 +127,77 @@ const prep=(g,p,op,data={})=>({op,cmd:'shipyard-'+(++seq),rev:g.s.industry.rev,s
   epoch:g.s.fleet[p.seat]?.epoch,planet:p.planet,...data})
 const send=(g,p,m)=>g.action(p.id,{...m,seq:++seq})
 const act=(g,p,op,m)=>send(g,p,prep(g,p,op,m))
-function family(){
-  const g=new Game(firstWorld()),ark=g.s.fleet.meridian
+function family(state=firstWorld()){
+  const g=new Game(state),ark=g.s.fleet.meridian
   const pilots=['Alpha','Bravo','Copper'].map((n,i)=>g.create(n,'#336699',i))
   pilots.forEach((p,i)=>{g.connect(p.id);Object.assign(p,relative(ark,350-10*i,20,240))})
   const [a,b,c]=pilots
   return {g,ark,a,b,c,k:g.s.fleet[a.id+'-Kestrel']}
 }
+
+test('wrist recall lists owned miners on the hangar deck and never substitutes the starter for a bad selection',()=>{
+  const {g,ark,a,b,k}=family()
+  spawnMiner(g,b)
+  assert.deepEqual(g.frame(a.id).industry.yard.calls,[])
+  spawnMiner(g,a)
+  const target=a.id+'-Miner-1',miner=g.s.fleet[target]
+  assert.deepEqual(g.frame(a.id).industry.yard.calls,[{id:target,name:'Miner 1'}])
+  for(const id of [null,false,'',k.id,b.id+'-Miner-1',a.id+'-Miner-2',[target]])
+    assert.throws(()=>act(g,a,'recall',{target:id}),/own miner/)
+  assert.throws(()=>act(g,a,'recall',{target,planet:2}),/Planet changed/)
+  assert.equal(k.task,undefined)
+  assert.equal(miner.task,undefined)
+  act(g,a,'recall',{target})
+  assert.equal(miner.task.dock,ark.id)
+  assert.throws(()=>act(g,a,'recall',{target}),/occupied/)
+  for(let i=0;i<90;i++)g.step()
+  assert.equal(miner.docked,ark.id)
+  assert.ok(g.frame(a.id).boardable.includes(target))
+  act(g,a,'board',{target})
+  assert.equal(g.frame(a.id).industry.yard.calls,undefined)
+  Object.assign(b,relative(miner,0,0,12))
+  act(g,b,'board',{target})
+  act(g,a,'exit')
+  assert.throws(()=>act(g,a,'recall',{target}),/occupied/)
+  g.disconnect(b.id)
+  assert.throws(()=>act(g,a,'recall',{target}),/occupied/)
+  assert.equal(g.connect(b.id).seat,target)
+  act(g,b,'exit')
+  act(g,a,'recall')
+  assert.equal(k.task.kind,'recall')
+  assert.equal(miner.task,undefined)
+})
+
+test('a stowed miner called across planets retains its hold and equipment through a mid-flight restart',()=>{
+  const state=firstWorld()
+  state.planets[2]=planet(2,-40005532)
+  const {g,a,k}=family(state)
+  spawnMiner(g,a)
+  spawnMiner(g,a)
+  const first=a.id+'-Miner-1',target=a.id+'-Miner-2',miner=g.s.fleet[target]
+  miner.gear={range:true}
+  oreHold(g,miner).ilmenite=6
+  act(g,a,'stow',{ship:target})
+  const w=g.world(2)
+  Object.assign(a,{planet:2,x:10,z:650,y:Math.max(w.floor(10,650),w.water(10,650))})
+  const frame=g.frame(a.id)
+  assert.ok(!frame.fleet.some(v=>v.id===target))
+  assert.deepEqual(frame.industry.yard.calls.map(v=>v.id),[first,target])
+  act(g,a,'recall',{target})
+  assert.equal(miner.carrier,null)
+  assert.equal(miner.task.to.planet,2)
+  const next=new Game(structuredClone(g.snapshot()))
+  for(let i=0;i<165;i++)next.step()
+  const landed=next.s.fleet[target]
+  assert.ok(landed.recalled&&!landed.task&&!landed.air)
+  assert.equal(landed.planet,2)
+  assert.equal(next.s.fleet[first].docked,'meridian')
+  assert.equal(next.s.fleet[k.id].planet,0)
+  assert.deepEqual(landed.gear,{range:true})
+  assert.deepEqual(oreHold(next,landed),{ilmenite:6})
+  next.connect(a.id)
+  assert.ok(next.frame(a.id).boardable.includes(target))
+})
 
 test('only the docking pilot may deliver from a borrowed ship, including on foot after restart',()=>{
   const {g,ark,a,b,c,k}=family()

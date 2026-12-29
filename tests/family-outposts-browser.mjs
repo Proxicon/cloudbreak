@@ -10,7 +10,7 @@ import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {store,token,pinHash} from '../server/storage.mjs'
 import {installIndustryTap,startIndustryTap,stopIndustryTap} from './industry-audio.mjs'
 
-const {WWQA,FAMILY_RENDERER='webgl',FAMILY_PRESET='balanced',OUTPOST_PORT='4874'}=process.env
+const {WWQA,FAMILY_RENDERER='webgl',FAMILY_PRESET=process.env.FAMILY_QUALITY||'balanced',OUTPOST_PORT='4874'}=process.env
 assert(WWQA,'Use WWQA for temporary evidence')
 mkdirSync(WWQA,{recursive:true})
 const prefix='family-post-'+FAMILY_RENDERER+'-'+FAMILY_PRESET
@@ -37,10 +37,11 @@ async function capture(name){
   check()
   const record=await page.evaluate(()=>{
     const r=window.crewReport(),f=window.crewField()
-    return {tick:r.tick,backend:r.backend,planet:f.planet,quality:f.quality,render:f.render,geometry:f.memory,
+    return {tick:r.tick,backend:r.backend,planet:f.planet,quality:f.preset,pixelRatio:f.pixelRatio,render:f.render,geometry:f.memory,
       fps:document.querySelector('canvas').dataset.fps,eye:r.eye,ray:r.ray,position:r.position}
   })
   assert.equal(record.planet,7)
+  assert.equal(record.quality,FAMILY_PRESET==='low'?'low':'balanced')
   assert.ok([...record.eye,...record.ray].every(Number.isFinite))
   await page.screenshot({path:join(WWQA,prefix+'-'+name+'.png')})
   samples.push({name,...record})
@@ -56,7 +57,7 @@ async function at(x,z){
 }
 async function kit(tab){
   await page.keyboard.press('i')
-  await page.click('[data-tab="'+tab+'"]')
+  await page.click('#industry nav [data-tab="'+tab+'"]')
 }
 async function build(k,x,z){
   await at(x,z)
@@ -105,12 +106,20 @@ try{
     localStorage.setItem('gelatin-mix-v1',JSON.stringify({music:0,previous:.52}))
   },FAMILY_PRESET)
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
-  await page.goto(origin+'/?qa&renderer='+FAMILY_RENDERER)
+  await page.goto(origin+'/?qa&renderer='+FAMILY_RENDERER+'&quality='+FAMILY_PRESET)
   await page.getByRole('button',{name:'Walker',exact:true}).click()
   await page.fill('#pin',pin)
   await page.click('#join')
   await page.waitForFunction(()=>window.crewReport?.().position&&document.querySelector('canvas')?.dataset.fps,null,{timeout:120000})
   await capture('arrival')
+  await kit('oasis')
+  await page.waitForSelector('#industry nav [data-tab="oasis"][aria-pressed="true"]')
+  await page.waitForSelector('#industry nav [data-tab="outpost"]')
+  await page.click('#kitClose')
+  await page.keyboard.press('5')
+  await page.waitForFunction(()=>window.crewField().world.baseworks.enabled)
+  await page.keyboard.press('5')
+  await page.waitForFunction(()=>!window.crewField().world.baseworks.enabled)
   await startIndustryTap(page)
   const mill=await build(11,48,60)
   await at(mill.x,mill.z+4)
@@ -149,6 +158,7 @@ try{
   Object.assign(pilot,{x:ship.x,y:ship.y,z:ship.z})
   game.board(pilot,ship);game.carry(ship)
   await page.waitForFunction(()=>window.crewField().at?.y>1400)
+  await page.waitForFunction(()=>document.getElementById('contextHint').textContent.includes('V Land'))
   await startIndustryTap(page)
   await page.keyboard.press('v')
   await until(()=>ship.task?.pad===pad.uid,'V pad reservation')

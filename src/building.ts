@@ -181,7 +181,9 @@ export function createBuilding(scene: THREE.Scene, heightAt: (x: number, z: numb
       new THREE.Vector3(-x, .053, -z), new THREE.Vector3(-x, .053, z),
       new THREE.Vector3(x, .053, z), new THREE.Vector3(x, .053, -z),
     ]);
-    model.add(new THREE.LineLoop(outline, previewOutline));
+    // The Gelatin line-list pass and both Three paths share the four edges.
+    outline.setIndex([0, 1, 1, 2, 2, 3, 3, 0]);
+    model.add(new THREE.LineSegments(outline, previewOutline));
     model.visible = false;
     ghosts.add(model);
     previews[piece] = model;

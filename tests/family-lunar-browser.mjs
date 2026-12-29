@@ -40,16 +40,18 @@ async function capture(label){
   check()
   const info=await page.evaluate(()=>{
     const {tick,ray,position,eye,backend,audio}=window.crewReport()
+    const {preset,pixelRatio}=window.crewField()
     const range=document.querySelector('#lunar-range')
     const deltas=window.lunarFrames.splice(0).sort((a,b)=>a-b)
     const q=value=>deltas[Math.floor(value*deltas.length)]
     const stalls=window.lunarStalls.splice(0)
-    return {tick,ray,position,eye,backend,location:document.querySelector('#location').textContent,
+    return {tick,ray,position,eye,backend,preset,pixelRatio,location:document.querySelector('#location').textContent,
       timing:{count:deltas.length,median:q(.5),p95:q(.95),max:deltas.at(-1),stalls},
       burn:audio.loops.some(key=>key.startsWith('moon-')),
       fps:document.querySelector('canvas').dataset.fps,range:range&&!range.hidden?range.innerText:''}
   })
   assert.ok([...info.ray,...info.position,...info.eye].every(Number.isFinite))
+  assert.equal(info.preset,FAMILY_QUALITY==='low'?'low':'balanced')
   assert.ok(Math.abs(Math.hypot(...info.ray)-1)<.001)
   await page.screenshot({path:join(WWQA,prefix+'-'+label+'.png')})
   samples.push({label,...info})
@@ -156,6 +158,20 @@ async function flight(p){
     const mix=await stopIndustryTap(page,prefix+'-departure',['lunarLock','lunarIgnite','lunarBurn'])
     assert(!mix.events.some(e=>['boost','starignite','cruiserush'].includes(e.key)))
   }
+  // Look well beyond the old disengage threshold. The camera must stay
+  // turned across subsequent packets while the server keeps flying.
+  const before=await page.evaluate(()=>crewReport().ray),meters=ship.lunar.meters
+  await page.mouse.move(400,250)
+  await page.mouse.down()
+  await page.mouse.move(760,525,{steps:8})
+  await page.mouse.up()
+  await page.waitForTimeout(650)
+  const side=await capture('look-around')
+  assert.ok(before.reduce((sum,d,i)=>sum+d*side.ray[i],0)<.95,'the camera follows mouse look')
+  assert.ok(!ship.lunar?.paused&&ship.lunar?.meters>meters,'looking around keeps guidance engaged')
+  await page.mouse.down()
+  await page.mouse.move(400,250,{steps:8})
+  await page.mouse.up()
   await until(()=>ship.lunar?.meters>CROSSING/2,'halfway',55000)
   const middle=await capture('halfway')
   assert.match(middle.range,/m\/s/)

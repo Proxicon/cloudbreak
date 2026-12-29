@@ -1,3 +1,4 @@
+@import './wrist.css';
 *{box-sizing:border-box}
 :root{font:16px/1.45 "Segoe UI",system-ui,sans-serif;color:#effafa;background:#061526;--ice:#9af8e4;--wire:#a4f4f538;--glass:#061b2dcf;color-scheme:dark}
 body,h1,h2,p{margin:0}body{overflow:hidden}
@@ -57,6 +58,8 @@ canvas:focus{outline:none}
 #contextHint{position:absolute;bottom:18%;left:50%;transform:translateX(-50%);padding:7px 14px;color:var(--ice);border:1px solid #56e6c783;background:#051e30df;border-radius:22px;font-weight:650}
 #contextHint:empty{display:none}
 #capture{bottom:26%}
+#hud.flight-chase #capture{bottom:auto;top:18%}
+#hud.flight-chase #contextHint{bottom:11%}
 #hud.cinematic :is(#capture,#help,.equipment,.reticle,#radar,#instruments),#hud.inbound #contextHint{display:none}
 #hud.cinematic #notice{top:22px}
 #hud.cinematic #contextHint{bottom:30px}

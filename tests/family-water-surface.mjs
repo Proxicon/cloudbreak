@@ -39,6 +39,7 @@ try{
   const page=await browser.newPage({viewport:{width:1280,height:720}})
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
   const errors=[],checks=[],wetEdits=new Set()
+  let frostEdit
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
   page.on('console',m=>{
     if(m.type()==='error'&&/Invalid BindGroup|Invalid CommandBuffer|shader error|GPU validation/i.test(m.text()))
@@ -49,7 +50,8 @@ try{
     if(f.error)errors.push(f.error)
     // A missing packet would also leave the old ocean uncut. Require
     // actual wet cells at both edit sites before accepting the picture.
-    const [x,z]=f.planet===2?[332,1415]:[810,860]
+    if(f.planet===2&&!frostEdit)return
+    const [x,z]=f.planet===2?frostEdit:[810,860]
     if(f.fluids?.water[0].some(([u,v,bed,h])=>h>0&&bed<0&&Math.hypot(x-u,z-v)<10))wetEdits.add(f.planet)
   }))
   await page.goto(origin+'/?qa&renderer='+(process.env.FAMILY_RENDERER||''))
@@ -128,22 +130,47 @@ try{
   await page.waitForFunction(()=>document.querySelector('canvas').dataset.view==='cabin')
   await focus()
   await tilt(-.78)
+  await page.waitForFunction(()=>+document.querySelector('canvas').dataset.fps>0,null,{timeout:60000})
   await snap('frost-before')
   await page.mouse.click(640,360)
+  // Track an actual moving crest across frames, not a single flash.
   await page.waitForFunction(()=>{
-    let ring=false
-    crewField().scene.traverseVisible(o=>{if(o.renderOrder===3&&o.geometry?.attributes.foamFade?.array.some(x=>x>.02))ring=true})
-    return ring
-  },null,{timeout:7000})
+    let reach=-Infinity
+    crewField().scene.traverseVisible(o=>{
+      if(o.renderOrder!==3||!o.geometry?.attributes.foamFade)return
+      const {position,foamFade}=o.geometry.attributes
+      for(let i=0;i<position.count;i++)if(foamFade.getX(i)>.02)reach=Math.max(reach,position.getX(i))
+    })
+    if(!Number.isFinite(reach))return false
+    const samples=window.foamFront??=[]
+    if(!samples.length||reach>samples.at(-1)+.03)samples.push(reach)
+    return samples.length>=4&&reach-samples[0]>.8
+  },null,{timeout:10000}).catch(async error=>{
+    console.error('Ice shot',frost.p.ice.cuts.length,'cuts',await page.evaluate(()=>({
+      samples:window.foamFront?.length,locked:!!document.pointerLockElement,fps:document.querySelector('canvas').dataset.fps
+    })),errors.slice(0,3))
+    throw error
+  })
   await snap('frost-impact')
-  await page.waitForTimeout(3200)
+  await page.waitForTimeout(800)
+  await snap('frost-wave')
+  await page.waitForTimeout(2400)
   const [x,z,r]=frost.p.ice.cuts[0]
   console.log({x,z,r,water:frost.local.water.size})
-  assert.ok(r>=40&&frost.local.water.size>0)
+  assert.ok(r>=40)
+  assert.equal(frost.local.lid(x,z,true),-Infinity)
+  assert.equal(frost.water(x,z),.6)
+  assert.equal(frost.local.water.size,0,'opening deep ice must not seed a snow runoff grid')
   await snap('frost-above')
   await sample('frost-above',x,z)
   // This deep-water site has only sea, pack ice and drifting floes.
   assert.equal(await page.evaluate(()=>crewField().scene.getObjectByName('Runoff and trapped pools').visible),false)
+  // Separately cut the sea bed. This edit requires a finite pressure
+  // column and a real wet packet even on a fresh snow-free save.
+  frostEdit=[x,z]
+  assert.ok(frost.dig(x,z,12,5))
+  for(let i=0;i<100&&!wetEdits.has(2);i++)await page.waitForTimeout(50)
+  assert.ok(wetEdits.has(2),'missing Frostfall seabed update')
   game.exit(p,ship)
   await move({planet:2,x,y:-22,z:z+19})
   await tilt(.89)
@@ -172,8 +199,19 @@ try{
   await snap('home-above')
   await sample('home-above',10192,3652)
 
+  const cutTick=game.s.tick
   assert.ok(sea.dig(810,860,40,26))
   await move({planet:6,x:810,y:50,z:914})
+  // The 26 m seabed cut displaces the free surface by more than the
+  // four-metre ownership probe. Let the surge pass before sampling the
+  // datum. Require real pressure updates and keep all nine probes.
+  await page.waitForFunction(cutTick=>{
+    const w=crewField().world
+    return crewReport().tick>=cutTick+200&&[-8,0,8].every(i=>[-8,0,8].every(j=>{
+      const c=w.fluids().lookup(810+i,860+j)
+      return c&&c.h>0&&Math.abs(c.bed+c.h-.6)<1.5
+    }))
+  },cutTick)
   await tilt(-.76)
   await snap('ocean-above')
   await sample('ocean-above',810,860)

@@ -279,12 +279,26 @@ export function boot(a:Armour,s:number){
  }
 }
 
-export function glove(a:Armour,s:number){
+export function glove(a:Armour,s:number,pointing=false){
  a.form(joint,[[-.093,.052,.075,.014],[-.048,.071,.091],[.039,.071,.085],[.079,.055,.059]],.72)
  a.hatch(Ti,.061*s,-.016,0,.125,.095,.034,half*s,.38)
  if(!a.mid)return
  for(let i=0;i<4;i++){
   const z=.055-i*.036,d=i===3?.054:i===1?.093:.081
+  if(pointing){
+   if(i===3){
+    // Rounded pressure pad and knuckle. Reach the switch with just the tip.
+    a.form(carbon,[[-.194,.007,.008,z,.01],[-.187,.016,.016,z,.008],
+      [-.163,.019,.018,z,0],[-.142,.018,.017,z,-.012],[-.127,.021,.019,z,-.014],
+      [-.094,.021,.018,z,-.03],[-.059,.023,.016,z,-.034]],.88,0,12)
+    a.form(edge,[[-.15,.019,.018,z,-.008],[-.142,.02,.019,z,-.012]],.85,0,12)
+    a.hatch(ash,-.04,-.105,z,.026,.044,.012,-half,.32)
+   }else{
+    a.hose(carbon,[[-.035,-.059,z],[-.022,-.094,z],[.014,-.114,z],[.041,-.091,z],[.046,-.061,z]],.018,12,10)
+   }
+   a.disc(ash,-.058,-.064,z,.014,.015,-half,10)
+   continue
+  }
   a.form(carbon,[[-.074-d,.012,.011,z,-s*.012],[-.053-d,.023,.017,z,s*.008],[-.093,.025,.018,z,s*.033],[-.059,.022,.016,z,s*.034]],.85,0,8)
   if(a.fine)a.disc(ash,s*.058,-.064,z,.014,.015,half*s,7)
  }
