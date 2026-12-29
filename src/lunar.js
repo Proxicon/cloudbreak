@@ -57,17 +57,24 @@ export function lunarSight(planet,at,aim,height,state){
   }
   return planet!==0||at.y>BELT||!asteroidHit(planet,at,point(Math.min(52000,aim.distance)),0,state)
 }
-/** @typedef {{leg:string,to:number,paused:boolean,meters:number,speed:number,x:number,z:number}} Flight */
-/** @param {Flight|null} [route] @returns {Flight} */
-export function beginLunar(planet,at,to,route=null){
-  if(route?.leg==='cross')return {...route,to,speed:0,paused:false}
+/** @typedef {{leg:string,to:number,paused:boolean,meters:number,speed:number,x:number,z:number,beacon?:string}} Flight */
+/** @param {Flight|null} [route] @param {{id:string}} [selected] @returns {Flight} */
+export function beginLunar(planet,at,to,route=null,selected=undefined){
   const cross=planet===0&&at.y>=BELT
-  return {leg:cross?'cross':'climb',to,meters:planet===MOON?CROSSING:clamp(at.y-BELT,0,CROSSING),
-    x:planet===0?at.x:0,z:planet===0?at.z:0,speed:0,paused:false}
+  const flight=route?.leg==='cross'?{...route,to,speed:0,paused:false}:
+    {leg:cross?'cross':'climb',to,meters:planet===MOON?CROSSING:clamp(at.y-BELT,0,CROSSING),
+      x:planet===0?at.x:0,z:planet===0?at.z:0,speed:0,paused:false}
+  // Pausing retains the original lock, even if a pilot later changes the
+  // menu selection. Reversing toward Home releases it.
+  const beacon=route?.to===to?route.beacon:selected?.id
+  if(to===MOON&&beacon)flight.beacon=beacon
+  else delete flight.beacon
+  return flight
 }
 export function validLunar(r){
   return !!r&&[0,MOON].includes(r.to)&&['climb','arc','cross','approach'].includes(r.leg)&&
-    (r.leg!=='arc'||r.to===0)&&(r.leg!=='approach'||r.to===MOON)&&
+    (r.beacon===undefined||r.to===MOON&&typeof r.beacon==='string'&&r.beacon.length>0&&r.beacon.length<=128)&&
+    (r.leg!=='arc'||r.to===0||!!r.beacon)&&(r.leg!=='approach'||r.to===MOON)&&
     [r.x,r.z,r.meters,r.speed].every(Number.isFinite)&&Math.abs(r.x)<=260000&&Math.abs(r.z)<=260000&&
     r.meters>=0&&r.meters<=CROSSING&&r.speed>=0&&r.speed<=top&&typeof r.paused==='boolean'
 }
@@ -78,10 +85,28 @@ function along(at,b,step){
   const c=Math.cos(lat),l=Math.sin(lat),u=Math.sin(a),v=Math.cos(a)
   return {x:moon*wrap(lon+Math.atan2(e*u,c*v-l*s*u)),z:moon*Math.asin(clamp(l*v+c*s*u,-1,1))}
 }
-export function lunarStep(r,planet,at,dt,height,blocked){
+// The target is resolved from local or authoritative industry state on each
+// tick. Never use a client's coordinates or a saved approach point.
+function siteBearing(at,site){
+  const a=at.z/moon,b=site.z/moon,d=(site.x-at.x)/moon
+  const x=Math.cos(b)*Math.sin(d),z=Math.cos(a)*Math.sin(b)-Math.sin(a)*Math.cos(b)*Math.cos(d)
+  const y=Math.sin(a)*Math.sin(b)+Math.cos(a)*Math.cos(b)*Math.cos(d)
+  const horizontal=Math.hypot(x,z)
+  return {angle:Math.atan2(horizontal,y),yaw:horizontal<1e-10?0:Math.atan2(-x,-z)}
+}
+/** @param {{id:string,x:number,z:number}} [site] */
+export function lunarStep(r,planet,at,dt,height,blocked,site=undefined){
   let {x,y,z}=at,done=false,stop=false
   let {yaw,pitch}=lunarAim(planet,at,0,0,r)??{yaw:0,pitch:0}
   if(r.paused)return {x,y,z,planet,yaw,pitch,boost:0,blocked:false,done:false}
+  const diverted=!!r.beacon&&site?.id!==r.beacon
+  if(diverted){
+    if(planet===MOON){
+      r.speed=0
+      return {x,y,z,planet,yaw:at.yaw??yaw,pitch,boost:0,blocked:true,diverted,done:true}
+    }
+    delete r.beacon
+  }
   const speed=Math.min(top,r.speed+dt*820)
   r.speed=speed
   if(r.leg==='climb'){
@@ -101,6 +126,22 @@ export function lunarStep(r,planet,at,dt,height,blocked){
       if(!outbound&&bearing(at).angle>.95)r.leg='arc'
       else r.leg='cross'
     }
+  }else if(r.leg==='arc'&&r.to===MOON){
+    // Cross at orbital altitude, even for a site just beyond a pole or on
+    // the opposite longitude. Use the site's own chart for the final descent.
+    const b=siteBearing(at,site),d=b.angle*(moon+y)
+    r.speed=Math.min(speed,Math.sqrt(2*740*d)+30)
+    // Start and finish looking down the descent column. Nearby beacons
+    // only need a slight tilt instead of an immediate in-place yaw turn.
+    const edge=Math.min(d,bearing(at).angle*(moon+y))
+    const t=clamp(edge/2800,0,1),turn=t*t*(3-2*t)
+    yaw=b.yaw*turn;pitch=-1.55+.91*turn
+    if(d<=r.speed*dt){
+      x=site.x;z=site.z;r.leg='approach'
+    }else{
+      const pos=along(at,b,r.speed*dt)
+      x=pos.x;z=pos.z
+    }
   }else if(r.leg==='arc'){
     const b=bearing(at)
     yaw=b.yaw;pitch=.09
@@ -114,11 +155,11 @@ export function lunarStep(r,planet,at,dt,height,blocked){
     r.meters=clamp(r.meters+Math.min(left,r.speed*dt)*(out?1:-1),0,CROSSING)
     planet=0;x=r.x;z=r.z;y=BELT+r.meters
     if(out&&r.meters===CROSSING){
-      planet=MOON;x=z=0;y=APPROACH;r.leg='approach'
+      planet=MOON;x=z=0;y=APPROACH;r.leg=r.beacon?'arc':'approach'
       yaw=0;pitch=-1.55
     }else if(!out&&r.meters===0)done=true
   }else{
-    const goal=height(MOON,0,0)+1500
+    const goal=height(MOON,x,z)+1500
     const gap=Math.max(0,y-goal)
     r.speed=Math.min(speed,1450,Math.sqrt(2*210*gap)+4)
     y=Math.max(goal,y-r.speed*dt)
@@ -134,5 +175,5 @@ export function lunarStep(r,planet,at,dt,height,blocked){
     stop=true;done=true;x=at.x;y=at.y;z=at.z
   }
   if(done)r.speed=0
-  return {x,y,z,planet,yaw,pitch,boost:r.speed/top,done,blocked:stop}
+  return {x,y,z,planet,yaw,pitch,boost:r.speed/top,done,diverted,blocked:stop}
 }

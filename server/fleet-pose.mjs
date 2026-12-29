@@ -21,6 +21,7 @@ export function hangar(v,p){
 export function approach(g,v,to,kind,seconds,extra={}){
   if(v.task)throw Error('Manoeuvre in progress')
   delete v.dockPilot
+  delete v.pad
   if(extra.dock&&v.kind==='Kestrel')extra.dockPilot=v.driver??v.owner
   if(fort(v.kind))v.trackSpeed=0
   Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,

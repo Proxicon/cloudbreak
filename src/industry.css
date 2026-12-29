@@ -25,6 +25,14 @@
 #industry .kitSource{color:#c7dfe2;font-size:14px;justify-content:space-between}
 #industry .kitSource span,#industry .kitHave{color:var(--sea)}
 #industry .kitMissing{color:var(--ore)}
+#industry .postBox{border-top:1px solid var(--line);margin-top:18px;padding-top:14px}
+#industry .postBox:first-child{margin-top:0;padding-top:0;border:0}
+#industry .postBox :is(h4,small){margin:10px 0 6px}
+#industry .postBox h3{color:var(--sea);margin:0 0 9px}
+#industry .postBox button{min-height:34px;font-size:13px;padding:7px 9px;margin:2px 4px 2px 0}
+#industry .postRow{padding:9px 0 6px;border-bottom:1px solid var(--line)}
+#industry .postRow strong{display:block;padding-bottom:6px;font-size:14px}
+#industry #postName{background:#071722;color:white;border:1px solid #548386;padding:8px;border-radius:7px;max-width:60%;margin-right:6px;font:inherit}
 #industry .kitCols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);height:min(59dvh,590px);min-height:0}
 #industry section{position:static;display:block;overflow:auto;text-align:left;box-sizing:border-box;padding:14px 20px 20px;scrollbar-color:#588384 transparent}
 #industry section+section{background:#06111c52;border-left:1px solid var(--line)}

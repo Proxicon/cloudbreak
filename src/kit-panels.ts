@@ -35,7 +35,7 @@ export function kitFooter(loadout:Loadout,stock:Stock,roots:Stock,selected:strin
     (isRoot(selected)&&loadout.slots.includes(selected)?'<button data-unbind>Clear slot</button>':'')+
     '<button data-defaults>Reset</button></div>'
 }
-export function packPanel(stock:Stock,hold:Stock|undefined,loadout:Loadout,oasis:OasisKit|undefined,showHold:boolean,chosen:string){
+export function packPanel(stock:Stock,hold:Stock|undefined,loadout:Loadout,oasis:OasisKit|undefined,showHold:boolean,chosen:string,supplyShip?:string){
   const hand=!!loadout.tools.build,roots=oasis?.roots??{},bag=showHold?hold:stock
   function tile(id:string,n?:number){
     const name=shortcutName(id,loadout)
@@ -57,7 +57,9 @@ export function packPanel(stock:Stock,hold:Stock|undefined,loadout:Loadout,oasis
     stacks.map(([id,n])=>tile(id,n)).join('')+'</div>'
   else if(showHold)left+='<p>'+(hold?'This hold is empty.':'Board a Kestrel or Miner to see its cargo.')+'</p>'
   else if(!plantings.length&&!stock.helios)left+='<p>Collect ore, timber and roots to fill your pack.</p>'
-  if(showHold&&hold)left+='<p><button data-yard>Deliver at Meridian</button></p>'
+  if(showHold&&hold)left+=supplyShip?
+    '<p><button data-tab="outpost">Manage supplies · '+esc(supplyShip)+'</button></p>':
+    '<p><button data-yard>Deliver at Meridian</button></p>'
   let detail=''
   if(chosen){
     const root=isRoot(chosen),qty=root?roots[chosen.slice(5)]??0:bag?.[chosen]
@@ -106,7 +108,7 @@ export function oasisPanel(oasis:OasisKit,excavator:number,step:number,player?:s
     'One hour of irrigation or two 250 L packs grows a tree. '+key+' on foot and choose Water. Right click to spray. The flow splits evenly between growing trees. Keep water within reach after maturity.'
   ]
   const done=goals.filter((n,i)=>(a?.counts[i]??0)>=n).length
-  const left='<h3>First Oasis · '+done+' of 5</h3><small>Complete the steps in any order, solo or with a crew.</small>'+
+  const left='<h3>First Oasis · '+done+' of 5</h3><small>Track your own progress or share it with a crew. Complete the steps in any order.</small>'+
     '<div class="kitSteps">'+objectives.map((title,i)=>{
       const n=a?.counts[i]??0
       return '<button data-step="'+i+'" aria-pressed="'+(step===i)+'"><span>'+(goals[i]<=n?'✓':i+1)+'</span><strong>'+title+
@@ -115,10 +117,10 @@ export function oasisPanel(oasis:OasisKit,excavator:number,step:number,player?:s
   const team=crews.find(c=>c.pilot===a?.leader)
   const right='<h3>'+objectives[step]+'</h3><p>'+hints[step]+'</p>'+
     (a?'<button data-oasis="pin" data-index="'+(a.pin===step?'':step)+'">'+(a.pin===step?'Hide reminder':'Pin to HUD')+'</button>':
-      '<button class="kitStart" data-oasis="start">Start solo</button>')+
+      '<button class="kitStart" data-oasis="start">Start my checklist</button>')+
     '<h3>'+(team?esc(team.name)+'’s crew':a&&player&&a.leader!==player?'Crew checklist':a?'Your checklist':'Play together')+'</h3>'+
     '<small>Share progress with a crew. Your reminder stays personal. All equipment works even without a checklist.</small>'+
-    '<div class="kitActions">'+(a&&player&&a.leader!==player?'<button data-oasis="start">Return to solo</button>':'')+
+    '<div class="kitActions">'+(a&&player&&a.leader!==player?'<button data-oasis="start">Return to my checklist</button>':'')+
     crews.filter(c=>c.pilot!==a?.leader).map(c=>'<button data-oasis="join" data-pilot="'+esc(c.pilot)+'">Join '+esc(c.name)+'</button>').join('')+'</div>'
   return {left,right}
 }

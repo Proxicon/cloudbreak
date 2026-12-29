@@ -1,5 +1,6 @@
 import {sound} from './audio'
 import type {Harvest} from './harvest'
+import type {PostView} from './outpost'
 
 type Point = {x:number, y:number, z:number}
 const keys = [
@@ -8,7 +9,9 @@ const keys = [
   'rockchip','rockbreak','irisopen','irisclose','hoistride','denied',
   'linkpulse','fluxfield','veindraw','woodflux','veinfinish','cauterise','linkoff',
   'helioson','heliosoff','podlock','borespin','borecut','borestop',
-  'lunarBeamStart','lunarBeamLoop','lunarBeamHit','lunarBeamStop'
+  'lunarBeamStart','lunarBeamLoop','lunarBeamHit','lunarBeamStop',
+  'padAim','padTouch','padCargo','postBuild','postUpgrade','postBeacon','postAlert',
+  'kilnStart','kilnLoad','kilnRun','kilnStop'
 ]
 
 // The selector is local to the pilot. Only the physical cutter carries
@@ -19,6 +22,22 @@ export function stationSound(mixer:Pick<typeof sound,'play'>){
 
 export function industryWarm(){
   sound.warm(keys)
+}
+
+// Keep a voice per working machine, including another pilot's processor.
+export function factorySound(){
+  const previous=new Map<string,PostView['machines'][number]>()
+  return (machines:PostView['machines'])=>{
+    for(const m of machines){
+      const last=previous.get(m.id)
+      if(m.running&&!last?.running)sound.play('kilnStart','environment',.61,1,m,88)
+      if(last&&m.processed>last.processed)sound.play('kilnLoad','environment',.43,1,m,70,.46)
+      if(m.running)sound.bed('kilnRun','environment',.49,1,m,86,true,'kiln'+m.id)
+      else if(last?.running)sound.play('kilnStop','environment',.55,1,m,78)
+      previous.set(m.id,m)
+    }
+    for(const id of previous.keys())if(!machines.some(m=>m.id===id))previous.delete(id)
+  }
 }
 
 // One pair of voices per operator. Repeated snapshots of the same stroke
@@ -91,6 +110,10 @@ export function industrySound(action:string, point?:Point, local=true, material=
   const timber=/wood|timber|exotic/i.test(material)
   const pitch=material==='basalt'?.85:material==='granite'?.94:material==='obsidian'?1.13:1
   switch(action){
+    case 'postBuild': physical(action,.95,1,120);break
+    case 'postUpgrade': physical(action,.79,1,88);break
+    case 'postBeacon': ui(action,.55);break
+    case 'padCargo': physical(action,.78,1,100);break
     case 'mountLight': physical('helioson',.9,1,85);break
     case 'recoverLight': physical('heliosoff',.79,1,72);break
     case 'doorOpen': physical('irisopen',.83,1,65);break

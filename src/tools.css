@@ -41,15 +41,18 @@
 #toolModes button small{margin-top:6px}
 #toolModes button:hover,#toolModes button[aria-pressed=true]{background:#16505a;border-color:#96fcda;color:#aaffea}
 #hud:has(.equipment:not([hidden])) #help,body:has(.equipment:not([hidden])) #key-guide{display:none}
-#hud.flight-chase:has(.equipment:not([hidden])) #contextHint{bottom:max(11%,105px)}
+#hud.flight-chase:has(.equipment:not([hidden])) #contextHint{bottom:max(11%,136px)}
 @media(max-width:1280px){
   .equipment .kitBar{--slot:43px}
   .equipment small{font-size:11px}
   #oasisStatus>div{font-size:12px}
 }
 @media(max-width:1024px){
-  #hud:not(.cinematic):has(.equipment:not([hidden])) #contextHint{bottom:max(18%,128px)}
+  #hud:not(.cinematic):has(.equipment:not([hidden])) #contextHint{bottom:max(18%,136px)}
   #hud:not(.flight-chase):has(.equipment:not([hidden])) #capture{bottom:max(26%,172px)}
+}
+@media(max-width:760px){
+  #hud:not(.cinematic):has(.equipment:not([hidden])) #contextHint{bottom:max(18%,178px)}
 }
 @media(max-width:740px){
   .kitBar{--slot:clamp(29px,10vw,42px);gap:3px}

@@ -1,6 +1,8 @@
 // Optional in both lunar browser checks. LUNAR_SOAK=4 repeats the flight in
 // one context. LUNAR_FAR=1 starts the last return under the far-side marker.
-// LUNAR_REALTIME=1 disables crossing seeks. No screenshots or audio captures.
+// LUNAR_REALTIME=1 disables crossing seeks. LUNAR_OUTPOST=near or far
+// adds a lit industrial yard, deck landing and on-foot visit on every trip.
+// No screenshots or audio captures.
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {BELT,CROSSING,MOON,lunarAim} from '../src/lunar.js'
@@ -168,7 +170,9 @@ async function sample(page,cdp,family,workers,collect){
       else if(m)materials.add(m)
     })
     const {render,memory}=state
-    return {backend:family?window.crewReport().backend:state.backend,quality:state.quality,
+    const crew=family?window.crewReport():null
+    return {backend:family?crew.backend:state.backend,quality:family?state.preset:state.quality,
+      effectivePreset:family?state.preset:state.quality,pixelRatio:state.pixelRatio,
       planet:family?state.planet:window.cloudbreakQA.trip.planet,
       at:family?state.at.toArray():window.cloudbreakQA.trip.ship.toArray(),
       calls:render.calls,triangles:render.triangles,geometries:memory.geometries,textures:memory.textures,
@@ -221,7 +225,7 @@ async function aim(page,family,target){
   }
 }
 
-export async function lunarSoak(page,{tag,backend,miner,quality='balanced',errors,game,ship,pilot}){
+export async function lunarSoak(page,{tag,backend,miner,quality='balanced',errors,game,ship,pilot,yard}){
   const family=!!game
   const cdp=await page.context().newCDPSession(page)
   const workers={created:0,closed:0}
@@ -230,6 +234,10 @@ export async function lunarSoak(page,{tag,backend,miner,quality='balanced',error
   page.on('worker',watch)
   const flights=[]
   const report={mode:family?'family':'solo',backend,quality,miner,repeats,seek,far,errors,flights}
+  if(yard){
+    report.outpost={name:yard.state.sites[0].name,modules:yard.modules.length,far:yard.far}
+    tag+='-outpost-'+(yard.far?'far':'near')
+  }
   const diagnostic=process.env.LUNAR_PROGRAMS==='1'
   const file=tag+(diagnostic?'-programs':'')+'-soak.json'
   const save=async()=>{
@@ -308,9 +316,9 @@ export async function lunarSoak(page,{tag,backend,miner,quality='balanced',error
     const expected=family?{native:'Gelatin WebGPU',webgl:'WebGL 2',compat:'WebGL 2'}:
       {native:'WebGPUBackend',webgl:'WebGLRenderer',compat:'WebGLBackend'}
     assert.equal(report.initial.backend,expected[backend])
-    if(!family)assert.equal(report.initial.quality,quality)
+    assert.equal(report.initial.quality,family&&quality!=='low'?'balanced':quality)
     for(let i=1;i<=repeats;i++){
-      const f={trip:i,farSide:far&&i===repeats}
+      const f={trip:i,farSide:yard?.far||far&&i===repeats}
       flights.push(f)
       await aim(page,family,target)
       await page.evaluate(beginFrames,family)
@@ -322,24 +330,44 @@ export async function lunarSoak(page,{tag,backend,miner,quality='balanced',error
       f.outbound=await endFrames(page)
       f.hover=await sample(page,cdp,family,workers,false)
       assert.equal(f.hover.backend,expected[backend])
-      assert(Math.abs(f.hover.at[1]-1564)<2,'Incorrect near-side hover height')
+      if(yard){
+        const {x,z}=yard.beacon
+        assert(f.outbound.phases.arc,'Missing inbound approach to the beacon')
+        assert(Math.hypot(f.hover.at[0]-x,f.hover.at[2]-z)<1,'Incorrect beacon hover')
+        const ground=game.world(MOON).floor(x,z)
+        assert(Math.abs(f.hover.at[1]-ground-1500)<1,'Incorrect beacon hover height')
+      }else assert(Math.abs(f.hover.at[1]-1564)<2,'Incorrect near-side hover height')
       console.log(report.mode,i,'Moon',f.outbound.overall)
       await save()
       await page.evaluate(beginFrames,family)
       await mark('landing')
       await page.keyboard.press('v')
-      if(family)await wait(()=>window.crewField().at.y<66)
+      const deck=yard?yard.pad.y+.18:64
+      if(family)await wait(y=>window.crewField().at.y<y+.2,deck)
       else await wait(()=>window.cloudbreakQA.trip.state.flight==='park')
       await page.waitForTimeout(650)
       if(family)assert(!ship.task&&!ship.air,'Landing did not complete')
+      if(yard){
+        const landed=[ship.x,ship.y,ship.z]
+        assert.deepEqual(landed,[yard.pad.x,deck,yard.pad.z],'V must use the selected outpost pad')
+        assert.equal(ship.pad,yard.pad.uid)
+        await mark('on foot')
+        await page.keyboard.press('e')
+        await wait(()=>!window.crewField().at)
+        await page.waitForTimeout(1700)
+        await page.keyboard.press('e')
+        await wait(()=>!!window.crewField().at)
+        assert.equal(game.s.players[pilot].seat,ship.id)
+      }
       await mark('liftoff')
       await page.keyboard.down('Space')
       try{
-        await wait(family?()=>window.crewField().at.y>83:()=>window.cloudbreakQA.trip.ship.y>83)
+        if(yard)await wait(y=>window.crewField().at.y>y,deck+19)
+        else await wait(family?()=>window.crewField().at.y>83:()=>window.cloudbreakQA.trip.ship.y>83)
       }finally{await page.keyboard.up('Space')}
       await page.waitForTimeout(500)
       f.landing=await endFrames(page)
-      if(f.farSide){
+      if(f.farSide&&!yard?.far){
         // Stage the far-side position only. The marker, climb, orbital arc,
         // horizon clearance and transfer still run through normal guidance.
         const x=radii[MOON]*2.46

@@ -210,7 +210,7 @@ test('an obstruction blocks auxiliary emitters while the primary fills the remai
   assert.equal(q.target(aim(),0),undefined)
 })
 
-test('competing family hand cutters pay once into personal packs and do not charge for a lunar building',()=>{
+test('competing family hand cutters pay once into personal packs and invalid lunar placements cost nothing',()=>{
   const g=new Game(firstWorld()),w=g.world(7)
   const crew=[g.create('Dust','#acc333',0),g.create('Ash','#00eeee',1)]
   let seq=0
@@ -235,6 +235,6 @@ test('competing family hand cutters pay once into personal packs and do not char
   for(const p of crew)assert.deepEqual(oreHold(g,g.s.fleet[p.id+'-Kestrel']),{})
   const [pilot]=crew
   pilot.stock.stone=20
-  assert.throws(()=>act(pilot,'placeModule',{cmd:'moon-place',rev:g.s.industry.rev}),/construction unavailable/)
+  assert.throws(()=>act(pilot,'placeModule',{cmd:'moon-place',rev:g.s.industry.rev}),/valid span/)
   assert.equal(pilot.stock.stone,20)
 })

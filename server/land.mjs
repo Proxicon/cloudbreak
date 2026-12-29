@@ -2,13 +2,15 @@ import {freshGeology,upgradeGround} from '../src/geology.js'
 import {rainfall,routeGuard,settle,runoffSound} from '../src/runoff.ts'
 import {Prospect} from '../src/prospect.ts'
 import {members,shield,trace} from './bases.mjs'
+import {undermines} from '../src/outpost.ts'
+import {unsafeCrater} from '../src/crater-risk.ts'
 import {HeadChanges} from './cave-runs.mjs'
 import {excavationMemory} from './excavation-memory.mjs'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {recheckRadius} from '../src/bore-stations.js'
 import {Support} from './support.mjs'
+import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms,moonParts} from '../src/modules.ts'
 import {fillIndex} from './oasis-ground.mjs'
-import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms} from '../src/modules.ts'
 import {bore,passage,openDrop} from '../src/excavation.ts'
 import {network,cellId,signature} from '../src/cave-water.ts'
 import {riverX,lakeWidth,shore} from '../src/terrain-data.ts'
@@ -294,7 +296,25 @@ export class Land {
     this.resourceEpoch++
   }
   guarded(q,r=0,all=false){
+    if(this.p.id===7&&this.p.modules?.length&&undermines(this.p.modules,q,r))return true
     return this.game&&shield(this.game,this.p,q,r,all)
+  }
+  // A tunnel may be safe at the cutter but sever the last contact of an
+  // overhanging shelf. Include that shelf before any grade, ore or map edit.
+  supportRisk(rows,profiles=[]){
+    const modules=this.p.modules
+    if(this.p.id!==7||!modules?.length)return
+    const check=(cells,graded=false)=>{
+      for(const [i,j,k,y,dx,dz] of cells){
+        const box={x:i*4+2,z:k*4+2,w:2,d:2,y:graded?y:j*4+2,h:graded?4+2*(Math.abs(dx)+Math.abs(dz)):2}
+        const part=modules.find(m=>undermines([m],box))
+        if(part)return 'Protect the '+moonParts[part.k].toLowerCase()+' supports'
+      }
+    }
+    const direct=check(rows)||check(profiles,true)
+    if(direct||!rows.length)return direct
+    const loose=this.support.preview(rows)
+    return check(loose)||(loose.length&&!this.prospect.safeCut(loose)?'Unsafe rockfall':undefined)
   }
   unsafe(rows,grade=false){
     if(!this.p.modules?.length&&!this.p.buildings.length)return false
@@ -308,21 +328,7 @@ export class Land {
   }
   unsafeCrater(x,z,radius,depth){
     if(!this.p.modules?.length&&!this.p.buildings.length)return false
-    // Match the actual terrain vertices and the four interpolating quads
-    // they feed. Include the lip, floor, dateline and reflected polar stamp.
-    const half=Math.round(Math.PI*radii[this.p.id])
-    const stamp=(u,v)=>{
-      if(!this.guarded({x:u,z:v,y:0,h:100000},radius+6))return false
-      for(let i=Math.floor((u-radius)/4)*4;i<=u+radius;i+=4)
-        for(let k=Math.floor((v-radius)/4)*4;k<=v+radius;k+=4){
-          if(Math.hypot(i-u,k-v)>=radius||this.terrain.protected(i,k))continue
-          const h=this.terrain.height(i,k),lo=h-1.12*depth,hi=h+1.4
-          if(this.guarded({x:i,z:k,y:(lo+hi)/2,w:4,d:4,h:(hi-lo)/2}))return true
-        }
-      return false
-    }
-    const seam=(a,b)=>stamp(a,b)||Math.abs(a)+radius+4>=half&&stamp(a-Math.sign(a)*2*half,b)
-    return seam(x,z)||Math.abs(z)+radius+4>=half/2&&seam(x+(x<0?half:-half),Math.sign(z)*half-z)
+    return unsafeCrater(this.terrain,x,z,radius,depth,(q,r)=>this.guarded(q,r))
   }
   solid(x,y,z){return this.rock(x,y,z)||!!this.prospect?.solid(x,y,z)}
   rock(x,y,z){return !!this.local.rock.solid(x,y,z)||y<=this.terrain.height(x,z)&&solidAt(this.cells,this.ramps,x,y,z)}
@@ -346,6 +352,8 @@ export class Land {
     }
     const {rows,profiles,reason}=section(this.terrain,this.cells,pose,this.ramps)
     if(reason||!rows.length&&!profiles.length)return reason
+    const risk=this.supportRisk(rows,profiles)
+    if(risk)return risk
     if(!this.prospect.safeCut(rows,profiles))return 'Unsafe rockfall'
     if(blocked(...pose.strike)||this.unsafe(rows)||this.unsafe(profiles,true))return 'Base protected'
     this.p.gradeVersion=1
@@ -370,7 +378,7 @@ export class Land {
       return true
     }
     const add=bore(this.terrain,this.cells,b,dir,b.power)
-    if(!add.length||this.unsafe(add)||!this.prospect.safeCut(add))return false
+    if(!add.length||this.unsafe(add)||this.supportRisk(add)||!this.prospect.safeCut(add))return false
     if(this.lowMemory())return false
     if(this.p.id===4)this.local.rock.cut(add)
     this.append(add)
@@ -476,6 +484,17 @@ export class Land {
   dig(x,z,radius,depth,impact){
     const p=this.p
     if(!this.prospect.safeErosion(x,z,radius,depth)||this.unsafeCrater(x,z,radius,depth)||this.p.id===4&&this.unsafeRock(x,this.terrain.height(x,z),z,radius+depth))return false
+    if(p.id===7&&p.modules?.length&&this.cells.size){
+      // Preview a blast with its real lip and seam stamps. Only the blocks
+      // touched by the stamp need private writable height buffers.
+      const t=this.terrain,trial=new TerrainData(t.seed,t.home,t.geology)
+      const touched=trial.deform(x,z,radius,depth)
+      trial.edits=Object.create(t.edits)
+      for(const key of touched)if(t.edits[key])trial.edits[key]=t.edits[key].slice()
+      trial.deform(x,z,radius,depth)
+      const loose=this.support.preview(null,{x,z,radius},trial)
+      if(loose.length&&(this.unsafe(loose)||!this.prospect.safeCut(loose)))return false
+    }
     if(this.flow&&Math.abs(z-damZ)<radius+12&&Math.abs(x-damX)<radius+115)breach(p.hydro)
     this.deform(x,z,radius,depth,undefined,impact?.changed)
     if(this.cells.size)this.collapse(null,{x,z,radius})

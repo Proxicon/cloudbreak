@@ -60,6 +60,7 @@ export async function run(dir,port,origin,options={}){
   if(!initial.industry?.yard&&Object.keys(initial.players).length)copies.push('before-asteroid-mining.sqlite')
   if(initial.schema<6)copies.push('before-geology.sqlite')
   if(initial.schema<7)copies.push('before-moon.sqlite')
+  if(initial.schema<9&&Object.keys(initial.players).length)copies.push('before-moon-bases.sqlite')
   if(initial.schema<4)copies.push(initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
   for(const file of copies){
     const backup=join(dir,file)
@@ -631,8 +632,17 @@ export async function run(dir,port,origin,options={}){
       worker.postMessage(null)
       await exit
     }
-    if(!stopped){flush();db.endPlay();db.checkpoint();await report()}
-    else process.exitCode=1
+    if(!stopped){
+      // A maintenance freeze has already drained every writer, saved the
+      // full world and verified it on disk. Taking a second snapshot here
+      // can exhaust the heap on a heavily excavated world. An ordinary
+      // shutdown (including a thawed game at the same tick) still saves.
+      const verified=frozen&&saved===game.s.tick
+      if(!verified)flush()
+      db.endPlay()
+      db.checkpoint({verify:!verified})
+      await report()
+    }else process.exitCode=1
     db.close()
   }}
 }

@@ -315,6 +315,11 @@ Run `node --test tests/geology-audio.mjs` for timing, positions, clearance and c
 ## Orbital approach
 
 The Kestrel braking thrusters use the new single take `skyflare` on Vehicles. The downward crossing of 1,500 m above the chosen landing site triggers it once. Solo uses the piloted ship, and family uses the server landing task and the ship's position for remote listeners. A transfer still uses `warp` and a completed landing retains its contact cue.
+## Moon outposts
+
+The phase 7 bank includes eleven locally generated Stable Audio 3 Small effects. `postBuild` and `postUpgrade` mark successful construction and refits. `postBeacon` confirms the local pilot’s navigation choice. `postAlert` warns of a lost approach. `padAim`, `padTouch` and `padCargo` follow alignment, contact and accepted transfers. The refinery uses `kilnStart`, the positional `kilnRun` loop, `kilnLoad` for completed work, and `kilnStop` when work ceases. The antenna and idle deck lights are silent.
+
+Use the [outpost route](docs/moon/outposts.md) on the Moon. Listen on foot near the processor, fly out of range and return. Stop the machine with ore remaining, resume, empty it and change worlds. Repeat with another pilot operating the machine and with an unoccupied ship on the pad. Check the environment bus for machinery and the interface bus for navigation feedback. A stopped or distant machine should leave no audible loop.
 
 ## First Oasis
 

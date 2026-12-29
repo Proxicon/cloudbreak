@@ -1,11 +1,13 @@
 # The first workshop
 
+**On the Moon**, start with [the lunar workshop](docs/moon/outposts.md). Four local stone buy a refinery. Lunar ship holds, beacon permissions and connected storage have their own rules. For the crossing and cutter controls see [Moon flight and mining](docs/moon/README.md).
+
 ## Lighting and excavating a gallery
 
 At a workbench or a ship's forge, open **I → Smelt & craft**. Two iron ingots and one copper ingot make five **Helios floodlights**. The pack shows the same three-lens fixture you will mount.
 
 1. On foot or flying with **J**, press **6** or choose **Equip** in your pack. Aim at a wall, floor or ceiling within 24 m. Leave at least 2 m between fixtures.
-2. Click when the preview shows a valid mount. Use the right button with family drag-to-look controls. The floodlight projects out from the rock. Put a light high on a side wall to pick out ledges or mount one overhead to light the floor.
+2. Click when the preview shows a valid mount. Use the right button with Drag to look. The floodlight projects out from the rock. Put a light high on a side wall to pick out ledges or mount one overhead to light the floor.
 3. Aim at one of your own lights and click to recover it. Excavating the support also returns it to its installer if their pack has room. Press **6** again to put the tool away.
 
 Each planet supports 256 mounted lights. Gelatin projects up to twelve nearby lights at a time. The Three.js paths project five. The broad beam fades out over 180 m. Overlap it with the next pool of light as you extend a tunnel. Surface openings also admit daylight, which weakens with depth and distance from the opening. You can follow the same rock bed between cuts across all seven worlds.
@@ -23,7 +25,7 @@ Open **I** or choose **Inventory**. The pack travels with your pilot. Survey, sm
 1. Board a Kestrel. In hover, aim with the mouse and press **W** to fly where you look. **S** reverses along the same line. **A/D** strafe level. **K** switches between chase and cockpit views. Use **F** for sustained cruise. The afterburner starts beyond 1 km and eases near Meridian at 18 km. Continue above the hangar to reach the outer fields.
 2. Press **U** to scan. The three nearest contacts within range appear on the map and against the sky. Each row shows straight-line distance followed by how far above or below you the field lies. Clusters sit 25–40 km above each planet. Even an unmarked cluster slows cruise. Switch back to hover for the last approach.
 3. Choose **1** and fire plasma until the rock splits and exposes a bright mineral seam. Choose **4**, move within **200 m** in a Kestrel and click the seam or a drifting piece once. Click again to cancel. The beam follows the ore. A successful pull credits the ship's hold and leaves a dark groove where the vein was. Shattering a rock frees its remaining ore. It never creates a second vein.
-4. For rare minerals, hover above the level top of a large rock and press **L** in solo or **V** in family play to land. Exit with **E**. Follow the lit descent on the east side of the shelf into the chamber. Use the hand cutter within 24 m. On-foot ore goes into your pack. Board and lift off before trying to destroy the last section. A parked ship or a walker protects it until a fresh shot after departure.
+4. For rare minerals, hover above the level top of a large rock and press **V** to land. Exit with **E**. Follow the lit descent on the east side of the shelf into the chamber. Use the hand cutter within 24 m. On-foot ore goes into your pack. Board and lift off before trying to destroy the last section. A parked ship or a walker protects it until a fresh shot after departure.
 5. Use **M** to return to Meridian. Open **I → Build → Shipyard**. Select a pilot’s order and inspect any ingredient to see sources and refining instructions. The docking pilot can deliver from the hold, even on foot. **Deliver** uses available ingots and automatically processes pairs of ore. On the surface, refine at a workbench.
 
 | Starter miner | Refined requirement | Raw equivalent |
@@ -76,7 +78,7 @@ Mine giant deposits in sections. A dry pocket can open around the core. After th
 
 Two iron ingots, one nickel and one manganese produce three hardened steel. Titanium, tungsten, cobalt and luminous crystal produce two star alloy. A star alloy wall has 900 strength and requires weapon power 12 or higher. Select a grade in Build to see its strength and resistance.
 
-## Family bases
+## Bases outside the Moon
 
 Finishing a span can join separate builds belonging to the same owner. The combined base keeps only permissions shared by all the joined builds. Its owner can change them in Inventory. Closed doors block hostile fire. Only the owner and players with building rights can open a door or cycle an airlock while the owner is online.
 
@@ -86,10 +88,8 @@ The first builder owns a new connected base. When the primary owner is offline, 
 
 ## Saves and verification
 
-Solo mining progress uses playground version 10. The existing browser origin, previous checkpoint, old import formats and garage data remain supported. Empty any affected crates before regenerating a planet. Family schema 5 stores stock, permissions, durable command receipts and resource changes with the world. The server keeps a pre-upgrade copy before starting a writable session.
+Outposts use server save format 9. The server preserves the earlier database before upgrading it. The local launcher and the family server use the same multiplayer game with separate worlds.
 
-Run `pnpm run build`, then `node --test tests/industry.mjs tests/prospect.mjs`, `node tests/home-shelter.mjs --solo`, `node tests/home-shelter.mjs --family` and `pnpm run test:family`. The Home scenarios start empty, position test pilots at checkpoints along the route and report travel separately. They measure reproducible costs and game actions. A first-time player's learn-and-build time needs a separate playtest.
+On disposable data, run `pnpm run build`, `node --test tests/industry.mjs tests/prospect.mjs tests/outpost.test.mjs tests/feature-reference.test.mjs`, `node tests/home-shelter.mjs --family` and `pnpm run test:family`. For the complete workshop and landing route run `node tests/family-outposts-browser.mjs`.
 
-For cutter visuals and sound, set `WWQA` to an isolated evidence folder and `GAME` to the staged loopback index URL. Run `node tests/harvest-listening.mjs` for solo and `node tests/harvest-listening.mjs family` for a disposable dedicated session. The family test uses `FAMILY_PORT` or 4896 and includes a second pilot. Inspect the sight, active beam, stump, frame timings and limiter output. Repeat with `RENDERER=webgl` and `RENDERER=compat` for fallback graphics.
-
-For releases, follow [operations](operations/README.md). Keep the matching app and world pair for rollback before reopening. Preserve newer progress and repair forward after play resumes. Never point an older binary at a schema 5 world.
+For releases, follow [operations](operations/README.md). Keep the matching app and world pair for rollback before reopening. Preserve newer progress and repair forward after play resumes. Never point an older binary at a newer world schema.

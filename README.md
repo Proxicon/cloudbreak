@@ -2,6 +2,8 @@
 
 Cloudbreak Ford is a multiplayer exploration and engineering game. Drive a mobile fortress, fly between seven worlds, dive, reshape terrain and watch water fill the channels you cut. Play on your own PC or join other pilots on the family LAN.
 
+Browse the [feature reference](docs/README.md) for [Moon flight and mining](docs/moon/README.md), [building a Moon outpost](docs/moon/outposts.md) and [First Oasis](#first-oasis).
+
 ## Play on a new PC
 
 Use a current desktop Edge or Chrome with hardware acceleration enabled, a keyboard and a mouse. Windows with Edge is the tested configuration. A WebGPU-capable GPU and driver give the full ocean effects. A WebGL 2 path is available on other hardware.
@@ -90,7 +92,7 @@ A free Kestrel jump ends in a hover 18.6 km above the destination. Press **V** t
 
 From Home, look for two bright crater rims on the Moon. Aiming at it displays the distance, even on foot. In either the Kestrel or the miner, use **Space** to lift off, point at the Moon and press **F**. If you are already cruising, center the Moon for a second. Clear your mining lock and any rock in the way first.
 
-The crossing takes about a minute **after the last asteroids**. The climb and braking take extra time. Press **F** to hover midway. Aim at either world and press **F** again to resume or turn back. The ship hands control back 1.5 km above the crater floor. Use **V** to land, then **E** to explore.
+The crossing takes about a minute **after the last asteroids**. The climb and braking take extra time. Press **F** to hover midway. Aim at either world and press **F** again to resume or turn back. The ship hands control back 1.5 km above the crater floor or your chosen beacon. Use **V** to land, then **E** to explore. Start a [lunar workshop](docs/moon/outposts.md) with four stone. For the next trip, choose a destination under **I → Outpost**.
 
 Select **4**. Hold on bare rock to excavate, or click an exposed deposit to extract it. Click again to stop. The Kestrel works one face at a time. The miner can work four visible faces independently. Ship tools fill that hull’s hold and hand tools fill your pack. Violet ilmenite refines into titanium at one ingot per unit. At Meridian, the shipyard spends ingots first, then paired ordinary ore, then ilmenite. Docking alone spends nothing.
 
@@ -128,7 +130,7 @@ Press **L** on foot to light the ground with both helmet lamps. Two nearby pilot
 
 ### First Oasis
 
-Open **I → First Oasis** to track a grove on any of the seven planets or the Moon. Start solo or join another pilot. The crew can split up to bring water, collect roots and build a reservoir. Pin a step for a reminder. The equipment bar has seven slots. Drag a tool or root to a slot, or select it and press a number. Each pilot's layouts are saved in that browser by seat.
+Open **I → First Oasis** to track a grove on any of the seven planets or the Moon. Track your own objectives or join another pilot. The crew can split up to bring water, collect roots and build a reservoir. Pin a step for a reminder. The equipment bar has seven slots. Drag a tool or root to a slot, or select it and press a number. Each pilot's layouts are saved in that browser by seat.
 
 1. **Make a basin.** Hold the excavator key (default **4**) and choose **Ground**. Left click to dig. Hold right click against an inside face to fill a hole or seal a breach. Repairs up to the natural surface are free. Raising a bank beyond that costs one Stone per pulse from your pack. Keep the outlet clear when sealing flooded passages. In Drag to look mode use **P** for the primary action and right click for the secondary action.
 2. **Bring water.** A Kestrel takes 5,000 L and a Miner takes 15,000 L. For an extra 50,000 L visit Meridian, open **I → Build → Shipyard** and spend 10 iron, 6 copper and 2 titanium ingots. Follow the rack lights, reverse into position and press **E** to couple one tanker. Hover over water and select **Water** from the excavator menu. The half-metre pipe reaches 100 m. Use **K** to inspect the tip. Hold left click to fill the tanker first, then the ship.
