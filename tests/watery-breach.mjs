@@ -54,10 +54,20 @@ assert(prepared>0&&prepared<=(plain.rows+1)*(plain.cols+1))
 cached.prepare()
 assert(!cached(-32,0,1))
 assert.equal(reads,prepared,'a completed preparation is reused')
-for(const y of [0,6,0,25]){
+for(const [round,y] of [0,6,0,25].entries()){
  crest=y;reads=0
  cached.edit(0,0,8)
  assert.equal(reads,1,'only the edited lip was resampled')
+ if(round===0){
+  // Opening the gate after a completed warmup must restart preparation
+  // even when no active wave has requested the new cells yet.
+  for(let t=0;t<900;t++){
+   const before=reads
+   cached.prepare()
+   assert(reads-before<=256,'bounded preparation after a change')
+  }
+  assert(reads>1,'preparation reached the newly accessible shelf')
+ }
  const wet=cached(-32,0,1)
  assert.equal(wet,y===0)
  // Newly accessible terrain is first sampled when the gate opens.

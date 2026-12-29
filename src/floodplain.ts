@@ -75,8 +75,8 @@ export function spillMap(land:TerrainData){
  // those low banks, at most 64 expansions (256 probes) per Home tick.
  // A query can always continue immediately, even on the first frame.
  function prepare(){
-  if(level>4)return
   if(dirty)reset()
+  if(level>4)return
   advance(-1,2,64)
  }
  function reaches(u:number,v:number,water:number){
