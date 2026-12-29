@@ -7,7 +7,7 @@ export type Spill={
   source:number, receiver:number, edge:number[], owner:boolean,
   // An exterior source has no pool vertices. Use its actual surface.
   rim?:number, sea?:boolean,
-  left?:boolean, right?:boolean, start?:number
+  left?:'straight'|'turn', right?:'straight'|'turn', start?:number
 }
 export type SeaHeight=(x:number,z:number)=>number|undefined
 export const edges=[
@@ -36,12 +36,15 @@ export function writeSheet(drop:Spill,corners:Uint32Array,pos:BufferAttribute,uv
     const depth=Math.max(0,lip-(front+(back-front)*s))
     // A lone edge ends against the wall. Straight neighbours share the
     // same position, fall height and launch speed even across tile seams.
-    const launch=k===1||(k===0?drop.left:drop.right)
-    const reach=launch?Math.min(1.85,.57*Math.sqrt(depth)):0
-    const toe=landing(front,back,far,opposite,s,reach/4,c===1||c===2)-.13
+    const launch=k===1?'straight':k===0?drop.left:drop.right
+    const reach=launch?Math.min(1.85,.57*Math.sqrt(depth))*(launch==='turn'?Math.SQRT1_2:1):0
+    const bend=launch==='turn'?(1-2*s)*reach/4:0
+    const toe=landing(front,back,far,opposite,s+bend,reach/4,c===1||c===2)-.13
     for(let i=0;i<=segments;i++){
-      const n=drop.start!+3*i+k,t=i/segments
-      const px=u+dx*reach*t,pz=v+dz*reach*t
+      // Concentrate samples at the rollover. Horizontal speed decays
+      // in flight while gravity accelerates the falling water.
+      const n=drop.start!+3*i+k,t=(i/segments)**1.5,drift=1-(1-t)**4
+      const px=u+(dx*reach+(ex-x)*bend)*drift,pz=v+(dz*reach+(ez-z)*bend)*drift
       const y=lip+(toe-lip)*t*t
       pos.setXYZ(n,px,y,pz)
       floor.setX(n,y-1.4)

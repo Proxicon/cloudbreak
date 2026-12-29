@@ -57,6 +57,13 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   // changing the pressure in its already full cell. Revisit all four
   // adjoining columns and their aprons on the next mesh update.
   if(inlets)inlets.openHead=(x,z)=>openDrop(cells,get(),x,z,ramps)?.water
+  // Use the river's existing cut list. A dry shaft has no wet surface
+  // row yet, and walking every underground cell for it is too expensive.
+  if(inlets&&authoritative)inlets.dryLip=(x,z)=>{
+    const i=grid(x),k=grid(z),y=grid(bed(i,k)-.001)
+    const lip=cells.get(cell(i,y,k))
+    if(lip&&lip[3]===-10000){touch(i,k,lip,true);waterDirty=true}
+  }
   if(inlets)inlets.surfaceChanged=(x,z)=>{
     if(!cells.size)return
     if(authoritative){
@@ -256,6 +263,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     for(const c of rows){
       const [x,y,z,head]=c
       if(y===0&&head<=0&&seaCuts.has(cell(x,0,z)))mouths.push(c)
+      else if(authoritative&&head===-10000&&home&&y===grid(bed(x,z)-.001))mouths.push(c)
       if(head<=y*4)continue
       const top=(y+1)*4
       const over=cells.get(cell(x,y+1,z))
@@ -272,7 +280,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       if(home&&ground-h>4&&home.riverLip?.(x*4,z*4))mouths.push(c)
     }
     for(const [x,y,z,head] of mouths){
-      if(y===0&&head<=0)rim(x,0,z,true)
+      if(y===0&&head<=0&&seaCuts.has(cell(x,0,z)))rim(x,0,z,true)
       else{
         const opening=openDrop(cells,get(),4*x+2,4*z+2,ramps)
         if(opening&&Math.abs(opening.water-head)<.001)rim(x,grid(opening.bed-.001),z,false)

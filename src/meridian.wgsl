@@ -783,15 +783,16 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
     // Its second UV is flight time, so constant advection accelerates
     // along the parabolic drop. Keep the clear film between foam trails.
     let flight=v.uv.y;
-    let flow=vec2f(v.uv.x,1.18*flight-t);
+    let flow=vec2f(v.uv.x,.86*flight-.036*p.y-t);
     let drift=fbm(flow*vec2f(4.7,1.45))-.5;
     let chute=flow+vec2f(.08,.06)*drift;
     let lod=log2(max(2.2,dist*.116));
     let grain=fallGrain(chute,lod,flight);
     let streak=fbm(chute*vec2f(17.,2.4));
+    let bubbles=textureSampleLevel(grainMap,swellSampler,chute*vec2f(2.7,1.3),lod).r;
     let toe=smoothstep(.65,1.,flight);
-    let foam=smoothstep(.31,.69,grain.z+.49*(streak-.5)+.13*toe)*
-             (.16+.48*smoothstep(.03,.48,flight)+.31*toe);
+    let tongues=smoothstep(.16,.49,grain.z+.56*(streak-.46)+.37*(bubbles-.4)+.14*toe);
+    let foam=(.08+.92*tongues)*(.32+.43*smoothstep(.015,.41,flight)+.24*toe);
     let across=normalize(vec3f(n.z,0.,-n.x)+vec3f(.0001,0.,0.));
     n=normalize(n+across*grain.x+cross(n,across)*grain.y);
     let grazing=pow(1.-min(1.,abs(dot(eye,n))),3.);
@@ -800,7 +801,7 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
     let froth=mix(vec3f(.29,.59,.65),vec3f(.98,1.17,1.24),grain.w);
     rgb=mix(glass,froth,foam)*(.08+.92*day)*(.48+.52*lit)
        +(gloss+sun*lit*.28*pow(max(0.,dot(n,halfV)),74.))*(1.-foam);
-    alpha=.56+.14*grazing+.29*foam;
+    alpha=.73+.09*grazing+.18*foam;
   }else if(liquid){
     let k=1.-smoothstep(120.,1500.,dist);
     // Match water-surface.ts. The earliest possible shore blend starts at z=3282.

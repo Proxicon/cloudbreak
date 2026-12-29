@@ -518,6 +518,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   function draw(cx=0,cz=0,now?:number){
     for(const p of cuts){
       const dry=inlets.openHead?.(east(p.k)+2,south(p.k)+2)===-10000
+      if(dry)inlets.dryLip?.(east(p.k),south(p.k))
       if(dry!==!!p.dryOpening){p.dryOpening=dry;changed(p.k)}
     }
     cuts.clear()

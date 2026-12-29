@@ -131,7 +131,7 @@ try{
       errors.push(m.text().slice(0,200))
   })
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
-  await page.goto(origin+'/?qa&nativePixels&quality='+quality+'&renderer='+backend)
+  await page.goto(origin+'/?qa&nativePixels&resolution=full&quality='+quality+'&renderer='+backend)
   await page.getByRole('button',{name:'Survey',exact:true}).click()
   await page.fill('#pin',pin)
   await page.click('#join')

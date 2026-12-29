@@ -82,4 +82,17 @@ test('a deep river inlet uses the exterior head and leaves a roofed tunnel alone
   const sheets=opening(rows,opts).falls()
   assert.equal(sheets.length,1)
   assert.ok(Math.abs(sheets[0][0][1]-.6)<.001)
+  const {caves,falls}=opening(rows.map(([x,y,z])=>[x,y,z,air]),opts)
+  inlets.dryLip(4,0)
+  caves.stream(0,0)
+  assert.equal(falls().length,1,'the dry cut registers the rim before the first pressure packet')
+})
+
+test('two lips bending into a shared open cell have a single rounded trajectory',()=>{
+  const rows=[[0,0,1,3],[1,0,0,3],[1,0,1,air],[1,-1,1,air],[1,-2,1,-7]]
+  const [left,right]=opening(rows,{seed:1,bed:()=>20,water:()=>air}).falls()
+  const diagonal=strip=>strip.filter(([x,,z])=>x===z)
+  assert.equal(diagonal(left).length,8)
+  assert.deepEqual(diagonal(left),diagonal(right))
+  assert.ok(diagonal(left).at(-1)[0]>5)
 })

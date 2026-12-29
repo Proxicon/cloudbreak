@@ -11,6 +11,7 @@ export type Inlets={
   surfaceChanged?:(x:number,z:number)=>void
   openHead?:(x:number,z:number)=>number|undefined
   riverLip?:(x:number,z:number)=>boolean
+  dryLip?:(x:number,z:number)=>void
   columnChanged?:(x:number,z:number)=>void
   start(tile:number):void
   join(x:number,z:number,head:number,owner:boolean):boolean
@@ -239,20 +240,23 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
     // Decide topology from the current packet. An opening or a drain is
     // effective immediately, even while a wetted vertex is in transition.
     // Gather neighbours from the apron before emitting owned triangles.
-    // Only parallel lips sharing both pressure bands continue a throw.
-    const ends=new Map<number,Spill>()
+    // At an inside bend two streams enter the same open cell. Share
+    // the diagonal trajectory. Never bow out into an unknown solid.
+    const ends=new Map<number,{drop:Spill,side:'left'|'right'}>()
     for(const drop of drops){
       const {source,receiver,edge,rim}=drop
       const fall=(s:number)=>(rim??pos.getY(corners[source+edge[2+s]]))-pos.getY(corners[receiver+edge[4+s]])
       if(Math.max(fall(0),fall(1))<=.1)continue
       for(let s=0;s<2;s++){
         const high=rim===undefined?corners[source+edge[2+s]]+1:0
-        const key=(high*flat+corners[receiver+edge[4+s]])*4+edges.indexOf(edge)
+        const key=high*flat+corners[receiver+edge[4+s]]
+        const side=s?'right':'left'
         const other=ends.get(key)
         if(other){
-          if(s){other.left=true;drop.right=true}
-          else{other.right=true;drop.left=true}
-        }else ends.set(key,drop)
+          const bend=other.drop.edge===edge?'straight':other.drop.receiver===receiver?'turn':undefined
+          if(bend)other.drop[other.side]=drop[side]=bend
+          ends.delete(key)
+        }else ends.set(key,{drop,side})
       }
       if(!drop.owner)continue
       drop.start=n
