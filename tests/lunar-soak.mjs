@@ -7,7 +7,6 @@ import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
 import {BELT,CROSSING,MOON,lunarAim} from '../src/lunar.js'
 import {radii} from '../src/planet-scale.js'
-import {outpost,flightYard,rememberYard} from './lunar-yard.mjs'
 
 export const repeats=Number(process.env.LUNAR_SOAK??0)
 assert(Number.isInteger(repeats)&&repeats>=0,'LUNAR_SOAK must be a nonnegative integer')
@@ -227,10 +226,6 @@ async function aim(page,family,target){
 }
 
 export async function lunarSoak(page,{tag,backend,miner,quality='balanced',errors,game,ship,pilot,yard}){
-  if(outpost&&!game){
-    yard=flightYard()
-    await page.evaluate(rememberYard,yard)
-  }
   const family=!!game
   const cdp=await page.context().newCDPSession(page)
   const workers={created:0,closed:0}
@@ -241,7 +236,7 @@ export async function lunarSoak(page,{tag,backend,miner,quality='balanced',error
   const report={mode:family?'family':'solo',backend,quality,miner,repeats,seek,far,errors,flights}
   if(yard){
     report.outpost={name:yard.state.sites[0].name,modules:yard.modules.length,far:yard.far}
-    tag+='-outpost-'+outpost
+    tag+='-outpost-'+(yard.far?'far':'near')
   }
   const diagnostic=process.env.LUNAR_PROGRAMS==='1'
   const file=tag+(diagnostic?'-programs':'')+'-soak.json'
@@ -339,7 +334,7 @@ export async function lunarSoak(page,{tag,backend,miner,quality='balanced',error
         const {x,z}=yard.beacon
         assert(f.outbound.phases.arc,'Missing inbound approach to the beacon')
         assert(Math.hypot(f.hover.at[0]-x,f.hover.at[2]-z)<1,'Incorrect beacon hover')
-        const ground=family?game.world(MOON).floor(x,z):await page.evaluate(([x,z])=>window.cloudbreakQA.bed(x,z),[x,z])
+        const ground=game.world(MOON).floor(x,z)
         assert(Math.abs(f.hover.at[1]-ground-1500)<1,'Incorrect beacon hover height')
       }else assert(Math.abs(f.hover.at[1]-1564)<2,'Incorrect near-side hover height')
       console.log(report.mode,i,'Moon',f.outbound.overall)
@@ -353,21 +348,22 @@ export async function lunarSoak(page,{tag,backend,miner,quality='balanced',error
       await page.waitForTimeout(650)
       if(family)assert(!ship.task&&!ship.air,'Landing did not complete')
       if(yard){
-        const landed=family?[ship.x,ship.y,ship.z]:await page.evaluate(()=>window.cloudbreakQA.trip.ship.toArray())
+        const landed=[ship.x,ship.y,ship.z]
         assert.deepEqual(landed,[yard.pad.x,deck,yard.pad.z],'V must use the selected outpost pad')
-        if(family)assert.equal(ship.pad,yard.pad.uid)
+        assert.equal(ship.pad,yard.pad.uid)
         await mark('on foot')
         await page.keyboard.press('e')
-        await wait(family?()=>!window.crewField().at:()=>!window.cloudbreakQA.trip.state.ride)
+        await wait(()=>!window.crewField().at)
         await page.waitForTimeout(1700)
         await page.keyboard.press('e')
-        await wait(family?()=>!!window.crewField().at:()=>window.cloudbreakQA.trip.state.ride==='ship')
-        if(family)assert.equal(game.s.players[pilot].seat,ship.id)
+        await wait(()=>!!window.crewField().at)
+        assert.equal(game.s.players[pilot].seat,ship.id)
       }
       await mark('liftoff')
       await page.keyboard.down('Space')
       try{
-        await wait(family?y=>window.crewField().at.y>y:y=>window.cloudbreakQA.trip.ship.y>y,deck+19)
+        if(yard)await wait(y=>window.crewField().at.y>y,deck+19)
+        else await wait(family?()=>window.crewField().at.y>83:()=>window.cloudbreakQA.trip.ship.y>83)
       }finally{await page.keyboard.up('Space')}
       await page.waitForTimeout(500)
       f.landing=await endFrames(page)

@@ -110,7 +110,7 @@ try{
   await page.getByRole('button',{name:'Walker',exact:true}).click()
   await page.fill('#pin',pin)
   await page.click('#join')
-  await page.waitForFunction(()=>window.crewReport?.().position&&document.querySelector('canvas')?.dataset.fps,null,{timeout:120000})
+  await page.waitForFunction(()=>window.crewReport?.().position&&Number(document.querySelector('canvas')?.dataset.fps)>0,null,{timeout:120000})
   await capture('arrival')
   await kit('oasis')
   await page.waitForSelector('#industry nav [data-tab="oasis"][aria-pressed="true"]')
