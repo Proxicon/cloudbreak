@@ -19,7 +19,7 @@ const initial=new Game(firstWorld()),w=initial.world(7)
 const p=initial.create('Walker','#6688aa',0),v=initial.s.fleet[p.id+'-Kestrel']
 Object.assign(p,{x:48,z:60,y:w.floor(48,60),planet:7,yaw:0,stock:{stone:24,iron:18,copper:8,titanium:12}})
 Object.assign(v,{planet:7,x:25,z:60,y:w.floor(25,60),air:false,yaw:0})
-initial.s.industry.yard={version:1,orders:{},holds:{[v.id]:{ilmenite:13,ironOre:8}}}
+initial.s.industry.yard={version:1,orders:{},holds:{[v.id]:{ilmenite:13,ironOre:20}}}
 const device=token(),pin=String(1000+Math.floor(Math.random()*9000)),samples=[],errors=[]
 let game,server,browser,page,pilot,ship,moon
 const check=()=>{if(errors.length)throw Error(errors[0])}
@@ -122,6 +122,7 @@ try{
   await page.click('#kitClose')
   const crate=await build(12,54,60)
   const beacon=await build(13,60,60)
+  await at(54,74)
   await capture('workshop')
   await record('construct',['postBuild'])
   await at(beacon.x,beacon.z+4)
@@ -157,7 +158,22 @@ try{
   await until(()=>site.processed===12,'kiln queue')
   await record('unload',['padAim','padTouch','padCargo','kilnStart','kilnLoad','kilnRun','kilnStop'])
   assert.deepEqual(game.s.industry.stores[crate.uid].stock,{titanium:12})
-  assert.deepEqual(game.s.industry.yard.holds[ship.id],{ironOre:8})
+  assert.deepEqual(game.s.industry.yard.holds[ship.id],{ironOre:20})
+  // Move closer to verify the environmental loop separately from the
+  // touchdown and compare its level with the same kiln at the landing pad.
+  await page.keyboard.press('e')
+  await until(()=>!pilot.seat,'leave the Kestrel')
+  await at(54,58)
+  await kit('outpost')
+  await startIndustryTap(page)
+  await post('batch','[data-item="ironOre"][data-amount="20"]')
+  await page.click('#kitClose')
+  await until(()=>site.processed>=13,'manual batch start')
+  await capture('refining')
+  await until(()=>site.processed===22,'manual batch finish')
+  await record('kiln',['kilnStart','kilnLoad','kilnRun','kilnStop'])
+  assert.deepEqual(game.s.industry.stores[crate.uid].stock,{titanium:12,iron:10})
+  assert.deepEqual(game.s.industry.yard.holds[ship.id],{})
   check()
   console.log('Family workshop, linked crate, pad arrival and automatic refining passed')
 }catch(error){
