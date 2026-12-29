@@ -16,6 +16,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   const worker=new Worker(new URL('./hydrology.mjs',import.meta.url))
   const initial={id:p.id,seed:p.seed,geology:p.geology,changes:p.changes,fluids:land.local.save(),ice:p.ice,hydro:p.hydro,streams:land.streams?.save(),flood:land.flow?.packet()}
   worker.postMessage({initial,lanes,parallelShore},initial.flood?[initial.flood.cells.buffer]:[])
+  const receiveDepths=land.flow?.subscribeDepths()
   let edits=p.changes.length,grades=0,count=0,panels
   const waiting=[],inFlight=[],spare=[]
   const queue=[],wakes=[],observations=[]
@@ -25,6 +26,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   let pumpEpoch=land.pumpEpoch
   let climate,cuts
   let running=0,completed=0,coalesced=0,lastProgress=Date.now(),batchMs=0
+  let costs,applyMs=0,activeLanes=lanes
   // Bound both posted batches and work waiting here. If the simulation
   // outruns the worker, leave one live sample behind the accepted jobs.
   // Its cursors stay put until capture, so every cut, grade, observation
@@ -85,7 +87,10 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     if(surface)buffers.push(surface.buffer)
     worker.postMessage({jobs,shore,surface},buffers)
   }
-  worker.on('message',({heads,flood,streams,spills,rooms,roomEpoch,local,editsThrough})=>{
+  worker.on('message',({heads,flood,streams,spills,rooms,roomEpoch,local,editsThrough,cost,parallel})=>{
+    const applying=performance.now()
+    activeLanes=parallel?lanes:1
+    costs=cost
     if(streams){
       land.streams.receive(streams)
       Object.assign(p.hydro,streams.river)
@@ -101,7 +106,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       if(dirty)p.revision++
     }
     if(flood){
-      land.flow.receive(flood)
+      receiveDepths(flood)
       if(flood.sources&&editsThrough===p.changes.length)land.flow.syncSources(flood.sources)
       land.spills=spills
     }
@@ -119,6 +124,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     processed={seconds:through.seconds,edits:through.editsThrough,rows:through.rowsThrough,grades:through.gradesThrough}
     land.waterSample={...processed,steps,pressureSteps,at:Date.now()}
     completed+=length;running-=length
+    applyMs+=performance.now()-applying
     lastProgress=Date.now();batchMs=Math.round(performance.now()-started)
     if(deferred){capture();deferred=deferredCave=false}
     dispatch()
@@ -137,7 +143,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       if(p.id===2){climate.cuts=p.ice.cuts;climate.floes=structuredClone(p.ice.floes)}
     },
     get busy(){return running>0},
-    stats(){return {planet:p.id,lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs,pressureSteps,processed,
+    stats(){return {planet:p.id,lanes:activeLanes,cost:{...costs,applyMs},pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs,pressureSteps,processed,
       oldestMs:running?Math.round(performance.now()-inFlight[0].oldest):0}},
     idle(){return running?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},
     async close(){

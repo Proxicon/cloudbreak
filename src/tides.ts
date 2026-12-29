@@ -62,12 +62,12 @@ export function wave(d:Dam,z:number){
 export function lake(d:Dam,z:number){
  return .6+(reservoir(d)-.6)*smooth(-4890,-4470,z)
 }
-export function level(d:Dam,place:number,x:number,z:number,baseline:number){
+export function level(d:Dam,place:number,x:number,z:number,baseline:number,site?:{distance:number,coast:number,width:number}){
  if(place)return place===6||place===2?.6:-1000
- const a=Math.abs(x-riverX(z))
- if(z>=shore(x)-26)return .6
+ const a=site?.distance??Math.abs(x-riverX(z))
+ if(z>=(site?.coast??shore(x))-26)return .6
  if(Math.abs(x-damX)<13&&Math.abs(z-damZ)<32)return d.lock.height
- if(z<=damZ&&z>=-4890&&a<lakeWidth(z)+32)return lake(d,z)
+ if(z<=damZ&&z>=-4890&&a<(site?.width??lakeWidth(z))+32)return lake(d,z)
  if(z>=damZ&&z<damZ+130&&a<110)baseline=Math.max(.6,baseline)
  if(z>=damZ&&z<4250){
   const crest=wave(d,z)
