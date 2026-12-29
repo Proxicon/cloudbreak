@@ -37,13 +37,13 @@ measure('pressure changes',i=>{head=4+i%2;cave.flow(.2)},20)
 assert.ok(cave.save().every(c=>c[3]===head))
 measure('settled',()=>cave.flow(.2),60)
 measure('queue section rebuild',()=>cave.mesh(),5)
+// Cave minerals now use per-vertex colours on a white material.
+const shells=()=>scene.children.filter(m=>m.material?.userData.surface===20)
 const flush=()=>{
  let n=0
- // Cave minerals now use per-vertex colours on a white material. Identify
- // the shell by its surface kind so this actually drives streaming.
- const shells=scene.children.filter(m=>m.material?.userData.surface===20)
- assert.ok(shells.length>0)
- while(shells.some(m=>!m.geometry.hasAttribute('position'))&&n++<250)cave.stream(400,60)
+ const pending=shells()
+ assert.ok(pending.length>0)
+ while(pending.some(m=>!m.geometry.hasAttribute('position'))&&n++<250)cave.stream(400,60)
  assert.ok(n<250)
  return n
 }
@@ -55,15 +55,21 @@ const checkpoint=JSON.parse(JSON.stringify(cave.save()))
 assert.equal(checkpoint.length,60000)
 cave.restore(checkpoint)
 assert.equal(cave.level(798,-38,118),0)
-const vertices=()=>scene.children.reduce((n,m)=>n+(m.geometry?.attributes.position?.count??0),0)
+// Count the actual rock shell independently of water tessellation. Each
+// cuboid face has two triangles per cell. The slope rising from x=0 to
+// x=4 also restores one strip of terrain across the 30 mouth columns.
+const vertices=()=>shells().reduce((n,m)=>n+m.geometry.attributes.position.count,0)
+const expectedVertices=6*(2*(200*30+200*10+30*10)+30)
 console.log('restore pending shells',flush(),'vertices',vertices())
-assert.ok(vertices()>100000)
+assert.equal(vertices(),expectedVertices)
 cave.restore(checkpoint.slice(0,-10))
 measure('single drill + flow',i=>{
-  assert.ok(cave.carve(new T.Vector3(798,-38+i*8,118),new T.Vector3(0,1,0),false).size)
+  // The eight samples must fill exactly two 4 m rows per stroke. Starting
+  // at a cell centre would extend the last stroke into the intact ceiling.
+  assert.ok(cave.carve(new T.Vector3(798,-40+i*8,118),new T.Vector3(0,1,0),false).size)
   cave.flow(.2)
 },5)
-flush();assert.ok(vertices()>100000)
+flush();assert.equal(vertices(),expectedVertices)
 assert.equal(cave.save().length,60000)
 cave.flow(30)
 assert.equal(cave.save().filter(c=>c[3]>-10000).length,60000)
