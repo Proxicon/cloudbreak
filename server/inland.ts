@@ -23,9 +23,10 @@ let writing:i32=0
 @inline function row(n:i32,plan:usize,d:usize,h:usize,q:usize,record:bool):void{
   const p=plan+<usize>n*20,i=load<i32>(p)
   if(i<0){writing=edge(n,~i);return}
-  const depth=value(d,i)*.249
-  if(depth<.000001)return
-  const limit=depth<.19?depth:.19
+  // Keep the per-pass donor budget identical to inlandLimit in src/flow.ts.
+  const depth=value(d,i)
+  const limit=depth>1.52?min(.38,depth*.125):min(.19,depth*.249)
+  if(limit<.000001)return
   const top=value(h,i)
   let delta=value(q,i)
   delta-=send(i,load<i32>(p,4),top,limit,h,q,record)

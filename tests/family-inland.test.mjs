@@ -4,6 +4,28 @@ import {Game,firstWorld} from '../dist-server/index.mjs'
 import {inlandKernel} from '../server/inland.mjs'
 import {basin,cell} from '../src/flow.ts'
 
+test('a deep Home bank cut admits an early surge without creating water',()=>{
+  const land=new Game(firstWorld()).world(0)
+  const x=808,z=480,key=cell(x,z)
+  assert.ok(land.dig(x,z,44,36))
+  const flow=land.flow
+  const volume=()=>[...flow.wet.values()].reduce((total,d)=>{
+    assert.ok(d>=0)
+    return total+16*d
+  },0)
+  const start=volume()
+  assert.ok(start>0&&!flow.wet.has(key),'the cut retains the river but starts dry at its centre')
+  for(let tick=1;tick<=20;tick++){
+    flow.step()
+    assert.ok(Math.abs(volume()-start-16*flow.supplied)<1e-6)
+    const d=flow.depthAt(key)??0
+    if(tick===1)assert.equal(d,0)
+    if(tick===6)assert.ok(d>.003,'the front should arrive within 600 ms')
+    if(tick===10)assert.ok(d>1.3&&d<2,'depth after one second')
+    if(tick===20)assert.ok(d>4.5&&d<6,'depth after two seconds')
+  }
+})
+
 test('bundled inland flow preserves journal, budget and spill order across a moving fringe and reload',()=>{
   assert.equal(inlandKernel(),undefined)
   const kernel=new Game(firstWorld()).world(0).flow.kernel

@@ -32,6 +32,14 @@ Both WebGL settings, refined plunges and coastal patches continue using the CPU 
 
 `crew-pacing.js` applies the frame budget and scene resolution. `pacing.ts` coordinates grass transitions, road detail and downwash. The renderer refreshes vehicle detail ranges as rigs arrive and limits distant wash beyond 80 m. Balanced starts one detail step lower at 1.8 million CSS pixels and above. Balanced normally trims distant detail first. If the river pass processes new vertices, deferred frames account for at least a quarter of the sampling window and the weighted frame interval still exceeds 25 ms, the controller can then use the existing 75% internal resolution. To return to full size from that level it requires six seconds of headroom, averaging below 19 ms per submitted frame while the water changes or 23 ms when quiet. Run `node tests/pacing.mjs` to check activation and recovery.
 
+### Smooth multiplayer water
+
+Water movement has three clocks. The server advances the inland solver every 100 ms. It sends available depth changes near the pilot and a recent excavation, while an ordered queue covers distant cells. For roughly 30 seconds after a cut, a second 7 × 7 cell window follows the strike within 256 m of each viewer. A busy worker can still publish several steps together. Keep the delivery budget and re-read old queued cells before sending.
+
+On the client, `WaterHeight` advances existing wet vertices between measured levels on each rendered frame. Close views share tracks at river seams. Cave pools identify corners by their connected faces and pressure layer. Fresh topology, terrain cuts, dry holes and inlet ownership take effect immediately. Local animation cannot change the server’s water inventory, physics, saves or buoyancy. Regular river patches still use Gelatin compute. Refined falls and WebGL use the same displayed heights on the CPU. Keep fine ripples on a short visual clock so a week of server uptime cannot quantize the shader to 62.5 ms steps.
+
+After building, run `node tests/family-flood-motion.mjs`. Repeat with `FAMILY_RENDERER=webgl` and separate `WWQA` folders. The stationary Kestrel watches a riverbank open into a dry cavity at 1920 × 1080. Compare the six-second segments at the mouth and centre. Record incoming level changes, rendered height changes, held frames, longest vertical step and p95 time between changes. `BASELINE=1` allows measuring the previous build with this probe. Also run `node tests/river-gpu.mjs` to compare Gelatin readbacks to CPU geometry, and the two-excavator tests below to check throughput separately.
+
 ### Full resolution and multiplayer
 
 On Balanced, add `?resolution=full` to the game URL for one canvas pixel per CSS pixel at every budget level. The control leaves the saved preset, HUD, simulation grid and audio alone. The GPU may still be overloaded at larger sizes. Distance and effect budgets still apply. A high-DPI panel can have several physical pixels per CSS pixel.

@@ -1,7 +1,7 @@
 import {caveSkin} from './cave-skin'
 import {caveLight,lightRadius} from './cave-light'
 import {caveRock,fallbackMinerals} from './cave-rock'
-import {poolSurface,type Inlets} from './pool-surface'
+import {poolSurface,type Inlets,type PoolView} from './pool-surface'
 import {passage,openDrop} from './excavation'
 import {gradeKey,grades,section as sweepCut,solidAt,surface as rampSurface,soloCellLimit,type Grade,type Pose} from './cutter'
 import {network,type Exchange,signature,cellId as cell,waterSurface} from './cave-water'
@@ -27,6 +27,8 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   // but only the owner emits triangles and writes river inlet heights.
   type Patch={id:number,tx:number,tz:number,rows:Set<VoidCell>,pool?:ReturnType<typeof poolSurface>}
   const pools=new Map<number,Patch>(),dirtyPools=new Set<Patch>()
+  const movingPools=new Set<ReturnType<typeof poolSurface>>()
+  let lastPoolFrame:number|undefined,presented=false
   const solo=authoritative?undefined:poolSurface(scene,skin)
   function touch(x:number,z:number,c?:VoidCell,visible=false){
     for(let tz=(z-1)>>4;tz<=(z+1)>>4;tz++)for(let tx=(x-1)>>4;tx<=(x+1)>>4;tx++){
@@ -205,7 +207,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   let elapsed=0,graph:ReturnType<typeof network>|undefined,last=''
   const faces:VoidCell[]=[]
-  function drawPool(pool:ReturnType<typeof poolSurface>,rows:Iterable<VoidCell>){
+  function drawPool(pool:ReturnType<typeof poolSurface>,rows:Iterable<VoidCell>,view?:PoolView){
     faces.length=0
     for(const c of rows){
       const [x,y,z,head]=c
@@ -222,16 +224,18 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       }
       faces.push(c)
     }
-    pool.draw(faces,cells,inlets&&!planet(get().seed)?inlets:undefined)
+    if(pool.draw(faces,cells,inlets&&!planet(get().seed)?inlets:undefined,view))movingPools.add(pool)
+    else movingPools.delete(pool)
   }
-  function drawPatch(p:Patch){
+  function drawPatch(p:Patch,view?:PoolView){
     p.pool??=poolSurface(scene,skin,p.id,p.tx,p.tz)
-    drawPool(p.pool,p.rows)
+    const near=view&&Math.abs(p.tx*64+32-view.x)<=160&&Math.abs(p.tz*64+32-view.z)<=160
+    drawPool(p.pool,p.rows,near?view:undefined)
   }
-  function waterMesh(){
+  function waterMesh(view?:PoolView){
     if(seaCuts.size)seaRevision++
     if(solo)return drawPool(solo,cells.values())
-    for(const p of dirtyPools)drawPatch(p)
+    for(const p of dirtyPools)drawPatch(p,view)
     dirtyPools.clear()
   }
   // Warm a large graph between simulation ticks. Collision and water queries
@@ -309,7 +313,18 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   function stream(x:number,z:number){
     if(restoring)return
-    if(waterDirty){waterDirty=false;waterMesh()}
+    // The initial snapshot has no displayed predecessor. Once visible,
+    // revisit only dirty geometry and patches still moving between packets.
+    if(waterDirty||movingPools.size){
+      const now=performance.now()/1000
+      if(waterDirty){
+        waterDirty=false
+        waterMesh(presented?{x,z,now,previous:lastPoolFrame}:undefined)
+      }
+      for(const pool of movingPools)if(!pool.advance(now,x,z))movingPools.delete(pool)
+      lastPoolFrame=movingPools.size?now:undefined
+    }
+    presented=true
     if(relight.size){
       const until=performance.now()+2
       for(const id of relight){
@@ -704,6 +719,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       for(const p of pools.values())p.pool?.dispose()
       if(seaCuts.size)seaGeometry++
       pools.clear();dirtyPools.clear();seaCuts.clear()
+      movingPools.clear();lastPoolFrame=undefined;presented=false
       waterDirty=false;elapsed=0;sections.clear();cells.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)
       pending.clear();graph=undefined;warming=undefined
