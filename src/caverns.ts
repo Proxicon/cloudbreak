@@ -220,6 +220,25 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   const rims:Spill[]=[],mouths:VoidCell[]=[]
   const visible=new Map<VoidCell,number>()
   let panelKey='',blocked:Set<number>[]|undefined
+  let panelTiles=new Set<number>()
+  function panelsChanged(){
+    const panels=parts(),stamp=signature(panels)
+    if(stamp===panelKey)return
+    panelKey=stamp
+    blocked=panels.length?walls(panels):undefined
+    // A door can close over a steady spill without any pressure delta.
+    // Refresh both its previous and current footprints, including aprons.
+    const tiles=new Set<number>()
+    for(const {x,z} of panels){
+      for(let i=grid(x-12)>>4;i<=grid(x+12)>>4;i++)
+        for(let k=grid(z-12)>>4;k<=grid(z+12)>>4;k++)tiles.add(cell(i,0,k))
+    }
+    for(const set of [panelTiles,tiles])for(const id of set){
+      const p=pools.get(id)
+      if(p){dirtyPools.add(p);waterDirty=true}
+    }
+    panelTiles=tiles
+  }
   // The pressure solver skips empty air. Walk down only from a masked
   // mouth, stopping at the first wet face or solid floor. A buried pool
   // below a ledge must never pull the sheet through that ledge.
@@ -246,7 +265,14 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       const a=u*4+2,b=v*4+2
       const head=other?.[3]??exteriorWater(a,b)
       if(head<=bottom+.12||head<=-999||!other&&head<=bed(u,v)+.002)continue
-      if(!sea&&head<=bed(x,z))continue
+      // As in the pressure graph, a natural intake must actually open
+      // through the receiving bed. A wet neighbouring cave can supply
+      // the same face laterally beneath an intact roof.
+      if(!other){
+        const sill=bed(x,z)
+        if(sill>4*(y+1)||blocked?.[1].has(cell(x,y,z))||
+          exteriorWater(x*4+2,z*4+2)<=Math.max(sill,4*y)||head<=sill)continue
+      }
       if(slot===undefined){
         slot=faces.length
         faces.push([x,row[1],z,4*row[1]])
@@ -257,8 +283,6 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   function drawPool(pool:ReturnType<typeof poolSurface>,rows:Iterable<VoidCell>,view?:PoolView){
     faces.length=rims.length=mouths.length=0
     visible.clear()
-    const panels=parts(),stamp=signature(panels)
-    if(stamp!==panelKey){panelKey=stamp;blocked=panels.length?walls(panels):undefined}
     const home=inlets&&!planet(get().seed)?inlets:undefined
     for(const c of rows){
       const [x,y,z,head]=c
@@ -702,7 +726,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
     }
     if(!authoritative&&waterDirty){waterMesh();waterDirty=false}
   }
-  return {stone,stream,invalidate,receive,levels,exterior,
+  return {stone,stream,invalidate,receive,levels,exterior,panelsChanged,
     seaLips(x:number,z:number,height:SeaHeight){
       for(const p of coastalPools)if(Math.abs(p.tx*64+32-x)<128&&Math.abs(p.tz*64+32-z)<112)p.pool!.crest(height)
     },
@@ -787,6 +811,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       for(const p of pools.values())p.pool?.dispose()
       if(seaCuts.size)seaGeometry++
       pools.clear();dirtyPools.clear();seaCuts.clear();coastalPools.clear()
+      panelsChanged()
       movingPools.clear();lastPoolFrame=undefined;presented=false
       waterDirty=false;elapsed=0;sections.clear();cells.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)

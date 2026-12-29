@@ -6,7 +6,7 @@ const {caverns}=await import('../src/caverns.ts')
 const {trappedAir}=await import('../src/cave-water.ts')
 
 const air=-10000
-function opening(rows,{seed=-28436,bed=x=>x<4?-2:17,water=x=>x<4?.6:air,parts=[],inlets}={}){
+function opening(rows,{seed=-28436,bed=(x,z)=>x<8&&z>=0&&z<4?-2:17,water=()=>.6,parts=[],inlets}={}){
   const scene=new Scene()
   const caves=caverns(scene,()=>({seed,height:bed}),water,()=>parts,true,undefined,inlets)
   caves.restore(rows)
@@ -48,10 +48,24 @@ test('a dry shore, trapped interface, solid ledge and closed hatch cannot feed a
   const rows=[[1,0,0,air],[1,-1,0,air],[1,-2,0,air],[1,-3,0,-10]]
   assert.equal(opening(rows,{water:()=>air}).falls().length,0)
   assert.equal(opening(rows,{bed:()=>12}).falls().length,0)
+  assert.equal(opening(rows,{bed:x=>x<4?-2:17}).falls().length,0,'a buried shaft is not an ocean inlet')
+  assert.equal(opening(rows,{water:x=>x<4?.6:air}).falls().length,0,'the intake itself is dry')
   assert.equal(opening([rows[0],[1,-1,0,trappedAir],...rows.slice(2)]).falls().length,0)
   assert.equal(opening(rows,{parts:[{hp:1,k:0,r:0,x:6,y:0,z:2,open:false}]}).falls().length,0)
   const [ledge]=opening([rows[0],rows[1],rows[3]]).falls()
   assert.ok(ledge.every(p=>p[1]>-4.14))
+})
+
+test('an existing spill respects a closed panel even before pressure changes',()=>{
+  const parts=[],rows=[[1,0,0,air],[1,-1,0,air],[1,-2,0,-7]]
+  const {falls,caves}=opening(rows,{parts})
+  assert.equal(falls().length,1)
+  parts.push({hp:1,k:0,r:0,x:6,y:0,z:2,open:false})
+  caves.panelsChanged();caves.stream(0,0)
+  assert.equal(falls().length,0)
+  parts.pop()
+  caves.panelsChanged();caves.stream(0,0)
+  assert.equal(falls().length,1)
 })
 
 test('unequal adjacent cave drops share every flight sample across the 64 m patch seam',()=>{
@@ -77,7 +91,7 @@ test('unequal adjacent cave drops share every flight sample across the 64 m patc
 test('a deep river inlet uses the exterior head and leaves a roofed tunnel alone',()=>{
   const inlets={start(){},join(){return false},finish(){},riverLip(){return true}}
   const rows=[[1,-1,0,air],[1,-2,0,air],[1,-3,0,-10]]
-  const opts={seed:1,bed:()=>-2,inlets}
+  const opts={seed:1,inlets}
   assert.equal(opening(rows.slice(1),opts).falls().length,0)
   const sheets=opening(rows,opts).falls()
   assert.equal(sheets.length,1)
