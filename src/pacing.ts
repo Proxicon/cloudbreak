@@ -2,6 +2,16 @@
 export const renderScales = [1, 1, .75, .6, .5] as const
 export type Preset = 'low' | 'balanced' | 'high' | 'ultra'
 
+// Balanced normally uses one render pixel per CSS pixel. A full-resolution
+// session can still shed distant detail without resizing either canvas.
+export function sceneRatio(preset:Preset, level:number, area:number, dpr:number, webGpu:boolean, query:URLSearchParams){
+  if(query.has('qa')&&query.has('nativePixels')||preset==='balanced'&&query.get('resolution')==='full')return 1
+  const ceiling=preset==='low'?(area>=1800000?.62:.78)
+    :preset==='high'?1.55:preset==='ultra'&&webGpu?Math.min(1.65,Math.max(1,Math.sqrt(3100000/area))):1
+  const scale=preset==='ultra'&&webGpu?[1,1,.92,.78,.52][level]:renderScales[level]
+  return Math.min(dpr||1,ceiling)*scale
+}
+
 export function frameBudget(river?:{readonly vertices:number}) {
   let level = 0, frames = 0, elapsed = 0, weighted = 0, severe = 0, spare = 0, fps = 0
   let sinceHitch = Infinity, sinceSpike = Infinity, deferred = 0

@@ -66,7 +66,7 @@ import {migrate} from './migrate'
 import {atvFull} from './transport'
 import {moduleBlocked} from './habitat'
 import {waterworld} from './waterworld'
-import {frameBudget, renderScales, type Preset as Quality} from './pacing'
+import {frameBudget, sceneRatio, type Preset as Quality} from './pacing'
 
 type Mode = 'explore' | 'atv' | 'rover' | 'cannon' | 'build' | 'fortress';
 type Renderer = THREE.WebGLRenderer | WebGPURenderer;
@@ -737,7 +737,7 @@ let walkPitch = 0.039;
   function showGraphics() {
     const rate = budget.fps ? budget.fps + ' FPS last played' : 'Waiting for play'
     element('graphics-status').textContent = rate + ' · ' + canvas.width + ' × ' + canvas.height
-    element('graphics-detail').textContent = budget.level >= 2 ? 'Shorter detail range, fewer effects and reduced resolution' :
+    element('graphics-detail').textContent = budget.level >= 2 && renderer.getPixelRatio()<sceneRatio(prefs.quality,0,innerWidth*innerHeight,devicePixelRatio,!!gel,query) ? 'Shorter detail range, fewer effects and reduced resolution' :
       budget.level ? 'Shorter detail range and fewer effects' : 'Full preset detail'
   }
 
@@ -755,11 +755,7 @@ let walkPitch = 0.039;
   }
 
   function applyResolution() {
-    const ceiling = prefs.quality === 'low' ? (innerWidth*innerHeight >= 1800000 ? .62 : .78)
-      : prefs.quality === 'high' ? 1.55 : prefs.quality === 'ultra' && gel ? Math.min(1.65,Math.max(1,Math.sqrt(3100000/(innerWidth*innerHeight)))) : 1
-    // Preserve thin foliage and foam at intermediate Ultra quality levels.
-    const scale = prefs.quality==='ultra' && gel ? [1,1,.92,.78,.52][budget.level] : renderScales[budget.level]
-    const ratio = query.has('qa')&&query.has('nativePixels') ? 1 : Math.min(devicePixelRatio || 1, ceiling) * scale
+    const ratio=sceneRatio(prefs.quality,budget.level,innerWidth*innerHeight,devicePixelRatio,!!gel,query)
     if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio)
   }
 
