@@ -46,12 +46,12 @@ type Field=number[]|Float64Array
 const tileMask=~(15+15*stride)
 type FlowWindow={tiles:Set<number>,wet:number[],coast:number[],sources:number[]}
 type Focus=readonly (readonly [number,number])[]
-// Above 1.52 m, let a deep cut carry up to 10 m/s across a 4 m face
-// (one eighth of the donor per 50 ms pass). The cap grows continuously
-// from 19 to 38 cm. Keep the shallow four-face budget and the separate
-// pressure limit for small surface differences. Match server/inland.ts.
+// Keep the shallow budget and the 10 m/s ceiling (one eighth of a 4 m
+// cell per 50 ms pass). Above 3.04 m, carry the extra depth at 5 m/s.
+// A fixed 38 cm cap throttled deep water to a trickle just inland of the
+// coastal weirs. Small gradients still use the head limit. Match server/inland.ts.
 function inlandLimit(d:number){
-  return d>1.52?Math.min(.38,d*.125):Math.min(.19,d*.249)
+  return d>1.52?Math.min(.19+d*.0625,d*.125):Math.min(.19,d*.249)
 }
 type InlandKernel={
   reset():void

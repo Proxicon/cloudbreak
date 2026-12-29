@@ -13,7 +13,7 @@ let writing:i32=0
 
 // Match inlandLimit in src/flow.ts, including the higher cap for deep cuts.
 @inline function allowance(depth:f64):f64{
-  return depth>1.52?min(.38,depth*.125):min(.19,depth*.249)
+  return depth>1.52?min(.19+depth*.0625,depth*.125):min(.19,depth*.249)
 }
 @inline function send(n:i32,i:i32,j:i32,s:f64,cap:f64,h:usize,q:usize,record:bool):f64{
   const head=s-value(h,j)
