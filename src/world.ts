@@ -142,6 +142,8 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         runSound=runoffSound(e)
       }
       if(inland){
+        // Runoff can move a bank after it was sampled for the next flood.
+        spill?.edit(x,z,radius)
         streams.edit(x,z,radius);streamDirty=true
         if(authoritative)flow.refresh(x,z,radius)
         else flow.edit(x,z,radius,Object.fromEntries([...tiles].map(id=>[id,data.edits[id]])),before)
@@ -371,6 +373,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(paused)return
     if(orbitalHome&&y>=7500)return
     orbitalHome=false
+    if(!planet(data.seed))(spill??=spillMap(data)).prepare()
     select(x,z);surveyStep();ice.stream(x,z);caves.stream(x,z);
     trees.invalidateStructures(baseworks.save())
     trees.step(x,z,data,cleared)
