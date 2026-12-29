@@ -180,6 +180,41 @@ test('part credit is distinct from acceptance of a complete version',()=>{
  assert(!w.ack(stale,stale,true))
 })
 
+test('two viewers finish pressure updates through repeated surface cuts and appended bores',()=>{
+ const caves=Array.from({length:8000},(_,i)=>[i%100,0,Math.floor(i/100),i%2+.4])
+ const p={revision:1,caves,changes:[]},pilot={x:120,y:10,z:80}
+ const land={p,knownHeads:new Uint8Array(caves.length).fill(1),wetRevision:1,appended:0}
+ const viewers=[1,3].map(interval=>({interval,send:waterStream(),read:receiveWater(),credit:receipts(),seen:[]}))
+ for(let tick=1;tick<=120;tick++){
+   if(tick%4===0){
+     p.changes.push({x:140,z:120,radius:12,depth:4})
+     caves.push([35,-tick,30,-10000])
+     land.appended++
+     p.revision+=2
+   }
+   if(tick===6){
+     for(let i=0;i<8000;i++)caves[i][3]+=1
+     land.wetRevision++
+   }
+   for(const v of viewers){
+     if(tick%v.interval)continue
+     const f={tick}
+     v.send(f,land,pilot,false,true)
+     if(!f.waterPart&&!f.waterHeads)continue
+     f.waterBase=v.credit.base
+     f.waterUpdate=v.credit.send(8192,!f.waterPart||!!f.waterEnd)
+     const a=v.read(f,pilot)
+     assert(a&&v.credit.ack(f.waterUpdate,a.applied,true))
+     if(f.waterHeads){
+       assert.equal(f.waterRevision,p.revision)
+       if(!v.seen.length)assert.equal(f.waterRuns.length,24000)
+       v.seen.push(f.waterHeads)
+     }
+   }
+ }
+ for(const v of viewers)assert.deepEqual(v.seen,[[.4,1.4],[1.4,2.4]])
+})
+
 test('partial layout, wrong base and missing part recover on a new map',()=>{
  const r=receiveWater(),p={y:0}
  const part={waterPart:'{"waterHeads":[',waterVersion:1,waterIndex:0,waterBase:0,waterUpdate:1}
