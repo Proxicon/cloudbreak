@@ -70,6 +70,8 @@ try{
   console.log('Listener view',await page.evaluate(()=>({eye:crewReport().eye,fps:document.querySelector('canvas').dataset.fps})))
   const report=await stopIndustryTap(page,'remote',['oasisdraw','oasisvalve','oasisflow','oasisplant','oasishose','oasisearth'])
   assert.equal(report.levels.music,0)
+  for(const key of ['oasisdraw','oasishose','oasisearth'])
+    assert.equal(report.events.filter(e=>e.key===key).length,1,'restarted loop '+key)
   assert.ok(report.loops.every(k=>!k.includes(q.id)&&!k.includes(tank.id)))
   assert.deepEqual(errors,[])
   console.log('Remote actions, parked outlet and loop retirement verified',report.peak)

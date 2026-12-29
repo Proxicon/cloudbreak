@@ -117,7 +117,7 @@ test('E taps never also pump, and a hold cannot be redirected when the nearest t
   input.clear()
   t.mock.timers.tick(400)
   input.upE()
-  assert.deepEqual(events,['tap',['refill','parked'],['refill','parked']])
+  assert.deepEqual(events,['tap',['refill','parked'],['refill','parked'],['release',undefined]])
 })
 
 test('one press starts a single pump lease and releasing the other button leaves it running',t=>{
@@ -136,5 +136,5 @@ test('one press starts a single pump lease and releasing the other button leaves
   t.mock.timers.tick(200)
   state.pack=250
   t.mock.timers.tick(200)
-  assert.deepEqual(events,[['pump','pour'],['pump','stop'],['spray',-.6]])
+  assert.deepEqual(events,[['pump','pour'],['pump','stop'],['spray',-.6],['release','spray']])
 })

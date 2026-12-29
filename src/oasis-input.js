@@ -5,7 +5,10 @@ export function oasisInput({send,read,aim,active,notify}){
   function end(button,quiet=false){
     if(!held||button!==undefined&&held.button!==button)return
     clearTimeout(repeat)
-    if(!quiet&&held.action==='pump')send('pump',{mode:'stop'})
+    if(!quiet){
+      if(held.action==='pump')send('pump',{mode:'stop'})
+      else send('release',{mode:held.action})
+    }
     held=undefined
   }
   function pulse(){

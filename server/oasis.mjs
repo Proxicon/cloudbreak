@@ -82,6 +82,13 @@ function refill(g,p,a,m){
 }
 export function oasisAction(g,p,a,m){
   check(m.planet===p.planet&&typeof m.action==='string','Planet changed')
+  // Allow two late ticks between 200 ms pulses. An explicit release ends
+  // the effect immediately, except for one visible frame on a quick tap.
+  if(m.action==='release'){
+    const key=m.mode==='refill'?'refilling':m.mode==='spray'?'spray':m.mode==='restore'?'restoring':null
+    if(key&&a[key])a[key].tick=Math.min(a[key].tick,g.s.tick-5)
+    return false
+  }
   let changed
   if(['start','join','pin'].includes(m.action)){activity(g,p,m);changed=true}
   else{
@@ -112,8 +119,8 @@ export function oasisFrame(g,p){
   for(const [id,a] of g.active){
     const pilot=g.s.players[id]
     if(id!==p.id&&pilot.oasisGoals&&!pilot.oasisLeader)crews.push({pilot:id,name:pilot.name})
-    if(a.refilling?.planet===p.planet&&g.s.tick-a.refilling.tick<5&&!pilot.seat&&!a.held)refills.push(a.refilling)
-    if(a.restoring?.planet===p.planet&&g.s.tick-a.restoring.tick<5&&a.restoring.id===(pilot.seat??id)&&!a.held)beams.push(a.restoring)
+    if(a.refilling?.planet===p.planet&&g.s.tick-a.refilling.tick<7&&!pilot.seat&&!a.held)refills.push(a.refilling)
+    if(a.restoring?.planet===p.planet&&g.s.tick-a.restoring.tick<7&&a.restoring.id===(pilot.seat??id)&&!a.held)beams.push(a.restoring)
   }
   const refill=source(g,p)
   return {...fleetFrame(g,p,water),...groveFrame(g,p,water),beams,refills,refill:refill?{target:refill.target}:null,

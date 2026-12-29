@@ -292,7 +292,7 @@ export function groveFrame(game,p,water){
   for(const s of w.p.grove?.soil??[])if(close(origin,s,160))soil.push(s)
   for(const active of game.active.values()){
     const q=active.spray
-    if(q?.planet===p.planet&&!active.held&&!game.s.players[q.actor]?.seat&&game.s.tick-q.tick<5&&close(origin,q,160))sprays.push(q)
+    if(q?.planet===p.planet&&!active.held&&!game.s.players[q.actor]?.seat&&game.s.tick-q.tick<7&&close(origin,q,160))sprays.push(q)
   }
   let risk
   for(const land of game.land.values())for(const t of land.p.grove?.trees??[]){
