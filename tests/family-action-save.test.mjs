@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {DatabaseSync} from 'node:sqlite'
 import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {actionSave,cursors} from '../server/action-save.mjs'
+import {CheckpointCaves,caveDelta} from '../server/cave-runs.mjs'
 import {store,token} from '../server/storage.mjs'
 
 function fixture(t){
@@ -71,6 +72,47 @@ test('an older worker cannot retire a later action at the same tick or duplicate
     db.endPlay()
     assert.deepEqual(db.read(),saved)
   }finally{worker.close();db.close()}
+})
+
+test('paged checkpoints keep the original JSON checksum and never publish partial blocks',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'cloudbreak-checkpoint-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const s=firstWorld(),p=s.planets[0]
+  const cells=[]
+  for(let i=0;i<160000;i++)cells.push(25000000+i,2+Math.sin(i))
+  p.flood={version:1,ticks:3,sources:[],cells}
+  p.streams={cells:[42,1.75],momentum:[]}
+  p.caves=Array.from({length:30000},(_,i)=>[i,-7,122,i%10?-10000:Math.sin(i)])
+  const db=store(dir,{admin:token(),world:s})
+  const check=new DatabaseSync(join(dir,'family.sqlite'),{readOnly:true})
+  try{
+    const prior=check.prepare('SELECT checksum FROM world').get().checksum
+    db.startPlay()
+    const journal=new CheckpointCaves()
+    const packet={...p,caves:journal.apply(caveDelta(p.caves,0,new Set()),true),
+      flood:{...p.flood,cells:Float64Array.from(cells)},
+      streams:{cells:Float64Array.from(p.streams.cells),momentum:new Float64Array()}}
+    const incoming={...s,planets:{...s.planets,0:packet}}
+    db.periodic(incoming,0)
+    const {checksum,count}=check.prepare('SELECT checksum,count FROM latest').get()
+    assert.ok(count>1)
+    assert.equal(checksum,prior)
+    const restored=db.read().planets[0]
+    assert.deepEqual(restored.caves,p.caves)
+    assert.deepEqual(restored.flood,p.flood)
+    assert.deepEqual(restored.streams,p.streams)
+    incoming.tick++
+    packet.flood.cells[1]=.625
+    let writes=0
+    assert.throws(()=>db.periodic(incoming,0,()=>{
+      if(++writes===2)throw Error('lost writer')
+    }),/lost writer/)
+    const retained=db.read()
+    assert.equal(retained.tick,s.tick)
+    assert.equal(retained.planets[0].flood.cells[1],cells[1])
+    db.periodic(incoming,0)
+    assert.equal(db.read().planets[0].flood.cells[1],.625)
+  }finally{check.close();db.close()}
 })
 
 test('live backup and crash recovery preserve stone, cut, wet beds and mineable lava together',async t=>{

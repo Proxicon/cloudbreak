@@ -268,8 +268,8 @@ export function waterStream(){
   const surface=surfaceLink()
   const tributaries=tributaryLink()
   let caves=waterLink()
-  let pending='',preferCaves=false,version=0,part=0,revision,appended,edits,rows
-  function pressure(frame,land,pilot){
+  let pending='',preferCaves=false,version=0,part=0,revision,appended,edits,rows,history,rowCount
+  function pressure(frame,land,pilot,budget=waterBudget){
     if(!pending){
       const data={tick:frame.tick}
       caves(data,land,pilot)
@@ -277,7 +277,8 @@ export function waterStream(){
       delete data.tick
       data.waterVersion=++version
       revision=land.p.revision
-      appended=land.appended;edits=land.p.changes.length;rows=land.p.caves
+      appended=land.appended;history=land.p.changes;edits=history.length
+      rows=land.p.caves;rowCount=rows.length
       part=0
       const encoded=JSON.stringify(data)
       if(encoded.length<=waterBudget){
@@ -287,20 +288,21 @@ export function waterStream(){
       pending=encoded
     }
     frame.waterVersion=version;frame.waterIndex=part++;frame.waterRevision=revision
-    frame.waterPart=pending.slice(0,waterBudget)
-    pending=pending.slice(waterBudget)
+    frame.waterPart=pending.slice(0,budget)
+    pending=pending.slice(budget)
     if(!pending)frame.waterEnd=true
   }
-  return (frame,land,pilot,reset,fast=false)=>{
+  return (frame,land,pilot,reset,fast=false,outstanding)=>{
     tributaries(frame,land.streams,pilot)
     if(pending&&land.p.revision!==revision){
-      // A receipt window may span several map packets. Use the same
-      // append-only invariant as sendState, including revisions we skipped.
-      // Existing row indices still address the same cells. The enclosing
-      // fragment carries the revision of the compatible map at delivery.
-      if(!reset&&rows===land.p.caves&&edits===land.p.changes.length&&
-         land.p.revision-revision===land.appended-appended){
-        revision=land.p.revision;appended=land.appended
+      // A cut can both lower the surface and append cave rows. Neither
+      // operation renumbers an existing row. Restarting a long snapshot
+      // on every cut prevents either viewer from ever applying its heads.
+      // The current map arrives before this fragment on the ordered wire.
+      const more=land.p.changes.length
+      if(!reset&&rows===land.p.caves&&rows.length>=rowCount&&history===land.p.changes&&
+         (more>edits||more===edits&&land.p.revision-revision===land.appended-appended)){
+        revision=land.p.revision;appended=land.appended;edits=more;rowCount=rows.length
       }else{
         pending='';caves=waterLink();frame.waterDiscard=true
       }
@@ -311,7 +313,11 @@ export function waterStream(){
       surface(frame,land,pilot,reset,true)
       if(frame.flood){preferCaves=true;return}
     }
-    if((fast||preferCaves)&&!reset)pressure(frame,land,pilot)
+    // Only use the larger fragment when a windowed client has already
+    // acknowledged every previous byte. A slow peer keeps small pieces
+    // and surface turns. Never put a large pressure layout and flood
+    // patch on the same frame, even if the layout now fits one piece.
+    if((fast||preferCaves)&&!reset)pressure(frame,land,pilot,fast&&outstanding===0?3*waterBudget:waterBudget)
     if((!frame.waterPart&&!frame.waterHeads)||fast&&!frame.waterPart)surface(frame,land,pilot,reset,fast)
     if(!fast&&!preferCaves&&!frame.flood&&!reset)pressure(frame,land,pilot)
     preferCaves=!!frame.flood

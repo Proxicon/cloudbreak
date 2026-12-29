@@ -233,9 +233,9 @@ export class Land {
     this.waterTick++
     this.solver?.step()
   }
-  surfaceStep(){
+  surfaceStep(focus){
     this.spills.length=0
-    this.flow.step(this.spills,this.seconds,1280)
+    this.flow.step(this.spills,this.seconds,1280,focus)
   }
   noteHead(i){
     this.dirtyBlocks.add(i>>>10);this.unsavedHeads.add(i)
@@ -253,7 +253,7 @@ export class Land {
       // until a room, a pump or an existing water head needs the graph.
       if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.knownHeads.length&&!p.modules?.length)return
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.noteHead(i),this.ramps)
-      if(this.graph.tick((x,z)=>this.water(x,z,true),this.exchange))this.wetRevision++
+      if(this.graph.tick((x,z,col)=>this.water(x,z,true,col),this.exchange))this.wetRevision++
     }
   }
   snapshot(){
@@ -418,13 +418,17 @@ export class Land {
     if(room.fill===6)return Math.max(ambient,room.y+6)
     return room.fill>0?room.y+room.fill:-10000
   }
-  water(x,z,pressure=false){
+  water(x,z,pressure=false,column){
     if(this.local.owns(x,z))return this.local.level(x,z)
     if(this.p.id)return -10000
+    // Only the fixed aperture coordinates and terrain recipe are stable.
+    // Read the current channel, reservoir, river wave and floor every step.
+    const site=column&&(column.site??={distance:Math.abs(x-riverX(z)),coast:shore(x),width:lakeWidth(z),
+      slot:undefined,empty:undefined})
     // The ocean boundary in level() overrides both inland samples.
-    if(z>=shore(x)-26)return .6
+    if(z>=(site?.coast??shore(x))-26)return .6
     const stream=pressure?this.streams.pressure(x,z):this.streams.sample(x,z)
-    const top=level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z),stream))
+    const top=level(this.p.hydro,0,x,z,Math.max(this.flow.waterline(x,z,site),stream),site)
     if(!pressure&&this.cells.size&&this.support.columns.has(Math.floor(x/4)*160001+Math.floor(z/4))&&
        (this.streams.upland(x,z)||z>damZ&&natural(x,z)))
       return openDrop(this.cells,this.terrain,x,z,this.ramps)?.water??top

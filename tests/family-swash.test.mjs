@@ -59,6 +59,7 @@ test('shore pressure reads live depths after adding columns, repartitioning and 
   assert.deepEqual(sample(),[undefined,[2,2,-4,3]])
   b.h=1
   owners.set(160001,0)
+  assert.deepEqual(pressureSurfaces(s,owners,2,1).map(p=>p&&Array.from(p)),[[6,2,-5,1],undefined])
   assert.deepEqual(sample(),[[6,2,-5,1],[2,2,-4,3]])
   const snap=s.save()
   snap.water[1][3]=2

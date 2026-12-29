@@ -78,6 +78,14 @@ assert.equal(surface.level(river),.08)
 surface.inlets.start(1)
 surface.inlets.finish()
 assert.equal(surface.surfaceHeight(river),.08+T.MathUtils.lerp(-.06,.14,1)*fade)
+// Only an open shaft relinquishes the inside square and retains a high
+// outer bank. A neighbouring pressure edge by itself still welds normally.
+surface.inlets.openHead=()=>-10
+surface.inlets.start(1)
+assert.ok(surface.inlets.join(660,0,-10,true))
+assert.equal(surface.inlets.edge(660,0,-10,-15,true),-10)
+surface.inlets.finish()
+assert.equal(surface.surfaceHeight(river),.08+T.MathUtils.lerp(-.06,.14,1)*fade)
 surface.dispose()
 assert.equal(group.children.length,0)
 skin.dispose()

@@ -91,10 +91,7 @@ fn treeRight(v:vec3f)->vec3f{
   let ambient=mix(vec3f(.107,.093,.088),vec3f(.32,.429,.57),.5+.5*normal.y);
   let light=ambient+vec3f(1.,.91,.78)*(1.88*diffuse+.18);
   let rgb=base*(.042+light*day+v.tint.w)*(1.-.17*f.weather.w);
-  var fog=1.-exp(-pow(max(0.,dist*f.haze.w),1.55));
-  if(f.flags.w==0. && f.eye.y<870. && (point.z>2800.||point.z< -2180.)){
-    fog=max(fog,(1.-exp(-max(0.,dist-18.)*.00046))*(1.-smoothstep(180.,650.,f.eye.y))*.94);
-  }
+  let fog=valleyMist(1.-exp(-pow(max(0.,dist*f.haze.w),1.55)),dist,point.z);
   let coast=select(0.,smoothstep(2850.,3500.,f.eye.z),f.flags.w==0.);
   let sea=select(coast,1.,f.flags.w==6.);
   let landFog=select(f.haze.rgb,mix(f.haze.rgb,vec3f(.25,.43,.56)*day,.32),f.flags.w==0.);
