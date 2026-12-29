@@ -4,7 +4,7 @@ Cloudbreak is a solo and family multiplayer exploration and engineering game. Dr
 
 Press **I** to survey, smelt and build. Follow the [first workshop guide](MINING.md) to mine a giant deposit, grow timber and share a fortified base.
 
-Browse the [feature reference](docs/README.md) for controls, rules and recovery, including [Moon flight and mining](docs/moon/README.md).
+Browse the [feature reference](docs/README.md) for controls, rules and recovery, including [Moon flight and mining](docs/moon/README.md) and [building a Moon outpost](docs/moon/outposts.md).
 
 ## Fire and night driving
 
@@ -57,7 +57,7 @@ Start on **Balanced**. If the default Gelatin renderer fails, try [compatibility
 
 From Home, look for two bright crater rims on the Moon. Aiming at it displays the distance, even on foot. In either the Kestrel or the miner, use **Space** to lift off, point at the Moon and press **F**. If you are already cruising, center the Moon for a second. Clear your mining lock and any rock in the way first.
 
-The crossing takes about a minute **after the last asteroids**. The climb and braking take extra time. Press **F** to hover midway. Aim at either world and press **F** again to resume or turn back. The ship hands control back 1.5 km above the crater floor. Use **V** to land, then **E** to explore.
+The crossing takes about a minute **after the last asteroids**. The climb and braking take extra time. Press **F** to hover midway. Aim at either world and press **F** again to resume or turn back. The ship hands control back 1.5 km above the crater floor or your chosen beacon. Use **V** to land, then **E** to explore. Start a [lunar workshop](docs/moon/outposts.md) with four stone. For the next trip, choose a destination under **I → Outpost**.
 
 Select **4**. Hold on bare rock to excavate, or click an exposed deposit to extract it. Click again to stop. The Kestrel works one face at a time. The miner can work four visible faces independently. Ship tools fill that hull’s hold and hand tools fill your pack. Violet ilmenite refines into titanium at one ingot per unit. At Meridian, the shipyard spends ingots first, then paired ordinary ore, then ilmenite. Docking alone spends nothing.
 

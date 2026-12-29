@@ -1,5 +1,7 @@
 # The first workshop
 
+**On the Moon**, start with [the lunar workshop](docs/moon/outposts.md). Four local stone buy a refinery. Lunar ship holds, beacon permissions and connected storage have their own rules. For the crossing and cutter controls see [Moon flight and mining](docs/moon/README.md).
+
 ## Lighting and excavating a gallery
 
 At a workbench or a ship's forge, open **I → Smelt & craft**. Two iron ingots and one copper ingot make five **Helios floodlights**. The pack shows the same three-lens fixture you will mount.
@@ -74,7 +76,7 @@ Mine giant deposits in sections. A dry pocket can open around the core. After th
 
 Two iron ingots, one nickel and one manganese produce three hardened steel. Titanium, tungsten, cobalt and luminous crystal produce two star alloy. A star alloy wall has 900 strength and requires weapon power 12 or higher. Select a grade in Build to see its strength and resistance.
 
-## Family bases
+## Family bases outside the Moon
 
 Finishing a span can join separate builds belonging to the same owner. The combined base keeps only permissions shared by all the joined builds. Its owner can change them in Inventory. Closed doors block hostile fire. Only the owner and players with building rights can open a door or cycle an airlock while the owner is online.
 
@@ -84,10 +86,10 @@ The first builder owns a new connected base. When the primary owner is offline, 
 
 ## Saves and verification
 
-Solo mining progress uses playground version 10. The existing browser origin, previous checkpoint, old import formats and garage data remain supported. Empty any affected crates before regenerating a planet. Family schema 5 stores stock, permissions, durable command receipts and resource changes with the world. The server keeps a pre-upgrade copy before starting a writable session.
+Solo playground version 11 supports lunar workshops and connected stocks. Previous saves, including version 10 mining worlds, can still be opened at the original browser origin. Empty affected crates before regenerating a planet. Family schema 8 stores outposts, grants and refinery buffers with the world. Keep the pre-upgrade checkpoint and matching build for recovery.
 
 Run `pnpm run build`, then `node --test tests/industry.mjs tests/prospect.mjs`, `node tests/home-shelter.mjs --solo`, `node tests/home-shelter.mjs --family` and `pnpm run test:family`. The Home scenarios start empty, position test pilots at checkpoints along the route and report travel separately. They measure reproducible costs and game actions. A first-time player's learn-and-build time needs a separate playtest.
 
 For cutter visuals and sound, set `WWQA` to an isolated evidence folder and `GAME` to the staged loopback index URL. Run `node tests/harvest-listening.mjs` for solo and `node tests/harvest-listening.mjs family` for a disposable dedicated session. The family test uses `FAMILY_PORT` or 4896 and includes a second pilot. Inspect the sight, active beam, stump, frame timings and limiter output. Repeat with `RENDERER=webgl` and `RENDERER=compat` for fallback graphics.
 
-For releases, follow [operations](operations/README.md). Keep the matching app and world pair for rollback before reopening. Preserve newer progress and repair forward after play resumes. Never point an older binary at a schema 5 world.
+For releases, follow [operations](operations/README.md). Keep the matching app and world pair for rollback before reopening. Preserve newer progress and repair forward after play resumes. Never point an older binary at a newer world schema.

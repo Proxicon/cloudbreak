@@ -55,7 +55,7 @@ export function industryUI(o:Options){
     const c=container(s),post=s.outpost,list=[s.stock]
     if(post?.ship)list.push(post.ship.hold)
     if(build&&post)list.push(post.supply)
-    if(c&&!(build&&post?.outputs.includes(c.id.replace(/^crate-7-/,''))))list.push(c.stock)
+    if(c&&(o.planet()!==7||c.id.startsWith('vehicle-')||c.id.startsWith('locker-')))list.push(c.stock)
     return list
   }
   const lightGuide='<small>On foot or by jetpack, press 6 and click rock within 24 m. Aim at your light and click to recover it.</small>'
@@ -141,7 +141,7 @@ export function industryUI(o:Options){
         '<p>Handheld · 240 m<br>Vehicle · 820 m<br>Orbital · 5.2 km</p><small>Craft upgrades at a forge. Deep scanning identifies minerals and estimates size.</small>'
     }
     const html='<header><h2>Field kit</h2><span>'+station+'</span><button id="kitClose" aria-label="Close inventory">Close · I</button></header><nav>'+Object.entries(tabs).map(([id,t])=>'<button data-tab="'+id+'" aria-pressed="'+(tab===id)+'">'+t+'</button>').join('')+'</nav>'+
-      '<div class="kitSource">'+(header||'<label>Spend from <select id="kitStore"><option value="">Personal pack'+(lunar?' + authorised supplies':' only')+'</option>'+s.stores.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected?'selected':'')+'>Pack, then '+esc(v.name)+'</option>').join('')+'</select></label>')+'<span role="status">'+esc(msg)+'</span></div>'+
+      '<div class="kitSource">'+(header||'<label>'+(lunar?'Storage':'Spend from')+' <select id="kitStore"><option value="">Personal pack'+(lunar?' + authorised supplies':' only')+'</option>'+s.stores.map(v=>'<option value="'+esc(v.id)+'" '+(v.id===selected?'selected':'')+'>'+(lunar?'':'Pack, then ')+esc(v.name)+'</option>').join('')+'</select></label>')+'<span role="status">'+esc(msg)+'</span></div>'+
       '<div class="kitCols"><section>'+left+'</section><section>'+right+'</section></div>'
     if(html===last||!force&&document.activeElement?.id==='postName')return
     const scroll=Array.from(dialog.querySelectorAll('section'),v=>v.scrollTop)

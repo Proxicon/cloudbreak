@@ -1,8 +1,10 @@
 # Moon flight and mining
 
-[Feature index](../README.md) · [Mining and construction](../../MINING.md)
+[Feature index](../README.md) · [Lunar outposts](outposts.md) · [Mining and construction](../../MINING.md)
 
 ## Fly from Home
+
+Open **I → Outpost** to choose a destination before departure. **Normal arrival** takes you to the usual lunar approach. Select a named beacon to approach a settlement instead. Only beacons you can visit appear here.
 
 1. Board a Kestrel or mining ship. Aim at the Moon to see its range. Ascend into open sky with a clear line of sight.
 2. Press **F** while aimed at the Moon. If you already have cruise engaged, centre the Moon for about a second. Clear any asteroid blocking the route.
@@ -24,6 +26,10 @@ Hand mining fills your pack. Ship mining fills the active hull’s ore hold. The
 | Violet ilmenite | One unit makes one titanium ingot |
 
 Open **I** to compare the pack and hold. A ship’s locker is a separate store. A useful check is to mine by hand, then mine from the cockpit and compare which totals change.
+
+## Stay and build
+
+Dig **four stone** and open **I → Build → Stone refinery**. You can smelt local ore, build a shelter and establish a landing destination without importing timber. Follow [Build a Moon outpost](outposts.md) for a first workshop, permissions and automatic deliveries.
 
 ## Return to Home
 

@@ -647,7 +647,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
     scrapes.step(dt,settings.flashes)
     rubble.draw(t)
     if(runoffSound){sound.erosion(runoffSound.bank,runoffSound.bar,runoffSound.volume);runoffSound=undefined}
-    world.tick(pos.x,pos.z,pos.y);world.lightFocus(pos)
+    // The arc can traverse hundreds of terrain cells at orbital altitude.
+    // Start streaming collision detail only when approaching the landing site.
+    if(state.planet!==7||pos.y<7500||crew?.lunar?.leg==='approach')world.tick(pos.x,pos.z,pos.y)
+    world.lightFocus(pos)
     // Submit the same ocean meshes as solo play. Only the server routes water.
     dock.step(sea,state.planet,dt,0,true)
     trackRoot.visible=!state.planet&&pos.y<6000

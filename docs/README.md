@@ -5,6 +5,7 @@ Use this index to find a mechanic by activity or location. For installation and 
 | Topic | What to look up |
 | --- | --- |
 | [Moon](moon/README.md) | Assisted travel from Home, landing, prospecting and the return flight |
+| [Moon outposts](moon/outposts.md) | Build from local ore, connect storage, set pilot permissions, return to a pad and run a refinery |
 | [Mining and construction](../MINING.md) | Surveying, asteroid mining, station recipes, workshop controls and storage |
 | [Vehicles](../DRIVING.md) | Ground fleet, seats, loading, lighting and recovery |
 | [Meridian](../MERIDIAN.md) | Carrier operations and ship access |
@@ -16,4 +17,5 @@ Use this index to find a mechanic by activity or location. For installation and 
 
 ## Change history
 
+- **Moon outposts** · Added the empty-pack workshop route, construction costs, beacon coverage, crew and cargo access, assisted landing and industrial processing. Updated the mining and sound guides.
 - **Moon flight and mining** · Added a dedicated lunar reference for the Kestrel and mining ship. Linked existing topic guides here so older bookmarks still work.

@@ -396,19 +396,16 @@ export function postView(c:PostContext){
   const manage=!!s&&mayManage(c,s),operate=!!s&&allowed(s,actor,'operate')
   const ships=holds(c),ship=chosen(c,ships),own=ship?.owner===actor
   const grant=own&&state.cargo.find(q=>q.id===ship.id)
-  const supply:Stock={},outputs:string[]=[]
-  if(s&&allowed(s,actor,'spend')&&allowed(s,actor,'build'))for(const link of s.links){
-    if((link.mode!=='output'&&link.mode!=='both')||live(c.modules,link.id)?.k!==12)continue
-    outputs.push(link.id)
-    for(const [key,n] of Object.entries(c.crate(link.id)??{}))add(supply,key,n)
-  }
+  const supply:Stock={}
+  if(s&&allowed(s,actor,'spend')&&allowed(s,actor,'build'))for(const bag of linked(c,s,'output'))
+    for(const [key,n] of Object.entries(bag))add(supply,key,n)
   const machines=c.planet===7?state.sites.flatMap(q=>{
     const m=hasMachine(c,q)
     if(!m||dist(c.pos,m)>400)return []
     return [{x:m.x,y:m.y,z:m.z,id:q.mill!,running:q.enabled&&count(q.ready)<capacity&&ores.some(o=>(q.intake[o]??0)>=price(o)),processed:q.processed}]
   }):[]
   return {
-    actor,destinations,outputs,target:destinations.find(d=>d.id===state.selected[actor]),machines,
+    actor,destinations,target:destinations.find(d=>d.id===state.selected[actor]),machines,
     pilots:manage||own?c.pilots??[]:[],supply,
     sources:ships.map(v=>({id:v.id,name:v.name})),source:state.source[actor],
     ship:ship?{id:ship.id,name:ship.name,own,hold:ship.hold,pilots:grant?grant.pilots:[],unload:grant&&grant.site===s?.id?grant.unload:[]}:undefined,
