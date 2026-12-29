@@ -401,6 +401,9 @@ export async function createCinema(){
       // Two unused components of the affine matrix carry the interpolation
       // weight and vertex offset. No extra upload or instance per blade.
       if(grass){records[offset+7]=grass[j];records[offset+11]=targetOffset}
+      // The horizon and uncoated chunks have no snow channel. Declare
+      // presence per draw so a UV fallback cannot masquerade as snow.
+      else if(kind===1&&g.attributes.snowDepth)records[offset+7]=1
       records[offset+16]=c.r*(a?.[3*j]??1)
       records[offset+17]=c.g*(a?.[3*j+1]??1)
       records[offset+18]=c.b*(a?.[3*j+2]??1)

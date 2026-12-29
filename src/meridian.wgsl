@@ -136,6 +136,9 @@ fn impact(p:vec2f)->f32{
     // Open Sea spectral tiles still supply short-wave normals and light.
   }
   if(v.material.x==8.){uv.z=v.pos.y;}
+  // Neutralize missing coverage before interpolation. Comparing an
+  // interpolated 1.0 sentinel in the fragment shader made bare rock flash.
+  if(v.material.x==1. && f.flags.w==2. && v.y.w==0.){uv.z=0.;}
   var clip=f.vp*vec4f(projectGround(p,v.material.x),1.);
   // Gelatin writes reversed depth even for the sky dome. Keep it behind the entire globe.
   if(v.material.x==24.){clip.z=clip.w*.99999;}
@@ -987,7 +990,52 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
       if(falls){alpha=.48+.49*aeration;}
     }
   }else if(kind!=3.){
-    if(kind==18.){
+    if(f.flags.w==2.&&(kind==18.||kind==1.||kind==7.)){
+      // Filter in metres per pixel, including grazing views across the
+      // pack. The 512 px relief map carries its own mip chain.
+      let footprint=dist*f.lens.x/max(.24,abs(dot(n,eye)));
+      let lod=log2(max(1.,32.*footprint));
+      let close=1.-smoothstep(.14,1.4,footprint);
+      let q=p.xz+vec2f(.31,-.53)*p.y;
+      let drift=mix(fbm(q*.014),.5,smoothstep(2.,14.,footprint));
+      if(kind==18.){
+        // The sheet already has a weather coat in its vertex tint.
+        // Keep its fine wind scour separate from exposed vertical seams.
+        let cliff=1.-smoothstep(.37,.91,abs(n.y));
+        if(cliff<1.){
+          let snow=relief(p.xz*vec2f(.041,.060)+vec2f(.23,-.37)*drift,lod);
+          let scour=smoothstep(.5,.82,drift+.13*(snow.r-.5));
+          base=mix(base,vec3f(.38,.55,.63),.25*scour)*(.91+.18*snow.r);
+          n=normalize(n+vec3f(snow.g-.5,0.,snow.b-.5)*.16*close);
+        }
+        if(cliff>0.){
+          let offset=vec2f(.006*p.y+.18*drift,p.y*.017);
+          let a=relief(vec2f(p.x*.068,0.)+offset,lod);
+          let b=relief(vec2f(p.z*.068,0.)+offset,lod);
+          let grain=mix(a,b,abs(n.x));
+          let seam=(1.-smoothstep(.12,.42,grain.r))*close;
+          let depth=smoothstep(-3.,17.,p.y+4.*(drift-.5));
+          let glass=mix(vec3f(.055,.19,.29),vec3f(.27,.48,.61),depth);
+          let rime=mix(vec3f(.28,.49,.59),vec3f(.78,.85,.9),depth);
+          let wall=mix(glass,rime,smoothstep(.13,.83,grain.r+.36*(drift-.5)));
+          base=mix(base,wall*(1.-.17*seam),cliff);
+          n=normalize(n+vec3f(a.g-.5,grain.b-.5,b.g-.5)*.36*cliff*close);
+        }
+        rough=mix(.74,.37,cliff);
+      }else{
+        // Decide where snow settles on the geometric slope, before adding
+        // mineral normals. Tiny changes in shading cannot uncover rock.
+        let grain=relief(q*.055+vec2f(.26,-.19)*drift,lod);
+        let slope=smoothstep(.37,.81,n.y+.25*(drift-.5)+.10*close*(grain.r-.5));
+        let coat=select(0.,clamp(v.uv.z,0.,1.),kind==1.);
+        let cover=mix(slope,1.,coat);
+        let rock=mix(vec3f(.076,.091,.113),vec3f(.27,.28,.29),.61*grain.r+.39*drift);
+        let snow=mix(vec3f(.54,.63,.72),vec3f(.79,.84,.88),drift+.19*coat);
+        base=mix(rock,snow,cover)*(.94+.12*grain.r);
+        n=normalize(n+vec3f(grain.g-.5,grain.r-.5,grain.b-.5)*mix(.54,.16,cover)*close);
+        rough=mix(.64,.83,cover);
+      }
+    }else if(kind==18.){
       let cliff=1.-smoothstep(.37,.91,abs(n.y));
       let lod=log2(max(1.,dist*.078));
       // Independent projections keep the striations vertical even when a
@@ -1013,14 +1061,10 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
       let melt=smoothstep(.51,.73,drift+.19*(snow.r-.5));
       let sheet=mix(base*(.85+.31*snow.r),vec3f(.056,.52,.79),.26*fiss*melt+.57*melt);
       base=mix(sheet,mix(clear,salt,edge)*( .46+.65*chalk)*(1.-.54*fracture),cliff);
-      if(f.flags.w==2.&&v.uv.z<1.){
-        base=mix(base,vec3f(.91,1.,1.09)*(.9+.19*snow.r),clamp(v.uv.z,0.,1.));
-      }
       let detail=mix(snow,grain,cliff);
       n=normalize(n+vec3f(detail.g-.5,detail.r-.5,detail.b-.5)*(.08+.78*cliff));
       rough=mix(.52,.24,cliff);
-    }
-    if(kind==1.||kind==7.){
+    }else if(kind==1.||kind==7.){
       let weight=pow(abs(n),vec3f(4.));
       let w=weight/max(.001,weight.x+weight.y+weight.z);
       let q=p.xz+vec2f(.58,1.2)*p.y+smoothstep(.11,.49,1.-n.y)*vec2f(.36,-.41)*sin(.22*p.y+.13*p.z-.061*p.x);
@@ -1034,8 +1078,8 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
       if(cliff>.1 && dist<450.){
         let r=p*.34+small*.17;
         chips=dot(w,vec3f(fbm(r.zy),fbm(r.xz),fbm(r.xy)));
-      }else if(cliff>0.||dist<165.||f.flags.w==2.||f.flags.w==4.){
-        // Even flat terrain can expose rock through Frostfall snow or lava.
+      }else if(cliff>0.||dist<165.||f.flags.w==4.){
+        // Even flat terrain can expose rock through lava.
         chips=fbm(q*.31+far*1.2);
       }
       let vein=smoothstep(.008,.064,layer);
@@ -1116,14 +1160,6 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
       }
       if(f.flags.w==4. && kind==1.){
         base=mix(v.tint.rgb,rock*vec3f(.64,.36,.44),cliff)*(.64+.47*chips);
-      }
-      if(f.flags.w==2.){
-        // Frostfall cliffs expose cold rock and wind-packed snow, no moss.
-        let snow=smoothstep(.43,.80,n.y+.33*(small-.5)+.22*(far-.5));
-        base=mix(rock*vec3f(.53,.58,.72),vec3f(.78,.94,1.09)*(.73+.5*far),snow);
-        if(kind==1.&&v.uv.z<1.){
-          base=mix(base,vec3f(.91,1.,1.09)*(.91+.15*small),clamp(v.uv.z,0.,1.));
-        }
       }
       // Bedding crosses triangle edges in world metres. Break the seams
       // with local weathering and fade their fine detail in the distance.

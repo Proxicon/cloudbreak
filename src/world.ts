@@ -85,6 +85,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       return store
     }
     let local:PlanetFluids=localState(),coating=-1,observed=-1
+    const snowWork:THREE.BufferGeometry[]=[]
     const phases=phaseView(scene,bare.floor,waterMat)
     let parked=(x:number,z:number,y:number,top:number,r=0)=>false
     const homeExchange=(x:number,z:number,q:number,head?:number)=>streams.exchange(x,z,q,head)??flow.exchange(x,z,q,head)
@@ -446,7 +447,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(z>damZ+80&&top>.608&&top>base&&Math.abs(x-riverX(z))>32&&wave(hyd,z)>.008&&!reaches(x,z,top))return base
     return top
   }
-  const motion=surfaceMotion(scene,()=>planet(data.seed),(x,z)=>data.height(x,z),water,()=>[flow.spills(),streams.edges],caves.roof,()=>local)
+  const motion=surfaceMotion(scene,()=>planet(data.seed),(x,z)=>data.height(x,z),water,()=>[flow.spills(),streams.edges],caves.roof,()=>local,ice.shelf)
   type Deck={overHull:(x:number,z:number)=>boolean,root:THREE.Object3D,deck:number}
   let decks:Deck[]=[]
   const branches:{x:number,y:number,z:number,r:number}[]=[]
@@ -470,6 +471,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   function update(dt:number,hour:number,quality:'low'|'balanced'|'high',fog=1,simulation=dt,light=false,wind=1,seconds=weatherTime+simulation,observer=sky.position,reduced=false,advection=seconds){
     if(planet(data.seed)===4&&!paused)lava.step(data,bare.passages,observer.x,observer.z,lavaRevision,simulation,local.rock)
     weatherTime=seconds
+    if(local.id===2)local.weatherTime=seconds
     observerX=observer.x;observerZ=observer.z
     if(!paused&&!authoritative&&simulation>0&&Math.floor(seconds/10)>data.geology.last){
       const event=rainfall(data,seconds,[observer],prospect,clearedForRunoff)
@@ -487,12 +489,21 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       local.step(simulation,seconds,hour,wind)
     }
     phases.update(local,observer.x,observer.z,lava.crust(),paused?0:dt,id===4?lava.center:undefined)
-    if(id===2&&coating!==Math.floor(seconds*2)){
-      coating=Math.floor(seconds*2)
-      for(const c of chunks.values())if(c.step<=8&&Math.abs(c.cx-centerX)<=3&&Math.abs(c.cz-centerZ)<=3)
-        snowTint(c.mesh.geometry,local,seconds)
-      ice.coat(g=>snowTint(g,local,seconds))
-    }else if(id!==2&&local.water.size&&coating!==Math.floor(seconds*4)){
+    if(id===2){
+      // A front changes many thousands of vertices together. Spread just
+      // their colour uploads over frames, leaving contact and time alone.
+      if(!snowWork.length&&coating!==Math.floor(seconds*2)){
+        coating=Math.floor(seconds*2)
+        for(const c of chunks.values())if(c.step<=8&&Math.abs(c.cx-centerX)<=3&&Math.abs(c.cz-centerZ)<=3)
+          snowWork.push(c.mesh.geometry)
+        ice.coat(g=>snowWork.push(g))
+      }
+      if(snowWork.length){
+        const until=performance.now()+1.4
+        do snowTint(snowWork.pop()!,local,seconds)
+        while(snowWork.length&&performance.now()<until)
+      }
+    }else if(local.water.size&&coating!==Math.floor(seconds*4)){
       coating=Math.floor(seconds*4)
       for(const c of chunks.values())if(c.step===4&&Math.abs(c.cx-centerX)<=1&&Math.abs(c.cz-centerZ)<=1)
         coastTint(c.mesh.geometry,local)
@@ -794,7 +805,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         data=new TerrainData(seed,home())
       }
       if(!body&&!orbitalHome){homeLand=data;flow.init(data)}
-      prospect.restore();local=localState();coating=observed=-1;cleared.clear();edits=0
+      prospect.restore();local=localState();coating=observed=-1;snowWork.length=0;cleared.clear();edits=0
       // The globe covers the approach. Let tick stream the terrain in rings
       // instead of building 81 close tiles on the frame we change worlds.
       arriving=false
@@ -818,7 +829,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       fires.reset(weatherTime)
       data.restoreGeology(upgradeGround(saved))
       initWorker();distant.invalidate();rubble?.clear();runSound=undefined
-      local=localState();coating=observed=-1
+      local=localState();coating=observed=-1;snowWork.length=0
       local.restore(saved.fluids)
       if(!authoritative&&planet(data.seed)===4)local.rock.cut(saved.fluids?[]:saved.caves??[],saved.ramps)
       if(!authoritative&&!saved.fluids&&[0,2,4,6].includes(planet(data.seed))){

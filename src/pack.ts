@@ -55,14 +55,43 @@ function face(a:Node,b:Node,c:Node,u:number,v:number){
  if(a.d+(b.d-a.d)*u+(c.d-a.d)*v<=0)return -Infinity
  return a.y+(b.y-a.y)*u+(c.y-a.y)*v
 }
+// Floes drift at most another .75 radii over their lifetime (advanceIce).
+// Bin that whole path once. The bins hold the live poses in save order.
+// Fractures and snapshot corrections replace the array, retiring the index.
+const driftBins=new WeakMap<Floe[],{count:number,bins:Map<number,Floe[]>|null}>()
+const bin=(x:number,z:number)=>x*10000000+z
+function floeAt(floes:Floe[],x:number,z:number){
+ let candidates=floes
+ if(floes.length>32){
+  let index=driftBins.get(floes)
+  if(!index||index.count!==floes.length){
+   const bins=new Map<number,Floe[]>()
+   index={count:floes.length,bins}
+   for(const f of floes){
+    // Older saves may contain oversized fragments. Fall back to a scan.
+    if(f[2]>32||f[3]<0){index.bins=null;break}
+    const extent=f[2]*1.75
+    for(let u=Math.floor((f[0]-extent)/32);u<=Math.floor((f[0]+extent)/32);u++)
+    for(let v=Math.floor((f[1]-extent)/32);v<=Math.floor((f[1]+extent)/32);v++){
+     const key=bin(u,v),list=bins.get(key)
+     if(list)list.push(f);else bins.set(key,[f])
+    }
+   }
+   driftBins.set(floes,index)
+  }
+  if(index.bins){
+   const list=index.bins.get(bin(Math.floor(x/32),Math.floor(z/32)))
+   if(!list)return
+   candidates=list
+  }
+ }
+ for(const f of candidates)if((f[0]-x)**2+(f[1]-z)**2<f[2]**2)return f
+}
 // At contact distances the triangles here are exactly those clipped by meshTile.
-export function iceTop(data:TerrainData,state:IceState,x:number,z:number,water?:(x:number,z:number)=>number,nodes?:Map<number,Node>){
- if(!packZone(planet(data.seed),z))return -Infinity
- for(const f of state.floes)if((f[0]-x)**2+(f[1]-z)**2<f[2]**2)return (water?.(f[0],f[1])??.6)+.8+.14*Math.sin(f[3]*2)
+function shelfTop(data:TerrainData,state:IceState,x:number,z:number,nodes?:Map<number,Node>){
  const a=Math.floor(x/cell)*cell,b=Math.floor(z/cell)*cell
  const u=(x-a)/cell,v=(z-b)/cell
- // Neighbouring snow cells share fixed shelf vertices. Always resolve
- // moving floes above, even with a warm shelf cache.
+ // Neighbouring snow cells share fixed shelf vertices.
  const sample=(x:number,z:number)=>{
   if(!nodes)return node(data,state.cuts,x,z)
   const key=x*1000000+z
@@ -73,17 +102,49 @@ export function iceTop(data:TerrainData,state:IceState,x:number,z:number,water?:
  const l=sample(a+cell,b),r=sample(a,b+cell)
  return u+v<=1?face(sample(a,b),l,r,u,v):face(sample(a+cell,b+cell),r,l,1-u,1-v)
 }
+export function iceTop(data:TerrainData,state:IceState,x:number,z:number,water?:(x:number,z:number)=>number,nodes?:Map<number,Node>){
+ if(!packZone(planet(data.seed),z))return -Infinity
+ const f=floeAt(state.floes,x,z)
+ return f?(water?.(f[0],f[1])??.6)+.8+.14*Math.sin(f[3]*2):shelfTop(data,state,x,z,nodes)
+}
 function between(a:Node,b:Node,t:number):Node{
  return {x:lerp(a.x,b.x,t),z:lerp(a.z,b.z,t),y:lerp(a.y,b.y,t),d:lerp(a.d,b.d,t)}
 }
 
-function meshTile(data:TerrainData,state:IceState,x:number,z:number,step:number,edges:number){
- const p:number[]=[],c:number[]=[],indices:number[]=[]
+// Keep the sampled shelf while its tile is resident. Additional cuts only
+// reduce its signed distances. Recompute terrain noise on a bed edit or
+// a change in sampling density, never for a moving fragment.
+function tileField(data:TerrainData,state:IceState,x:number,z:number,step:number){
  const cuts=state.cuts.filter(([u,v,r])=>Math.abs(u-x-tile/2)<r+tile&&Math.abs(v-z-tile/2)<r+tile)
- function sample(a:number,b:number){return node(data,cuts,x+a,z+b)}
+ const field:Node[]=[]
+ for(let b=0;b<=tile;b+=step)for(let a=0;a<=tile;a+=step)field.push(node(data,cuts,x+a,z+b))
+ return field
+}
+function carve(field:Node[],step:number,cuts:Cut[]){
+ const {x,z}=field[0],stride=tile/step+1
+ let changed=false
+ for(const [u,v,r] of cuts){
+  if(Math.abs(u-x-tile/2)>=r+tile||Math.abs(v-z-tile/2)>=r+tile)continue
+  const lo=Math.max(0,Math.ceil((u-r-160-x)/step)),hi=Math.min(stride-1,Math.floor((u+r+160-x)/step))
+  const start=Math.max(0,Math.ceil((v-r-160-z)/step)),end=Math.min(stride-1,Math.floor((v+r+160-z)/step))
+  for(let j=start;j<=end;j++)for(let i=lo;i<=hi;i++){
+   const n=field[i+j*stride]
+   if(n.d<=-r)continue
+   const d=Math.hypot(u-n.x,v-n.z)-r
+   if(d<n.d){n.d=d;changed=true}
+  }
+ }
+ return changed
+}
+function meshTile(data:TerrainData,field:Node[],step:number,edges:number){
+ const frostfall=planet(data.seed)===2
+ const p:number[]=[],c:number[]=[],indices:number[]=[]
+ const {x,z}=field[0]
  const grid:Node[]=[],stride=tile/step+1
+ function sample(a:number,b:number){return field[a/step+b/step*stride]}
  for(let b=0;b<=tile;b+=step)for(let a=0;a<=tile;a+=step){
   // A fine tile takes its extra boundary vertex from the coarser chord.
+  sample(a,b).index=undefined
   const joinX=(a===0&&edges&1||a===tile&&edges&2)&&b%(2*step)
   const joinZ=(b===0&&edges&4||b===tile&&edges&8)&&a%(2*step)
   grid.push(joinX?between(sample(a,b-step),sample(a,b+step),.5):
@@ -94,7 +155,8 @@ function meshTile(data:TerrainData,state:IceState,x:number,z:number,step:number,
   n.index=p.length/3
   p.push(n.x,n.y,n.z,n.x,bottom,n.z)
   const t=.53+.39*noise(n.x/58,n.z/58,data.seed)
-  c.push(.82*t,.97*t,1.08*t,.024,.19,.43)
+  if(frostfall)c.push(.16+.61*t,.21+.62*t,.25+.63*t,.055,.19,.29)
+  else c.push(.82*t,.97*t,1.08*t,.024,.19,.43)
   return n.index
  }
  function tri(a:Node,b:Node,c:Node){
@@ -116,7 +178,8 @@ function meshTile(data:TerrainData,state:IceState,x:number,z:number,step:number,
     const v=noise(n.z/15+h*.048,n.x/16,221)-.5
     p.push(n.x+width*u,h,n.z+width*v)
     const tone=.67+.36*u+.21*v+.23*t
-    c.push((.016+.57*t)*tone,(.2+.8*t)*tone,(.56+.71*t)*tone)
+    if(frostfall)c.push((.11+.50*t)*tone,(.29+.43*t)*tone,(.43+.36*t)*tone)
+    else c.push((.016+.57*t)*tone,(.2+.8*t)*tone,(.56+.71*t)*tone)
    }
    indices.push(k,k+1,k+2,k+2,k+1,k+3)
   }
@@ -172,8 +235,13 @@ export function advanceIce(state:IceState,dt:number,splash?:IceEvent,opened?:Ice
 }
 export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?:(x:number,z:number)=>number,opened?:IceEvent){
  let state=freshIce(),cx=Infinity,cz=Infinity
+ const nodes=new Map<number,Node>()
+ function shelfNodes(){
+  if(nodes.size>32768)nodes.clear()
+  return nodes
+ }
  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.36,side:T.DoubleSide})
- const ice=new T.Group(),cache=new Map<string,{mesh:T.Mesh,step:number,edges:number}>()
+ const ice=new T.Group(),cache=new Map<string,{mesh:T.Mesh,step:number,edges:number,field:Node[]}>()
  mat.userData.surface=18
  ice.name='Fractured glacial shelf'
  // A fractured prism with a sloping cap, undercut keel and uneven faces.
@@ -234,6 +302,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
   ice.remove(entry.mesh);entry.mesh.geometry.dispose();cache.delete(k)
  }
  function clear(){
+  nodes.clear()
   for(const k of cache.keys())forget(k)
   surge.fill(0);slabs.length=0;wake.visible=false
   for(const mesh of columns){mesh.count=0;mesh.visible=false}
@@ -263,23 +332,38 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
    const old=cache.get(key)
    if(old&&old.step===step&&old.edges===edges)continue
    if(old)forget(key)
-   const mesh=new T.Mesh(meshTile(data,state,u,v,step,edges),mat)
+   const field=tileField(data,state,u,v,step)
+   const mesh=new T.Mesh(meshTile(data,field,step,edges),mat)
    mesh.castShadow=step===cell;mesh.receiveShadow=true
    mesh.visible=!!mesh.geometry.index!.count
-   ice.add(mesh);cache.set(key,{mesh,step,edges})
+   ice.add(mesh);cache.set(key,{mesh,step,edges,field})
   }
   for(const k of cache.keys())if(!wanted.has(k))forget(k)
  }
+ function recut(changes:Cut[]){
+  nodes.clear()
+  for(const {mesh,field,step,edges} of cache.values()){
+   if(!carve(field,step,changes))continue
+   mesh.geometry.dispose()
+   mesh.geometry=meshTile(get(),field,step,edges)
+   mesh.visible=!!mesh.geometry.index!.count
+  }
+ }
  function invalidate(x:number,z:number,r:number){
+  nodes.clear()
   if(!Number.isFinite(cx))return
   const a=cx*tile,b=cz*tile
-  for(const k of cache.keys()){
-   const [u,v]=k.split(',').map(Number)
-   if(Math.abs(x-u-tile/2)<=tile/2+r+128&&Math.abs(z-v-tile/2)<=tile/2+r+128)forget(k)
+  let dirty=false
+  for(const [k,{field}] of cache){
+   const {x:u,z:v}=field[0]
+   if(Math.abs(x-u-tile/2)<=tile/2+r+128&&Math.abs(z-v-tile/2)<=tile/2+r+128){
+    forget(k);dirty=true
+   }
   }
-  cx=Infinity;stream(a,b)
+  if(dirty){cx=Infinity;stream(a,b)}
  }
- const top=(x:number,z:number)=>iceTop(get(),state,x,z,water)
+ const top=(x:number,z:number)=>iceTop(get(),state,x,z,water,shelfNodes())
+ const shelf=(x:number,z:number)=>packZone(planet(get().seed),z)?shelfTop(get(),state,x,z,shelfNodes()):-Infinity
  function calve(x:number,z:number,r:number){
   if(r<13)return
   // Detach pillars only where the previous lid actually reached above
@@ -299,7 +383,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
  function tick(dt:number){
    if(surge[3]>0&&(surge[2]+=dt)>7)surge[3]=0
    for(const [x,z,delay] of state.waves)if(delay<=dt)calve(x,z,86)
-   advanceIce(state,dt,(x,z,r)=>{if(r===86)invalidate(x,z,r);splash(x,z,r)},opened)
+   advanceIce(state,dt,(x,z,r)=>{if(r===86)recut([[x,z,r]]);splash(x,z,r)},opened)
    let count=0,mist=0,pillars=0
    for(let i=slabs.length-1;i>=0;i--){
     const s=slabs[i],t=Math.max(0,s.t+=dt),f=t/s.impact,age=t-s.impact
@@ -371,24 +455,26 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
    if(!packZone(planet(get().seed),z))return false
    calve(x,z,r)
    if(!fracture(state,x,z,r))return false
-   invalidate(x,z,Math.max(13,r));opened?.(x,z,Math.max(13,r));splash(x,z,r);return true
+   recut([[x,z,Math.max(13,r)]]);opened?.(x,z,Math.max(13,r));splash(x,z,r);return true
  }
  // Authoritative snapshots already contain the hole. Sample the intact
  // surface first. A periodic floe correction must not reset an active fall.
  function sync(next:IceState){
-   const added=next.cuts.filter(([x,z,r])=>!state.cuts.some(([u,v,w])=>x===u&&z===v&&r===w))
+   const known=new Set(state.cuts.map(cut=>cut.join(',')))
+   const added=next.cuts.filter(cut=>!known.has(cut.join(',')))
    for(const [x,z,r] of added){
      calve(x,z,r)
      fracture(state,x,z,r)
+     nodes.clear()
      splash(x,z,r)
    }
    state=structuredClone(next)
    state.waves=[] // Only the server commits delayed pressure fractures.
-   for(const [x,z,r] of added)invalidate(x,z,r)
+   if(added.length)recut(added)
  }
- return {coat(fn:(g:T.BufferGeometry)=>void){for(const c of cache.values())if(c.step===cell&&c.mesh.visible)fn(c.mesh.geometry)},stream,tick,cut,top,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
+ return {coat(fn:(g:T.BufferGeometry)=>void){for(const c of cache.values())if(c.step===cell&&c.mesh.visible)fn(c.mesh.geometry)},stream,tick,cut,top,shelf,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
    pressure(x:number,z:number,depth:number){if(packZone(planet(get().seed),z))state.waves.push([x,z,Math.max(.18,depth/112)])},
-   floe:(x:number,z:number)=>state.floes.some(f=>(f[0]-x)**2+(f[1]-z)**2<f[2]**2),
+   floe:(x:number,z:number)=>!!floeAt(state.floes,x,z),
    save:()=>state.cuts.length||state.waves.length?structuredClone(state):undefined,
    restore(v?:IceState){clear();state=v?structuredClone(v):freshIce()},
    dispose(){clear()

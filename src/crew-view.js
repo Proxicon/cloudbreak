@@ -697,11 +697,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(edit)readout=edit+' · Z Undo · E Use'
     hint.classList.toggle('sight',!!sight)
     if(hint.textContent!==readout)hint.textContent=readout
-    dock.swell(pos,state.planet,t)
     const targetHour=hourAt(state.sky,t*20)
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
     world.update(dt,hour,preset,settings.fog/100,dt,light,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
+    dock.swell(pos,state.planet,t)
     clouds(camera,dt,hour,settings.weatherQuality,wet||state.planet===7)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)

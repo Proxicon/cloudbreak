@@ -235,25 +235,31 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
   if(rebuild)stone.finish()
   liquid.finish();joinSurface();animate(dt)
   // The sea grid already carries the height of every submerged column.
-  // A tracked ice lid can fracture or drift away from its cell. Show
-  // thaw through snowTint on the actual ice, never a fixed 4 m quad.
-  const runoff=(c:{lid:boolean,bed:number,h:number})=>c.h>.0001&&(!water||!c.lid&&c.bed>=.6)
-  const wet=Array.from(state.water.values()).filter(c=>runoff(c)&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)
+  // A thin wetting film on Frostfall should not become a 4 m water
+  // surface. Keep the full measured depth for pressure and contact.
+  const frost=state.id===2
+  const runoff=(c:{lid:boolean,bed:number,h:number})=>
+    (frost?c.h>=.02:c.h>.0001)&&(!water&&!frost||!c.lid&&c.bed>=.6)
+  const wet=[]
+  for(const c of state.water.values())if(runoff(c)&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)wet.push(c)
   // A shared corner above this pool can expose both side triangles.
   // Each of the four edges then needs nine vertices including the top.
   pools.start(wet.length*36)
   // Pin the centre to the physical depth but meet at a shared corner.
-  // Ignore dry neighbours to avoid pulling a puddle up a retaining wall.
+  // Adjacent wet squares on different ledges can be metres apart in
+  // height. Only blend Frostfall neighbours whose water columns overlap.
+  let bed=0,head=0
   function corner(x:number,z:number){
    let sum=0,count=0
    for(const i of [-2,2])for(const j of [-2,2]){
     const c=state.lookup(x+i,z+j)
-    if(c&&runoff(c)){sum+=c.bed+c.h;count++}
+    if(c&&runoff(c)&&(!frost||c.bed<head&&c.bed+c.h>bed)){sum+=c.bed+c.h;count++}
    }
    return sum/Math.max(count,1)+.003
   }
   for(const c of wet){
-   const y=c.bed+c.h+.003,f=Math.min(.6,c.foam)
+   bed=c.bed;head=bed+c.h
+   const y=head+.003,f=Math.min(.6,c.foam)
    pools.face(c.x,c.z,y,y,.036+f,.26+f,.36+f,corner)
   }
   pools.finish()
@@ -261,22 +267,30 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
  return {update,dispose(){stone.dispose();liquid.mesh.material.map?.dispose();liquid.dispose();pools.dispose()}}
 }
 
-// Preserve the unmodified slope tint. A frozen sky must not accumulate a
-// second coat every render. Gelatin consumes the same per-vertex fraction.
+// The weather sampler changes every six seconds, but a local update or a
+// newly streamed mesh can still need fresh coverage during that interval.
+const coatings=new WeakMap<T.BufferGeometry,{state:PlanetFluids,interval:number,revision:number}>()
 export function snowTint(g:T.BufferGeometry,state:PlanetFluids,time:number){
+ const interval=Math.floor(time/6),revision=state.snowRevision??state.revision
+ const previous=coatings.get(g)
+ if(previous?.state===state&&previous.interval===interval&&previous.revision===revision)return
+ coatings.set(g,{state,interval,revision})
  const {position:p,color,normal}=g.attributes
- if(!g.attributes.uv)g.setAttribute('uv',new T.BufferAttribute(new Float32Array(p.count*2),2))
+ // Preserve the substrate for thaw. Terrain passes snowDepth through its
+ // UV stream. The ice sheet uses colour directly and needs no UV buffer.
  const base=g.userData.substrate??=color.array.slice()
  if(!g.attributes.snowDepth)g.setAttribute('snowDepth',new T.BufferAttribute(new Float32Array(p.count),1))
  const layer=g.attributes.snowDepth
  let changed=false
  for(let i=0;i<p.count;i++){
+  const slope=T.MathUtils.smoothstep(normal.getY(i),.4,.95)
+  if(!slope)continue
   const x=p.getX(i),z=p.getZ(i)
   const cover=(state.cover(x-1,z-1,time)+state.cover(x+1,z-1,time)+state.cover(x-1,z+1,time)+state.cover(x+1,z+1,time))*.25
-  const w=Math.fround(cover*T.MathUtils.smoothstep(normal.getY(i),.4,.95)*.86)
+  const w=Math.fround(cover*slope*.86)
   if(w===layer.getX(i))continue
   changed=true;layer.setX(i,w)
-  color.setXYZ(i,base[3*i]*(1-w)+w*.91,base[3*i+1]*(1-w)+w,base[3*i+2]*(1-w)+w*1.09)
+  color.setXYZ(i,base[3*i]*(1-w)+w*.76,base[3*i+1]*(1-w)+w*.81,base[3*i+2]*(1-w)+w*.86)
  }
  if(changed)layer.needsUpdate=color.needsUpdate=true
 }
