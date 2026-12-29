@@ -116,7 +116,7 @@ Fire a weapon into dry grass to see flames spread about one to two metres. Talle
 
 Walking or driving through a fire is harmless. Grass and ground colour recover over about a minute and a half. Pilots who join a running world see the remaining fire and scorch marks. A server restart clears these effects. Terrain changes from the weapon itself persist.
 
-Ground vehicles turn their lights on in the dark and under cover. Press **L** while driving to override them for this drive. Dim red tail lights follow the headlights. Braking lights the rear lamps even in daylight. White lights show reverse. See [driving controls](DRIVING.md) and [sound checks](AUDIO.md).
+Press **L** while driving to cycle through low beams, low beams with a wide roof flood and lights off. In the dark or under cover, automatic low beams start you one press away from the flood. Dim red tail lights follow the headlights. Braking lights the rear lamps even in daylight. White lights show reverse. See [driving controls](DRIVING.md) and [sound checks](AUDIO.md).
 
 See [the fire simulation and renderer](FIRE.md) for tuning, timing and verification.
 

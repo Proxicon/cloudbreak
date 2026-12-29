@@ -260,21 +260,25 @@ fn roadPair(delta:vec3f,offset:vec3f,dir:vec3f,n:vec3f,radius:f32,cone:vec2f,for
 }
 // Wide, feathered reflectors with a soft shoulder on the combined energy.
 // A broad core keeps a wall readable from the lens out to the far gallery.
+fn floodEnergy(delta:vec3f,axis:vec3f,n:vec3f,reach:f32)->f32{
+  let d2=dot(delta,delta);
+  if(d2>=reach*reach){return 0.;}
+  let ray=delta*inverseSqrt(max(d2,.01));
+  let cone=smoothstep(.2,.82,dot(axis,ray));
+  let face=.15+.85*max(0.,dot(n,-ray));
+  return cone*face*(1.-smoothstep(.16,1.,sqrt(d2)/reach));
+}
+fn floodTint(energy:f32)->vec3f{
+  return vec3f(1.,.875,.72)*energy/(.58+.57*energy);
+}
 fn galleryLight(p:vec3f,n:vec3f)->vec3f{
   var total=0.;
   for(var i=0;i<12;i++){
     let light=f.floodlights[i];
     if(light.lens.w<=0.){break;}
-    let delta=p-light.lens.xyz;
-    let d2=dot(delta,delta);
-    if(d2>=light.lens.w*light.lens.w){continue;}
-    let ray=delta*inverseSqrt(max(d2,.01));
-    let cone=smoothstep(.2,.82,dot(light.axis.xyz,ray));
-    let face=.15+.85*max(0.,dot(n,-ray));
-    let falloff=1.-smoothstep(.16,1.,sqrt(d2)/light.lens.w);
-    total+=cone*face*falloff;
+    total+=floodEnergy(p-light.lens.xyz,light.axis.xyz,n,light.lens.w);
   }
-  return vec3f(1.,.875,.72)*total/(.58+.57*total);
+  return floodTint(total);
 }
 fn roadLight(b:RoadLamp,p:vec3f,n:vec3f)->vec3f{
   let scale=b.axis.w;
@@ -282,9 +286,16 @@ fn roadLight(b:RoadLamp,p:vec3f,n:vec3f)->vec3f{
   let delta=p-b.front.xyz;
   let ahead=dot(axis,delta);
   let up=cross(axis,b.lateral.xyz);
+  // Roof offsets are relative to the front lenses in the sprung chassis.
+  // Use Helios optics without consuming a fixed cavern light slot.
+  var flood=vec3f(0.);
+  if(b.spacing.z>0. && ahead>b.spacing.w){
+    let ray=delta-up*b.spacing.z-axis*b.spacing.w;
+    flood=floodTint(floodEnergy(ray,axis,n,max(180.,108.*scale)));
+  }
   if(ahead>0.&&ahead<54.*scale&&b.front.w>0.){
     let energy=roadPair(delta,b.lateral.xyz*b.spacing.x,normalize(axis-.06*up),n,54.*scale,vec2f(.936,.992),true);
-    return vec3f(1.,.899,.66)*min(3.,energy*134.*scale);
+    return flood+vec3f(1.,.899,.66)*min(3.,energy*134.*scale);
   }
   let behind=p-b.rear.xyz;
   let aft=-dot(axis,behind);
@@ -293,7 +304,7 @@ fn roadLight(b:RoadLamp,p:vec3f,n:vec3f)->vec3f{
     let colour=select(vec3f(1.,.022,.005)*b.lateral.w*29.,vec3f(1.,.899,.66)*43.,b.rear.w>0.);
     return min(vec3f(4.),energy*colour*scale*scale);
   }
-  return vec3f(0.);
+  return flood;
 }
 // Matched to the two collimated Three searchlights. Evaluate distance from
 // the ship, independent of the chase camera and the landing shot.

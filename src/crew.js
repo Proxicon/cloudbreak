@@ -11,7 +11,7 @@ import './tools.css'
 import {toolBar,cycle} from './tool-view.js'
 import {head} from './cutter'
 import {isRoad,profiles} from './driving'
-import {driving,headlights,manual} from './road-signals'
+import {driving,headlights,manual,roofFlood} from './road-signals'
 import {isGarage} from './garage'
 import {fleetChoices} from './hail-panel'
 import {flameNames} from './ignition.js'
@@ -352,7 +352,8 @@ function connect(id){
     const swift=settings.alwaysRun?'Shift Slow':'Shift Boost'
     const lights=canDriveLights(v)
     $('torch').hidden=!lights&&!canIlluminate(v)
-    text('torch',lights?(v.signals&manual?'Lights · L':'Auto lights · L'):searchlights(v)?'Searchlights · L':'Torch · L')
+    const beam=lights&&(v.signals&roofFlood?'Roof flood':v.signals&headlights?(v.signals&manual?'Low beam':'Auto low'):v.signals&manual?'Lights off':'Auto lights')
+    text('torch',lights?beam+' · L':searchlights(v)?'Searchlights · L':'Torch · L')
     $('torch').setAttribute('aria-pressed',String(lights?!!(v.signals&headlights):!!settings.torch))
     $('field-switch').hidden=v?.kind!=='Kestrel'||v.driver!==id||!!(v.task||v.docked||v.air||v.spool)
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
@@ -649,12 +650,12 @@ function bindMouse(canvas,replacing=false){
     if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==view.canvas)))return
     if(e.movementX||e.movementY)followHorizon=false
     yaw-=e.movementX*.0025*settings.sensitivity;pitch=clampPitch(pitch-e.movementY*.0025*settings.sensitivity)
-    camera()
     if(lunarLook){
       const v=vehicle()
       lunarLook.yaw=yaw-v.yaw
       lunarLook.pitch=pitch-v.pitch
     }
+    camera()
   })
 }
 const movement=/^(Key[WASDQ]|Space|ShiftLeft|ShiftRight)$/
@@ -792,7 +793,7 @@ function toggleTorch(){
   const v=vehicle()
   if(canDriveLights(v)){
     send('roadLights',{planet:frame.planet})
-    sound.play('roadlight','interface',.68,(v.signals&headlights)?.94:1.08)
+    sound.play('roadlight','interface',.68,(v.signals&roofFlood)?.94:1.08)
     return
   }
   if(!canIlluminate(vehicle()))return

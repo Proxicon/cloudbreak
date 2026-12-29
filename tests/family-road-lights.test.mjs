@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
-import {manual,driving,braking,reversing,headlights} from '../src/road-signals.ts'
+import {manual,driving,braking,reversing,headlights,roofFlood} from '../src/road-signals.ts'
 
 function fixture(){
   const g=new Game(firstWorld()),w=g.world(0)
@@ -50,6 +50,11 @@ test('a shared Kudu retains the driver choice through clock changes, never acros
   const steering=a.input
   act('roadLights')
   assert.equal(a.input,steering)
+  assert.equal(seen(car,rider),driving|manual|headlights|roofFlood)
+  act('roadLights')
+  assert.equal(seen(car),driving|manual|headlights|roofFlood,'switch cooldown')
+  g.step();g.step()
+  act('roadLights')
   assert.equal(seen(car,rider),driving|manual)
   const spectator=join('Watcher')
   assert.equal(seen(car,spectator),driving|manual)
@@ -71,6 +76,8 @@ test('a shared Kudu retains the driver choice through clock changes, never acros
     g.step()
     assert.equal(seen(car,rider),driving|manual|headlights)
   }
+  act('roadLights')
+  assert.equal(seen(car,spectator),driving|manual|headlights|roofFlood)
   assert.ok(!JSON.stringify(g.snapshot()).includes('"signals"'))
   g.disconnect(p.id)
   assert.equal(seen(car,rider),0)
@@ -92,6 +99,9 @@ test('fortress lighting follows the tracks, protects charge and cannot be enable
   act('roadLights')
   assert.equal(a.charge,charge)
   assert.equal(seen(v),driving|manual|headlights)
+  g.step();g.step()
+  act('roadLights')
+  assert.equal(seen(v),driving|manual|headlights|roofFlood)
   v.trackSpeed=6
   act('input',{move:-1,lift:0,strafe:0,yaw:0})
   assert.ok(seen(v)&braking)
@@ -106,7 +116,7 @@ test('fortress lighting follows the tracks, protects charge and cannot be enable
 })
 
 test('train follows the signed route and lit tunnel, including a driverless station stop',()=>{
-  const {g,w,p,enter,input,seen}=fixture(),v=g.s.fleet.train,r=v.route
+  const {g,w,p,act,enter,input,seen}=fixture(),v=g.s.fleet.train,r=v.route
   enter(v)
   input(-1)
   assert.ok(seen(v)&reversing)
@@ -115,6 +125,8 @@ test('train follows the signed route and lit tunnel, including a driverless stat
   Object.assign(r,{x:-160,z:-620,dx:0,dz:1})
   input(0)
   assert.ok(seen(v)&headlights)
+  act('roadLights')
+  assert.ok(seen(v)&roofFlood)
   g.exit(p,v,true)
   assert.equal(seen(v),0)
   Object.assign(r,{x:-160,z:130,dx:0,dz:1,goal:[-160,148],calling:true})
