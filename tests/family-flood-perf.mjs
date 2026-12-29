@@ -1,6 +1,6 @@
-// After pnpm run build, use node tests/family-flood-perf.mjs [dual].
-// Both modes use two connected pilots. With dual, both render on the same
-// machine. Otherwise the second pilot runs the network protocol only.
+// After pnpm run build, use node tests/family-flood-perf.mjs [single|dual|beam].
+// Dual renders both pilots. Beam holds the on-screen excavator while the
+// second network pilot uses G. Single and dual use paired G presses.
 import assert from 'node:assert/strict'
 import {randomInt} from 'node:crypto'
 import {once} from 'node:events'
@@ -17,10 +17,11 @@ import {receiveWater} from '../src/crew-water.js'
 import {cell,channel} from '../src/flow.ts'
 
 const mode=process.argv[2]??'single',out=process.env.WWQA
-assert.ok(['single','dual'].includes(mode),'Use single or dual')
+assert.ok(['single','dual','beam'].includes(mode),'Use single, dual or beam')
+const beam=mode==='beam',gaugeZ=beam?488:480,cutsPerRound=beam?1:2
 const port=Number(process.env.FAMILY_PORT||4898),origin='http://127.0.0.1:'+port
 const viewport=process.env.FULL_HD?{width:1920,height:1080}:{width:1528,height:685}
-const rounds=10,gauge=cell(796,480)
+const rounds=10,gauge=cell(796,gaugeZ)
 const dir=mkdtempSync(join(tmpdir(),'ford-flood-'))
 const now=()=>performance.timeOrigin+performance.now()
 const pages=[],errors=[]
@@ -48,16 +49,24 @@ async function seed(){
 
 // Record only aggregate delivery data. The same gauge must change on the
 // server and in the actual surface updates received by each pilot.
-function trace(){
-  let tick,edits=0
-  const poses=[],depths=[]
-  return {poses,depths,get edits(){return edits},receive(f){
+function trace(operator){
+  let tick,edits=0,rows=0
+  const poses=[],depths=[],strikes=new Map()
+  return {poses,depths,strikes,get rows(){return rows},get edits(){return edits},receive(f){
     if(f.error){errors.push(f.error);return}
     if(f.tick!==tick){poses.push(now());tick=f.tick}
     if(f.map){
       if(f.editOffset===undefined)edits=0
       edits+=(f.map.changes??[]).filter(e=>!e.drift).length
+      if(beam){
+        rows=f.offset??0
+        if(f.caveColumns)for(const count of f.caveColumns.counts)rows+=count
+        else if(f.caveRuns)for(let i=4;i<f.caveRuns.length;i+=5)rows+=f.caveRuns[i]
+        else rows+=f.excavations?.length??0
+      }
     }
+    if(beam)for(const c of f.cutters??[])if(c.id===operator&&c.contact&&c.hitTick!==undefined&&!strikes.has(c.hitTick))
+      strikes.set(c.hitTick,now())
     const cells=f.flood?.cells
     if(cells)for(let i=0;i<cells.length;i+=2)if(cells[i]===gauge)depths.push([now(),cells[i+1]])
   }}
@@ -156,7 +165,7 @@ function depthRange(rows,start,end){
   return {samples:depths.length,minM:round(Math.min(...depths)),maxM:round(Math.max(...depths)),lastM:round(depths.at(-1))}
 }
 try{
-  const crew=await seed(),logs=[trace(),trace()]
+  const crew=await seed(),logs=crew.map(()=>trace(crew[0].id))
   server=await run(dir,port,origin,{dist:process.env.FAMILY_DIST||'dist'})
   const g=server.game,w=g.world(0),edits=()=>w.p.changes.filter(e=>!e.drift)
   browser=await chromium.launch({channel:'msedge'})
@@ -171,34 +180,60 @@ try{
   }
   mark()
   await wait(4000)
+  const page=pages[0],initialRows=w.cells.size
+  if(beam){
+    await page.mouse.click(viewport.width/2,viewport.height/2)
+    await page.waitForFunction(()=>!!document.pointerLockElement)
+    await page.keyboard.press('4')
+    await page.waitForFunction(()=>document.querySelector('.equipment [aria-current=true] b')?.textContent==='Excavator')
+    await page.keyboard.down('ArrowDown')
+    await wait(750)
+    await page.keyboard.up('ArrowDown')
+    await wait(300)
+    assert.ok(logs.every(log=>log.rows===initialRows))
+  }
   mark()
-  // Both real clients dig 11 m west of their boots. Their 9 m craters
-  // overlap by 10 m. Keep the normal seven-tick server cooldown intact.
+  if(beam){
+    await page.mouse.down()
+    await page.keyboard.down('ArrowLeft')
+  }
+  // Keep the normal seven-tick server cooldown intact.
   for(let i=1;i<=rounds;i++){
-    await Promise.all(dig.map(press=>press()))
-    await until(()=>edits().length===initial+i*2,'paired digs '+i)
+    if(beam){
+      if(i===4)await page.keyboard.up('ArrowLeft')
+      if(i===5)await page.keyboard.down('ArrowRight')
+      if(i===8)await page.keyboard.up('ArrowRight')
+      await dig[1]()
+    }else await Promise.all(dig.map(press=>press()))
+    await until(()=>edits().length===initial+i*cutsPerRound,'surface digs '+i)
     const tick=g.s.tick
     for(let j=0;j<7;j++){
-      await wait(100)
+      await wait(beam&&j===6?225:100)
       const depth=w.flow.depthAt(gauge)
       if(depth!==undefined)depths.push([now(),depth])
     }
     await until(()=>g.s.tick>=tick+7,'dig cooldown')
   }
+  if(beam)await page.mouse.up()
   mark()
-  await wait(5000)
+  await wait(beam?5500:5000)
   mark()
-  const expected=initial+rounds*2
+  const expected=initial+rounds*cutsPerRound
   await until(()=>logs.every(l=>l.edits===expected),'both clients receiving all edits')
   assert.equal(g.active.size,2)
   assert.equal(edits().length,expected)
-  for(const z of [480,488])assert.equal(edits().slice(initial).filter(e=>Math.hypot(e.x-796,e.z-z)<.01).length,rounds)
+  for(const z of beam?[488]:[480,488])assert.equal(edits().slice(initial).filter(e=>Math.hypot(e.x-796,e.z-z)<.01).length,rounds)
+  if(beam){
+    assert.ok(w.cells.size>initialRows,'Excavator did not remove rock')
+    await until(()=>logs.every(l=>l.rows===w.cells.size),'both clients receiving all excavations')
+    await page.waitForFunction(n=>crewReport().cells===n,w.cells.size)
+  }
   const [steady,active,flood,end]=snapshots
   assert.ok(flood.completed>active.completed&&flood.pressureSteps>active.pressureSteps)
   const status=JSON.parse(readFileSync(join(dir,'status.json'),'utf8'))
   const results={mode,edge:browser.version(),viewport,rounds,server:{
     samples:snapshots.map(({time,...s})=>({...s,elapsedMs:round(time-steady.time)})),
-    bedM:w.terrain.height(796,480),
+    bedM:w.terrain.height(796,gaugeZ),gaugeZ,cavernRows:w.cells.size-initialRows,
     tickHz:round(1000*(end.tick-steady.tick)/(end.time-steady.time)),depth:depthRange(depths,active.time,flood.time),
     heartbeat:{late:status.late,maxStepMs:round(status.maxMs),saveMs:round(status.saveMs)}
   },clients:[]}
@@ -206,14 +241,20 @@ try{
     [name,timing(times,snapshots[i].time,snapshots[i+1].time)]))
   for(const [i,log] of logs.entries()){
     const result={edits:log.edits-initial,depth:depthRange(log.depths,active.time,flood.time),poses:windows(log.poses)}
+    if(beam){
+      result.cavernRows=log.rows-initialRows
+      result.cutterContacts=[...log.strikes.values()].filter(t=>t>=active.time&&t<flood.time).length
+      assert.ok(result.cutterContacts>0,'No cutter contacts received during excavation')
+      assert.equal(result.cavernRows,results.server.cavernRows)
+    }
     results.clients.push(result)
     if(!pages[i])continue
-    const {frames,...view}=await pages[i].evaluate(()=>{
+    const {frames,...view}=await pages[i].evaluate(z=>{
       const {backend,tick}=crewReport(),{preset,pixelRatio,pacing,render,world}=crewField()
-      const bedM=world.bedAt(796,480)
+      const bedM=world.bedAt(796,z)
       return {frames:window.floodFrames,adapter:window.floodAdapter,backend,preset,pixelRatio,pacing,tick,
-        river:render.river,bedM,depthM:world.homeLevel(796,480)-bedM,edits:world.stats().edits}
-    })
+        river:render.river,bedM,depthM:world.homeLevel(796,z)-bedM,edits:world.stats().edits}
+    },gaugeZ)
     assert.equal(view.backend,'Gelatin WebGPU')
     assert.equal(view.preset,'balanced')
     assert.equal(view.pixelRatio,1)
