@@ -104,6 +104,32 @@ try{
     if(renderer==='native')await page.waitForFunction(()=>cloudbreakQA.state().render.ocean>0)
     await page.waitForTimeout(600)
     await shot('return')
+    if(renderer==='native'){
+      // Keep the two real submissions in flight until after a paused redraw.
+      // The next request must survive the busy queue with the clock stopped.
+      await page.evaluate(()=>{
+        const proto=GPUQueue.prototype,done=proto.onSubmittedWorkDone
+        const wait=new Promise(resolve=>{window.releaseFrames=()=>{proto.onSubmittedWorkDone=done;resolve()}})
+        window.held=0
+        proto.onSubmittedWorkDone=function(){
+          window.held++
+          return done.call(this).then(()=>wait)
+        }
+      })
+      await page.waitForFunction(()=>window.held>=2)
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(()=>cloudbreakQA.state().paused)
+      const last=await page.evaluate(()=>{
+        document.querySelector('#run-clock').checked=false
+        cloudbreakQA.setTime(8)
+        return cloudbreakQA.state().renderCount
+      })
+      await page.waitForTimeout(200)
+      assert.equal(await page.evaluate(()=>cloudbreakQA.state().renderCount),last)
+      await page.evaluate(()=>window.releaseFrames())
+      await page.waitForFunction(n=>cloudbreakQA.state().renderCount>n,last,{timeout:5000})
+      assert.equal(await page.evaluate(()=>cloudbreakQA.state().paused),true)
+    }
     assert.deepEqual(errors,[])
     await page.close()
   }

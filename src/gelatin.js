@@ -238,7 +238,7 @@ export async function createCinema(){
   // Both maps are consumed by the custom world draws. Record them in the
   // same Gelatin frame, after current transforms and uniforms are uploaded.
   // The sun map uses our own projection, independent of stock scene shadows.
-  let pending
+  let pending,lastEnvironment=-1
   engine.addComputePass({id:'cloudbreak-prepare',stage:'preShadow',
     execute:encoder=>{
       // Gelatin can decline a frame when the queue is full. Traverse and
@@ -386,7 +386,8 @@ export async function createCinema(){
     const view=camera.getCameraState(cam.aspect,true)
     if(!sun||pending?.scene!==scene)scene.traverse(o=>{if(o.isDirectionalLight&&o.userData.sun)sun=o})
     pending={scene,cam,view}
-    if(serial%12===0){
+    if(serial%12===0&&lastEnvironment!==serial){
+      lastEnvironment=serial
       const day=daylight()
       engine.setEnvironment({sunDir:axis.copy(sun?.position??up).normalize().toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
     }

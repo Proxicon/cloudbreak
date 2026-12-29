@@ -1,5 +1,5 @@
-// Sample actual render intervals before either client clamps its simulation
-// delta. Family tick rate is the change in authoritative ticks per wall second.
+// Count accepted frames over unclamped wall time. Family tick rate remains
+// independent of any frames the renderer declines under load.
 export function metrics(menu,family){
   const names=['FPS','Frame time','Renderer',family?'Server ticks':'Solo steps']
   const key='cloudbreak-live-metrics-'+(family?'family':'solo')
@@ -30,15 +30,15 @@ export function metrics(menu,family){
   menu.append(panel)
   document.body.append(out)
   let elapsed=0,count=0,start=0
-  return (deltaMs,tick,renderer)=>{
+  return (deltaMs,tick,renderer,submitted)=>{
     if(!mask||deltaMs<=0)return
-    if(!count)start=tick
+    if(!elapsed)start=tick
     elapsed+=deltaMs
-    count++
+    if(submitted)count++
     if(elapsed<750)return
     const backend=renderer.engine?'Gelatin WebGPU':renderer.isWebGLRenderer?'WebGL 2':'Compatibility WebGL 2'
     const canvas=renderer.domElement
-    const lines=[Math.round(1000*count/elapsed)+' FPS',(elapsed/count).toFixed(1)+' ms/frame',
+    const lines=[Math.round(1000*count/elapsed)+' FPS',count?(elapsed/count).toFixed(1)+' ms/frame':'Waiting for frame',
       backend+' · '+canvas.width+'×'+canvas.height,
       family?'Server '+Math.round(1000*Math.max(0,tick-start)/elapsed)+' Hz / 20 Hz · #'+tick:'Solo step #'+tick]
     out.textContent=lines.filter((_,i)=>mask&(1<<i)).join('   ')

@@ -1985,7 +1985,7 @@ let walkPitch = 0.039;
     }
     if (element<HTMLInputElement>('run-clock').checked) setTime(hour + dt * (hour<5||hour>20?.083:.043));
     const waterDt=started&&!paused&&!trip.menu&&!ocean.open?Math.min(.25,elapsed/1000):0
-    if(started&&!paused)measure(elapsed,waterDt?++simulationSteps:simulationSteps,renderer)
+    if(waterDt)simulationSteps++
     industry.step(waterDt);if(waterDt)orbit.step(waterDt);kit?.step()
     valley.update(dt,hour,quality(),prefs.fog/100,waterDt,lightEffects(),1,undefined,player,prefs.reducedFlash);
     volume?.update(hour, quality() === 'high' && !lightEffects(),prefs.fog/100);
@@ -2250,6 +2250,8 @@ let walkPitch = 0.039;
     if(gel)submitted=gel.render(scene,camera)
     else renderer.render(scene,camera)
     if(submitted)renderCount++
+    else dirtyFrame=true // Retry even when the sky clock is stopped in the menu.
+    if(started&&!paused)measure(elapsed,simulationSteps,renderer,submitted)
   }
 
   resize()
