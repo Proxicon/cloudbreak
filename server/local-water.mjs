@@ -16,7 +16,7 @@ export function localPacket(local,storage){
     rows[i++]=c.north;rows[i++]=c.west;rows[i++]=c.u;rows[i++]=c.v
   }
   const {tick,remainder,input,output,precipitation}=local
-  return {tick,remainder,input,output,precipitation,rows}
+  return {tick,remainder,input,output,precipitation,rows,...local.id===2&&{snowModel:2}}
 }
 // Rows are append-only between restores. The game can add a cell in a
 // different order from the worker when an edit is in flight, so verify both
