@@ -120,7 +120,7 @@ try{
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{
-    if(m.type()==='error'&&/GPU validation|shader error|Invalid BindGroup|Invalid CommandBuffer/i.test(m.text()))
+    if(m.type()==='error'&&/GPU validation|shader error|Invalid BindGroup|Invalid CommandBuffer|VALIDATE_STATUS|WebGLProgram|GL_INVALID_OPERATION/i.test(m.text()))
       errors.push(m.text().slice(0,200))
   })
   await page.goto(origin+'/?qa&resolution=full&quality=balanced&renderer='+backend)
@@ -149,7 +149,23 @@ try{
   const snap=async label=>{
     if(!out)return
     mkdirSync(out,{recursive:true})
-    await page.screenshot({path:join(out,'flood-'+label+'.png'),style:'#hud,#capture,#tags{visibility:hidden!important}'})
+    const image=await page.screenshot({path:join(out,'flood-'+label+'.png'),style:'#hud,#capture,#tags{visibility:hidden!important}'})
+    if(label==='filling'&&backend!=='native'&&!process.env.BASELINE){
+      // A solid four-metre white card at the lip means the fallback
+      // shader lost the transparent spray mask. Sample the fixed channel.
+      const bright=await page.evaluate(async bytes=>{
+        const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/png'}))
+        const ctx=new OffscreenCanvas(180,100).getContext('2d')
+        ctx.drawImage(bitmap,0,0,180,100)
+        bitmap.close()
+        const pixels=ctx.getImageData(65,42,35,18).data
+        let n=0
+        for(let i=0;i<pixels.length;i+=4)if(pixels[i]>176&&pixels[i+1]>188&&pixels[i+2]>190)n++
+        return n
+      },Uint8Array.from(image))
+      console.log('White pixels over the chute',bright,'of 630')
+      assert.ok(bright<125,'Opaque spill cards at the breach')
+    }
   }
   assert.equal(land.flow.depthAt(cell(836,z))??0,0)
   await snap('dry')

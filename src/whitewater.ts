@@ -79,6 +79,28 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
   const waterfall=new T.Mesh(curtain,new T.MeshStandardMaterial({vertexColors:true,transparent:true,opacity:.88,side:T.DoubleSide,roughness:.24}))
   waterfall.material.userData.surface=5;waterfall.frustumCulled=false;waterfall.visible=false
   waterfall.material.forceSinglePass=true
+  // WebGL otherwise draws every four-metre spill as a nearly opaque
+  // rectangle. Reuse the spray mask and WateryJS flight time. Feather
+  // across the lip and at both ends while the foam travels down the sheet.
+  const drift={value:0}
+  waterfall.material.depthWrite=false
+  waterfall.material.onBeforeCompile=shader=>{
+    shader.uniforms.spillTime=drift
+    shader.uniforms.spillMask={value:map}
+    shader.vertexShader='varying vec3 fall;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      fall=vec3(uv,float((gl_VertexID%63)/7)/8.);
+    `)
+    shader.fragmentShader='varying vec3 fall; uniform sampler2D spillMask; uniform float spillTime;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        float fade=(1.-smoothstep(.64,1.62,abs(fall.x)))*smoothstep(0.,.2,fall.z)*(1.-smoothstep(.74,1.,fall.z));
+        vec2 trail=vec2(fall.x*.43,(fall.y-spillTime)*.58);
+        float froth=texture2D(spillMask,trail).a;
+        float lace=texture2D(spillMask,trail*1.79+froth*.046).a;
+        diffuseColor.a*=fade*(.045+.28*froth+.18*lace);
+      `)
+  }
   group.add(sheet,drops,waterfall);
   const active:number[]=[],scores=new Float64Array(cap),order=new Uint32Array(cap)
   // Edge strength follows the same directed face when spill rankings
@@ -120,6 +142,7 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
   // Foam and spray are cosmetic. Keep the last mesh between animation samples.
   let next = 0, prior = 0
   function animate(t: number, sun: number, low: boolean) {
+    drift.value=t
     if (active.length && sheet.visible && t < next) return
     next = t + (low ? 1/18 : active.length<=48 ? 0 : 1/36)
     const blend=1-Math.exp(-Math.max(0,t-prior)*17)
