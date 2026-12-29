@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build && node server/build.mjs",
     "family": "node dist-server/index.mjs",
     "test:family": "node --test tests/family-*.test.mjs",
+    "audit:gelatin": "node tests/gelatin-deck.mjs && node tests/pacing.mjs && node tests/flood-scale.mjs && node tools/gelatin-audit.mjs",
     "start": "node runtime/server.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort",
     "test": "node tests/pack-contours.mjs && node tests/pack.mjs && node --test tests/driving.test.mjs",
