@@ -286,3 +286,84 @@ test('lunar supports reject direct, graded, blast and secondary rockfall damage 
   g.disconnect(p.id)
   assert.equal(w.dig(50,50,30,20),false)
 })
+
+test('repair in overlapping coverage restores the beacon identity and charges only its own output',t=>{
+  const {g,p,at,build,post,site,beacon,stock}=factory()
+  const guest=pilot(g,g.create('Cairn','#996699',1))
+  at(60,52)
+  post('grant',{pilot:guest.p.id,right:'manage'})
+  guest.at(60,54)
+  guest.post('rename',{name:'Respite'})
+  assert.throws(()=>guest.post('upgrade'),/Build permission/)
+  const other=build(13,60,90)
+  const crate=build(12,54,90)
+  post('access',{access:'family'})
+  p.stock={}
+  Object.assign(stock,{iron:2,copper:2,titanium:1})
+  const untouched={iron:3,copper:3,titanium:4}
+  Object.assign(g.s.industry.stores[crate.uid].stock,untouched)
+  beacon.hp=0
+  const db=checkpoint(t,g)
+  const next=new Game(db.read()),r=pilot(next,next.s.players[p.id])
+  r.at(60,52)
+  assert.deepEqual(r.view().outpost.destinations.map(d=>d.id),[other.uid])
+  assert.throws(()=>r.act('placeModule',beacon),/matching outpost/)
+  r.post('choose',{id:site.id})
+  r.act('placeModule',beacon)
+  assert.deepEqual(r.view().outpost.site.grants[guest.p.id],['manage'])
+  assert.equal(r.view().outpost.site.name,'Respite')
+  assert.equal(r.view().outpost.destinations.length,2)
+  assert.deepEqual(r.view().outpost.supply,{})
+  assert.deepEqual(next.s.industry.stores[crate.uid].stock,untouched)
+  assert.equal(industrySchema(next.s),8)
+})
+
+test('both cutters can dig alongside a parked ship without touching the pad, even when the builder signs out',()=>{
+  const {g,p,w,pad}=factory()
+  park(g.s.fleet[p.id+'-Kestrel'],pad)
+  g.disconnect(p.id)
+  const before=w.cells.size
+  for(const kind of ['Pilot','Kestrel']){
+    const cut=x=>w.excavate(cutterPose(kind,{x,z:40,y:w.floor(x,40)+(kind==='Pilot'?1:15)},0,-Math.PI/2))
+    assert.match(cut(120),/landing pad supports/)
+    assert.equal(w.cells.size,before)
+  }
+  for(const kind of ['Pilot','Kestrel']){
+    const x=kind==='Pilot'?40:65
+    const pose=cutterPose(kind,{x,z:90,y:w.floor(x,90)+(kind==='Pilot'?1:15)},0,-Math.PI/2)
+    assert.equal(w.excavate(pose),'cut')
+  }
+  assert.ok(w.cells.size>before)
+})
+
+test('simultaneous Kestrel and miner delivery survives interrupted intake and blocked output',t=>{
+  const {g,p,pad,build,post,stock,crate,site,at}=factory()
+  const second=build(14,120,-16,65)
+  spawnMiner(g,p)
+  const one=park(g.s.fleet[p.id+'-Kestrel'],pad)
+  const two=park(g.s.fleet[p.id+'-Miner-1'],second)
+  for(const ship of [one,two]){
+    Object.assign(oreHold(g,ship),{ilmenite:50,ironOre:20})
+    at(ship.x,ship.z+26)
+    post('filter',{id:ship.id,item:'ilmenite'})
+  }
+  stock.titanium=MAX_STACK
+  g.disconnect(p.id)
+  advance(g,1)
+  assert.deepEqual(site.intake,{ilmenite:100})
+  const db=checkpoint(t,g)
+  const next=new Game(db.read())
+  advance(next,103)
+  assert.deepEqual(next.s.industry.outposts.sites[0].ready,{titanium:100})
+  assert.equal(next.s.industry.stores[crate.uid].stock.titanium,MAX_STACK)
+  const restored=new Game(checkpoint(t,next).read())
+  const a=pilot(restored,restored.s.players[p.id])
+  a.at(54,52)
+  a.act('transferStock',{container:crate.uid,take:true,item:'titanium',amount:100})
+  advance(restored,2)
+  const i=restored.s.industry
+  assert.deepEqual(i.outposts.sites[0].ready,{})
+  assert.equal(i.stores[crate.uid].stock.titanium,MAX_STACK)
+  assert.equal(i.outposts.sites[0].processed,100)
+  for(const ship of [one,two])assert.deepEqual(i.yard.holds[ship.id],{ironOre:20})
+})
