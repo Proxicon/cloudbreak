@@ -593,9 +593,23 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   return vec4f(colour,alpha*(1.-smoothstep(3250.,5750.,origin.y)));
 }
 @fragment fn fs_main(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  return surfaceColour(v,front,v.mat.x,true);
+}
+// All land tiles use the same opaque rock and soil material. Below the
+// horizon clipping altitude, no land fragment needs a discard.
+@fragment fn fs_land(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  return surfaceColour(v,front,1.,false);
+}
+@fragment fn fs_flow(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  return surfaceColour(v,front,15.,true);
+}
+@fragment fn fs_weather(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  return surfaceColour(v,front,24.,true);
+}
+fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   let view=f.eye.xyz-v.p;let dist=length(view);let eye=view/max(.0001,dist);
   let p=v.p;let t=f.eye.w;let l=f.sun.xyz;let day=f.sun.w;
-  let kind=v.mat.x;let halfV=normalize(l+eye);
+  let halfV=normalize(l+eye);
   var n=normalize(v.n);var base=v.tint.rgb;var alpha=v.tint.a;
   let altitude=f.globe.w;
   let arc=length(view.xz)/f.globe.x;
@@ -618,9 +632,9 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     land=mix(land,f.cloudTint.rgb*light*(.53+wisp),cloud*min(.88,f.atmosphere.z*1.55));
     return vec4f(mix(land,vec3f(.12,.47,1.)*light,.042+.75*limb),alpha);
   }
-  if(f.eye.y>=5750.&&kind!=6.&&kind!=9.&&p.y<1100.){discard;}
+  if(clipHorizon&&f.eye.y>=5750.&&kind!=6.&&kind!=9.&&p.y<1100.){discard;}
   // The transparent rear ocean must never fold back onto the near side.
-  if(kind!=6. && kind!=9. && p.y<550. && f.eye.y>260. && arc>f.globe.z+.055){discard;}
+  if(clipHorizon&&kind!=6. && kind!=9. && p.y<550. && f.eye.y>260. && arc>f.globe.z+.055){discard;}
   let texel=textureSampleLevel(albedo,linearSampler,v.uv.xy,0.);
   var rough=clamp(abs(v.mat.y),.04,1.);
   if(v.mat.y<0.){rough*=texel.g;}else{base*=texel.rgb;alpha*=texel.a;}
@@ -987,13 +1001,16 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let q=p.xz+vec2f(.58,1.2)*p.y+smoothstep(.11,.49,1.-n.y)*vec2f(.36,-.41)*sin(.22*p.y+.13*p.z-.061*p.x);
       let far=fbm(q*.043);
       let small=fbm(q*1.32);
-      let grain=mix(noise(q*14.),.5,smoothstep(30.,135.,dist));
+      var grain=.5;
+      if(dist<135.){grain=mix(noise(q*14.),.5,smoothstep(30.,135.,dist));}
       let cliff=select(smoothstep(.075,.42,1.-n.y),1.,kind==7.);
       let layer=abs(fract(p.y*.38+q.x*.043+small*.24+far*1.1)-.5);
-      var chips=fbm(q*.31+far*1.2);
+      var chips=.5;
       if(cliff>.1 && dist<450.){
         let r=p*.34+small*.17;
         chips=dot(w,vec3f(fbm(r.zy),fbm(r.xz),fbm(r.xy)));
+      }else if(cliff>0.||dist<165.||f.flags.w==4.){
+        chips=fbm(q*.31+far*1.2);
       }
       let vein=smoothstep(.008,.064,layer);
       let rock=mix(vec3f(.042,.056,.067),vec3f(.29,.262,.221),smoothstep(.09,.91,chips+small*.18-.09))*(.66+.34*vein);
@@ -1010,7 +1027,8 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let wall=select(mix(rock,moss,breakup*.8*max(n.y,0.)),v.tint.rgb*(.56+.8*chips),f.flags.w==7.);
       base=mix(base,wall,cliff);
       if(f.flags.w==0. && p.z>3300. && p.y<1.35){ base*=.67+.33*smoothstep(.45,1.35,p.y); }
-      let broad=fbm(p.xz*.0037);
+      var broad=.5;
+      if(dist>400.){broad=fbm(p.xz*.0037);}
       let field=mix(.12+.53*far+.71*small+.36*grain,.54+.46*far+.62*broad,smoothstep(400.,1950.,dist));
       base*=field;
       if(cliff>.035){

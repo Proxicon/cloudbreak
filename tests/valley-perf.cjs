@@ -6,7 +6,8 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
  const data=fs.readFileSync(file,'utf8'),original=JSON.parse(data)
  const browser=await chromium.launch({channel:'msedge',args:process.env.DEFAULT_EDGE?[]:['--force_high_performance_gpu']})
  try{
-  const p=await browser.newPage({viewport:{width:1528,height:685},deviceScaleFactor:2.5})
+  const viewport=process.env.FULL_HD?{width:1920,height:1080}:{width:1528,height:685}
+  const p=await browser.newPage({viewport,deviceScaleFactor:2.5})
   const errors=[]
   if(process.env.BLOCK)await p.route('**/flow-worker-*.js',r=>r.abort())
   // Exercise the CPU mesh fallback without disabling Gelatin or the solver.
@@ -51,10 +52,12 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
     if(!window.GPUCanvasContext||!window.GPUQueue)return
     const get=GPUCanvasContext.prototype.getCurrentTexture,submit=GPUQueue.prototype.submit
     let acquired=false
+    window.canvasSizes=new Set()
     window.presentTimes=[]
     GPUCanvasContext.prototype.getCurrentTexture=function(){
       const texture=get.call(this)
       acquired=true
+      window.canvasSizes.add(texture.width+'x'+texture.height)
       return texture
     }
     GPUQueue.prototype.submit=function(commands){
@@ -64,8 +67,9 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
       return result
     }
   })
-  const pixels=process.env.NATIVE_PIXELS?'&nativePixels':''
-  await p.goto((process.env.GAME||'http://127.0.0.1:4173/index.html')+'?qa&renderer='+renderer+pixels)
+  const pixels=process.env.FULL_RESOLUTION?'&resolution=full':process.env.NATIVE_PIXELS?'&nativePixels':''
+  const timings=process.env.GPU_TIMINGS?'&gpuTimings':''
+  await p.goto((process.env.GAME||'http://127.0.0.1:4173/index.html')+'?qa&renderer='+renderer+pixels+timings)
   await p.waitForFunction(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled,null,{timeout:90000})
   const check=await p.evaluate(async text=>{
    const q=cloudbreakQA
@@ -99,7 +103,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
   async function measure(scene,duration,extra){
    await p.evaluate(()=>{
      cloudbreakQA.frames(true);window.stalls.length=0
-     if(window.presentTimes){presentTimes.length=0;window.presentStart=performance.now()}
+     if(window.presentTimes){presentTimes.length=0;window.canvasSizes.clear();window.presentStart=performance.now()}
    })
    if(extra)await extra()
    await p.waitForTimeout(duration)
@@ -111,7 +115,15 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
       const times=presentTimes.slice(1).map((t,i)=>t-presentTimes[i]).sort((a,b)=>a-b)
       if(!times.length)throw Error('Expected WebGPU canvas submissions')
       gpu={frames:presentTimes.length,fps:+(1000*presentTimes.length/(now-presentStart)).toFixed(1),
-        p95:+times[Math.floor(.95*times.length)].toFixed(1),max:+times.at(-1).toFixed(1)}
+        p95:+times[Math.floor(.95*times.length)].toFixed(1),max:+times.at(-1).toFixed(1),sizes:[...window.canvasSizes]}
+      // The opt-in Gelatin timestamp ring contains the latest 32 GPU samples.
+      const ring=s.render.timings?.samples
+      if(ring?.length){
+        gpu.passMs=Object.fromEntries(Object.keys(ring[0].passTimingsMs).map(key=>{
+          const ms=ring.map(sample=>sample.passTimingsMs[key]).sort((a,b)=>a-b)
+          return [key,ms[ms.length>>1]]
+        }))
+      }
     }
     return {gpu,river:s.render.river,frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],p99:a[Math.floor(.99*a.length)],over350:a.filter(n=>n>=350).length,max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
    })
@@ -124,6 +136,8 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
     return {repair:d.repair,ticks:d.ticks,stored:d.stored,peak:Math.max(...d.wave),exited:d.exited}
    })
    if(pixels)assert.equal(stats.scale,1,'fixed-resolution replay')
+   if(pixels&&stats.gpu)assert.deepEqual(stats.gpu.sizes,[viewport.width+'x'+viewport.height],'every submitted texture at full resolution')
+   if(timings&&stats.gpu)assert.ok(stats.gpu.passMs?.opaque>0,'requires WebGPU timestamp-query support')
    console.log(scene,JSON.stringify(stats));results.push({scene,...stats})
    fs.writeFileSync(path.join(out,label+'.json'),JSON.stringify({check,results,errors},null,2))
   }

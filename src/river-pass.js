@@ -62,9 +62,9 @@ export async function createRiverPass(device,code){
     stats.heightBytes+=count*4
     stats.vertices+=count
   }
-  function execute(encoder){
+  function execute(encoder,context){
     if(!pending.length)return
-    const pass=encoder.beginComputePass({label})
+    const pass=encoder.beginComputePass({label,timestampWrites:context?.acquireTimestampWrites?.()??undefined})
     pass.setPipeline(pipeline)
     for(const state of pending){
       pass.setBindGroup(0,state.group)
