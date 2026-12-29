@@ -11,13 +11,15 @@ import {deckAt} from './stations.mjs'
 import {hangar,local} from './fleet-pose.mjs'
 import {validCommand} from './industry-save.mjs'
 import {continueDeposit,harvestPulse,lunarBeams} from '../src/harvest.ts'
+import {postView,postCommand,tickOutposts} from '../src/outpost.ts'
+import {postContext,savePosts,lunarRight,lunarControl,supply,checkShip} from './outposts.mjs'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 // The compiler eliminates the grant path from production. A development
 // host may also disable it on restart without replacing the web client.
 const development=typeof __CLOUDBREAK_DEBUG__!=='undefined'&&__CLOUDBREAK_DEBUG__&&process.env.CLOUDBREAK_DEBUG!=='0'
 const large=kind=>['Alpha','Bravo','Delta','Meridian'].includes(kind)
-const commands=new Set([...yardCommands,'placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore','mountLight','recoverLight'])
+const commands=new Set([...yardCommands,'placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore','mountLight','recoverLight','outpost'])
 
 function aboard(w,v,p){
   if(p.seat)return p.planet===v.planet&&p.seat===v.id
@@ -55,13 +57,15 @@ function access(g,w,p){
     if(Math.abs(part.x-p.x)>35||Math.abs(part.z-p.z)>35)continue
     const d=distance(bounds(part),p),b=bases[part.base]
     if(!b)continue
-    if(d<best){best=d;base={...b,canShare:b.owner===p.id}}
+    if(p.planet!==7&&d<best){best=d;base={...b,canShare:b.owner===p.id}}
     if(!part.hp)continue
     const point=visibleControl(w,p,part)
     const station=part.k===11||part.k===12
-    const allowed=station?online(g,b)&&(b.owner===p.id||b.shared||part.k===11&&b.build):canBuild(g,b,p.id)
+    const allowed=p.planet===7?(part.k===12?lunarRight(g,part,p,'withdraw'):
+      part.k===13?lunarRight(g,part,p,'manage'):lunarControl(g,part,p)):
+      station?online(g,b)&&(b.owner===p.id||b.shared||part.k===11&&b.build):canBuild(g,b,p.id)
     if(point&&(!use||point.score<use.score))use={target:part.uid,k:part.k,locked:!allowed,score:point.score,
-      label:allowed?point.label:parts[part.k]+' locked'}
+      label:allowed?point.label:(part.k===13?'Beacon':part.lunar&&part.k===11?'Refinery':parts[part.k])+' locked'}
     if(!station||!allowed||!point&&!reachable(w,p,part))continue
     if(part.k===11)stationId=part.uid
     if(part.k===12)out.push({id:part.uid,name:'Crate '+part.uid.slice(5),
@@ -91,9 +95,25 @@ export function industryFrame(g,p,a){
     a.resourceView={x:cx,z:cz,planet:p.planet,epoch:w.resourceEpoch,prospect}
   }
   return {...access(g,w,p),...yardView(g,p),rev,stock:p.stock,receipt:a.receipt??history[p.id]?.at(-1),events,
+    outpost:postView(postContext(g,p)),
     development:development||undefined,
     scan:reading?.scan,guide:reading?.guide,scanTick:reading?.tick,
     prospect:a.resourceView.prospect}
+}
+// The fixed server clock advances even with an empty roster. The game
+// saves a changed transfer and its source together before the next frame.
+export function advanceOutposts(g){
+  if(!g.s.industry.outposts?.sites.length||g.s.tick%10)return
+  const ctx=postContext(g)
+  const manifests=ctx.ships.filter(v=>v.landed).map(v=>[v,{...v.hold}])
+  if(tickOutposts(ctx,g.s.tick/20)){
+    for(const [v,before] of manifests)for(const [key,n] of Object.entries(before)){
+      const moved=n-(v.hold[key]??0)
+      if(moved>0)sound(g,7,v.owner,'padCargo',v,key,moved,{ship:v.id,inHold:true,total:v.hold[key]??0})
+    }
+    g.s.industry.rev++
+    g.industryDirty=true
+  }
 }
 function scan(g,w,p,m,a){
   const {tick}=g.s
@@ -145,6 +165,15 @@ export function industryAction(g,w,p,m,a){
       garage:kind=>callGround(g,p,{kind,planet:p.planet})
     })
     if(/^\s*spawn\s+(tree|rock|formation)\b/.test(m.line))w.saveProspect()
+  }else if(m.op==='outpost'){
+    // Opening Field kit suspends motion while the pilot manages supplies.
+    check(!m.container,'Close storage first')
+    const ctx=postContext(g,p)
+    if(['upgrade','industrial','batch'].includes(m.action))checkShip(ctx,m)
+    message=postCommand(ctx,m)
+    savePosts(g,ctx)
+    if(m.action==='select')action='postBeacon'
+    if(m.action==='upgrade'||m.action==='industrial')action='postUpgrade'
   }else if(yardCommands.has(m.op)){
     check(!m.container,'Shipyard orders use pack and hold only')
     message=yardAction(g,p,m)
@@ -165,6 +194,7 @@ export function industryAction(g,w,p,m,a){
     const recipe=typeof m.recipe==='string'&&forgeRecipe(m.recipe,m.boost===true)
     check(recipe,'Choose a recipe')
     check(recipe.field||stationId&&stationId===m.stationId,'Station unavailable · move closer or board the ship')
+    if(p.planet===7)bags.splice(1,0,...supply(postContext(g,p),m,'craft'))
     check(craft(bags,m.recipe,!!stationId,m.boost===true),'Need '+(stockText(missing(bags,recipe.cost))||'space in inventory'))
     action=manufactured(m.recipe)?'craft':'smelt'
     message='Made '+stockText(recipe.out)
@@ -184,8 +214,14 @@ export function industryAction(g,w,p,m,a){
     w.p.revision++
     action=m.op
   }else{
-    check(p.planet!==7,'Base construction unavailable on the Moon')
-    ;({action,message,at}=buildAction(g,w,p,m,bags))
+    const ctx=p.planet===7?postContext(g,p):undefined
+    check(!ctx||!a.held&&!['build','undo'].includes(m.op),'Use lunar Habitat on foot')
+    ;({action,message,at}=buildAction(g,w,p,m,bags,ctx))
+    if(ctx){
+      savePosts(g,ctx)
+      if(action==='place')action='postBuild'
+      if(action==='repair')action='postUpgrade'
+    }
     w.graph=undefined;w.p.revision++
   }
   if(store&&m.op!=='shareBase'&&m.op!=='removeModule'&&m.op!=='undoModule')
@@ -291,7 +327,9 @@ export function intercept(g,w,shot,from,to){
   Object.assign(shot,at)
   g.events.push({...shot,type:'impact',tick:g.s.tick})
   if(!online(g,g.s.industry.bases[part.base]))return true
-  if(gate(part.k)&&!part.open&&!canBuild(g,g.s.industry.bases[part.base],shot.shooter))return true
+  if(part.k===14&&Object.values(g.s.fleet).some(v=>v.pad===part.uid||v.task?.pad===part.uid))return true
+  if(gate(part.k)&&!part.open&&!(part.lunar?lunarRight(g,part,{id:shot.shooter},'build'):
+    canBuild(g,g.s.industry.bases[part.base],shot.shooter)))return true
   const damaged=hitModule(part,shot.power)
   sound(g,w.p.id,shot.shooter,part.hp?'hit':'breach',at)
   if(damaged){

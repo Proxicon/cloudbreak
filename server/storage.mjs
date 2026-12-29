@@ -43,7 +43,7 @@ function decode(saved){
   if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
   const state=JSON.parse(saved.data)
   if(!validBelt(state.asteroids))throw Error('Invalid orbital checkpoint')
-  if(![1,2,3,4,5,6,7].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+  if(![1,2,3,4,5,6,7,8].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
   for(const p of Object.values(state.planets)){
     if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
     if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')

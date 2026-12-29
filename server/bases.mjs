@@ -58,7 +58,8 @@ export const online=(g,b)=>!!b?.owner&&g.active.has(b.owner)
 export const canBuild=(g,b,id)=>online(g,b)&&(b.owner===id||b.build)
 export function shield(g,planet,q,r=0,all=false){
   for(const list of [planet.modules,planet.buildings])if(list)for(const m of list){
-    if(!m.hp||Math.abs(q.x-m.x)>24.5+r+(q.w??0)||Math.abs(q.z-m.z)>24.5+r+(q.d??0))continue
+    const extent=m.k===14?34:24.5
+    if(!m.hp||Math.abs(q.x-m.x)>extent+r+(q.w??0)||Math.abs(q.z-m.z)>extent+r+(q.d??0))continue
     const protectedBase=!online(g,g.s.industry.bases[m.base])
     if((all||protectedBase)&&distance(bounds(m),q)<=r+(protectedBase?12:0))return true
   }
@@ -70,7 +71,8 @@ export function shield(g,planet,q,r=0,all=false){
 export function trace(planet,from,to){
   let first=Infinity,part
   for(const list of [planet.modules,planet.buildings])if(list)for(const m of list){
-    if(!m.hp||Math.abs(from.x-m.x)>13+Math.abs(to.x-from.x)||Math.abs(from.z-m.z)>13+Math.abs(to.z-from.z))continue
+    const reach=m.k===14?22:13
+    if(!m.hp||Math.abs(from.x-m.x)>reach+Math.abs(to.x-from.x)||Math.abs(from.z-m.z)>reach+Math.abs(to.z-from.z))continue
     const box=bounds(m)
     let start=0,end=1
     for(const [axis,half] of [['x','w'],['y','h'],['z','d']]){

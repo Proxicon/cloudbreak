@@ -46,6 +46,7 @@ export async function run(dir,port,origin,options={}){
   if(!initial.industry?.yard&&Object.keys(initial.players).length)copies.push('before-asteroid-mining.sqlite')
   if(initial.schema<6)copies.push('before-geology.sqlite')
   if(initial.schema<7)copies.push('before-moon.sqlite')
+  if(initial.schema<8&&Object.keys(initial.players).length)copies.push('before-moon-bases.sqlite')
   if(initial.schema<4)copies.push(initial.schema<3?'before-planet-fluids.sqlite':'before-ground-fleet.sqlite')
   for(const file of copies){
     const backup=join(dir,file)

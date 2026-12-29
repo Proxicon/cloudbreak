@@ -1,6 +1,8 @@
 import {ds,slot,gate,moduleBlocked,side,stationConflict,hitsTrunk,control} from '../src/modules.ts'
 import {buildCost,spanParts,spend,stockText,missing} from '../src/industry.ts'
 import {adjacent,bounds,canBuild,distance,members,shield,trace} from './bases.mjs'
+import {activeSite,siteFor,padTerrain,postBefore,postPlace,postCanRemove,postRemove} from '../src/outpost.ts'
+import {lunarControl,lunarRight,supply} from './outposts.mjs'
 
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 function occupants(g,p){
@@ -15,6 +17,7 @@ function clearOf(bodies,part){
     const road=q.kind&&q.road
     const fort=['Alpha','Bravo','Delta'].includes(q.kind),ship=q.kind==='Kestrel'
     const r=fort?55:ship?19:road?2.7:q.kind?3:.4,h=fort?39:ship?15:q.kind?5:1.7
+    if(part.k===14&&Math.abs(part.x-q.x)<22+r&&Math.abs(part.z-q.z)<22+r&&q.y<part.y+16&&q.y+h>part.y-2)return true
     if((fort||ship)&&distance(bounds(part),{x:q.x,y:q.y+h/2,z:q.z,w:r,d:r,h:h/2})<.2)return true
     if(moduleBlocked([part],q.x,q.y,q.z,r,h))return true
     if(road&&moduleBlocked([part],q.x+.3*road.vx,q.y,q.z+.3*road.vz,r,h))return true
@@ -24,7 +27,7 @@ function clearOf(bodies,part){
 
 function visible(w,p,part,target=part,at=bounds(part)){
   const from={x:p.x,y:p.y+1.65,z:p.z}
-  if(part.k===0||part.k===undefined)at.y=part.y+.65
+  if(part.k===0||part.k===14||part.k===undefined)at.y=part.y+.65
   // Aim at the exposed underside. The mounting plate overlaps the ceiling.
   if(part.k===3)at.y=part.y+5.3
   const n=Math.ceil(Math.hypot(at.x-from.x,at.y-from.y,at.z-from.z)*2)
@@ -51,7 +54,7 @@ export function useModule(g,w,p,m){
       if(point&&(!at||point.score<at.score)){o=part;at=point}
     }
     check(o,'Stand in view of a nearby door or lift')
-    check(canBuild(g,g.s.industry.bases[o.base],p.id),'Door or lift locked')
+    check(o.lunar?lunarControl(g,o,p):canBuild(g,g.s.industry.bases[o.base],p.id),'Door or lift locked')
     if(o.k===6){
       const [a,b]=ds[o.r],u=(p.x-o.x)*a+(p.z-o.z)*b-6
       check(!o.cycle,'Airlock cycling')
@@ -86,6 +89,17 @@ function location(w,part,near){
   const roof=room?.top??Infinity
   const box=bounds(part)
   if(k!==undefined){
+    if(part.lunar){
+      const dx=Math.max(0,Math.abs(box.x)-box.w),dz=Math.max(0,Math.abs(box.z)-box.d)
+      check(Math.hypot(dx,dz)>22||box.y+box.h<w.terrain.height(0,0)-6,'Keep the Moon arrival site clear')
+      if(k===14){
+        check(padTerrain(part,(u,v,h)=>w.passage(u,h,v)?.bottom??w.terrain.height(u,v)),'Choose a level site for the landing pad')
+        for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+          const u=x+i*6.4,v=z+j*6.4
+          check(!w.prospect.obstructs(u,y+.18,v,4.6,16),'Clear the landing area first')
+        }
+      }
+    }
     const foundation=near.some(m=>m.hp&&(m.k===0||m.k===2||m.k===9)&&m.x===x&&m.z===z&&Math.abs(m.y+(m.k===2?6:0)-y)<.7)
     const frame=near.some(m=>m.hp&&distance(bounds(m),box)<.65)
     check(foundation||frame||Math.abs(ground-y)<=2,'Choose a supported floor')
@@ -103,6 +117,11 @@ function location(w,part,near){
 const centre=k=>[7,8,9,11,12].includes(k)
 function conflict(a,b){
   if(!a.hp)return false
+  if(a.k===14||b.k===14){
+    const pad=a.k===14?a:b,other=bounds(pad===a?b:a)
+    return Math.abs(pad.x-other.x)<22+other.w&&Math.abs(pad.z-other.z)<22+other.d&&
+      other.y+other.h>pad.y-.32&&other.y-other.h<pad.y+16
+  }
   if(a.k>=11||b.k>=11)return stationConflict(a,b)
   if(side(a.k)||side(b.k))return side(a.k)&&side(b.k)&&Math.abs(a.y-b.y)<6&&slot({...a,y:b.y})===slot(b)
   if(a.x!==b.x||a.z!==b.z)return false
@@ -133,29 +152,37 @@ function joined(g,w,p,parts){
     return base.id
   }
 }
-function createBase(g,p){
+function createBase(g,p,owner=p.id){
   const id='base-'+g.s.nextId++
-  return g.s.industry.bases[id]={id,planet:p.planet,owner:p.id,shared:false,build:false}
+  return g.s.industry.bases[id]={id,planet:p.planet,owner,shared:false,build:false}
+}
+function clearPad(g,m){
+  if(m?.k===14)check(!Object.values(g.s.fleet).some(v=>v.pad===m.uid||v.task?.pad===m.uid),'Landing pad occupied or reserved')
 }
 function remove(g,w,p,list,old){
   check(old,'No part here')
   const b=g.s.industry.bases[old.base]
-  check(b?.owner===p.id&&distance(bounds(old),p)<25,'Only your own nearby parts can be changed')
-  check(!shield(g,w.p,bounds(old)),'Base protected')
+  const site=old.lunar&&siteFor(g.s.industry.outposts,old)
+  check((site?.owner??b?.owner)===p.id&&distance(bounds(old),p)<25,'Only your own nearby parts can be changed')
+  if(old.lunar){
+    clearPad(g,old)
+    check(postCanRemove(g.s.industry.outposts,old),'Remove linked parts or empty the refinery first')
+  }else check(!shield(g,w.p,bounds(old)),'Base protected')
   check(visible(w,p,old),'Move into view of the part')
   const store=g.s.industry.stores[old.uid]
   check(!store||!Object.keys(store.stock).length,'Empty the crate before dismantling')
   check(!old.cycle,'Airlock cycling')
-  if(old.hp&&(old.k===undefined||[0,2,7,8,9].includes(old.k))){
+  if(old.hp&&(old.k===undefined||[0,2,7,8,9,14].includes(old.k))){
     const box=bounds(old)
     check(!occupants(g,p).some(q=>distance(box,q)<(q.kind?3:.65)),'Move clear of the platform')
   }
   list.splice(list.indexOf(old),1)
+  if(old.lunar)postRemove(g.s.industry.outposts,old)
   delete g.s.industry.stores[old.uid]
   if(!members(w.p).some(m=>m.base===old.base))delete g.s.industry.bases[old.base]
   return {action:'dismantle',message:'Part dismantled',at:old}
 }
-export function buildAction(g,w,p,m,bags){
+export function buildAction(g,w,p,m,bags,ctx){
   check(!p.seat,'Exit to use construction tools')
   const bodies=occupants(g,p)
   const list=w.p.modules??[],small=w.p.buildings
@@ -174,17 +201,31 @@ export function buildAction(g,w,p,m,bags){
     return {action:'place',message:'Slab placed',at:q}
   }
   if(m.op==='undoModule')return remove(g,w,p,list,list.at(-1))
-  const pieces=spanParts(m)
+  const pieces=spanParts(m,!!ctx)
   const near=(part,r)=>Math.hypot(part.x-p.x,part.y-p.y,part.z-p.z)<=r
-  check(near(pieces[0],22)&&pieces.every(part=>near(part,72)),'Select a nearby grid space')
+  check(near(pieces[0],pieces[0].k===14?34:22)&&pieces.every(part=>near(part,72)),'Select a nearby grid space')
   const existing=new Map(list.map(part=>[slot(part),part]))
   if(m.op==='removeModule')return remove(g,w,p,list,existing.get(slot(pieces[0])))
-  const join=joined(g,w,p,pieces)
+  // A lunar site owns its member IDs, independently of physical contact.
+  // A new span gets its own base record so a wall can never merge sites.
+  const join=ctx?undefined:joined(g,w,p,pieces)
+  const selectedSite=ctx&&activeSite(ctx)
   const selected=existing.get(slot(pieces[0]))
   const cost={},updates=[]
   let additional=0
   for(const part of pieces){
     const old=existing.get(slot(part))
+    if(ctx){
+      if(old){
+        check(lunarRight(g,old,p,'build'),'Building permission required')
+        clearPad(g,old)
+      }
+      postBefore(ctx,old??part)
+      for(const other of list)if(other!==old&&adjacent(other,part)){
+        const site=siteFor(ctx.state,other)
+        check(lunarRight(g,other,p,'build')&&(!site||site===selectedSite&&part.k!==13),'Cannot join another outpost')
+      }
+    }
     check(!list.some(other=>other!==old&&conflict(other,part)),'Clear the existing part first')
     if(old){
       check(old.k===part.k,'Dismantle the existing part first')
@@ -200,18 +241,31 @@ export function buildAction(g,w,p,m,bags){
       location(w,part,list.filter(other=>other!==old&&adjacent(other,part)))
     }
     check(clearOf(bodies,old?{...old,hp:part.hp}:part),'Clear the build site')
-    for(const [key,n] of Object.entries(buildCost(part.k,part.material,old)))cost[key]=(cost[key]??0)+n
+    for(const [key,n] of Object.entries(buildCost(part.k,part.material,old,!!ctx)))cost[key]=(cost[key]??0)+n
     updates.push({part,old})
   }
   check(visible(w,p,pieces[0],selected),'Move into view of the build site')
   check(list.length+additional<=4096,'Module storage full')
+  if(ctx){
+    const siteSpend=pieces[0].k!==13||selected
+    const local=siteSpend&&updates.every(({old})=>!old||siteFor(ctx.state,old)===selectedSite)
+    bags.splice(1,0,...supply(ctx,m,local?'build':'craft',pieces[0]))
+    ctx.modules=list
+  }
   consume(bags,cost)
-  const id=join()
+  const id=ctx?(additional?createBase(g,p,pieces[0].k===13?p.id:selectedSite?.owner).id:undefined):join()
   for(const {part,old} of updates){
     // Keep the room water, lock state, builder and crate inventory in place.
     if(old){
       old.material=part.material;old.hp=part.hp
-    }else list.push({...part,owner:p.id,base:id,uid:'part-'+g.s.nextId++})
+    }else{
+      const placed={...part,owner:p.id,base:id,uid:'part-'+g.s.nextId++}
+      list.push(placed)
+      if(ctx){
+        if(placed.k===12)g.s.industry.stores[placed.uid]={stock:{},shared:false}
+        postPlace(ctx,placed)
+      }
+    }
   }
   w.p.modules=list
   return {action:additional?'place':'repair',message:additional?'Construction complete':'Panel restored',at:pieces[0]}

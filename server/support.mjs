@@ -14,6 +14,26 @@ export class Support {
     col.cuts.push(y)
     col.spans=null
   }
+  // Test the exact same component search before accepting a lunar cut.
+  // Copy only the affected columns, even on a heavily mined planet. The
+  // rest of the rock graph still has its original contact surfaces.
+  preview(changes,impact,land=this.land){
+    const trial=new Support(land)
+    trial.original=this.columns
+    const affected=changes??[]
+    if(impact){
+      for(const col of this.columns.values()){
+        if(Math.hypot(col.x*4+2-impact.x,col.z*4+2-impact.z)<=impact.radius+9)
+          affected.push([col.x,0,col.z])
+      }
+    }
+    for(const [x,,z] of affected){
+      const id=key(x,z),prior=this.columns.get(id)
+      if(prior&&!trial.columns.has(id))trial.columns.set(id,{x,z,cuts:prior.cuts.slice()})
+    }
+    if(changes)for(const c of changes)trial.record(c)
+    return trial.loose(affected).cells
+  }
   spans(col){
     if(col.spans)return col.spans
     const {x,z,cuts}=col,h=(a,b)=>this.land.height(4*(x+a),4*(z+b))
@@ -34,7 +54,7 @@ export class Support {
   loose(changes,impact){
     const affected=new Set()
     const include=(x,z)=>{
-      const col=this.columns.get(key(x,z))
+      const id=key(x,z),col=this.columns.get(id)??this.original?.get(id)
       if(col)affected.add(col)
     }
     const around=(x,z)=>{
@@ -61,7 +81,7 @@ export class Support {
         for(let i=0;i<4;i++){
           const high=Math.min(span.top,edges[i])
           if(high<=span.floor)continue
-          const [dx,dz]=sides[i],next=this.columns.get(key(x+dx,z+dz))
+          const [dx,dz]=sides[i],id=key(x+dx,z+dz),next=this.columns.get(id)??this.original?.get(id)
           if(!next){stable=true;break search}
           for(const other of this.spans(next)){
             if(other.floor>=high||other.top<=span.floor)continue
