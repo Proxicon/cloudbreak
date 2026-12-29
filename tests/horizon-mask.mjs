@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {q} from './fixture.mjs'
+import {terrainFixture} from './fixture.mjs'
 
-const horizon=q.scene.children.find(m=>m.geometry?.parameters?.widthSegments===192)
+const {scene,world}=await terrainFixture()
+const horizon=scene.children.find(m=>m.geometry?.parameters?.widthSegments===192)
 assert.ok(horizon)
 const grid=horizon.geometry.attributes.position
 
@@ -10,15 +11,15 @@ const grid=horizon.geometry.attributes.position
 // camera is stationary. The terrain heights and normals change, but the
 // horizon must keep its draw index until a tile is revealed or removed.
 function settleAt(x,z){
- q.valley.tick(x,z)
- for(let i=0;i<220&&!q.valley.settled();i++)q.valley.tick(x,z)
- assert.ok(q.valley.settled())
+ world.tick(x,z)
+ for(let i=0;i<220&&!world.settled();i++)world.tick(x,z)
+ assert.ok(world.settled())
 }
 settleAt(448,448)
 const geometry=horizon.geometry,mask=geometry.index,version=mask.version
 const active=()=>geometry.index.array.slice(0,geometry.drawRange.count)
 const before=active(),normalVersion=geometry.attributes.normal.version
-q.damage(560,406,145,79)
+world.deform(new T.Vector3(560,0,406),145,79,true)
 settleAt(448,448)
 assert.equal(geometry.index,mask)
 assert.equal(mask.version,version)

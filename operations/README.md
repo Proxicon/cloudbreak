@@ -2,21 +2,33 @@
 
 ## Start a private test
 
-Use Node 24, pnpm 11.25.0 and an empty checkout. Run `pnpm install --frozen-lockfile`, then `pnpm run build`. The server runs with Node's SQLite support and ws. No graphics card or browser is needed on the server.
+Use Node 24, pnpm 11.25.0 and a fresh checkout. Run `pnpm install --frozen-lockfile`, then `pnpm run build`. This produces one web client in `dist/crew.html` and a matching multiplayer server in `dist-server/`. The server runs with Node’s SQLite support and ws. It needs no graphics card or browser. `/`, `/index.html` and `/crew.html` serve the same client. Legacy `/gelatin/` bookmarks redirect to `/index.html` with the query intact.
 
-In PowerShell, create a disposable world once from the repository root. Choose a new, unique parent passphrase with at least 12 characters. Do not put it in the command or in a committed file.
+### Local Windows world
+
+For ordinary play, follow [the Windows instructions](../README.md#start-on-this-pc). `pnpm start` and both Play launchers run the built server on `http://127.0.0.1:4173/`. `pnpm dev` rebuilds before starting it and `pnpm run preview` starts the existing build. They share `.cloudbreak/local-4173/` in that checkout. Only the launcher creates this world automatically on first use. It never substitutes a new world for a damaged one. On Windows, **Local Parent Access.cmd** displays the generated passphrase privately under the account that created the world. Use the game’s **Manage pilots & devices** for setup. Keep the whole directory private and separate from LAN storage.
+
+For a read-only check of the running launcher, use `pnpm run test:smoke` in a second terminal. The smoke test checks the installed build, routes and audio. It starts a temporary world on a separate port and uses a fresh browser profile for device approval, pilot creation, joining and rendering. To keep the launcher itself disposable, set `CLOUDBREAK_QA_PORT` to the same unused port in both terminals before starting. Stop cleanly after the test. Unset the variable before returning to normal play.
+
+### Dedicated rehearsal
+
+For a separate server rehearsal, use a fresh PowerShell 7 session without deployment variables. From the repository root, create a new disposable world once. Choose a unique parent passphrase of at least 12 characters. Keep it out of command lines, logs and committed files.
 
 ```powershell
 $env:CLOUDBREAK_DATA = Join-Path $PWD '.cloudbreak/rehearsal'
 $env:CLOUDBREAK_ADMIN = Read-Host -MaskInput 'Parent passphrase'
 try { node dist-server/index.mjs --init } finally { Remove-Item Env:CLOUDBREAK_ADMIN }
+if ($LASTEXITCODE -ne 0) { throw 'Rehearsal setup failed' }
 node dist-server/index.mjs --check
+if ($LASTEXITCODE -ne 0) { throw 'Rehearsal check failed' }
 node dist-server/index.mjs
 ```
 
-Open [local Home Fleet](http://127.0.0.1:4190). On later starts use the same data path and skip initialisation. The server refuses to overwrite an existing world, create one implicitly or open an invalid save. Use Ctrl+C for a clean stop. `pnpm start` runs the separate solo host on 4173. Use an isolated checkout for `sh operations/verify.sh`, which owns ports 4173, 4291 and 4294. For a one-off checked backup, run `node dist-server/index.mjs --backup <new-directory>` with the source data path set.
+Open [the rehearsal](http://127.0.0.1:4190/). On later starts use the same data path and skip initialisation. The dedicated CLI refuses to overwrite an existing world, create one implicitly or open an invalid save. Use **Ctrl+C** for a clean stop. For a checked backup, run `node dist-server/index.mjs --backup <new-directory>` with `CLOUDBREAK_DATA` set to the intended source directory. The backup contains the game database. Protect local access files separately and retain the original Windows account and checkout. Never point a rehearsal at a player’s data.
 
-The parent controls browser approval, revocation, PIN resets and recovery of unattended shared equipment. Use **Review** to load the device and pilot lists. A reset terminates that pilot's active session. Revoking a device removes its ability to see the roster or log in. The PIN is only one layer of access control. Keep the game on the private network.
+Run `sh operations/verify.sh` in an isolated checkout with ports 4173, 4291 and 4294 available. It builds both outputs, runs the logic and family suites, checks a disposable loopback launcher under `CI=1` and exercises the multiplayer client. The smoke test also uses a temporary port.
+
+The parent controls browser approval, revocation, PIN resets and recovery of unattended shared equipment. Use **Review pilots and devices** to load the device and pilot lists. A reset terminates that pilot's active session. Revoking a device removes its ability to see the roster or log in. The PIN is only one layer of access control. Keep the game on the private network.
 
 ## Build and release
 
@@ -52,7 +64,7 @@ The family server commits seats, inventory, mining rewards, departures and the c
 
 The full writer stages compressed blocks in the inactive slot, yielding to actions between writes. One transaction switches slots and clears the actions it covered. A crash during staging leaves the previous checkpoint readable. Recovery uses the last completed water grids, pressure, room fills and dam volumes together, reopens newer craters in order and starts newly cut passages dry. Water can rewind to the latest full checkpoint after a crash. The normal final drain still waits for all water workers and saves their complete state.
 
-A running or interrupted server uses additional tables in family.sqlite. Use this build's `--backup` and `--check` for live copies. An older server will refuse the active layout. A successful service stop folds the data back into a single schema 6 world in the original layout before the controller copies it. Retain the paired application and save for rollback. After new progress, stop cleanly and verify a copy before using a compatible reader. Never replace newer progress with the pre-upgrade copy.
+A running or interrupted server uses additional tables in family.sqlite. Use this build's `--backup` and `--check` for live copies. An older server will refuse the active layout. A successful service stop folds the data back into a single world in the original layout at the applicable schema before the controller copies it. Retain the paired application and save for rollback. After new progress, stop cleanly and verify a copy before using a compatible reader. Never replace newer progress with the pre-upgrade copy.
 
 After a build, run `node --test tests/family-action-save.test.mjs` for recovery and `node tests/family-dig-latency.mjs` for two independent sockets in generated Home and Frostfall data. The latter reports boarding, exit, first cut, stone, pose gaps, movement and reload. Set `DIG_SMALL=1` for the short fixture. Run `node tests/family-tools-browser.mjs` for actual E presses, cutting while walking into rock, tool changes and plasma impacts. Set `LARGE_HOME=1` for the 1.66 million cell browser test.
 
@@ -60,11 +72,11 @@ After a build, run `node --test tests/family-action-save.test.mjs` for recovery 
 
 Use the client and server from the same release. Each connection receives the planet terrain, excavations and fleet on join, change of planet or explicit sync. Large cave maps group coordinate differences, counts and indices into a table of exact water levels in `caveColumns`. High-cardinality maps can fall back to `caveRuns`. Routine revisions append surface edits from `editOffset` and excavations from `offset`. Clients request a full sync on a gap. A stable fleet sends `fleetChanges` as pairs of slot and replacement vehicle. Adding, removing or reordering vehicles sends the whole fleet. WebSockets deliver these updates in order.
 
-Surface water starts with up to 4,096 of the closest cells within 448 m on each axis. The server streams the rest of the 1.6 km patch in batches of up to 240 cells. Each browser receives changes measured against its own last sent depth. Differences below one millimetre accumulate. Dry transitions, crossings of the 3 mm visibility threshold and edited beds refresh immediately on the next applicable patch. The renderer retains other heights. Distant cells gain priority while waiting. A checkpoint always contains all basins with full precision.
+A surface reset prioritises cells within 448 m on each axis. Protocol 2 sends up to 480 nearby cells on reset. The older single-message path permits 4,096. Subsequent batches normally carry up to 240 cells. In protocol 2 the server samples the 44 m square under the pilot on the water clock and refreshes queued depths at send time. Distant cells gain priority while waiting. Each browser receives changes measured against its own last sent depth. Differences below one millimetre accumulate. Dry transitions, crossings of the 3 mm visibility threshold and edited beds refresh on the next applicable patch. The renderer retains other heights. A checkpoint always contains all basins with full precision.
 
 Nearby pressure uses absolute cave indices. Each triple in `waterRuns` gives the starting row, count and index into `waterHeads`. A new layout replaces the previous one. A pressure update alone keeps the last layout. Large pressure messages arrive as `waterPart` fragments of up to 8,192 characters, alternating with surface batches. The browser applies them together on `waterEnd`. A new full map or ascent above the detail limit discards unfinished data.
 
-Browser WebSockets negotiate compression for frames of at least 512 bytes. Each browser acknowledges its current water update after processing it. The server keeps sending poses and waits for that receipt before sending the next water batch. Pilots above 6 km skip detailed water updates and receive a fresh nearby patch as they descend. Movement key presses and releases bypass the throttle on repeated input samples.
+Browser WebSockets negotiate compression. The server allows one write at a time per pilot and builds the next delta from the latest state. A small correction queued behind a slow compressed write may go uncompressed. Protocol 2 uses separate receipt windows for water and planetary fluids. Each accepts another update while fewer than five messages and less than 64 KiB are outstanding. Acknowledging a fragment frees transport capacity, but only a complete update advances the applied state. Older connections wait for each receipt. Pilots above 6 km skip detailed water updates and receive a fresh nearby patch as they descend. Movement key presses and releases bypass the throttle on repeated input samples.
 
 Run `node --test tests/family-remote.test.mjs` to check the wire format, pressure reassembly, fleet replacement and the delivery of busy and distant patches. To check a slow connection, compare the time of each outbound input with the first returned `ack` at or above its sequence number. Track gaps between incoming frames and the newest tick against `/health` while walking, releasing keys and toggling the jetpack. Record aggregate timings only. A socket carrying old ticks while health advances may have a backlog of scene updates. Decoded message length differs from compressed bytes on the wire.
 
@@ -96,7 +108,7 @@ Run `python3 -B tests/update_test.py` in WSL, `pnpm run build` and `pnpm run tes
 
 ## Excavation save compatibility
 
-The server reads the original schema 1. After the first cutter edit the stored world uses schema 2 with per-planet gradeVersion 1. Floor profiles pair a cave cell with a centre height and two slopes. They must travel with the cave rows in backups. The solo client reads its previous formats and writes version 7 for graded terrain. Older readers cannot safely preserve those floors.
+The server reads schemas 1 through 7. Graded excavation requires at least schema 2 with per-planet `gradeVersion` 1. Floor profiles pair a cave cell with a centre height and two slopes. They must travel with the cave rows in backups. Browser playground versions are historical and independent of server schemas. Older readers cannot safely preserve graded floors.
 
 Keep the pre-switch SQLite checkpoint and application together. Verify the world ID, saved tick, digest and idle interval before allowing a switch. If validation fails before play, roll back to the paired application and data through the controller. Once play resumes, retain the newest data and use a compatible build or a forward repair. Never downgrade the schema flag or restore an old checkpoint over new progress. Test upgrades and rollbacks on disposable copies.
 
@@ -106,9 +118,15 @@ Beacon springs use the existing version 1 stream record. Optional `drains` pairs
 
 To reproduce the cut by the dam, build and run `node tests/family-tributaries.mjs` with a disposable Edge profile. Set `FAMILY_EVIDENCE` to a separate directory and repeat with `FAMILY_RENDERER=webgl` and `FAMILY_RENDERER=compat`. Run `node --test tests/family-tributaries.test.mjs tests/family-vents.test.mjs tests/family-motion.test.mjs` for conservation, saved and sealed passages, and the advancing-clock backlog test.
 
-The family server reads schemas 1–3. New planetary fluids use schema 3. On opening an older world it creates a recovery copy using SQLite VACUUM INTO and renames it to `before-planet-fluids.sqlite` before admitting writers. The normal controller backup and pre-switch bundle remain the rollback pair. A copy made by the game is an extra recovery point. Avoid restoring it over later progress. Solo uses version 8 for planetary records and preserves `before-planet-fluids`.
+Planetary fluid records require at least schema 3. On opening a pre-schema-3 world the server creates a recovery copy using SQLite VACUUM INTO and renames it to `before-planet-fluids.sqlite` before admitting writers. The normal controller backup and pre-switch bundle remain the rollback pair. A copy made by the game is an extra recovery point. Avoid restoring it over later progress.
 
 After building, run `node tests/family-coast.mjs` in an isolated checkout. It owns loopback port 4299 and a temporary database. The default two-minute run exercises three sockets, edited shores, delayed acknowledgements, a reconnect, travel, checkpoints and an empty interval. Set COAST_SECONDS to adjust the run. Compare raw fluid bytes per second with total compressed socket bytes, and watch p95 and p99 arrival gaps. Fluid updates have a separate receipt from cave and Home water. Delaying one should leave controls and the other channel moving.
+
+### Two pilots excavating during a flood
+
+Use `node --test tests/family-bank-edits.test.mjs tests/family-remote.test.mjs` to check cached terrain against unedited and edited samples, collapse order, repeated cuts and water delivery. After a clean build run `node tests/family-flood-perf.mjs twin` and `node tests/family-flood-perf.mjs twin-dual` with Edge WebGPU and a new `WWQA` folder for each run. Both use two authenticated pilots on a disposable server, port 4898 by default. Set `FAMILY_PORT` to choose an unused loopback port. Keep game storage out of the fixture.
+
+Check both clients’ overlap, excavated coordinates and changing water during the cuts. Compare visible queue submissions and pose intervals with server ticks, solver steps, coalescing and save time. The second pilot renders on the same GPU in `twin-dual`. Both runs use full-size 1920 × 1080 textures. A real two-device LAN measurement still needs both PCs and the intervening network. See [Gelatin reproduction steps](../GELATIN.md#reproduce-locally).
 
 ### Full crew and long channels
 

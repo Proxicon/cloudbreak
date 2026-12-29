@@ -1,13 +1,15 @@
-# Cloudbreak family flight guide
+# Cloudbreak Ford multiplayer flight guide
 
-[Play on the LAN](https://game.example.invalid/). Each pilot has a personal fleet. Everyone on a planet shares terrain, enemies, relics and other crews. The minimap points north. Look for gold relics, blue fleet contacts, red hostiles and your own Kestrel marked K.
+[Play on the LAN](https://game.example.invalid/) or [start the local game on Windows](README.md#start-on-this-pc). Both use the same multiplayer client. The local launcher binds to this PC on port 4173. It has its own world, pilots and progress. For a shared expedition, join the same LAN world. See [first-time setup and joining](README.md#cloudbreak-multiplayer).
+
+Each pilot has a personal fleet. Everyone on a planet shares terrain, enemies, relics and other crews. The minimap points north. Look for gold relics, blue fleet contacts, red hostiles and your own Kestrel marked K.
 
 ## Fly together
 
 1. On foot, hold **C** until the wrist display opens. Release **C**, choose your Kestrel, a miner or a ground vehicle with **←** or **→**, then press **E** to call it. **Esc** cancels. **H** calls the Kestrel directly. The ship must have no occupants, including seats held for reconnecting passengers. For a ground vehicle, wait on level ground while the Kestrel fetches it, then watch it come down in the tractor beam. **X** cancels the delivery. See [ground fleet](DRIVING.md) for bay and recovery rules. A distant ship folds into a blue ring, reappears about 1 km above a nearby landing spot and descends with its cargo. The approach is shorter under a roof. Wait for touchdown. If both deck pads are busy, call from clear ground. Press **E** when the right craft is named. Nearby passengers can use **Tab → Board** and select the pilot.
-2. Press **K** for the cabin and **F** for Kestrel cruise. Point the nose up in cruise to climb. Above 1,500 m, press **M** to dock. If Meridian is elsewhere, summon the free carrier with **M** and press it again to dock.
-3. **T** while docked takes the carrier, other berthed craft, people in the hangar and nested cargo together. An active Meridian pilot has priority. Press **M** to launch. **E** steps into the hangar. **G** at the lift cycles through observation, command and hangar levels.
-4. Use **Save & exit** when finished. The HUD shows the age of the last server checkpoint. An update waits until everyone has left for a full minute. A passenger may take the helm after a disconnected pilot's 15-second reservation expires.
+2. Press **K** for the cabin and **F** for Kestrel cruise. Point the nose up in cruise to climb. Above 1,500 m, use **Tab → Dock** to enter Meridian. If the carrier is elsewhere, use **Tab → Summon** first.
+3. **T** while docked takes the carrier, other berthed craft, people in the hangar and nested cargo together. An active Meridian pilot has priority. Use **Tab → Launch** to leave in the Kestrel. **E** steps into the hangar. **G** at the lift cycles through observation, command and hangar levels.
+4. Use **Save & exit** when finished. The HUD shows the age of the last server checkpoint. A LAN release waits until everyone has left for a full minute. A passenger may take the helm after a disconnected pilot's 15-second reservation expires.
 
 ## Sky and flight
 
@@ -19,22 +21,22 @@
 - Hold **Space** through one second of fan spin-up to lift off. **Space/Q** give fine vertical control even in cruise. **F** toggles mouse-steered cruise. Release both lift keys and point up above 1,000 m to accelerate towards Meridian. The ship eases back near the deck. Brief control gaps level the craft. Longer stalls pause travel until fresh input. Menus and disconnects switch to hover.
 - **E** from an airborne Kestrel or walking off the Meridian starts a skydive. **WASD** steers, **C** changes views and **J** can engage the jetpack. During fast falls the pack brakes, swivels you upright and hovers briefly before touchdown or splashdown. Hold **Space** to cancel the flare. Reduce flashes hides wind trails.
 
-- **Always run** starts on. Hold **Shift** to walk or slow the jetpack or Kestrel. Switch it off in **Options** to use Shift for running and boost.
+- **Always run & boost** starts on. Hold **Shift** to walk or slow the jetpack or Kestrel. Switch it off in **Options** to use **Shift** for running and boost.
 - Toggle the torch with **L**, the HUD or **Tab → Utilities → Torch** on foot, in water, in the Kestrel or in a battle suit. The light stays under manual control. **V** lands the Kestrel or suit.
 - A parked Kestrel starts unshielded. The pilot can toggle the field with **Y**, its HUD button or **Utilities → Shield**. Powering up for flight drops the shield. On foot **Y** still requests rescue.
 
 - Scroll to change tools. Press **1–3** for the displayed weapons and **4** for excavation. Only the driver can operate vehicle tools. Click to cut the first nearby surface under the crosshair. Hold left and aim freely to keep cutting, even while stationary. Cut into an existing floor with the hand tool to make a narrow walkway. Use **Tab** to open Actions.
 
-- With the cutter (**4**) selected, hold the left mouse button over a mineral to mine exposed faces. Release and press again to dig into the ground behind them.
+- With the cutter (**4**) selected, click a highlighted deposit once to mine exposed faces. Click again to cancel. Aim at bare ground and hold to dig behind the deposit.
 - Cutting through a spring bed above Beacon Reservoir diverts water into the opening. The lower reach can dry out until the pool fills. A lower outlet can keep the flow diverted. On Inferno, dig below the lava level and connect the cut to an open vent or lake. An intact roof or a cooled plug can block that route.
 
 ## Regression checklist
 
-| Solo reference and issue | Multiplayer check |
+| Feature and issue | Multiplayer check |
 | --- | --- |
 | Local boarding and exits #8 | **E** exits an airborne Kestrel into free fall and a submerged Bubble into the water. Reconnect on that planet. Only **Y** or Return requests rescue. |
 | Movement and portals | Tap **C** for first or third person. **J** or double jump enables the pack. **Space/Q** climb or descend, including underwater. Place both endpoints from **Tab → Navigation** on safe ground. Stand beside a linked ring and press **V** to cross. **X** removes that end. |
-| Flight and visibility #9 | Check the approach and slowdown, cabin, exhaust, wing lift jets, grass, dust and spray. **L** on water extends floats. Descend below sea level in a wide dry excavation. Water, decks and ice still provide support. |
+| Flight and visibility #9 | Check the approach and slowdown, cabin, exhaust, wing lift jets, grass, dust and spray. Land on open water with **V** and check the floats. Descend below sea level in a wide dry excavation. Water, decks and ice still provide support. |
 | Bays and tractor #10 | **H** opens the Kestrel bays. Four heavy slots fit Bubble, Anchor, Sol and the shared Nova. The ATV, Kudu, Springbok and Pangolin each have their own slot. Choose Deploy or Deploy & enter. Hover below 145 m over open water for Bubble or Anchor. For the others use level ground or ice below 180 m. Break the ice first if needed. Hover within 25 m horizontally of an empty vehicle. **X** starts pickup or cancels an active beam. Driving alone, **C** calls your free Kestrel to retrieve you with the vehicle. |
 | Battle suit | **WASD** walks, **Space** lifts, **Q** descends and **V** lands. **1/2/3** select pulse, terrain cannon or short flame shot. Hold left to fire. |
 | Fortress and carrier #11 | Board on deck. **W/S** drive, **A/D** turn, **Space/Q** fly and **L** lands. Aim independently with the mouse. **M** docks a flying fortress. Check crew and cargo after a group jump. |
@@ -43,7 +45,7 @@
 
 ## Save compatibility and scope
 
-An existing Kestrel with room and no boat aboard receives one personal Anchor. The shared boat stays in place. No reset is needed. See [operations](operations/README.md) for recovery. Run scripted tests on disposable worlds only.
+Each server keeps its own SQLite checkpoints. The HUD reports the age of the last one. Use **Save & exit**, restart a disposable server, rejoin and check your location, seats, inventory, excavations and water levels. An existing Kestrel with room and no boat aboard receives one personal Anchor. The shared boat stays in place. See [operations](operations/README.md) for recovery. Run scripted tests on disposable worlds only.
 
 ## Field checks for issue 16
 
@@ -52,11 +54,11 @@ Use two pilots on a disposable world. Let one fly and the other watch or ride. D
 - Fire Kestrel over open water and a dry wall. Expect two wing projectiles, separate trails, sprays on the water and plumes on rock. Overlapping surface shots share a crater. Drill sideways in a deep shaft and fly through the mouth. The roof must remain solid. Check that the HUD still shows save age if drilling pauses for memory.
 - On Nova and Sol use **1** for twin pulse, **2** for terrain cannon or **3** for flame arc. The wheel lists all three. Anchor fires from the bow. Fixed and mobile artillery have three settings. Hold left for up to two seconds to charge, then release. **K** switches between gun sight and chase. Check aim, smoke, impact, engine, footfalls and landing.
 - Use **E** beside the rear ramp, clear of its sweep, or **G** from the fortress helm. Follow the lit path to the flight console. Use **E** there for the flight view and on the gun deck for the sight. Land Nova on the aft markings. Drive, turn, fly and exit. Verify both riders, the rotating tracks and the six lift jets. A legacy fortress named Rail remains in place as Delta. The train has its own seat.
-- Approach Meridian in the Kestrel and press **V** over a clear bay or use **M** for assistance. On foot in the hangar press **P**, choose one of six stops and press **Enter** to ride. Walk up your parked Kestrel's rear ramp. **E** at the ATV takes its seat, **W** drives out and **G** loads it again at the ramp. From the Meridian helm **R** recalls a clear fortress. **T** opens the chart and **1–7** chooses a planet. A free Kestrel can travel independently above 1,500 m.
+- Approach Meridian in the Kestrel and press **V** over a clear bay or choose **Tab → Dock** for assistance. On foot in the hangar press **P**, choose one of six stops and press **Enter** to ride. Walk up your parked Kestrel's rear ramp. **E** at the ATV takes its seat, **W** drives out and **G** loads it again at the ramp. From the Meridian helm **R** recalls a clear fortress. **T** opens the chart and **1–7** chooses a planet. A free Kestrel can travel independently above 1,500 m.
 - In Bubble use **L** for headlights. Check the moving underside of the sea, horizontal fog, deep shade and seabed at depth. **R** scans a fish in view, **N** shows the journal and **E** salvages at a wreck with hold space. At Beacon Dam try **U** for gates, **Backslash** for a breach, **O** for the pump and **G** to use the lock in a boat. Leave the area and verify dam controls disappear.
 - **T** on foot at Home calls the train. Board locally with **E**. Use **T** to choose a station, **A/D** at switches, **Space** to brake and **H** for the horn. In the ATV, drive east through the eight Ford Run gates in order and compare the recorded best after reload.
 - On foot press **5** for the habitat editor. Brackets select a piece, **R** rotates, **Page Up/Down** changes height and left click places or repairs. **X** removes, **Z** undoes and **B** operates nearby hardware. Check that another pilot can open a door and cannot remove your work.
-- **Comma** opens options including sound channels, sensitivity, drag to look, graphics and reduced flashes. Browser preferences remain local. The family server owns all positions, seats, discoveries and construction. It never imports solo saves.
+- **Comma** opens **Options** for audio channels, sensitivity, drag to look, weather, graphics, reduced flashes and camera shake. **Balanced** and **Low** apply after reload. Browser preferences remain local. The server owns all positions, seats, discoveries and construction. Previous browser playgrounds remain separate.
 
 ### Response under load
 
@@ -68,4 +70,6 @@ To check for stop-start movement, fly a level Kestrel in cruise above open terra
 
 ## River and cavern visual check
 
-On an isolated Home copy, open a bank beside the railway and let water enter a tunnel. View the entrance from above, from inside and at water level. Check that waves and reflections continue across the opening and that lowering the water reveals the rock without a second sheet or a row of white steps. Compare a steep drop with shallow rapids in sunlight and shade. Repeat after rejoining and on the compatibility renderer. The four-metre simulation still owns depth, collision and flow. Clients share corners on connected surfaces and curve the visible plunge between samples. Run `node tests/field.mjs` for the inlet, stacked passages, drain and drop checks.
+On an isolated Home copy, open a bank beside the railway and let water enter a tunnel. View the entrance from above, from inside and at water level. Check that waves and reflections continue across the opening and that lowering the water reveals the rock without a second sheet or a row of white steps. Compare a steep drop with shallow rapids in sunlight and shade. Repeat after rejoining and with `?renderer=compat` and `?renderer=webgl`. Both use Three.js WebGL 2. The four-metre simulation still owns depth, collision and flow. Clients share corners on connected surfaces and curve the visible plunge between samples. Run `node tests/field.mjs` for the inlet, stacked passages, drain and drop checks.
+
+For a repeatable two-pilot check, build the game and run `node tests/family-flood-perf.mjs twin` in a disposable checkout with Edge and WebGPU. Both pilots excavate during flooding, with one rendering at 1920 × 1080. Repeat with `twin-dual` to render both on the same GPU. See [frame and water measurements](GELATIN.md#reproduce-locally) for comparison rules.

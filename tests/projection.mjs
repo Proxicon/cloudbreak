@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {q} from './fixture.mjs'
-const {flightProjection}=await import('./qa-projection.mjs')
-const {distantCanopy}=await import('./qa-canopy.mjs')
-const {treeBatches}=await import('./qa-forest-view.mjs')
-const {TerrainData,key}=await import('./qa-terrain-data.mjs')
-const horizon=q.scene.children.find(m=>m.geometry?.parameters?.widthSegments===192)
+import {terrainFixture} from './fixture.mjs'
+const {flightProjection}=await import('../src/projection.ts')
+const {distantCanopy}=await import('../src/canopy.ts')
+const {treeBatches}=await import('../src/forest-view.ts')
+const {TerrainData,key}=await import('../src/terrain-data.ts')
+const terrain=await terrainFixture()
+const horizon=terrain.scene.children.find(m=>m.geometry?.parameters?.widthSegments===192)
 assert.ok(horizon)
 const grid=horizon.geometry.attributes.position
 let previous=0,maximum=0

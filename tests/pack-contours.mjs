@@ -1,9 +1,9 @@
-// Run with node tests/pack-contours.mjs. fixture builds fresh test modules.
+// Run with node tests/pack-contours.mjs.
 import './fixture.mjs'
 import * as T from 'three'
 import assert from 'node:assert/strict'
-const {TerrainData}=await import('./qa-terrain-data.mjs')
-const {icePack}=await import('./qa-pack.mjs')
+const {TerrainData}=await import('../src/terrain-data.ts')
+const {icePack}=await import('../src/pack.ts')
 const data=new TerrainData(-40005532,new Float32Array())
 const scene=new T.Scene(),hits=[]
 const pack=icePack(scene,()=>data,(...args)=>hits.push(args))
