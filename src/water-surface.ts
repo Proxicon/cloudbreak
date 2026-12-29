@@ -351,6 +351,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   // sample a surface through a solid roof, or modify the solver's levels.
   const links=new Map<number,Set<Point>>()
   const cuts=new Set<Point>()
+  const exposedCorners=new Set<number>()
   let linked:Set<Point>
   function changed(k:number){
     const x=east(k),z=south(k)
@@ -380,6 +381,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       if(p?.river&&z<shore(x)-26)cuts.add(p)
     },
     start(tile){
+      exposedCorners.clear()
       linked=links.get(tile)??new Set()
       links.set(tile,linked)
       for(const p of linked){
@@ -400,6 +402,8 @@ export function waterSurface(group:T.Group,material:T.Material) {
         const exposed=inlets.openHead?.(x+2,z+2)
         if(exposed!==undefined){
           if(Math.abs(h-exposed)>.001)return false
+          exposedCorners.add(k);exposedCorners.add(k+1)
+          exposedCorners.add(k+stride);exposedCorners.add(k+stride+1)
           if(owner){p.inlet=true;p.dryOpening=false;cuts.delete(p);linked.add(p)}
           return true
         }
@@ -422,7 +426,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
       // A deep aperture removes its square, not the neighbouring river.
       // A falling sheet connects these two levels without folding every
       // triangle sharing an outside vertex down into the shaft.
-      if(owner&&!(p.river&&p.y>p.floor+.003&&h<p.floor-4)){
+      if(owner&&!(p.river&&p.y>p.floor+.003&&h<p.floor-4&&exposedCorners.has(p.k))){
         p.pool=h;p.bottom=Math.min(p.floor,bed);linked.add(p)
       }
       return h
