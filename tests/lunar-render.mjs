@@ -14,6 +14,7 @@ assert(GAME&&WWQA&&new URL(GAME).hostname==='127.0.0.1')
 await mkdir(WWQA,{recursive:true})
 const browser=await chromium.launch({channel:'msedge'})
 const miner=process.argv.includes('miner')
+assert(!process.env.LUNAR_OUTPOST||repeats,'Use LUNAR_SOAK=1 or greater for LUNAR_OUTPOST')
 try{
  for(const backend of ORBIT_RENDERER?[ORBIT_RENDERER]:['native','compat','webgl']){
   const page=await browser.newPage({viewport:{width:1280,height:720}})

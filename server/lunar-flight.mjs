@@ -2,6 +2,18 @@ import {MOON,beginLunar,lunarAim,lunarSight,lunarStep} from '../src/lunar.js'
 import {hullBlocked} from '../src/orbital-flight.js'
 import {nearMeridianHull} from '../src/meridian-roof.js'
 import {clearPath} from './clearance.mjs'
+import {destination} from '../src/outpost.ts'
+import {lunarObstruction} from '../src/lunar-pad.ts'
+
+export function flightSite(g,v,id,viewer=v.driver){
+  if(!viewer)return
+  return destination(g.s.industry?.outposts,g.s.planets[MOON]?.modules,viewer,id)
+}
+
+function notice(g,v,message,postAlert=true){
+  const p=g.s.players[v.driver??v.owner]
+  if(p)p.groundNotice={id:g.s.nextId++,message,postAlert}
+}
 
 const dt=1/20
 const height=g=>(id,x,z)=>g.world(id).terrain.height(x,z)
@@ -25,16 +37,23 @@ function sight(g,v,input,center){
 }
 
 function launch(g,v,to){
-  v.lunar=beginLunar(v.planet,v,to,v.lunar)
+  const site=to===MOON?flightSite(g,v):undefined
+  if(to===MOON&&!v.lunar&&!site&&g.s.industry?.outposts?.selected[v.driver])
+    notice(g,v,'Beacon unavailable · flying to the usual Moon arrival point')
+  v.lunar=beginLunar(v.planet,v,to,v.lunar,site)
+  delete v.pad
   Object.assign(v,{cruise:true,air:true,afloat:false,shield:false,spool:1,side:0,vertical:0,
     bank:0,rollStart:null,pole:false})
   delete v.lunarLock
-  g.s.schema=7
+  g.s.schema=Math.max(7,g.s.schema)
 }
 
 // Hovering during the crossing preserves the common position and the two
 // bearings. Near a surface, hovering just returns the ordinary controls.
 export function pauseLunar(v){
+  // A held or disconnected helm relinquishes its pad immediately. A saved
+  // landing is likewise interrupted when the host starts with no drivers.
+  if(v.task?.kind==='land'&&v.task.beacon){delete v.task;v.air=true}
   delete v.lunarLock
   if(!v.lunar||v.lunarRecall)return
   if(v.lunar.leg==='cross')Object.assign(v.lunar,{paused:true,speed:0})
@@ -77,6 +96,7 @@ function collision(g,v,id,from,to,yaw){
   }
   if(Math.min(to.y,from.y)>3000)return false
   const w=g.world(id)
+  if(id===MOON&&lunarObstruction(w.p.modules,to,v.pad))return true
   if(to.y<w.floor(to.x,to.z)||w.prospect.blocksHull(v.kind,to.x,to.y,to.z,yaw,from))return true
   return from.y<w.floor(from.x,from.z)+40&&
     !clearPath(w,from,{...to,yaw},to.x-from.x,to.z-from.z)
@@ -144,7 +164,7 @@ export function guidedFlight(g,v,a,drive,hover){
     // Planet upload and the first detailed terrain patches arrive in
     // separate bursts. Wait longer in a stationary approach for the
     // pilot to acknowledge the new seat epoch.
-    const approach=route.leg==='approach'
+    const approach=route.leg==='approach'||route.leg==='arc'&&route.to===MOON
     const interrupted=a&&!a.held&&a.cruiseUntil<g.s.tick
     if(interrupted&&(route.leg==='cross'||approach))
       a.lunarGap={route,seq:a.seq,epoch:v.epoch,until:g.s.tick+(approach?200:60)}
@@ -159,7 +179,12 @@ export function guidedFlight(g,v,a,drive,hover){
   // Empty ships can clear the lunar horizon faster. Allow time for
   // the normal final pickup and descent within the one-minute return.
   const seconds=recall?dt*(before==='cross'?1.2:4):dt
-  const next=lunarStep(route,v.planet,v,seconds,height(g),(...args)=>collision(g,v,...args))
+  const target=route.beacon?flightSite(g,v,route.beacon):undefined
+  const next=lunarStep(route,v.planet,v,seconds,height(g),(...args)=>collision(g,v,...args),target)
+  if(next.diverted){
+    notice(g,v,next.blocked?'Beacon unavailable · hovering clear':'Beacon unavailable · continuing to the usual Moon arrival point')
+    g.flightDirty=true
+  }
   if(next.planet!==v.planet){
     g.world(next.planet)
     v.epoch++
@@ -179,10 +204,9 @@ export function guidedFlight(g,v,a,drive,hover){
     delete v.lunar
     delete v.lunarRecall
     hover(v)
-    if(next.blocked){
-      const p=g.s.players[v.driver??v.owner]
-      if(p)p.groundNotice={id:g.s.nextId++,message:'Flight path blocked · hovering'}
-    }else if(recall)pickup(g,v)
+    if(next.blocked&&!next.diverted)notice(g,v,'Flight path blocked · hovering',!!target)
+    else if(recall&&!next.blocked)pickup(g,v)
+    else if(target&&!next.blocked)notice(g,v,target.name+' · 1.5 km above terrain · V to land',false)
   }
   if(next.done||route.leg!==before)g.flightDirty=true
   g.carry(v)

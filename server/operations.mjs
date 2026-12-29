@@ -5,6 +5,9 @@ import {hullBlocked,landingDeck,fieldAltitude} from '../src/orbital-flight.js'
 import {planAsteroidLanding,planAsteroidRecall,sampleAsteroidLanding} from '../src/asteroid-landing.js'
 import {nearMeridianHull,onMeridianRoof} from '../src/meridian-roof.js'
 import {descentHeight} from '../src/orbit-approach.ts'
+import {MOON} from '../src/lunar.js'
+import {alignLanding,lunarObstruction,padApproach,padPose,samePad} from '../src/lunar-pad.ts'
+import {flightSite} from './lunar-flight.mjs'
 import {liftOpening} from '../src/bubble.ts'
 import {moduleBlocked} from '../src/modules.ts'
 import {heavyBays,isGarage} from '../src/garage.ts'
@@ -21,6 +24,7 @@ export {heavy,mech,fort,relative,local,hangar}
 export function approach(g,v,to,kind,seconds,extra={}){
   check(!v.task,'Manoeuvre in progress')
   delete v.dockPilot
+  delete v.pad
   if(extra.dock&&v.kind==='Kestrel')extra.dockPilot=v.driver??v.owner
   if(fort(v.kind))v.trackSpeed=0
   Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
@@ -161,9 +165,69 @@ export function recallInOrbit(g,p,v){
   approach(g,v,route.to,'recall',.7+route.seconds,{jump:route.from,crossAt:g.s.tick+14,route,caller:p.id})
   g.carry(v)
 }
+// A pad reservation lives on the authoritative landing task. Once the
+// task ends the parked hull itself occupies that space until it leaves.
+function lunarTraffic(g,v,q,pad){
+  for(const o of values(g.s.fleet)){
+    if(o===v||o.carrier)continue
+    if(pad&&o.task?.pad===pad)return true
+    for(const at of [o,o.task?.to]){
+      if(!at||at.planet!==MOON||Math.abs(at.y-q.y)>=12)continue
+      if(Math.hypot(at.x-q.x,at.z-q.z)>=(o.kind==='Kestrel'?40:25))continue
+      // Simultaneous beacon arrivals can share a high holding point. Let
+      // the first ship separate from it rather than deadlocking both.
+      const origin=v.task?.from
+      if(origin&&q.y>v.task.to.y+200&&Math.abs(at.y-origin.y)<1&&range(origin,at)<1)continue
+      return true
+    }
+  }
+  for(const id of g.active.keys()){
+    const p=g.s.players[id]
+    if(!p.seat&&p.planet===MOON&&Math.abs(p.y-q.y)<10&&
+      Math.abs(p.x-q.x)<23&&Math.abs(p.z-q.z)<23)return true
+  }
+  return false
+}
+
+export function lunarBusy(g,v,q,pad){
+  const w=g.world(MOON)
+  return lunarTraffic(g,v,q,pad)||lunarObstruction(w.p.modules,q,pad)||
+    q.y<w.floor(q.x,q.z)-.05||w.prospect.blocksHull(v.kind,q.x,q.y,q.z,q.yaw)
+}
+
+export function approachBeacon(g,v,hover){
+  const site=flightSite(g,v)
+  if(!site||Math.hypot(v.x-site.x,v.z-site.z)>750)return false
+  const w=g.world(MOON)
+  check(v.air&&!Number.isFinite(w.passage(v.x,v.y,v.z)?.top),'Fly clear of the cavern before landing')
+  const from=pose(v)
+  let plan=padApproach(site,from,(to,pad)=>lunarBusy(g,v,to,pad))
+  // A beacon occupies the column directly below arrival. With no pads,
+  // choose nearby open terrain, never the beacon roof or another yard.
+  if(plan===undefined){
+    for(let i=0;i<65;i++){
+      const radius=i?32+Math.floor((i-1)/16)*22:0
+      const x=v.x+radius*Math.sin(i*Math.PI/8),z=v.z+radius*Math.cos(i*Math.PI/8)
+      const y=w.floor(x,z),q={x,y,z,yaw:v.yaw}
+      if(lunarBusy(g,v,q)||[0,1,2,3].some(j=>Math.abs(w.floor(x+Math.sin(j*Math.PI/2)*15,z+Math.cos(j*Math.PI/2)*15)-y)>1.5))continue
+      plan={...alignLanding(from,q),beacon:site.id}
+      break
+    }
+  }
+  if(!plan){
+    hover(v)
+    g.s.players[v.driver].groundNotice={id:g.s.nextId++,postAlert:true,message:site.pads.length?
+      'All pads occupied or obstructed · hovering':'No clear ground near the beacon · hovering'}
+    return true
+  }
+  approach(g,v,{...plan.to,planet:MOON},'land',plan.seconds,
+    {beacon:site.id,pad:plan.pad,soft:true})
+  return true
+}
+
 function abortApproach(g,v,message){
   const p=g.s.players[v.driver??v.task.caller]
-  if(p&&v.task.route)p.groundNotice={id:g.s.nextId++,message}
+  if(p&&(v.task.route||v.task.beacon||v.planet===MOON))p.groundNotice={id:g.s.nextId++,message,postAlert:!!v.task.beacon}
   delete v.task
   v.air=true
   return true
@@ -273,7 +337,14 @@ export function advance(g,v){
     // ticks and settle vertically. A low cave or hangar can cap the rise.
     const hover=Math.round(t.duration*.65),elapsed=g.s.tick-t.start
     const height=to.y+Math.min(15,t.jump?t.jump.y-to.y:15)
-    if(t.route){
+    if(t.beacon){
+      const site=flightSite(g,v,t.beacon)
+      if(!site||t.pad&&!samePad(site,t.pad,to))
+        return abortApproach(g,v,'Beacon or pad unavailable · hovering')
+      Object.assign(next,padPose(alignLanding(from,to),elapsed/20))
+      if(lunarBusy(g,v,to,t.pad)||lunarBusy(g,v,next,t.pad))
+        return abortApproach(g,v,'Approach occupied or obstructed · hovering')
+    }else if(t.route){
       Object.assign(next,sampleAsteroidLanding(t.route,(g.s.tick-(t.crossAt??t.start))/20))
       if(shelfBusy(g,v,next,t.caller)||shelfBusy(g,v,to,t.caller))
         return abortApproach(g,v,'Approach occupied · hovering')
@@ -313,6 +384,9 @@ export function advance(g,v){
       (kind==='land'||recall&&t.route&&!t.route.hover)&&to.y>=fieldAltitude&&landingDeck(to.planet,to,g.s.asteroids)!==to.y)){
       return abortApproach(g,v,'Shelf approach blocked · hovering')
     }
+    if(next.planet===MOON&&!t.beacon&&(kind==='land'||kind==='recall')&&
+      (lunarObstruction(g.world(MOON).p.modules,next)||lunarTraffic(g,v,to)))
+      return abortApproach(g,v,'Lunar landing area blocked · hovering')
     if((kind==='land'||kind==='recall')&&g.world(next.planet).prospect.blocksHull(
       v.kind,next.x,next.y,next.z,next.yaw,crossing?undefined:v)){
       delete v.task
@@ -327,6 +401,7 @@ export function advance(g,v){
     if(u===1){
       Object.assign(v,{air:kind==='depart'||!!t.route?.hover,lifting:false,shield:false,afloat:false})
       if(kind==='recall')v.recalled=g.s.nextId++
+      if(t.pad)v.pad=t.pad
       if(t.dock){
         v.docked=t.dock
         if(t.dockPilot)v.dockPilot=t.dockPilot

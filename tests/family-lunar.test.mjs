@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 import {BELT,CROSSING,MOON,MOON_SEED,lunarAim} from '../src/lunar.js'
 import {fields} from '../src/asteroids.js'
+import {newOutposts,postPlace} from '../src/outpost.ts'
 import {store,token} from '../server/storage.mjs'
 import {actionSave,cursors} from '../server/action-save.mjs'
 
@@ -265,4 +266,176 @@ test('an owner can move while their Kestrel flies back and picks a clear local b
   assert.equal(ship.air,false)
   assert.ok(Math.hypot(ship.x-home.x,ship.z-home.z)<125)
   assert.ok(Math.abs(g.s.tick/20-60)<5)
+})
+
+// Install real linked parts in a disposable authoritative world. Keep the
+// station owner distinct from the visitor at the controls.
+function outpost(f,x=0,z=0,pads=1){
+  const {g,p,home}=f,w=g.world(MOON),s=g.s
+  const modules=w.p.modules??=[],state=s.industry.outposts=newOutposts()
+  s.schema=8
+  const station=(k,u,r)=>{
+    const base='base-'+s.nextId++
+    s.industry.bases[base]={id:base,owner:home.id,planet:MOON,shared:false,build:false}
+    const m={x:u,z,y:w.floor(u,z),k,r,hp:170,open:false,material:'stone',lunar:true,owner:home.id,base,uid:'part-'+s.nextId++}
+    modules.push(m)
+    postPlace({state,modules,actor:home.id,planet:MOON,pos:m},m)
+    return m
+  }
+  const beacon=station(13,x,0)
+  const decks=Array.from({length:pads},(_,i)=>station(14,x+(i?-64:48),i?3:1))
+  const site=state.sites[0]
+  site.name='Silver Gorge'
+  site.access='invited'
+  site.grants[p.id]=['visit']
+  state.selected[p.id]=site.id
+  return {site,beacon,decks,state}
+}
+function above(g,v,x=0,z=0){
+  Object.assign(v,{planet:MOON,x,z,y:g.world(MOON).floor(x,z)+1500,air:true})
+  g.carry(v)
+}
+function crossEnd(g,p,v){
+  v.lunar.meters=CROSSING-.1
+  v.y=BELT+v.lunar.meters
+  g.carry(v)
+  controls(g,p,v);g.step()
+  assert.equal(v.planet,MOON)
+}
+
+test('an authorised far-side flight arcs above the Moon with a passenger and the original cargo',()=>{
+  const f=fixture(),{g,p,v,rider,home}=f
+  const {beacon}=outpost(f,41625,0,0)
+  g.disconnect(home.id)
+  g.s.industry.yard={version:1,orders:{},holds:{[v.id]:{ilmenite:100,ironOre:40}}}
+  lock(g,p,v,MOON)
+  assert.equal(v.lunar.beacon,beacon.uid)
+  const wire=g.frame(p.id)
+  assert.equal(wire.beaconName,'Silver Gorge')
+  assert.equal(g.frame(rider.id,wire.fleet).beaconName,undefined)
+  assert.equal(wire.fleet.find(o=>o.id===v.id).lunar.beacon,true)
+  crossEnd(g,p,v)
+  let arc=0
+  for(let i=0;v.lunar&&i<1200;i++){
+    if(v.lunar.leg==='arc'){arc++;assert.equal(v.y,11000)}
+    controls(g,p,v);g.step()
+    assert.equal(rider.planet,MOON)
+    assert.equal(rider.x,v.x)
+    assert.equal(rider.z,v.z)
+    assert.equal(g.s.schema,8)
+  }
+  assert.ok(arc>600)
+  assert.equal(v.lunar,undefined)
+  assert.deepEqual([v.x,v.y,v.z],[beacon.x,beacon.y+1500,beacon.z])
+  assert.deepEqual(g.s.industry.yard.holds[v.id],{ilmenite:100,ironOre:40})
+})
+
+test('loss during a paused crossing waits for F, diverts without a reset, and loss on approach stops',()=>{
+  const f=fixture(),{g,p,v}=f,{site,beacon}=outpost(f,1450)
+  lock(g,p,v,MOON)
+  for(let i=0;i<25;i++){controls(g,p,v);g.step()}
+  request(g,p,'flight')
+  const meters=v.lunar.meters
+  site.grants[p.id]=[]
+  g.step()
+  assert.equal(v.lunar.meters,meters)
+  assert.ok(v.lunar.paused)
+  lock(g,p,v,MOON)
+  controls(g,p,v);g.step()
+  assert.ok(v.lunar.meters>meters)
+  assert.equal(v.lunar.beacon,undefined)
+  assert.match(p.groundNotice.message,/usual Moon/)
+  site.grants[p.id]=['visit']
+  crossEnd(g,p,v)
+  assert.equal(v.lunar.leg,'approach')
+  assert.equal(v.x,0)
+  // A fresh flight receives the restored destination.
+  const other=fixture(),b=outpost(other,beacon.x)
+  lock(other.g,other.p,other.v,MOON)
+  crossEnd(other.g,other.p,other.v)
+  for(let i=0;i<120&&other.v.lunar.leg==='arc';i++){controls(other.g,other.p,other.v);other.g.step()}
+  assert.equal(other.v.lunar.leg,'approach')
+  const y=other.v.y
+  b.beacon.hp=0
+  controls(other.g,other.p,other.v);other.g.step()
+  assert.equal(other.v.y,y)
+  assert.equal(other.v.air,true)
+  assert.equal(other.v.lunar,undefined)
+  assert.match(other.p.groundNotice.message,/unavailable/)
+})
+
+test('a pad is reserved once, can be cancelled or blocked, and a parked ship stays put after restart',t=>{
+  const f=fixture(),{g,p,v,home,rider}=f,{site,decks}=outpost(f)
+  const [pad]=decks
+  above(g,v)
+  const miner={...g.s.fleet[home.id+'-Kestrel'],id:home.id+'-Miner-1',serial:1,miner:true}
+  g.s.fleet[miner.id]=miner
+  above(g,miner,120)
+  Object.assign(home,{planet:MOON,x:miner.x,y:miner.y,z:miner.z})
+  g.board(home,miner)
+  assert.throws(()=>request(g,rider,'land'),/Driver only/)
+  request(g,p,'land',{pad:'bogus',x:8000})
+  assert.equal(v.task.pad,pad.uid)
+  request(g,home,'land')
+  assert.equal(miner.task,undefined)
+  assert.match(home.groundNotice.message,/occupied/)
+  request(g,p,'cancel')
+  request(g,home,'land')
+  assert.equal(miner.task.pad,pad.uid)
+  g.disconnect(home.id)
+  assert.equal(miner.task,undefined)
+  request(g,p,'land')
+  const restart=new Game(structuredClone(g.snapshot()))
+  assert.equal(restart.s.fleet[v.id].task,undefined)
+  assert.equal(restart.s.fleet[v.id].air,true)
+  const walker=g.create('Walker','#7788cc',0)
+  g.connect(walker.id)
+  Object.assign(walker,{planet:MOON,x:pad.x+19,y:pad.y+.18,z:pad.z})
+  g.step()
+  assert.equal(v.task,undefined)
+  assert.match(p.groundNotice.message,/occupied/)
+  g.disconnect(walker.id)
+  request(g,p,'land')
+  site.grants[p.id]=[]
+  g.step()
+  assert.equal(v.task,undefined)
+  assert.match(p.groundNotice.message,/unavailable/)
+  site.grants[p.id]=['visit']
+  request(g,p,'land')
+  for(let i=0;i<400&&v.task;i++)g.step()
+  assert.equal(v.pad,pad.uid)
+  assert.equal(v.air,false)
+  assert.deepEqual([v.x,v.y,v.z,v.yaw],[pad.x,pad.y+.18,pad.z,Math.PI/2])
+  assert.equal(rider.y,v.y)
+  const db=database(t,g)
+  const loaded=new Game(db.read()),parked=loaded.s.fleet[v.id]
+  loaded.step()
+  assert.equal(parked.pad,pad.uid)
+  assert.equal(parked.y,pad.y+.18)
+  const invalid=structuredClone(loaded.snapshot())
+  invalid.fleet[v.id].pad='part-999999'
+  assert.throws(()=>new Game(invalid),/lunar checkpoint/)
+  site.grants[p.id]=[]
+  for(let i=0;i<45&&!v.air;i++){controls(g,p,v,0,{lift:1});g.step()}
+  assert.equal(v.air,true)
+  assert.equal(v.pad,undefined)
+})
+
+test('a second deck handles overflow and a padless beacon leaves space for a normal landing',()=>{
+  const f=fixture(),{g,p,v,home}=f,{decks}=outpost(f,0,0,2)
+  above(g,v)
+  const other=g.s.fleet[home.id+'-Kestrel']
+  Object.assign(other,{x:decks[0].x,y:decks[0].y+.18,z:decks[0].z,air:false,planet:MOON})
+  request(g,p,'land')
+  assert.equal(v.task.pad,decks[1].uid)
+  request(g,p,'cancel')
+  const b=fixture()
+  outpost(b,0,0,0)
+  above(b.g,b.v)
+  request(b.g,b.p,'land')
+  assert.ok(b.v.task)
+  assert.ok(Math.hypot(b.v.task.to.x,b.v.task.to.z)>20)
+  for(let i=0;i<400&&b.v.task;i++)b.g.step()
+  assert.equal(b.v.air,false)
+  assert.equal(b.v.pad,undefined)
 })

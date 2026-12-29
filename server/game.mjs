@@ -9,8 +9,9 @@ import {sweep} from '../src/swell.ts'
 import {dryLedge} from '../src/bubble.ts'
 import {flightMotion,flare} from './flight.mjs'
 import {MOON,MOON_SEED} from '../src/lunar.js'
+import {lunarObstruction} from '../src/lunar-pad.ts'
 import {lunarSchema} from './lunar-save.mjs'
-import {engageLunar,guidedFlight,pauseLunar,recallLunar} from './lunar-flight.mjs'
+import {engageLunar,guidedFlight,pauseLunar,recallLunar,flightSite} from './lunar-flight.mjs'
 import {asteroidFloor,asteroidRoof} from '../src/asteroids.js'
 import {recoverFamilyAsteroids} from '../src/asteroid-recovery.js'
 import {bootStep,releaseBoot} from '../src/asteroid-boots.js'
@@ -26,7 +27,7 @@ import {steerGallery} from '../src/wing-clearance.ts'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
 import {migrate} from './bases.mjs'
 import {industrySchema} from './industry-save.mjs'
-import {industryAction,industryFrame,cutResource,intercept,recoverLooseLights} from './industry.mjs'
+import {advanceOutposts,industryAction,industryFrame,cutResource,intercept,recoverLooseLights} from './industry.mjs'
 import {moduleFloor,moduleBlocked} from '../src/modules.ts'
 import {stationAction,deckAt,moveDeck,damAccess,rampOccupied,rampStation,lockStep,railStep} from './stations.mjs'
 import {freshRail} from '../src/tracks.ts'
@@ -36,7 +37,7 @@ import {dives} from '../src/tides.ts'
 import {voidKey} from '../src/excavation.ts'
 import {volley} from './weapons.mjs'
 import {initOrbit,orbitCut,orbitFrame,stepOrbit,strike} from './orbital-mining.mjs'
-import {advance,approach,approachShelf,cancel,dock,hangar,heavy,landingBusy,local,mech,openPad,pickup,recallInOrbit,relative,retrieve,startBeam,transport} from './operations.mjs'
+import {advance,approach,approachBeacon,lunarBusy,approachShelf,cancel,dock,hangar,heavy,landingBusy,local,mech,openPad,pickup,recallInOrbit,relative,retrieve,startBeam,transport} from './operations.mjs'
 import {patrol,hitGuard,guarded} from './patrol.mjs'
 import {randomUUID,randomInt} from 'node:crypto'
 import {Land,planet} from './land.mjs'
@@ -137,7 +138,7 @@ export class Game {
     if(!this.land.has(id)){
       check(Number.isInteger(id)&&id>0&&id<worlds.length,'Unknown planet')
       const p=planet(id,id===MOON?MOON_SEED:-randomInt(1,10000001)*10-id)
-      if(id===MOON)this.s.schema=7
+      if(id===MOON)this.s.schema=Math.max(7,this.s.schema)
       this.s.planets[id]=p
       p.sky={...morning,tick:this.s.tick}
       this.addLand(p)
@@ -435,6 +436,7 @@ export class Game {
       }
       // A flat centre can still place a wing inside a pier. Reserve a
       // clear descent before scheduling a recall or its departure rift.
+      if(q.planet===MOON&&lunarBusy(this,ship,q))continue
       if(w.prospect.blocksHull(ship.kind,q.x,q.y,q.z,q.yaw,{...q,y:q.y+Math.min(40,rise)}))continue
       if(values(this.s.fleet).some(v=>{
         if(v===ship||v===fort||v===ark||v.carrier)return false
@@ -745,6 +747,11 @@ export class Game {
         // Unqualified commands from older pilots still prefer local shelves.
         if(m.asteroid!==undefined)check(belt&&typeof m.asteroid==='string'&&
           (m.planet===undefined||m.planet===v.planet),'Selected landing shelf unavailable')
+        if(v.planet===MOON&&ship){
+          check(m.planet===undefined||m.planet===MOON,'Planet changed')
+          check(!a.held&&v.air,'Lift clear before landing')
+          if(approachBeacon(this,v,hover))return true
+        }
         if(belt&&approachShelf(this,v,m.asteroid))return true
         const room=w.passage(v.x,v.y,v.z)
         q.y=Math.max(room?.water??w.water(v.x,v.z),
@@ -755,6 +762,7 @@ export class Game {
           check(q.y<=v.y+.1&&clearPath(w,v,q,0,0),'Clear both wings before landing')
         }
         check(!w.prospect.blocksHull(v.kind,q.x,q.y,q.z,q.yaw,v),'Clear the rock formation before landing')
+        if(ship&&v.planet===MOON)check(!lunarBusy(this,v,q),'Choose a clear pad or open ground')
         check(!landingBusy(this,v,q),'Landing area occupied')
         check(!mech(v.kind)||this.ground(q)>=q.y-1,'Land on solid ground')
         if(ship){
@@ -861,6 +869,12 @@ export class Game {
     // A landed ship rides moveDeck, including during a descent over water.
     // Leave the ordinary spool and flight solver in charge of takeoff.
     if(v?.kind==='Kestrel'&&!v.air&&!v.cruise&&!drive.move&&!drive.strafe&&drive.lift<=0){
+      if(v.pad){
+        hover(v)
+        this.excavate(t,a)
+        this.carry(v)
+        return
+      }
       const pad=findBerth(values(this.s.fleet),v)
       if(pad){
         hover(v)
@@ -1154,6 +1168,15 @@ export class Game {
       a.stride=foot
       a.bootPlanet=p.planet
     }
+    if(v?.kind==='Kestrel'&&v.planet===MOON){
+      // Keep manual descents and unassisted pickups off reserved decks.
+      // The parked pilot can always lift away, including after revocation.
+      if(lunarObstruction(w.p.modules,q,v.pad)&&!lunarObstruction(w.p.modules,v,v.pad)){
+        v.velocity=v.side=v.vertical=0
+        return
+      }
+      if(v.pad&&(q.air||q.x!==v.x||q.z!==v.z))delete v.pad
+    }
     if(q.pole!==undefined&&drive!==neutral)drive.yaw=q.yaw
     Object.assign(t,q)
     if(v)this.carry(v)
@@ -1312,6 +1335,7 @@ export class Game {
       this.events.push({type:'collapse',planet:w.p.id,id:this.s.nextId++,tick:this.s.tick,blocks})
     }
     for(const id of this.scars)if(!this.s.bombs.some(b=>b.salvo===id))this.scars.delete(id)
+    advanceOutposts(this)
     recoverLooseLights(this)
     const industry=this.industryDirty
     if(industry)this.industryTick=this.s.tick
@@ -1326,13 +1350,17 @@ export class Game {
   }
   frame(id,sharedFleet){
     const p=this.s.players[id],zone=this.zone(p),here=q=>q.planet===p.planet&&this.zone(q)===zone
+    // Fleet frames are shared by zone, while each viewer has independent
+    // Visit grants. Only resolve the name of this viewer's actual flight.
+    const own=this.s.fleet[p.seat]
+    const beaconName=own?.lunar?.beacon?flightSite(this,own,own.lunar.beacon,id)?.name:undefined
     const lunarRecall=values(this.s.fleet).filter(v=>v.owner===id&&v.lunarRecall)
       .map(v=>({id:v.id,leg:v.lunar.leg,meters:v.lunar.meters}))
     const a=this.active.get(id),hit=a.lastCutter
     const confirmed=hit&&this.s.tick-hit.hitTick<=5&&hit.planet===p.planet&&hit.id===(p.seat??p.id)&&
       hit.epoch===this.s.fleet[p.seat]?.epoch?hit:undefined
     return {tick:this.s.tick,applied:a.applied,confirmed,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:a.seq,
-      garage:garageList(this,id),industry:industryFrame(this,p,a),lunarRecall:lunarRecall.length?lunarRecall:undefined,
+      garage:garageList(this,id),industry:industryFrame(this,p,a),beaconName,lunarRecall:lunarRecall.length?lunarRecall:undefined,
       ...orbitFrame(this,p,a),
       pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>{
         const pilot=q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}
@@ -1355,6 +1383,11 @@ export class Game {
       pickup:this.active.get(id).pickup,boardable:p.seat?[]:this.boarding(p),fleet:sharedFleet??values(this.s.fleet).filter(here).map(v=>{
         const pilot=this.s.players[v.driver]??this.s.players[v.owner]
         const {road,...publicVehicle}=v
+        // This packet can be shared by all pilots in the zone. Only the
+        // authorised industry manifest carries the destination identity.
+        if(v.lunar?.beacon)publicVehicle.lunar={...v.lunar,beacon:true}
+        if(v.task?.beacon)publicVehicle.task={...v.task,beacon:true,pad:!!v.task.pad}
+        if(v.pad)publicVehicle.pad=true
         if(road)publicVehicle.drive=drivePose(road)
         const signals=this.roadLamps.read(v)
         if(signals)publicVehicle.signals=signals
