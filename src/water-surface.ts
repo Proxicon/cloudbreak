@@ -159,11 +159,16 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       // Keep collision, volume, aperture ownership and dry masks immediate.
       // Both sides of a patch border reference the very same track. Never
       // blend from the missing sample (-1000) or across a newly cut bed.
-      const animate=now!==undefined&&previous!==undefined&&target> -999&&p.pool===undefined&&!p.inlet&&!p.dryOpening&&
-        Math.abs(pos.getX(i)-cx-64)<=224&&Math.abs(pos.getZ(i)-cz-64)<=224
+      const range=Math.max(Math.abs(pos.getX(i)-cx-64),Math.abs(pos.getZ(i)-cz-64))
+      const animate=now!==undefined&&previous!==undefined&&target> -999&&p.pool===undefined&&!p.inlet&&!p.dryOpening&&range<=224
       if(animate){
         const before=i<shown?pos.getY(i):-1000
-        if(!p.motion&&before> -999&&Math.abs(before-target)>.001&&floor.getX(i)===Math.fround(p.floor))
+        // A few millimetres of distant backwash can otherwise keep a
+        // whole grid dispatching every frame. Snap subpixel changes on
+        // receipt. Use the same distance at both copies of a shared edge.
+        const small=Math.abs(before-target)<=Math.max(.002,(range-64)*.00035)
+        if(small&&p.motion?.target!==target)p.motion=undefined
+        if(!small&&!p.motion&&before> -999&&floor.getX(i)===Math.fround(p.floor))
           p.motion=new WaterHeight(before)
         if(p.motion){
           p.motion.set(target,previous)

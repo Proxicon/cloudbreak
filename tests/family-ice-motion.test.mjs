@@ -59,6 +59,7 @@ test('the main ripple advances every frame, survives brash and stops at intact i
     const t=i/60,r=speed*t
     motion.tick(1/60,t)
     assert(rings.visible)
+    assert.equal(rings.geometry.userData.liveVertices,rings.geometry.drawRange.count/3)
     assert(Math.abs(motion.waveAt(-r,0)-.28*power*Math.exp(-t*.71))<1e-10)
     if(r>10)assert.equal(motion.waveAt(r,0),0)
     const {position,color,foamFade}=rings.geometry.attributes
@@ -72,5 +73,9 @@ test('the main ripple advances every frame, survives brash and stops at intact i
   motion.tick(8,9)
   assert.equal(motion.waveAt(-speed,0),0)
   assert(!rings.visible)
+  assert.equal(rings.geometry.userData.liveVertices,0)
+  motion.hit(0,.6,0,power)
+  motion.tick(1/60,9+1/60)
+  assert.equal(rings.geometry.userData.liveVertices,640)
   motion.dispose()
 })

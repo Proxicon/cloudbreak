@@ -22,6 +22,35 @@ test('a waterline can reverse before arrival and settles even after a long inter
   assert.equal(y.advance(86400.4),3)
 })
 
+test('distant millimetre changes settle on receipt without keeping four GPU grids active',()=>{
+  const scene=new Scene(),group=new Group(),material=new MeshStandardMaterial()
+  scene.userData.riverCompute=true
+  scene.add(group)
+  const s=waterSurface(group,material),k=cell(256,0)
+  s.init({vertex:()=>0},true)
+  function sample(depth,t){
+    s.receive([k,depth])
+    s.draw(0,0,t)
+    assert.equal(s.level(k),depth)
+  }
+  sample(1,1)
+  sample(1.008,1.1)
+  assert.equal(s.surfaceHeight(k),1.008)
+  assert.equal(group.children.length,4)
+  const stamps=()=>group.children.map(m=>m.geometry.attributes.position.version)
+  const idle=stamps()
+  s.draw(0,0,1.12)
+  assert.deepEqual(stamps(),idle)
+  sample(1.6,1.14)
+  const rise=s.surfaceHeight(k)
+  assert.ok(rise>1.008&&rise<1.6)
+  s.draw(0,0,1.16)
+  assert.ok(s.surfaceHeight(k)>rise)
+  assert.ok(stamps().every((v,i)=>v===idle[i]+2))
+  s.dispose()
+  material.dispose()
+})
+
 for(const compute of [true,false])test('four river patches move together while pressure stays current, compute '+compute,()=>{
   const scene=new Scene(),group=new Group(),material=new MeshStandardMaterial()
   scene.userData.riverCompute=compute
