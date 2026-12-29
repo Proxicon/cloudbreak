@@ -13,13 +13,42 @@ import {newYard,fit,deliver,funded,miningModifiers,takeCargo,yardSound,type Yard
 export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
   planet:()=>number,vehicle:()=>string,station:()=>boolean,selected:()=>string,notice:(s:string)=>void,save:()=>void
   yardAccess:()=>{present:boolean,docked:boolean,board:boolean,seated:boolean}
-  relics:()=>number[],board:(cargo:number[])=>void,commit:(supplies:Supplies,cargo:number[])=>Promise<boolean>
+  relics:()=>number[],board:(cargo:number[])=>void,loadHull:(cargo:number[])=>void
+  commit:(supplies:Supplies,cargo:number[])=>Promise<boolean>
 }){
   let stock:Stock={},stores:Record<string,Stock>={},time=0,active=false,planet=-1,nextScan=0,nextStone=0
   let yard=newYard(),writing=false
   const current=()=>yard.ships[yard.active]
   const label=(i:number)=>i?'Miner '+i:'Kestrel'
   const id=(i:number)=>i?'Miner-'+i:'Kestrel'
+  const fleet=()=>yard.ships.map((_,i)=>({id:id(i),name:label(i)}))
+  // Solo uses one flight pose and shared vehicle bays. Ore, relics,
+  // upgrades and lockers belong to individual hulls, even in reserve.
+  function switchHull(next:typeof yard,i:number,cargo:number[]){
+    if(i===next.active)return cargo
+    next.ships[next.active].relics=cargo
+    next.active=i
+    const incoming=next.ships[i].relics??[]
+    delete next.ships[i].relics
+    return incoming
+  }
+  async function recall(ship:string,dispatch:(reserve:boolean)=>undefined|(()=>void)){
+    const i=yard.ships.findIndex((_,n)=>id(n)===ship)
+    if(writing||i<0)return o.notice('Ship unavailable')
+    if(i===yard.active){dispatch(false);return}
+    const next=structuredClone(yard),cargo=switchHull(next,i,o.relics())
+    const rollback=dispatch(true)
+    if(!rollback)return
+    // Freeze the approach until its pose and the new manifest have both saved.
+    writing=true
+    let saved=false
+    try{saved=await o.commit(supplies(stock,next),cargo)}
+    catch{saved=false}
+    finally{writing=false}
+    if(!saved){rollback();o.notice('Save failed · recall cancelled');return}
+    yard=next
+    o.loadHull(cargo)
+  }
   function spawnMiner(target=yard){
     if(target.ships.length>=64)throw Error('Shipyard full')
     const serial=target.ships.length
@@ -62,12 +91,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
       if(!gear||!fit(gear,String(d.key),pack))return 'Check equipment and pack supplies'
       message=(h?.name??'Handheld')+' upgraded'
     }else if(op==='boardHull'&&view.board&&h){
-      if(i!==next.active){
-        next.ships[next.active].relics=cargo
-        next.active=i
-        cargo=next.ships[i].relics??[]
-        delete next.ships[i].relics
-      }
+      cargo=switchHull(next,i,cargo)
       message='Aboard '+h.name
     }else return 'Park your ship inside Meridian before switching'
     writing=true
@@ -207,7 +231,7 @@ export function soloIndustry(world:ReturnType<typeof createWorld>,p:Vector3,o:{
     return structuredClone({time,stock:pack,stores:Object.fromEntries(filled),yard:fleet,lights:lights.length?lights:undefined})
   }
   const snapshot=()=>active?supplies():undefined
-  return {read,execute,cut,nearby,order,snapshot,
+  return {read,execute,cut,nearby,order,snapshot,fleet,recall,
     get handGear(){return yard.hand},get gear(){return current().gear},get miner(){return yard.active!==0},
     get hold(){return current().hold},get stock(){return stock},get writing(){return writing},
     markChanged(){active=true},spawnMiner:()=>spawnMiner(),

@@ -1,3 +1,4 @@
+@import './wrist.css';
 @import './tools.css';
 :root { color-scheme:dark; font: 500 15px/1.45 "Segoe UI", system-ui, sans-serif; --ink:#eff8f3; --muted:#c5d9d6; --mint:#9df3d5; --background:#10282b; --line:#8ccab64e; }
 * { box-sizing:border-box; }

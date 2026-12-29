@@ -443,7 +443,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
     if(v.place===-1)aboard.push({name:names[i?3:0]+' • '+other,detail:'Tab then F to transfer crew for deployment',choices:[]})
   })
   if(state.reserve?.stowed!=null)aboard.push({name:'ATV '+(state.reserve.stowed+1)+' • '+other,detail:'Tab then F to transfer crew to drive out',choices:[]})
-  return transportPanel('Kestrel transport',counts(state)+' · Ground '+ground+'/'+garageKinds.length,[['In tractor range',nearby],['On board',aboard]])
+  return transportPanel(trip.shipName()+' transport',counts(state)+' · Ground '+ground+'/'+garageKinds.length,[['In tractor range',nearby],['On board',aboard]])
  }
  function choose(code:string){
   if(/^Digit[1-9]$/.test(code))code=el('book-content').querySelectorAll<HTMLButtonElement>('button')[+code.slice(-1)-1]?.dataset.command||''
@@ -1005,7 +1005,7 @@ export function waterworld(scene:T.Scene,cam:T.PerspectiveCamera,w:ReturnType<ty
   if(active&&!trip.menu&&driver&&blend<.035){
    cabinParts(driver.kind,driver.speed,driver.y,driver.yaw+Math.PI,0,0,driver)
   }else if(active&&inside&&!trip.menu){
-   cabinParts(shipRide?'Kestrel':['Anchor','Bubble','Sol','Nova'][id],shipRide?(trip.state.lunar?.speed??trip.state.velocity):drive,
+   cabinParts(shipRide?trip.shipName():['Anchor','Bubble','Sol','Nova'][id],shipRide?(trip.state.lunar?.speed??trip.state.velocity):drive,
     p.y,shipRide?trip.state.yaw:yaw,p.y-height,id===1?waterAt(p.x,p.y,p.z):0)
   }else cabinParts()
   life.update(dt,low);smoke(dt,low)

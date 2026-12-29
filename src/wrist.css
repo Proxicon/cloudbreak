@@ -1,0 +1,78 @@
+/* The suit readout stays clear of the pointing hand and the flight HUD. */
+#hail-screen {
+  --phosphor: #8bffe9;
+  position: fixed;
+  z-index: 8;
+  pointer-events: none;
+  top: 44%;
+  left: 65%;
+  transform: translate(-50%, -50%);
+  width: min(39vw, 55vh, 432px);
+  color: #f2fffb;
+  font: 600 clamp(13px, 1.85vh, 17px)/1.28 "Segoe UI", system-ui, sans-serif;
+  background: linear-gradient(124deg, #0a303af5, #041622f2 70%);
+  border: 1px solid #8bffe985;
+  box-shadow: 0 12px 52px #00132255, inset 0 1px var(--phosphor);
+  border-radius: 4px 20px 4px 20px;
+  overflow: hidden;
+  text-align: center;
+  letter-spacing: normal;
+}
+#hail-screen[hidden],body:has(#hail-screen:not([hidden])) :is(#contextHint,#interaction,#tags,#equipment,.equipment,#reticle,#capture) { display:none }
+#hail-screen[data-miner] { --phosphor: #ffcc77 }
+#hail-screen .hail-caption, #hail-screen .hail-keys {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding: .94em 1.3em;
+}
+#hail-screen .hail-caption {
+  font: bold .84em/1.3 Consolas, monospace;
+  letter-spacing: .14em;
+  color: var(--phosphor);
+}
+#hail-screen .hail-scan {
+  display:grid;
+  place-items:center;
+  position:relative;
+  background: radial-gradient(ellipse closest-side, #42a3a53b, transparent),
+    repeating-linear-gradient(#81bbca11 0 1px, transparent 1px 1.4em),
+    repeating-linear-gradient(90deg, #81bbca11 0 1px, transparent 1px 1.4em);
+  background-position: center;
+  border-block: 1px solid #9fe7ff19;
+}
+#hail-screen img { width: 81%; height:auto; aspect-ratio:600 / 312; object-fit:contain; filter:drop-shadow(0 5px 8px #0006) }
+#hail-screen strong { display:block; font-size:1.55em; margin:.48em 0 .13em }
+#hail-screen .hail-type { color:#b4d7dc; font-size:.9em; margin-bottom:1.15em }
+#hail-screen .hail-keys { border-top:1px solid #9fe7ff30; background:#01141b66; padding-block:.83em; gap:.6em }
+#hail-screen kbd {
+  font: bold .94em/1.4 "Segoe UI", sans-serif;
+  display:inline-block;
+  min-width:1.55em;
+  padding:0 .24em;
+  color:#bcdae0;
+  border:1px solid #b6ede57a;
+  border-radius:4px;
+}
+#hail-screen .hail-action { color:var(--phosphor) }
+#hail-screen .hail-action kbd { background:var(--phosphor);color:#06252e;border-color:transparent }
+#hail-screen .hail-scan::before,#hail-screen .hail-scan::after {
+  content:"";
+  position:absolute;
+  left:5%;
+  width:.65em;
+  height:.65em;
+  border:solid var(--phosphor);
+  border-width:0 0 2px 2px;
+  transform:rotate(45deg)
+}
+#hail-screen .hail-scan::after { left:auto;right:5%;transform:rotate(225deg) }
+@media (max-aspect-ratio: 5/4), (max-width: 800px) {
+  #hail-screen { width:min(84vw, 370px); top:33%;left:52% }
+  #hail-screen img { max-height:17vh }
+}
+@media (max-height: 560px) {
+  #hail-screen { width:min(72vw, 320px);left:65%;top:45% }
+  #hail-screen img { max-height:26vh }
+  #hail-screen .hail-caption,#hail-screen .hail-keys { padding:.5em .9em }
+}

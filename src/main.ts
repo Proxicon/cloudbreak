@@ -200,6 +200,8 @@ async function startGame() {
   const helmetLights=soloLamps(scene,nativeWebGPU)
   const boots=surfaceView()
   const hail=hailView(scene,sound)
+  const callDelay=450
+  let callTimer:number|undefined,callStart=0
   let shipLights=false
   const lampDirection=new THREE.Vector3()
   const jetLamps=packLights(scene)
@@ -315,7 +317,7 @@ async function startGame() {
     }
     valley.cutSpeed=Infinity
     emitter=undefined
-    if(!started||paused||!k||trip.menu||ocean.holding||trip.warping||trip.wild.held||valley.helios.active){
+    if(!started||paused||!k||hail.active()||trip.menu||ocean.holding||trip.warping||trip.wild.held||valley.helios.active){
       stopCutter()
       extraction.clear()
       equipment([],0,false,'')
@@ -429,6 +431,9 @@ let walkPitch = 0.039;
   })
   let kit:ReturnType<typeof industryUI>
   const atForge=()=>mode==='fortress'||trip.state.sky.piloting||ark.inHall()||ark.here()&&fortress.aboard(player)
+  function loadHull(cargo:number[]){
+    trip.state.cargo=cargo;trip.refresh()
+  }
   const industry=soloIndustry(valley,player,{
     planet:()=>trip.planet,notice:notify,save:()=>void saveGame(),selected:()=>kit?.selected??'',station:atForge,
     yardAccess(){
@@ -439,9 +444,9 @@ let walkPitch = 0.039;
       const docked=present&&parked
       return {present,docked,seated,board:docked&&mode==='explore'&&!a.piloting&&s.sea.pilot===-1&&!trip.obstructed()}
     },
-    relics:()=>trip.state.cargo,
+    relics:()=>trip.state.cargo,loadHull,
     board(cargo){
-      trip.state.cargo=cargo;trip.refresh()
+      loadHull(cargo)
       kit?.reset();trip.board()
     },
     async commit(supplies,cargo){
@@ -454,6 +459,7 @@ let walkPitch = 0.039;
       wheeled()?roads.state().rider||'ATV-'+vehicleSlot:trip.state.ride?'Rail':['Anchor','Bubble','Sol','Nova'][trip.state.sea.pilot]??''
   })
   trip.parkedRelics(industry.storedRelic)
+  trip.shipName=()=>industry.miner?'Miner':'Kestrel'
   const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,valley)
   const orbit=localOrbit(scene,camera,trip,industry,player,rig,()=>drilling,notify,fortress)
   trip.mining=()=>!!cutSeat||orbit.collecting
@@ -472,7 +478,7 @@ let walkPitch = 0.039;
       else kit?.receipt(industry.execute(op,d))
     },
     canBuild:()=>trip.planet!==7&&mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)&&!trip.warping,
-    enter(){pressed.clear();cancelFire();dragActive=dropTap=false;if(document.pointerLockElement===canvas)document.exitPointerLock()},
+    enter(){cancelCall();pressed.clear();cancelFire();dragActive=dropTap=false;if(document.pointerLockElement===canvas)document.exitPointerLock()},
     leave(){if(!started||paused)return;canvas.focus({preventScroll:true});ignoreClickUntil=performance.now()+160;capture()}
   })
   function openPack(){
@@ -775,6 +781,7 @@ let walkPitch = 0.039;
   }
 
   function showMode(next: Mode) {
+    cancelCall()
     cancelFire();
     fordRun.reset();
     mode = next;
@@ -800,6 +807,7 @@ let walkPitch = 0.039;
   }
 
   function openMenu() {
+    cancelCall()
     if (settings.open) return;
     ocean.closeBook();
     paused = true;
@@ -1020,7 +1028,7 @@ let walkPitch = 0.039;
   }
   function updateInteraction() {
     interact = null;
-    if (!started || paused) {
+    if (!started || paused || hail.active()) {
       element('interaction').hidden = true;
       return;
     }
@@ -1309,6 +1317,7 @@ let walkPitch = 0.039;
     after:element('time-button'),
     enter(){
       if(!started||paused||ocean.open||kit?.isOpen||trip.menu||trip.warping||roads.writing||industry.writing)return false
+      cancelCall()
       paused=true
       cancelFire();pressed.clear();dragActive=dropTap=false
       valley.pause(true);effects.audioSuspend()
@@ -1395,6 +1404,57 @@ let walkPitch = 0.039;
     releasingForBook = true;
     document.exitPointerLock();
   }
+  function canHail(){
+    const s=trip.state
+    return started&&!paused&&!document.hidden&&!roads.writing&&!industry.writing&&!kit?.isOpen&&
+      mode==='explore'&&!s.ride&&!s.sky.piloting&&!trip.menu&&!trip.warping&&!ocean.holding&&!s.rescue&&
+      (s.sea.pilot===-1||s.sea.pilot===4&&trip.inPickupZone())
+  }
+  function cancelCall(){
+    clearTimeout(callTimer);callTimer=undefined
+    hail.cancel()
+  }
+  function openFleet(){
+    clearTimeout(callTimer);callTimer=undefined
+    if(!canHail())return
+    pressed.clear();cancelFire();orbit.cancel();habitat.cancel();dragActive=false
+    hail.open(industry.fleet(),id=>{
+      if(!canHail())return
+      const yaw=trip.state.sea.pilot===4?ocean.aim.yaw:walkYaw
+      void industry.recall(id,reserve=>trip.dispatchHull(yaw,reserve))
+    })
+    releaseBookPointer()
+  }
+  function oceanInput(code:string){
+    if(!ocean.action(code,mode,walkYaw,walkPitch))return false
+    if(ocean.open){
+      pressed.clear();dragActive=false;cancelFire();releaseBookPointer()
+    }
+    return true
+  }
+  // A tap preserves the contextual tow and rescue shortcuts. An explicit
+  // wrist selection always requests that ship, even beside a submerged ATV.
+  function callShip(){
+    if(oceanInput('KeyC'))return
+    if(trip.state.rescue){notify('Tractor beam active');return}
+    if(ark.here()&&!trip.state.ride&&(mode==='fortress'||((mode==='explore'||mode==='atv')&&fortress.aboard(player)))){
+      if(mode==='fortress'){fortress.park();navigation.moveTo(fortress.console());showMode('explore')}
+      trip.requestDeck();return
+    }
+    if(ark.local()&&!trip.state.sky.shipBay&&!trip.away&&!trip.state.ride&&(mode==='atv'||mode==='explore')){
+      const i=mode==='atv'?vehicleSlot:vehicles.map((v,j)=>({j,d:v.root.getWorldPosition(focus).distanceTo(player)})).filter(({j,d})=>vehicles[j].root.visible&&d<64&&submerged(j)).sort((a,b)=>a.d-b.d)[0]?.j
+      if(i>=0&&submerged(i)&&(mode==='atv'||valley.water(player.x,player.z)<player.y+.8)){
+       if(mode==='atv'&&!dismount())return
+       attachUpright(scene,vehicles[i].root)
+       trip.rescue(i);notify('Tractor beam incoming • Y to board');return
+      }
+    }
+    if(mode==='atv'&&vehicleSlot>=0){
+      if(atvFull(trip.state)){sound.play('menu','interface',.43,.59);notify('Bay occupied');return}
+      trip.call(vehicles[vehicleSlot].root.rotation.y,speed);return
+    }
+    if(mode==='explore')trip.key('KeyC',true)
+  }
   function bookInput(code: string) {
     ocean.action(code,mode,walkYaw,walkPitch);
     if (ocean.open) return;
@@ -1414,7 +1474,7 @@ let walkPitch = 0.039;
     if (document.pointerLockElement === canvas) {
       waitingForLock = false;
       if (paused) document.exitPointerLock();
-      else if (ocean.open) releaseBookPointer();
+      else if (ocean.open||hail.active()) releaseBookPointer();
       return;
     }
     // Edge can deliver both events from a fast lock/unlock while the next
@@ -1424,14 +1484,14 @@ let walkPitch = 0.039;
     cancelFire();dragActive=false
     const bookRelease = releasingForBook;
     releasingForBook = false;
-    if (!started || paused || prefs.drag || ocean.open) return;
+    if (!started || paused || prefs.drag || ocean.open || hail.active()) return;
     // A fast Tab + number can finish before the browser delivers the unlock.
     if (bookRelease) capture();
     else openMenu();
   });
   document.addEventListener('pointerlockerror', () => { if (waitingForLock) pointerFallback(); });
   document.addEventListener('mousemove', event => {
-    if(kit?.isOpen||habitat.drag(event.movementX,event.movementY))return
+    if(hail.active()||kit?.isOpen||habitat.drag(event.movementX,event.movementY))return
     if(dropTap&&(dragDistance+=Math.abs(event.movementX)+Math.abs(event.movementY))>5)dropTap=false
     if (document.pointerLockElement === canvas) {
       look(event.movementX, event.movementY);
@@ -1445,7 +1505,7 @@ let walkPitch = 0.039;
     if(started&&!paused&&!ocean.open&&!trip.menu)event.preventDefault()
   })
   canvas.addEventListener('mousedown',event=>{
-    if(!started||paused||ocean.open||trip.menu||trip.warping||roads.writing)return
+    if(!started||paused||hail.active()||ocean.open||trip.menu||trip.warping||roads.writing||industry.writing)return
     if(event.button===2){
       dragDistance=0;dropTap=mode==='explore'&&!ocean.holding&&trip.canDrop();event.preventDefault()
     }
@@ -1496,12 +1556,12 @@ let walkPitch = 0.039;
     if(heldFire&&(mode==='cannon'||mode==='fortress')&&launchTime>=0)launchPulse()
   })
   canvas.addEventListener('wheel',event=>{
-    if(!started||paused||ocean.open||trip.menu||!rig()||!event.deltaY)return
+    if(!started||paused||hail.active()||ocean.open||trip.menu||!rig()||!event.deltaY)return
     event.preventDefault()
     equip(cycle(loadout(rig()).length,currentTool(rig()),true,event.deltaY))
   },{passive:false})
   canvas.addEventListener('click', () => {
-    if (!started || paused || ocean.open || dragMoved || performance.now() < ignoreClickUntil) return;
+    if (!started || paused || hail.active() || industry.writing || ocean.open || dragMoved || performance.now() < ignoreClickUntil) return;
     if(habitat.enabled||drilling||kit?.isOpen||valley.helios.active)return
     if (mode === 'build') place();
     else if (mode === 'explore' && !trip.state.laser&&!trip.state.ride&&trip.state.sea.pilot<0&&!ocean.busy&& interact) interact.act();
@@ -1517,6 +1577,13 @@ let walkPitch = 0.039;
   window.addEventListener('keydown', event => {
     const code = event.code;
     if (paused || !started || roads.writing || industry.writing || (event.ctrlKey&&code!=='ControlLeft') || event.metaKey || event.altKey) return;
+    if(callTimer!==undefined&&event.timeStamp-callStart>=callDelay)openFleet()
+    if(hail.active()){
+      event.preventDefault()
+      if(!event.repeat)hail.key(code)
+      if(!hail.active()&&!releasingForBook)capture()
+      return
+    }
     if(code==='KeyI'){if(!event.repeat)openPack();return}
     if(code==='Escape'&&habitat.dragging){habitat.cancel();event.preventDefault();return}
     if(code==='Tab')event.preventDefault()
@@ -1587,35 +1654,16 @@ let walkPitch = 0.039;
       toggleAudio();return
     }
     if(mode==='explore'&&!trip.menu&&trip.state.sky.piloting){trip.key(code,true);return}
-    if(code==='KeyC'&&mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&!trip.menu&&
-      (trip.state.sea.pilot===-1||trip.state.sea.pilot===4&&trip.inPickupZone()))hail.begin()
-    if (ocean.action(code,mode,walkYaw,walkPitch)) {
-      if (ocean.open) {
-        pressed.clear();
-        dragActive = false;
-        cancelFire();
-        releaseBookPointer();
+    if(code==='KeyC'){
+      if(!canHail())return callShip()
+      if(callTimer===undefined){
+        callStart=event.timeStamp
+        callTimer=window.setTimeout(openFleet,callDelay)
       }
-      return;
+      return
     }
+    if(oceanInput(code))return
     if(mode==='explore'&&ark.local()&&!trip.state.sea.afloat&&code==='KeyV'&&trip.state.carrier.stowed&&!trip.state.ride&&trip.state.flight==='park'&&trip.ship.distanceTo(player)<15){driveOut();return}
-    if(trip.state.rescue&&code==='KeyC'){notify('Tractor beam active');return}
-    if(ark.here()&&!trip.state.ride&&code==='KeyC'&&(mode==='fortress'||((mode==='explore'||mode==='atv')&&fortress.aboard(player)))){
-      if(mode==='fortress'){fortress.park();navigation.moveTo(fortress.console());showMode('explore')}
-      trip.requestDeck();return
-    }
-    if(ark.local()&&!trip.state.sky.shipBay&&!trip.away&&!trip.state.ride&&code==='KeyC'&&(mode==='atv'||mode==='explore')){
-      const i=mode==='atv'?vehicleSlot:vehicles.map((v,j)=>({j,d:v.root.getWorldPosition(focus).distanceTo(player)})).filter(({j,d})=>vehicles[j].root.visible&&d<64&&submerged(j)).sort((a,b)=>a.d-b.d)[0]?.j
-      if(i>=0&&submerged(i)&&(mode==='atv'||valley.water(player.x,player.z)<player.y+.8)){
-       if(mode==='atv'&&!dismount())return
-       attachUpright(scene,vehicles[i].root)
-       trip.rescue(i);notify('Tractor beam incoming • Y to board');return
-      }
-    }
-    if(mode==='atv'&&code==='KeyC'&&vehicleSlot>=0){
-      if(atvFull(trip.state)){sound.play('menu','interface',.43,.59);notify('Bay occupied');return}
-      trip.call(vehicles[vehicleSlot].root.rotation.y,speed);return
-    }
     if(wheeled()&&(code==='KeyY'||trip.away&&code==='KeyR')){if(dismount())trip.key('KeyY');return}
     if(trip.state.rescue&&code==='KeyE'&&mode==='explore')return;
     if(mode==='explore'&&code==='KeyE'){const a=bayAction();if(a){a.act();return}}
@@ -1636,7 +1684,15 @@ let walkPitch = 0.039;
       if (piece) { builder.select(piece);sound.play('menu','interface',.3); refreshPieces(); }
     }
   });
-  window.addEventListener('keyup', event => { pressed.delete(event.code);if(event.code==='Space'&&mode==='cannon'&&heldFire)launchPulse(); });
+  window.addEventListener('keyup',event=>{
+    pressed.delete(event.code)
+    if(event.code==='KeyC'&&callTimer!==undefined){
+      clearTimeout(callTimer);callTimer=undefined
+      if(event.timeStamp-callStart>=callDelay)openFleet()
+      else if(canHail()){hail.begin(industry.miner);callShip()}
+    }
+    if(event.code==='Space'&&mode==='cannon'&&heldFire)launchPulse()
+  })
   window.addEventListener('resize', () => { applyResolution(); resize(); showGraphics(); });
 
   function axis(positive: string, negative: string) {
@@ -1744,7 +1800,7 @@ let walkPitch = 0.039;
     } else if (mode === 'rover') {
       const b=roads.active()!
       element('mode-title').textContent=b.kind+' · '+Math.round(Math.abs(b.speed)*3.6)+' km/h'
-      element('travel-status').textContent=ocean.holding?'Kestrel pickup · X Cancel':!b.grounded?'Airborne':b.slip>.65?'Wheel slip':b.wet>.8?'Wet ground':'P Park · Y Rescue'
+      element('travel-status').textContent=ocean.holding?trip.shipName()+' pickup · X Cancel':!b.grounded?'Airborne':b.slip>.65?'Wheel slip':b.wet>.8?'Wet ground':'P Park · Y Rescue'
     } else if (mode === 'atv') {
       const [gx,gz]=fordRun.goal();
       dot(gx,gz,'#67ffda',2.5);
@@ -2093,8 +2149,12 @@ let walkPitch = 0.039;
       if(mode==='explore'&&!trip.menu&&!ocean.open){
        ark.hud(trip.descending)
        const construction=habitat.update(player,camera.getWorldDirection(pulseDirection),valley.caves.floor)
-       if(construction)element('key-guide').textContent=construction
-       else if(!trip.state.ride&&[-1,1,2,3].includes(trip.state.sea.pilot)&&!element('key-guide').textContent?.includes('5 Modules'))element('key-guide').textContent+='   4 Excavator   5 Modules'
+       const guide=element('key-guide')
+       if(construction)guide.textContent=construction
+       else{
+        if(canHail()&&!guide.textContent?.includes('Hold C'))guide.textContent+='   Hold C Fleet'
+        if(!trip.state.ride&&[-1,1,2,3].includes(trip.state.sea.pilot)&&!guide.textContent?.includes('5 Modules'))guide.textContent+='   4 Excavator   5 Modules'
+       }
        if(trip.state.sky.piloting||player.y>=ORBIT){
         element('voyage').hidden=true;element('encounter').hidden=true
        }

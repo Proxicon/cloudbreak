@@ -256,15 +256,20 @@ function connect(id){
     const receipt=water(f,p)
     if(!receipt||!view.accept(f,p))return send('sync')
     const first=!frame,change=first||me.transit&&!p.transit||frame.planet!==f.planet||me.seat!==p.seat||old?.epoch!==f.fleet.find(v=>v.id===p.seat)?.epoch
-    const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel')
+    const personal=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel'&&!q.miner)
+    const incoming=f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel'&&q.task?.kind==='recall')
+    const landed=!first&&frame.planet===f.planet&&f.fleet.find(q=>q.owner===id&&q.kind==='Kestrel'&&
+      q.recalled&&q.recalled!==frame.fleet.find(prev=>prev.id===q.id)?.recalled)
     const previousShip=frame?.fleet.find(q=>q.id===personal?.id)
     if(!first&&p.stun>f.tick&&p.stun!==me.stun)notify('Guard strike · Use plasma or return to the ship shield')
-    else if(personal?.task&&personal.task.start!==previousShip?.task?.start)notify(personal.task.kind==='recall'?'Kestrel inbound':personal.task.kind==='dock'?'Approaching Meridian':'Kestrel · '+personal.task.kind)
+    else if(incoming&&incoming.task.start!==frame?.fleet.find(q=>q.id===incoming.id)?.task?.start)
+      notify((incoming.miner?'Miner '+incoming.serial:'Kestrel')+' inbound')
+    else if(personal?.task&&personal.task.kind!=='recall'&&personal.task.start!==previousShip?.task?.start)notify(personal.task.kind==='dock'?'Approaching Meridian':'Kestrel · '+personal.task.kind)
     else if(!first&&p.discoveries.length>me.discoveries.length){
       notify('Relic collected · Kestrel cargo '+personal.items.length+'/3')
       sound.play('reward','interface',.65)
-    }else if(!first&&personal?.recalled&&personal.recalled!==previousShip?.recalled&&frame.planet===f.planet){
-      notify('Kestrel ready · '+Math.round(Math.hypot(p.x-personal.x,p.z-personal.z))+' m')
+    }else if(landed){
+      notify((landed.miner?'Miner '+landed.serial:'Kestrel')+' ready · '+Math.round(Math.hypot(p.x-landed.x,p.z-landed.z))+' m')
       sound.play('scan','interface',.48)
     }else if(!first&&personal&&previousShip?.items.length>personal.items.length){
       notify('Relics delivered · Gallery '+f.gallery.length)
@@ -295,7 +300,7 @@ function connect(id){
     }
     if(change){
       $('port').hidden=true;$('hud').hidden=false
-      digging=drillHeld=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();clearTimeout(callTimer);yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
+      digging=drillHeld=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();cancelCall();yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
       station=bridgeView=undefined
       const gun=vehicle()
       // A reconnect to a hovering ship is not a planetary transfer. With
@@ -343,7 +348,7 @@ function connect(id){
     $('torch').setAttribute('aria-pressed',String(lights?!!(v.signals&headlights):!!settings.torch))
     $('field-switch').hidden=v?.kind!=='Kestrel'||v.driver!==id||!!(v.task||v.docked||v.air||v.spool)
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
-    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · C View · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
+    const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · Tap C View · Hold C Call · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
       v.lunar?v.driver!==id?'Passenger · Assisted flight':v.lunar.paused?'Aim at Home or the Moon · F Resume':'F Hover · Steer to disengage':
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
       'W/S Drive or reverse · A/D Steer · Space Brake · L Lights · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
@@ -362,7 +367,7 @@ function connect(id){
       f.planet===7&&v?.kind==='Kestrel'?'Aim at Home · F Return · 4 Extract':
       orbitalHint||(['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(v.kind==='Kestrel'&&v.driver===id?'V Land · ':'')+(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
       cargo.length?'X Pick up '+cargo[0]:!v&&atPortal?'V Use linked portal':
-      !v&&personal?.task?.kind==='recall'?'Approaching · '+Math.round(Math.hypot(dist(personal),personal.y-p.y))+' m':
+      !v&&incoming?'Approaching · '+Math.round(Math.hypot(dist(incoming),incoming.y-p.y))+' m':
       v&&['Sol','Nova'].includes(v.kind)?'1 Pulse · 2 Cannon · 3 Flame · V Land':
       !v&&p.stun>f.tick?'Guard strike':v?.afloat?'Floats deployed':v?.miner?'H Shipyard':v?.kind==='Kestrel'?'H Bays · X Tractor':v?.kind==='Meridian'?'T Travel · E Hangar':'')
     text('contextHint',v?.lunar||!use||arrival||p.transit||landing(v)?status:!v||!status||use.salvage?'E '+use.label:
@@ -383,7 +388,7 @@ function connect(id){
   }
   socket.onclose=()=>{
     if(ws!==socket||leaving)return
-    view.driver.clear();keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
+    cancelCall();view.driver.clear();keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
     if(++retry<=4)setTimeout(()=>{if(ws===socket&&!leaving)connect(id)},1200*retry)
     else location.reload()
   }
@@ -472,7 +477,7 @@ function send(op,data={},edge=false){
     data={...data,cmd:Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),planet:frame.planet,rev:frame.industry?.rev}
     if(op==='craft')data.stationId=frame.industry?.stationId
     if(op==='placeModule')data.container=kit?.selected
-  }else if(op==='scanOre'||op==='useModule')data={...data,planet:frame.planet}
+  }else if(op==='scanOre'||op==='useModule'||op==='recall')data={...data,planet:frame.planet}
   if(op==='input'){
     // A delayed acknowledgement must never swallow a key press or release.
     if(!edge&&(outstanding.length>=5||ws.bufferedAmount>8192)&&now-lastInput<(data.cut||data.drillAim||harvestPress?120:250))return
@@ -486,7 +491,7 @@ function send(op,data={},edge=false){
     lastSync=now
   }
   ws.send(JSON.stringify({seq:++seq,op,seat:me.seat,epoch:vehicle()?.epoch,...data}))
-  if(op==='recall'&&!me.seat)view.hail()
+  if(op==='recall'&&!me.seat&&!view.hail.active())view.hail.begin(!!data.target)
   if(op==='development')return data.cmd
   if(op==='input'){
     view.driver.input(seq,data,now)
@@ -546,7 +551,25 @@ const clampPitch=p=>Math.max(-1.5,Math.min(1.5,p))
 let suspended=false,restoreMouse=false
 const locked=()=>view&&document.pointerLockElement===view.canvas
 function releaseMouse(){if(locked())document.exitPointerLock()}
-function suspend(){view?.editor.cancel();shooting=drillHeld=false;clearTimeout(callTimer);suspended=true;keys.clear();send('hold')}
+function cancelCall(){
+  clearTimeout(callTimer)
+  callTimer=null
+  view?.hail.cancel()
+}
+function chooseShip(){
+  clearTimeout(callTimer)
+  callTimer=null
+  if(!frame||me.seat||me.transit||suspended||leaving||!$('wheel').hidden||logbook.open||kit?.isOpen||consoleUI?.open)return
+  shooting=drillHeld=false
+  view.editor.cancel()
+  keys.clear()
+  controls(true)
+  const miners=frame.industry?.yard?.calls??[]
+  view.hail.open([{id:'Kestrel',name:'Kestrel'},...miners],id=>{
+    send('recall',id==='Kestrel'?{}:{target:id})
+  })
+}
+function suspend(){view?.editor.cancel();shooting=drillHeld=false;cancelCall();suspended=true;keys.clear();send('hold')}
 function resume(){if(consoleUI?.open)return;suspended=false;send('resume')}
 function captureMouse(){
   if(settings.drag||logbook.open||kit?.isOpen||consoleUI?.open)return
@@ -579,7 +602,7 @@ function bindMouse(canvas,replacing=false){
   canvas.tabIndex=-1
   canvas.addEventListener('contextmenu',e=>e.preventDefault())
   canvas.addEventListener('mousedown',e=>{
-    if(!frame||logbook.open||kit?.isOpen||!$('wheel').hidden)return
+    if(!frame||view.hail.active()||logbook.open||kit?.isOpen||!$('wheel').hidden)return
     if(view.helios.active&&(locked()||settings.drag)){
       if(suspended)resume()
       const target=view.helios.command
@@ -612,7 +635,7 @@ function bindMouse(canvas,replacing=false){
     if(frame&&$('wheel').hidden&&!locked()){resume();text('capture','Drag to look or use arrows · Click to retry')}
   })
   document.addEventListener('mousemove',e=>{
-    if(kit?.isOpen||view.editor.drag(e.movementX,e.movementY))return
+    if(view.hail.active()||kit?.isOpen||view.editor.drag(e.movementX,e.movementY))return
     if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==view.canvas)))return
     if(e.movementX||e.movementY)followHorizon=false
     if(vehicle()?.lunar&&!vehicle().lunar.paused)lunarSteer+=Math.hypot(e.movementX,e.movementY)*.0025*settings.sensitivity
@@ -776,7 +799,7 @@ function menu(){
     ...(v?.kind==='Kestrel'?[choose('Shield','surface','Switch the parked Kestrel field '+(v.shield?'off':'on')+'.','shield',{},'Y · '+(v.shield?'On':'Off'))]:[])])
   if(!v)return [
     sub('Board','board','Choose a craft or join another pilot.',boardList),
-    choose('Recall','radio','Bring your empty Kestrel from any planet. Leave room for landing.','recall',{},'Hold C or press H'),
+    choose('Recall','radio','Bring your empty Kestrel from any planet. Leave room for landing.','recall',{},'H · Hold C to choose'),
     sub('Ground fleet','Kudu','Call your trail 4×4, buggy or rover to clear ground.',groundFleet),
     plasma,
     choose(me.jet?'Pack off':'Jetpack','deploy','Space climbs, Q descends. Hold Shift to '+(settings.alwaysRun?'slow down.':'boost.'),'jet',{},'J · Toggle'),
@@ -837,7 +860,7 @@ function highlight(i){
 function openWheel(list=menu()){
   if(!list.length){closeWheel();notify('Nothing in range');return}
   if($('wheel').hidden)restoreMouse=locked()
-  shooting=false;clearTimeout(callTimer);keys.clear();send('hold');actions=list;$('wheel').hidden=false
+  shooting=false;cancelCall();keys.clear();send('hold');actions=list;$('wheel').hidden=false
   releaseMouse()
   text('context',worlds[me.planet]+' / '+(vehicle()?.kind||'Explorer'))
   text('hub',vehicle()?.driver===me.id?'Stabilised':me.seat?'Passenger':'On foot')
@@ -874,10 +897,16 @@ function roll(n){
 }
 addEventListener('wheel',e=>{if(frame&&!logbook.open&&!kit?.isOpen){e.preventDefault()
     if(!$('wheel').hidden)return roll(Math.sign(e.deltaY))
-    if(!e.deltaY||view.editor.enabled)return
+    if(!e.deltaY||view.editor.enabled||view.hail.active())return
     const v=vehicle()
     selectTool(cycle(arsenal(v)?.length||1,digging?3:chosen,!!head(v?.kind||'Pilot'),e.deltaY))}},{passive:false})
 addEventListener('keydown',e=>{
+  if(callTimer&&e.timeStamp-callStart>=450)chooseShip()
+  if(view?.hail.active()){
+    e.preventDefault()
+    if(!e.repeat)view.hail.key(e.code)
+    return
+  }
   if(frame&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.code==='Backquote'||e.key==='~'||e.key==='`')){
     e.preventDefault()
     if(e.repeat)return
@@ -934,11 +963,11 @@ addEventListener('keydown',e=>{
   if(frame.dam&&['KeyU','Backslash','KeyO'].includes(e.code))send(({KeyU:'gate',Backslash:'breach',KeyO:'pump'})[e.code])
   if(e.code==='KeyK')changeView()
   if(!v){
-    if(e.code==='KeyC'){
+    if(e.code==='KeyC'&&!callTimer){
       callStart=e.timeStamp
-      callTimer=setTimeout(()=>{callTimer=null;send('recall')},450)
+      callTimer=setTimeout(chooseShip,450)
     }
-    if(e.code==='KeyH')send('recall')
+    if(e.code==='KeyH'){cancelCall();send('recall')}
     if(e.code==='Space'){
       if(performance.now()-lastJump<330&&!me.jet&&!me.swim)send('jet')
       lastJump=performance.now()
@@ -984,7 +1013,7 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>{
   if(e.code==='KeyC'&&keys.has('KeyC')&&!vehicle()&&callTimer){
     clearTimeout(callTimer);callTimer=null
-    if(e.timeStamp-callStart>=450)send('recall')
+    if(e.timeStamp-callStart>=450)chooseShip()
     else changeView()
   }
   if(keys.delete(e.code)&&movement.test(e.code))controls(true)

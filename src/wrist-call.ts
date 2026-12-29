@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {hailPanel,type HullChoice} from './hail-panel'
 import {foundry} from './armour'
 import {glove,limb,bones} from './eva'
 
@@ -16,6 +17,9 @@ const glass=luminous(0x072732),ready=luminous(0x94fdff),sent=luminous(0xffcf6c)
 const casing=shell(.084,.061,.013,.022),seal=shell(.079,.056,.011,.004),screen=shell(.073,.05,.009,.004)
 const wing=shape([[0,.036],[.014,.01],[.061,-.013],[.056,-.024],[.015,-.013],[.01,-.026],
   [-.01,-.026],[-.015,-.013],[-.056,-.024],[-.061,-.013],[-.014,.01]],.002)
+const minerMark=shape([[-.054,-.016],[-.054,.02],[-.042,.029],[-.023,.029],[-.018,.021],[.018,.021],
+  [.023,.029],[.042,.029],[.054,.02],[.054,-.016],[.045,-.022],[.026,-.022],[.022,-.013],
+  [.013,-.013],[.009,-.03],[-.009,-.03],[-.013,-.013],[-.022,-.013],[-.026,-.022],[-.045,-.022]],.002)
 const tick=shell(.012,.0016,.001,.001)
 function add(parent:T.Object3D,geo:T.BufferGeometry,material:T.Material,x:number,y:number,z:number){
   const mesh=new T.Mesh(geo,material)
@@ -31,10 +35,14 @@ export function communicator(parent:T.Object3D){
   add(face,seal,trim,0,0,-.003)
   add(face,screen,glass,0,0,.001)
   const button=add(face,wing,ready,0,.003,.008)
+  const ports=[-1,1].flatMap(s=>[0,1,2].map(row=>
+    add(face,tick,glass,s*.036,.002+row*.007,.012)))
   const bars=[-1,0,1].map(i=>add(face,tick,ready,i*.034,-.036,.007))
-  return {face,light(tap:number,called:boolean){
+  return {face,light(tap:number,called:boolean,miner=false){
+    button.geometry=miner?minerMark:wing
+    for(const port of ports)port.visible=miner
     button.position.z=.008-.002*tap
-    button.material=called?sent:ready
+    button.material=called!==miner?sent:ready
     for(const bar of bars)bar.material=button.material
   }}
 }
@@ -49,7 +57,7 @@ function hands(scene:T.Scene){
     const fore=new T.Group(),hand=new T.Group()
     root.add(fore,hand)
     suit.mount(fore,'Forearm '+side,a=>limb(a,1,side))
-    suit.mount(hand,'Glove '+side,a=>glove(a,side))
+    suit.mount(hand,side<0?'Glove · dial':'Glove '+side,a=>glove(a,side,side<0))
     return {fore,hand}
   })
   const watch=communicator(root)
@@ -63,7 +71,7 @@ function hands(scene:T.Scene){
     fore.scale.y=dir.length()/bones[1]
     fore.quaternion.setFromUnitVectors(up,dir.normalize())
   }
-  return {root,show(camera:T.Camera,colour:string,u:number,tap:number,called:boolean){
+  return {root,show(camera:T.Camera,colour:string,u:number,tap:number,called:boolean,miner:boolean){
     root.position.copy(camera.position)
     root.quaternion.copy(camera.quaternion)
     suit.enamel.color.set(colour)
@@ -74,21 +82,56 @@ function hands(scene:T.Scene){
     // Keep both wingtips above the glove and clear of the boarding hint.
     watch.face.position.set(-.112,-.046-drop,-.39)
     watch.face.rotation.set(-.39,.13,.19)
-    watch.light(tap,called)
-    const wrist=v(.186-.147*tap,-.225+.149*tap-drop,-.324-.006*tap)
+    watch.light(tap,called,miner)
+    const wrist=v(.245-.163*tap,-.23+.146*tap-drop,-.287-.039*tap)
     arm(1,v(.47,-.364-drop,-.285),wrist)
     arms[1].hand.rotation.set(.82,0,-1.64)
   }}
 }
 export function hailView(scene:T.Scene,mixer:Pick<typeof import('./audio').sound,'play'|'warm'>){
   let start=-Infinity,played=false,rig:ReturnType<typeof hands>|undefined
-  function begin(){
+  let panel:ReturnType<typeof hailPanel>,fleet:HullChoice[]=[],index=0
+  let submit:((id:string)=>void)|undefined
+  const active=()=>!!submit
+  function cancel(){
+    submit=undefined
+    panel?.hide()
+    start=-Infinity
+  }
+  function begin(miner=false){
+    cancel()
+    index=miner?1:0
     start=performance.now()
     played=false
-    mixer.warm(['wristcall'])
+    mixer.warm(['wristcall','wristselect'])
+  }
+  function open(choices:HullChoice[],select:(id:string)=>void){
+    if(!choices.length)return
+    begin()
+    fleet=choices.length===1?[...choices,{id:'',name:'Miner'}]:choices
+    submit=select
+    panel??=hailPanel()
+    panel?.show(fleet[index],index,fleet.length)
+  }
+  function key(code:string){
+    if(!submit)return false
+    if(code==='Escape')cancel()
+    else if(code==='ArrowLeft'||code==='ArrowRight'){
+      index=(index+fleet.length+(code==='ArrowLeft'?-1:1))%fleet.length
+      panel?.show(fleet[index],index,fleet.length)
+      mixer.play('wristselect','interface',.69,index?1.04:.91)
+    }else if(code==='KeyE'&&fleet[index].id){
+      panel?.hide()
+      // Hold at full extension until confirmation. Even a very quick
+      // selection must finish raising the forearm before making contact.
+      start=Math.max(start,performance.now()-480)
+      try{submit(fleet[index].id)}finally{submit=undefined}
+    }
+    return true
   }
   function draw(camera:T.Camera,now:number,enabled:boolean,first:boolean,colour='#279baf'){
-    const time=(now-start)/1000
+    if(!enabled&&active())cancel()
+    const time=Math.min((now-start)/1000,active() ? .48 : Infinity)
     if(rig)rig.root.visible=false
     if(!enabled||time<0||time>1.56)return
     const lift=smooth(time,0,.45)*(1-smooth(time,1.09,1.56))
@@ -97,9 +140,9 @@ export function hailView(scene:T.Scene,mixer:Pick<typeof import('./audio').sound
     if(first){
       rig??=hands(scene)
       rig.root.visible=true
-      rig.show(camera,colour,lift,tap,played)
+      rig.show(camera,colour,lift,tap,played,index!==0)
     }
-    return {lift,tap,called:played}
+    return {lift,tap,called:played,miner:index!==0}
   }
-  return {begin,draw}
+  return {begin,draw,open,key,active,cancel}
 }

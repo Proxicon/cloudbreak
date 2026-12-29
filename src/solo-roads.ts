@@ -359,12 +359,12 @@ export function soloRoads(options:Options){
   function panel(){
     const ready=canCall()
     const help=!ready?'Step out onto solid ground to call a vehicle.':
-      data.pending?'A vehicle is arriving. Close this menu and press X to cancel.':'Call through a rift or use H from the Kestrel to deploy.'
+      data.pending?'A vehicle is arriving. Close this menu and press X to cancel.':'Call through a rift or use H from the '+trip.shipName()+' to deploy.'
     return '<small>FLEET &nbsp; / &nbsp; '+worlds[trip.planet]+'</small><h2 id="book-title">Ground fleet</h2><p>'+help+'</p>'+
       data.vehicles.map((v,i)=>{
         const label=data.pending?.kind===v.kind?'Arriving':data.rider===v.kind?'Occupied':v.body?
           (v.deck?v.deck.hull+' deck':resting(v.body)?'Parked':'Moving')+' · '+worlds[v.place]+
-          (v.place===trip.planet?' · '+Math.round(player.distanceTo(pos(v.body)))+' m':''):'Aboard Kestrel'
+          (v.place===trip.planet?' · '+Math.round(player.distanceTo(pos(v.body)))+' m':''):'Aboard '+trip.shipName()
         const enabled=ready&&!data.pending&&(!v.body||resting(v.body))
         return '<article><div><strong>'+v.kind+'</strong><span>'+description[v.kind]+'</span><span class="garage-status">'+label+
           '</span></div><div class="cargo-actions"><button type="button" data-command="Digit'+(i+1)+'" '+(enabled?'':'disabled')+

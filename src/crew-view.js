@@ -611,6 +611,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(shot){inside=false;dashboard=false}
     hud.classList.toggle('cinematic',!!shot||!!call)
     hud.classList.toggle('inbound',shot?.kind==='recall')
+    hud.classList.toggle('flight-chase',!!ship&&!inside&&!shot)
     camera.updateMatrixWorld()
     if(inside&&crew&&!ship){
       const cabin=moving.get(crew.id),sub=crew.kind==='Bubble'
@@ -755,7 +756,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
         const landed=(!v.task&&!v.air&&!v.spool)||!!v.docked
         if(v.task?.kind==='recall'&&v.owner===me.id&&(!v.task.jump||t*20>=v.task.crossAt))
-          tag(a,m.pos.clone().add(new T.Vector3(0,4,0)),'Kestrel inbound · '+Math.round(d)+' m','#a5f6d8',true)
+          tag(a,m.pos.clone().add(new T.Vector3(0,4,0)),(v.miner?'Miner '+v.serial:'Kestrel')+' inbound · '+Math.round(d)+' m','#a5f6d8',true)
         a.quad.root.visible=landed&&state.fleet.some(o=>o.carrier===v.id&&o.kind==='ATV')
         for(const hinge of a.gear)hinge.visible=landed&&!!v.afloat
         const fieldOn=landed&&v.shield&&!v.docked
@@ -1063,7 +1064,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     })
   }else watchContext(renderer.domElement)
   renderer.setAnimationLoop(draw)
-  return {driver,hail:hail.begin,helios:world.helios,finishHarvest(e,local){
+  return {driver,hail,helios:world.helios,finishHarvest(e,local){
     pullAudio.finish(e,local)
     focus.finish(e)
   },stationTarget(v,index,pan,pitch){

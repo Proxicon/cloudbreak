@@ -1743,6 +1743,13 @@
    ],
    "loop": false,
    "score": false
+  },
+  "wristselect": {
+   "files": [
+    "wristselect-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

@@ -157,6 +157,9 @@ try{
     await a.keyboard.press('c')
     await a.waitForFunction(()=>document.querySelector('canvas').dataset.view==='chase')
     await a.keyboard.down('c');await a.waitForTimeout(620);await a.keyboard.up('c')
+    await a.waitForSelector('#hail-screen')
+    assert.equal(await a.locator('#hail-screen strong').textContent(),'Kestrel')
+    await a.keyboard.press('e')
     await until(()=>server.game.s.fleet[pilot.id+'-Kestrel'].recalled)
     console.log('Climbed and descended, Escape released mouse, ship recalled')
   }
