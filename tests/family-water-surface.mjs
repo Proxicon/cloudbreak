@@ -152,7 +152,9 @@ try{
     throw error
   })
   await snap('frost-impact')
-  await page.waitForTimeout(3200)
+  await page.waitForTimeout(800)
+  await snap('frost-wave')
+  await page.waitForTimeout(2400)
   const [x,z,r]=frost.p.ice.cuts[0]
   console.log({x,z,r,water:frost.local.water.size})
   assert.ok(r>=40)
@@ -197,8 +199,19 @@ try{
   await snap('home-above')
   await sample('home-above',10192,3652)
 
+  const cutTick=game.s.tick
   assert.ok(sea.dig(810,860,40,26))
   await move({planet:6,x:810,y:50,z:914})
+  // The 26 m seabed cut displaces the free surface by more than the
+  // four-metre ownership probe. Let the surge pass before sampling the
+  // datum. Require real pressure updates and keep all nine probes.
+  await page.waitForFunction(cutTick=>{
+    const w=crewField().world
+    return crewReport().tick>=cutTick+200&&[-8,0,8].every(i=>[-8,0,8].every(j=>{
+      const c=w.fluids().lookup(810+i,860+j)
+      return c&&c.h>0&&Math.abs(c.bed+c.h-.6)<1.5
+    }))
+  },cutTick)
   await tilt(-.76)
   await snap('ocean-above')
   await sample('ocean-above',810,860)

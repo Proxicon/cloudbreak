@@ -286,14 +286,15 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
   mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;mesh.castShadow=mesh.receiveShadow=true
   return mesh
  })
- const wake=new T.Mesh(new T.RingGeometry(.94,1,80),new T.MeshBasicMaterial({color:0xc7f6ff,transparent:true,depthWrite:false,side:T.DoubleSide}))
- wake.rotation.x=-Math.PI/2;wake.visible=false
  const shards=new T.InstancedMesh(chunk,frost,352)
  shards.count=0;shards.visible=false;shards.frustumCulled=false;shards.castShadow=true
  const spray=new T.InstancedMesh(new T.IcosahedronGeometry(1),new T.MeshBasicMaterial({color:0xe9fcff,transparent:true,opacity:.57,depthWrite:false}),384)
  spray.material.userData.surface=19; spray.count=0;spray.visible=false;spray.frustumCulled=false;spray.renderOrder=4
- scene.add(ice,shards,spray,...columns,wake)
+ scene.add(ice,shards,spray,...columns)
  const pose=new T.Object3D()
+ // surfaceMotion owns the moving crest in both renderers. Gelatin
+ // also lights the breaking wave on the ocean itself. A second ring
+ // at a fixed altitude disappears through the swell as it travels.
  const surge=new Float32Array(4)
  scene.userData.calving=surge
  const slabs:{x:number,z:number,y:number,r:number,t:number,a:number,impact:number}[]=[]
@@ -304,7 +305,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
  function clear(){
   nodes.clear()
   for(const k of cache.keys())forget(k)
-  surge.fill(0);slabs.length=0;wake.visible=false
+  surge.fill(0);slabs.length=0
   for(const mesh of columns){mesh.count=0;mesh.visible=false}
   shards.visible=spray.visible=false
   shards.count=spray.count=0;cx=cz=Infinity
@@ -433,12 +434,6 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
      mesh.count=pillars;mesh.visible=pillars>0
      if(pillars)mesh.instanceMatrix.needsUpdate=true
    }
-   wake.visible=surge[3]>0
-   if(wake.visible){
-     wake.position.set(surge[0],.78,surge[1])
-     wake.scale.setScalar(1+15*surge[2])
-     wake.material.opacity=.55*(1-surge[2]/7)
-   }
    spray.count=mist;spray.visible=mist>0
    if(mist)spray.instanceMatrix.needsUpdate=true
    for(const [x,z,r,t,a] of state.floes){
@@ -478,7 +473,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
    save:()=>state.cuts.length||state.waves.length?structuredClone(state):undefined,
    restore(v?:IceState){clear();state=v?structuredClone(v):freshIce()},
    dispose(){clear()
-     for(const mesh of [...columns,wake]){scene.remove(mesh);mesh.geometry.dispose()}
+     for(const mesh of columns){scene.remove(mesh);mesh.geometry.dispose()}
      for(const mesh of columns)mesh.dispose()
-     wake.material.dispose();delete scene.userData.calving;scene.remove(ice,shards,spray);mat.dispose();shards.dispose();frost.dispose();chunk.dispose();spray.dispose();spray.material.dispose();spray.geometry.dispose()}}
+     delete scene.userData.calving;scene.remove(ice,shards,spray);mat.dispose();shards.dispose();frost.dispose();chunk.dispose();spray.dispose();spray.material.dispose();spray.geometry.dispose()}}
 }
