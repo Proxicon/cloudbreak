@@ -26,6 +26,7 @@ import {fleetCamera,tractorPose,constrainCamera,hoverChase} from './crew-camera.
 import {asteroidCamera} from './asteroid-camera.js'
 import {surfaceView,surfaceCamera,frameWrist} from './surface-view.js'
 import {hailView} from './wrist-call'
+import {deliveryCamera} from './delivery-camera'
 import {flightPitch} from './drive.js'
 import {isRoad,profiles} from './driving'
 import {createGroundModel,groundRift,poseGround,seatEye,tyreWake} from './ground-models'
@@ -201,7 +202,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
   let firstPerson=true,shot,excavator=false,station
   const hud=document.getElementById('hud')
   const cinema=fleetCamera(),clip=(pivot,eye)=>constrainCamera(world.caves,pivot,eye)
-  const landingCamera=asteroidCamera()
+  const landingCamera=asteroidCamera(),delivery=deliveryCamera()
+  let dropSubject
   const boots=surfaceView()
   const hail=hailView(scene,sound)
   const sea=newSea(),dock=harbour(scene,world,()=>{})
@@ -333,7 +335,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(!replay)for(const c of batch)cells.push(c)
       }
       if(changedWorld){
-        cinema.clear();landingCamera.clear();shot=undefined
+        cinema.clear();landingCamera.clear();delivery.clear();shot=undefined
         scrapes.clear()
         hour=hourAt(f.sky,f.tick)
         runoffSound=undefined;rubble.clear();treads.clear();life.reset();world.reset(m.seed,orbitalArrival);moving.clear();seen.clear();drops.clear();bolts.clear();explosions.clear();audio.reset()
@@ -605,7 +607,17 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const approach=ship&&crew.task?.kind==='land'?crew.task:undefined
     const call=hail.draw(camera,now,!crew&&!me.transit,inside,me.color)
     if(call&&!inside&&!settings.reducedMotion)frameWrist(camera,pos,contact,yaw,call.lift,state.planet,state.asteroids,world.caves)
-    shot=call?undefined:landingCamera.draw(camera,state.planet,state.asteroids,ship&&crew.id,pos,approach?.route,
+    // Only the caller gets the cutaway. Other pilots see the same live
+    // Kestrel, suspended vehicle and beam through their own camera.
+    const carrier=!crew&&!me.transit&&state.fleet.find(v=>v.owner===me.id&&v.task?.delivery)
+    const job=carrier?.task
+    const drop=job&&job.stage!=='fetch'?{site:job.site,hover:job.to,
+      seconds:t-job.start/20+(job.stage==='deploy'?3:0)}:undefined
+    if(drop)dropSubject={kind:'delivery',phase:job.stage,ship:carrier.id,cargo:job.cargo}
+    if(crew||me.transit||call)delivery.clear()
+    const delivering=!call&&delivery.draw(camera,pos,world.caves,drop,now,settings.reducedMotion)
+    if(delivering)dropSubject.weight=delivery.weight
+    shot=call?undefined:delivering?dropSubject:landingCamera.draw(camera,state.planet,state.asteroids,ship&&crew.id,pos,approach?.route,
       t-(approach?.start??0)/20,now,settings.reducedMotion)??
       cinema.draw(camera,state.fleet,me,crew,moving,t*20,now,clip,settings.reducedMotion)
     if(shot){inside=false;dashboard=false}

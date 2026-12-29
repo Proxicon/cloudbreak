@@ -63,10 +63,10 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
  const strip=new T.Object3D(),axis=new V(),bend=new V(),bodyColour=new T.Color()
  let clock=0,tilt=0,spread=0,lean=0,current=''
  function pose(dt:number,p:T.Vector3,atv:T.Object3D|undefined,yaw:number,onFoot:boolean,walk:number,turn:number,level:number,swim:boolean,eye:T.Vector3,low=false,flight=false,fall=false,color=pilot?.color,accent='flame',gust=0,flare=0,native=false,lit=false,pitch=0,gait?:Gait,
-   surface?:{rotation:T.Quaternion,offset:T.Vector3,compression:number},call?:{lift:number,tap:number,called:boolean,miner?:boolean}){
+   surface?:{rotation:T.Quaternion,offset:T.Vector3,compression:number},call?:{lift:number,tap:number,called:boolean,miner?:boolean},exterior=false){
   const hail=call?.lift??0,tap=call?.tap??0
   if(wristPanel)wristPanel.face.visible=false
-  body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot||flight;sheen.visible=false
+  body.visible=onFoot||!!atv;head.visible=!!atv||!!pilot||flight||exterior;sheen.visible=false
   if(!body.visible){exhaust(accent,0);return}
   clock+=dt
   const ink=color??'#279baf'

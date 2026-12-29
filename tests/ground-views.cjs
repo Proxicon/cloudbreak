@@ -53,8 +53,11 @@ const short=!!process.env.MATRIX
     const call=await qa(kind=>cloudbreakQA.roads.call(kind),kind)
     assert(call,kind+' could not be called')
     if(!short&&j===0){
-     await page.waitForFunction(()=>cloudbreakQA.roads.state().pending?.elapsed>.5)
-     await capture('rift')
+     await page.waitForFunction(()=>{
+       const call=cloudbreakQA.roads.state().pending
+       return call?.stage==='deploy'&&call.elapsed>1
+     })
+     await capture('tractor-delivery')
     }
     await page.waitForFunction(()=>!cloudbreakQA.roads.state().pending,null,{timeout:30000})
     await page.waitForFunction(kind=>cloudbreakQA.roads.fleet().some(v=>v.kind===kind&&v.body),kind,{timeout:2500})

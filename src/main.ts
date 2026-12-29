@@ -10,12 +10,14 @@ import {harvestView} from './harvest-view'
 import {followHarvest,miningTicks,pulseSeconds} from './harvest'
 import {miningModifiers,yardCommands} from './shipyard'
 import {soloRoads} from './solo-roads'
+import {deliveryCamera} from './delivery-camera'
 import {poseGround,seatEye} from './ground-models'
 import {profiles,rollingSpeed,type Drive} from './driving'
 import {createRoadLights} from './road-lights'
 import {autoLights,headlights,signals,roadMotion,trainStops} from './road-signals'
 import {railCovered} from './tracks'
-import type {GarageKind} from './garage'
+import {isGarage,type GarageKind} from './garage'
+import {fleetChoices} from './hail-panel'
 import {toolBar,cycle,beams} from './tool-view.js'
 import {cutterPose,head,eyes,type Pose} from './cutter'
 import {fleet as deckMachines} from './fleet'
@@ -200,6 +202,7 @@ async function startGame() {
   const helmetLights=soloLamps(scene,nativeWebGPU)
   const boots=surfaceView()
   const hail=hailView(scene,sound)
+  const deliveryShot=deliveryCamera()
   const callDelay=450
   let callTimer:number|undefined,callStart=0
   let shipLights=false
@@ -427,6 +430,7 @@ let walkPitch = 0.039;
     onFoot:()=>mode==='explore'&&!trip.state.ride&&trip.state.sea.pilot<0&&!trip.menu&&!trip.state.sky.piloting&&
       !trip.warping&&!trip.state.rescue&&!trip.state.sky.route&&!trip.state.sky.dispatch&&!ocean.transfer&&!trip.wild.held,
     notify,save:()=>void saveGame(),heading:()=>walkYaw+Math.PI,reduced:()=>prefs.reducedFlash,
+    dispatch:prepare=>{void industry.recall('Kestrel',prepare)},
     commit:async garage=>practice||saves.save({...snapshot(),version:industry.snapshot()?10:9,garage})
   })
   let kit:ReturnType<typeof industryUI>
@@ -482,7 +486,7 @@ let walkPitch = 0.039;
     leave(){if(!started||paused)return;canvas.focus({preventScroll:true});ignoreClickUntil=performance.now()+160;capture()}
   })
   function openPack(){
-    if(started&&!paused&&!trip.menu&&!ocean.open&&!trip.warping&&!roads.writing)kit?.open()
+    if(started&&!paused&&!trip.menu&&!ocean.open&&!trip.warping&&!roads.writing&&!roads.state().pending)kit?.open()
   }
   element('inventory').addEventListener('click',openPack)
   ocean.setGroundFleet(roads,kind=>{
@@ -822,7 +826,7 @@ let walkPitch = 0.039;
     element('interaction').hidden = true;
     effects.charge(0);
     if (document.pointerLockElement === canvas) document.exitPointerLock();
-    element('menu-inventory').hidden=!started||!!trip.menu||!!trip.warping||roads.writing
+    element('menu-inventory').hidden=!started||!!trip.menu||!!trip.warping||roads.writing||!!roads.state().pending
     settings.showModal();
     element('resume').textContent = started ? 'Resume' : 'Explore';
   }
@@ -883,6 +887,7 @@ let walkPitch = 0.039;
   }
 
   function reset(nextSeed: number) {
+    deliveryShot.clear()
     kit?.reset();industry.restore()
     roads.restore()
     railStops=trainStops()
@@ -1028,7 +1033,7 @@ let walkPitch = 0.039;
   }
   function updateInteraction() {
     interact = null;
-    if (!started || paused || hail.active()) {
+    if (!started || paused || hail.active() || roads.state().pending) {
       element('interaction').hidden = true;
       return;
     }
@@ -1316,7 +1321,7 @@ let walkPitch = 0.039;
   if(import.meta.env?.VITE_CLOUDBREAK_DEBUG==='1')developmentConsole({
     after:element('time-button'),
     enter(){
-      if(!started||paused||ocean.open||kit?.isOpen||trip.menu||trip.warping||roads.writing||industry.writing)return false
+      if(!started||paused||ocean.open||kit?.isOpen||trip.menu||trip.warping||roads.writing||industry.writing||roads.state().pending)return false
       cancelCall()
       paused=true
       cancelFire();pressed.clear();dragActive=dropTap=false
@@ -1406,7 +1411,7 @@ let walkPitch = 0.039;
   }
   function canHail(){
     const s=trip.state
-    return started&&!paused&&!document.hidden&&!roads.writing&&!industry.writing&&!kit?.isOpen&&
+    return started&&!paused&&!document.hidden&&!roads.state().pending&&!roads.writing&&!industry.writing&&!kit?.isOpen&&
       mode==='explore'&&!s.ride&&!s.sky.piloting&&!trip.menu&&!trip.warping&&!ocean.holding&&!s.rescue&&
       (s.sea.pilot===-1||s.sea.pilot===4&&trip.inPickupZone())
   }
@@ -1418,8 +1423,10 @@ let walkPitch = 0.039;
     clearTimeout(callTimer);callTimer=undefined
     if(!canHail())return
     pressed.clear();cancelFire();orbit.cancel();habitat.cancel();dragActive=false
-    hail.open(industry.fleet(),id=>{
+    const garage=roads.fleet().map(v=>({kind:v.kind,status:v.place===-1?'Aboard':'Parked'}))
+    hail.open(fleetChoices(industry.fleet(),garage),id=>{
       if(!canHail())return
+      if(isGarage(id)){roads.call(id);return}
       const yaw=trip.state.sea.pilot===4?ocean.aim.yaw:walkYaw
       void industry.recall(id,reserve=>trip.dispatchHull(yaw,reserve))
     })
@@ -1507,12 +1514,12 @@ let walkPitch = 0.039;
   canvas.addEventListener('mousedown',event=>{
     if(!started||paused||hail.active()||ocean.open||trip.menu||trip.warping||roads.writing||industry.writing)return
     if(event.button===2){
-      dragDistance=0;dropTap=mode==='explore'&&!ocean.holding&&trip.canDrop();event.preventDefault()
+      dragDistance=0;dropTap=mode==='explore'&&!ocean.holding&&!roads.state().pending&&trip.canDrop();event.preventDefault()
     }
     if(event.button===2&&document.pointerLockElement!==canvas){
       dragActive=true;dragMoved=false;event.preventDefault();return
     }
-    if(event.button!==0||performance.now()<ignoreClickUntil||ocean.holding||trip.wild.held)return
+    if(event.button!==0||performance.now()<ignoreClickUntil||ocean.holding||trip.wild.held||roads.state().pending)return
     dragMoved=false
     if(valley.helios.active){
       const target=valley.helios.command
@@ -1561,7 +1568,7 @@ let walkPitch = 0.039;
     equip(cycle(loadout(rig()).length,currentTool(rig()),true,event.deltaY))
   },{passive:false})
   canvas.addEventListener('click', () => {
-    if (!started || paused || hail.active() || industry.writing || ocean.open || dragMoved || performance.now() < ignoreClickUntil) return;
+    if (!started || paused || hail.active() || roads.state().pending || industry.writing || ocean.open || dragMoved || performance.now() < ignoreClickUntil) return;
     if(habitat.enabled||drilling||kit?.isOpen||valley.helios.active)return
     if (mode === 'build') place();
     else if (mode === 'explore' && !trip.state.laser&&!trip.state.ride&&trip.state.sea.pilot<0&&!ocean.busy&& interact) interact.act();
@@ -1582,6 +1589,13 @@ let walkPitch = 0.039;
       event.preventDefault()
       if(!event.repeat)hail.key(code)
       if(!hail.active()&&!releasingForBook)capture()
+      return
+    }
+    // The Kestrel and cargo are reserved. Allow walking, looking, pausing
+    // and explicit cancellation without accepting a second seat or flight.
+    if(roads.state().pending&&!/^(Escape|Key[WASD]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(code)){
+      event.preventDefault()
+      if(code==='KeyX'&&!event.repeat)roads.cancel()
       return
     }
     if(code==='KeyI'){if(!event.repeat)openPack();return}
@@ -1618,7 +1632,6 @@ let walkPitch = 0.039;
     }
     if(code==='KeyL'&&!trip.menu&&toggleRoadLights())return
     if(code==='Digit6'&&canLight())return valley.helios.active?valley.helios.arm(false):equipLight()
-    if(code==='KeyX'&&roads.cancel())return
     if(code==='KeyK'&&wheeled()&&!drilling){cab=!cab;pan=elevation=0;cameraInitialized=false;return}
     if(['KeyE','KeyY','KeyC','KeyP','KeyJ','KeyM','KeyT','KeyL','KeyV','KeyR','KeyH','Digit1','Digit2','Digit3'].includes(code)&&mode==='explore')cancelFire()
     if(mode==='explore'&&!trip.menu&&!ocean.open&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)){
@@ -1891,7 +1904,7 @@ let walkPitch = 0.039;
         lastPose[i].copy(o.matrix)
       }
     }
-    if(changed||trip.state.sea.pilot>=0||ocean.transfer||roads.fleet().some(v=>v.place===trip.planet&&
+    if(changed||trip.state.sea.pilot>=0||ocean.transfer||ocean.delivery||roads.fleet().some(v=>v.place===trip.planet&&
       v.body&&(!v.body.grounded||Math.abs(v.body.vy)+Math.abs(v.body.pitchRate)+Math.abs(v.body.rollRate)>.025))){
       valley.refreshShadows()
       shadowRefreshes++
@@ -2054,7 +2067,7 @@ let walkPitch = 0.039;
       }
     }
     if (!paused&&started){if(repeating)regular();orbs.step(dt,lightEffects(),prefs.reducedFlash);trip.encounters(dt,wheeled(),prefs.reducedMotion||prefs.reducedFlash);effects.step(dt)}
-    if(waterDt>0)roads.rift(waterDt)
+    if(waterDt>0)roads.deliver(waterDt)
     const inside=inspection==='seat'||!inspection&&cab&&!drilling
     roads.draw(waterDt,prefs.quality==='low'?.55:1-budget.level*.12,inside)
     const message=element('encounter')
@@ -2144,13 +2157,18 @@ let walkPitch = 0.039;
       surfaceCamera(camera,contact,player,trip.planet,trip.state.sky.asteroids,walkYaw,walkPitch,true)
       if(contact.touch)sound.play('starboots','vehicles',.84,1)
     }
+    const watchingDelivery=deliveryShot.draw(camera,player,valley.caves,roads.shot(),now,prefs.reducedMotion)
     fires.update(valley.fires.records,valley.fires.now,camera,prefs.quality==='low'||lightEffects(),prefs.reducedFlash)
     if(started&&!paused){
       if(mode==='explore'&&!trip.menu&&!ocean.open){
        ark.hud(trip.descending)
        const construction=habitat.update(player,camera.getWorldDirection(pulseDirection),valley.caves.floor)
        const guide=element('key-guide')
-       if(construction)guide.textContent=construction
+       const delivery=roads.state().pending
+       if(delivery){
+        const status=delivery.stage==='fetch'?'Fetching':delivery.stage==='deploy'?'Lowering':'Delivering'
+        guide.textContent='Kestrel · '+status+' '+delivery.kind+'   X Cancel'
+       }else if(construction)guide.textContent=construction
        else{
         if(canHail()&&!guide.textContent?.includes('Hold C'))guide.textContent+='   Hold C Fleet'
         if(!trip.state.ride&&[-1,1,2,3].includes(trip.state.sea.pilot)&&!guide.textContent?.includes('5 Modules'))guide.textContent+='   4 Excavator   5 Modules'
@@ -2189,11 +2207,16 @@ let walkPitch = 0.039;
     }
     // Use the eye actually rendering this frame, including the jetpack chase view.
     const call=hail.draw(camera,now,mode==='explore'&&(walking||jet),walking)
-    aim.classList.toggle('hailing',!!call)
+    if(watchingDelivery){
+      element('guide-pin').hidden=true
+      element('voyage').hidden=true
+    }
+    aim.classList.toggle('hailing',!!call||watchingDelivery)
     if(call&&jet&&!prefs.reducedMotion)frameWrist(camera,player,contact,ocean.aim.yaw,call.lift,trip.planet,trip.state.sky.asteroids,valley.caves)
     scene.userData.swimmer=scout(dt,player,riding,helmetAim?.yaw??walkYaw,mode==='explore'&&(walking||jet),
       jet?THREE.MathUtils.clamp(ocean.speed/30,-1,1):gait.weight,axis('KeyA','KeyD'),water,swim,
-      camera.position,lightEffects(),jet,false,undefined,'flame',valley.air().flow.gust,0,nativeWebGPU,helmetOn,helmetPitch,gait,contact,jet?call:undefined)
+      camera.position,lightEffects(),jet,false,undefined,'flame',valley.air().flow.gust,0,nativeWebGPU,helmetOn,helmetPitch,gait,contact,jet?call:undefined,
+      watchingDelivery&&camera.position.distanceToSquared(player)>6)
     jetLamps.start()
     if(jet)jetLamps.add(scout.exhaust,0)
     if(shipLights&&mode==='explore'&&trip.state.ride==='ship'&&trip.ship.y>=fieldAltitude){

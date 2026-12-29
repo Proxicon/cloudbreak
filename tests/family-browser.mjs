@@ -377,9 +377,9 @@ try{
       await option(a,'Call')
       await until(()=>g.s.groundCalls?.[pilot.id]?.kind===kind)
       const id=pilot.id+'-'+kind
-      await until(()=>g.s.fleet[id]&&!g.s.groundCalls?.[pilot.id])
+      await until(()=>g.s.fleet[id]&&!g.s.groundCalls?.[pilot.id],25000)
       const car=g.s.fleet[id]
-      if(kind==='Kudu')await snapshot(a,'rift')
+      if(kind==='Kudu')await snapshot(a,'delivered')
       await a.waitForFunction(kind=>document.querySelector('#help').textContent.includes(kind),kind)
       await a.keyboard.press('e')
       await seat(a,kind+' · Pilot')
@@ -437,7 +437,7 @@ try{
       await b.waitForFunction(()=>crewField().scene.userData.roadLights.every(n=>!n))
       assert.equal(car.driver,null)
       assert.equal(g.occupants(car).length,0)
-      console.log(kind,'rift, two seats, steering, braking, views and exits OK')
+      console.log(kind,'Kestrel delivery, two seats, steering, braking, views and exits OK')
     }
     await rollout('Kudu',252)
     await rollout('Springbok',325)

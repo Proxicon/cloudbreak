@@ -16,7 +16,7 @@ const label='solo-wrist-'+RENDERER+'-'+QUALITY
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge'})
 const page=await browser.newPage({viewport:{width:1360,height:768}})
 page.setDefaultTimeout(120000)
-const errors=[]
+const errors=[],matrix=[]
 page.on('pageerror',e=>errors.push(e.message))
 page.on('console',m=>{
   if(m.type()==='error'||/GL_INVALID|WebGL: INVALID|WebGL.*context lost/i.test(m.text()))errors.push(m.text().slice(0,350))
@@ -73,6 +73,11 @@ try{
   await open()
   await verifyChoice('Kestrel')
   await shot('kestrel')
+  for(const kind of ['Pangolin','Springbok','Kudu']){
+    await press('ArrowLeft')
+    assert.equal(await page.innerText('#hail-screen strong'),kind)
+    await page.waitForFunction(()=>document.querySelector('#hail-screen img').naturalWidth>0)
+  }
   await press('ArrowLeft')
   await verifyChoice('Miner 1')
   await press('Escape')
@@ -92,6 +97,38 @@ try{
   await page.waitForFunction(()=>cloudbreakQA.trip.hull.getObjectByName('Miner • twin ore gondolas')?.visible)
   await view('bow',27,19,-41)
   await view('ramp',25,15,37)
+  if(process.env.MATRIX){
+    for(const preset of ['low','balanced','high','ultra',QUALITY]){
+      await page.evaluate(quality=>{
+        const el=document.querySelector('#quality')
+        el.value=quality
+        el.dispatchEvent(new Event('change'))
+        document.querySelector('#run-clock').checked=false
+        cloudbreakQA.setTime(12)
+      },preset)
+      await waitFrames(5)
+      if(matrix.length===4)break
+      await view(preset+'-sun',24,14,-34)
+      await page.evaluate(()=>cloudbreakQA.frames(true))
+      await waitFrames(45)
+      const measures=await page.evaluate(()=>{
+        const times=cloudbreakQA.frames().sort((a,b)=>a-b)
+        const q=cloudbreakQA,{quality,backend,pacing}=q.state(),lamps=[]
+        q.scene.traverse(o=>{if(o.isDirectionalLight)lamps.push(o.castShadow)})
+        return {quality,backend,pacing,lamps,count:times.length,
+          median:times[Math.floor(times.length*.5)],p95:times[Math.floor(times.length*.95)]}
+      })
+      assert.equal(measures.quality,preset)
+      if(preset==='low')assert(!measures.lamps.includes(true),'Low must keep shadows off')
+      matrix.push(measures)
+      console.log('matrix',JSON.stringify(measures))
+      await page.evaluate(()=>cloudbreakQA.setTime(17.7))
+      await waitFrames(10)
+      await view(preset+'-dusk',-26,16,35)
+      await view(preset+'-far',80,37,93)
+    }
+    await page.evaluate(()=>{document.querySelector('#run-clock').checked=true;cloudbreakQA.setTime(10)})
+  }
   await page.evaluate(()=>{
     const q=cloudbreakQA,t=q.trip,p=t.port(4,10)
     q.frameView(null)
@@ -125,8 +162,54 @@ try{
       miner:t.hull.getObjectByName('Miner • twin ore gondolas')?.visible}
   })
   assert.deepEqual(result,{hold:{copperOre:7},seat:'',checkpoint:'',kestrel:true,miner:false})
+  if(process.env.DELIVERY){
+    await page.waitForFunction(()=>!cloudbreakQA.trip.pickup)
+    const deliver=async (phase,x)=>{
+      await page.evaluate(x=>{const q=cloudbreakQA;q.jumpTo(x,q.sample(x,100),100,Math.PI,0)},x)
+      await waitFrames(8)
+      await open()
+      for(let i=0;i<2;i++)await press('ArrowRight')
+      await verifyChoice('Kudu')
+      await shot('kudu-'+phase)
+      await press('e')
+      await page.waitForFunction(stage=>cloudbreakQA.roads.state().pending?.stage===stage,phase,{timeout:5000})
+      if(phase==='fetch'){
+        await page.waitForFunction(()=>cloudbreakQA.roads.state().pending?.stage==='approach')
+        assert.equal(await page.evaluate(()=>cloudbreakQA.roads.fleet()[0].place),-1)
+      }
+      if(AUDIO==='1')await startIndustryTap(page)
+      await page.waitForFunction(()=>{
+        const p=cloudbreakQA.roads.state().pending
+        return p?.stage==='deploy'&&p.elapsed>1.98
+      },null,{timeout:25000})
+      assert(await page.evaluate(()=>{
+        const {camera,at}=cloudbreakQA.state()
+        return Math.hypot(...camera.map((x,i)=>x-at[i]))>15
+      }))
+      await shot('beam-'+phase)
+      await page.waitForFunction(()=>!cloudbreakQA.roads.state().pending)
+      if(AUDIO==='1')await stopIndustryTap(page,label+'-'+phase,['baylink','liftbeam'])
+      await page.waitForFunction(()=>{
+        const {camera,at}=cloudbreakQA.state()
+        return Math.hypot(...camera.map((x,i)=>x-at[i]))<3
+      })
+      const row=await page.evaluate(()=>cloudbreakQA.roads.fleet()[0])
+      assert.equal(row.place,0)
+      assert(row.body&&Math.hypot(row.body.x-x,row.body.z-100)<34)
+      console.log('Kudu delivered',phase,Math.round(row.body.x),Math.round(row.body.z))
+    }
+    await deliver('approach',252)
+    await deliver('fetch',370)
+    // Land outside the door sweep. Walk the last couple of metres.
+    await page.keyboard.down('w')
+    await page.waitForFunction(()=>document.getElementById('interaction').textContent.includes('Drive Kudu'),null,{timeout:5000})
+    await page.keyboard.up('w')
+    await press('e')
+    await page.waitForFunction(()=>cloudbreakQA.roads.state().rider==='Kudu',null,{timeout:5000})
+    await shot('driving')
+  }
   assert.deepEqual(errors,[])
-  const report={backend,quality,pointerLocked,pacing,result,errors}
+  const report={backend,quality,pointerLocked,pacing,result,errors,matrix}
   writeFileSync(join(WWQA,label+'-run.json'),JSON.stringify(report,null,2))
   console.log(label,'PASS',result)
 }catch(error){

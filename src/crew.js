@@ -13,6 +13,7 @@ import {head} from './cutter'
 import {isRoad,profiles} from './driving'
 import {driving,headlights,manual} from './road-signals'
 import {isGarage} from './garage'
+import {fleetChoices} from './hail-panel'
 import {flameNames} from './ignition.js'
 import {hourAt} from './sky-clock.js'
 import {stops} from './transit'
@@ -264,7 +265,7 @@ function connect(id){
     if(!first&&p.stun>f.tick&&p.stun!==me.stun)notify('Guard strike · Use plasma or return to the ship shield')
     else if(incoming&&incoming.task.start!==frame?.fleet.find(q=>q.id===incoming.id)?.task?.start)
       notify((incoming.miner?'Miner '+incoming.serial:'Kestrel')+' inbound')
-    else if(personal?.task&&personal.task.kind!=='recall'&&personal.task.start!==previousShip?.task?.start)notify(personal.task.kind==='dock'?'Approaching Meridian':'Kestrel · '+personal.task.kind)
+    else if(personal?.task&&!personal.task.delivery&&personal.task.kind!=='recall'&&personal.task.start!==previousShip?.task?.start)notify(personal.task.kind==='dock'?'Approaching Meridian':'Kestrel · '+personal.task.kind)
     else if(!first&&p.discoveries.length>me.discoveries.length){
       notify('Relic collected · Kestrel cargo '+personal.items.length+'/3')
       sound.play('reward','interface',.65)
@@ -361,7 +362,7 @@ function connect(id){
     const atLift=ark&&!v&&Math.hypot(p.x-ark.x-116,p.z-ark.z-233)<12&&p.y>ark.y&&p.y<ark.y+150
     const job=v?.task||frame.fleet.find(o=>o.id===v?.lock)?.task, cargo=f.pickups.map(id=>f.fleet.find(o=>o.id===id)?.kind)
     const atPortal=p.points?.some(q=>q&&q.planet===p.planet&&dist(q)<4&&Math.abs(p.y-q.y)<4)
-    const status=arrival?arrival.kind+' rift · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?(job.route?'Asteroid landing · ':'Landing · ')+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
+    const status=arrival?arrival.kind+' · '+(arrival.stage==='fetch'?'Kestrel retrieving':arrival.stage==='approach'?'Kestrel inbound':'Tractor drop')+' · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?(job.route?'Asteroid landing · ':'Landing · ')+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
       v?.docked?'M Launch · T Jump with Meridian · E Hangar':
       v?.lunar?v.lunar.paused?'Aim at either world · F Resume':'Assisted flight · F Hover':
       f.planet===7&&v?.kind==='Kestrel'?'Aim at Home · F Return · 4 Extract':
@@ -559,13 +560,15 @@ function cancelCall(){
 function chooseShip(){
   clearTimeout(callTimer)
   callTimer=null
-  if(!frame||me.seat||me.transit||suspended||leaving||!$('wheel').hidden||logbook.open||kit?.isOpen||consoleUI?.open)return
+  if(!frame||me.seat||me.transit||frame.garage?.some(o=>o.status==='Arriving')||suspended||leaving||!$('wheel').hidden||logbook.open||kit?.isOpen||consoleUI?.open)return
   shooting=drillHeld=false
   view.editor.cancel()
   keys.clear()
   controls(true)
   const miners=frame.industry?.yard?.calls??[]
-  view.hail.open([{id:'Kestrel',name:'Kestrel'},...miners],id=>{
+  const ships=[{id:'Kestrel',name:'Kestrel'},...miners]
+  view.hail.open(fleetChoices(ships,frame.garage??[]),id=>{
+    if(isGarage(id))return send('groundCall',{kind:id,planet:frame.planet})
     send('recall',id==='Kestrel'?{}:{target:id})
   })
 }
@@ -761,9 +764,9 @@ function groundFleet(){
     const location=planet===undefined?status:status+' · '+worlds[planet]
     const vehicle=sub(kind,kind,roles[kind]+' · '+profiles[kind].seats+' seats',()=>{
       const current=frame.garage.find(o=>o.kind===kind)
-      if(current.status==='Arriving')return [choose('Cancel','undo','Close this rift and leave '+kind+' in place.','groundCancel')]
+      if(current.status==='Arriving')return [choose('Cancel','undo','Abort Kestrel delivery of '+kind+'.','groundCancel')]
       const available=['Stored','Parked','Aboard'].includes(current.status)
-      return [available?choose('Call','warp','Bring '+kind+' to open, level ground nearby.','groundCall',{kind,planet:frame.planet},'2 s · X to cancel'):
+      return [available?choose('Call','warp','Have the Kestrel lower '+kind+' onto clear ground nearby.','groundCall',{kind,planet:frame.planet},'X to cancel'):
         choose('Back','undo',kind+' is unavailable. Wait for the crew to step out.','submenu',groundFleet,current.status)]
     })
     vehicle.spec=location

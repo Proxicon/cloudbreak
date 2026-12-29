@@ -54,6 +54,8 @@ export function crewSound(){
         play('trackbrake','vehicles',.58,.94,emitter,185)
       if(v.kind==='Kestrel'){
         const at=v.id===me.seat?undefined:v
+        if(v.task?.delivery&&v.task.stage==='deploy'&&q.task?.stage!=='deploy')
+          play('baylink','vehicles',.54,.78,at,180)
         if(v.task?.soft&&q.y-v.task.to.y>brakingHeight&&v.y-v.task.to.y<=brakingHeight)
           play('skyflare','vehicles',.46,1,at,420)
         if(!!v.shield!==!!q.shield)play(v.shield?'fieldrise':'fielddrop','vehicles',.9,1,at,245)

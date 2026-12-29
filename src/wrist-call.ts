@@ -83,13 +83,13 @@ function hands(scene:T.Scene){
     watch.face.position.set(-.112,-.046-drop,-.39)
     watch.face.rotation.set(-.39,.13,.19)
     watch.light(tap,called,miner)
-    const wrist=v(.245-.163*tap,-.23+.146*tap-drop,-.287-.039*tap)
-    arm(1,v(.47,-.364-drop,-.285),wrist)
+    const wrist=v(.245-.161*tap,-.23+.146*tap-drop,-.287-.056*tap)
+    arm(1,v(.47,-.364-drop,-.36),wrist)
     arms[1].hand.rotation.set(.82,0,-1.64)
   }}
 }
 export function hailView(scene:T.Scene,mixer:Pick<typeof import('./audio').sound,'play'|'warm'>){
-  let start=-Infinity,played=false,rig:ReturnType<typeof hands>|undefined
+  let start=-Infinity,played=false,mining=false,rig:ReturnType<typeof hands>|undefined
   let panel:ReturnType<typeof hailPanel>,fleet:HullChoice[]=[],index=0
   let submit:((id:string)=>void)|undefined
   const active=()=>!!submit
@@ -100,7 +100,8 @@ export function hailView(scene:T.Scene,mixer:Pick<typeof import('./audio').sound
   }
   function begin(miner=false){
     cancel()
-    index=miner?1:0
+    index=0
+    mining=miner
     start=performance.now()
     played=false
     mixer.warm(['wristcall','wristselect'])
@@ -108,7 +109,7 @@ export function hailView(scene:T.Scene,mixer:Pick<typeof import('./audio').sound
   function open(choices:HullChoice[],select:(id:string)=>void){
     if(!choices.length)return
     begin()
-    fleet=choices.length===1?[...choices,{id:'',name:'Miner'}]:choices
+    fleet=choices
     submit=select
     panel??=hailPanel()
     panel?.show(fleet[index],index,fleet.length)
@@ -118,6 +119,7 @@ export function hailView(scene:T.Scene,mixer:Pick<typeof import('./audio').sound
     if(code==='Escape')cancel()
     else if(code==='ArrowLeft'||code==='ArrowRight'){
       index=(index+fleet.length+(code==='ArrowLeft'?-1:1))%fleet.length
+      mining=index!==0&&!fleet[index].ground
       panel?.show(fleet[index],index,fleet.length)
       mixer.play('wristselect','interface',.69,index?1.04:.91)
     }else if(code==='KeyE'&&fleet[index].id){
@@ -135,14 +137,14 @@ export function hailView(scene:T.Scene,mixer:Pick<typeof import('./audio').sound
     if(rig)rig.root.visible=false
     if(!enabled||time<0||time>1.56)return
     const lift=smooth(time,0,.45)*(1-smooth(time,1.09,1.56))
-    const tap=smooth(time,.51,.73)*(1-smooth(time,.79,.995))
+    const tap=smooth(time,.51,.71)*(1-smooth(time,.89,1.06))
     if(!played&&time>=.68){played=true;mixer.play('wristcall','interface',.78,1)}
     if(first){
       rig??=hands(scene)
       rig.root.visible=true
-      rig.show(camera,colour,lift,tap,played,index!==0)
+      rig.show(camera,colour,lift,tap,played,mining)
     }
-    return {lift,tap,called:played,miner:index!==0}
+    return {lift,tap,called:played,miner:mining}
   }
   return {begin,draw,open,key,active,cancel}
 }

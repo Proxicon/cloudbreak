@@ -233,6 +233,8 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     if(cab||sub)bed('cabin','vehicles',.28,sub?.8:1)
     if(ocean.phase==='approach')bed('cruise','vehicles',.22+unit(ocean.shipSpeed/160)*.35,.8+unit(ocean.shipSpeed/220)*.5,trip.ship,740,true,'recall')
     if(ocean.phase==='surface')bed('sub','vehicles',.36,1.2)
+    if(ocean.delivery==='deploy')bed('liftbeam','vehicles',.48,.94,trip.ship,180,true,'delivery')
+    else if(ocean.delivery)bed('cruise','vehicles',.44,.91,trip.ship,470,true,'deliveryFlight')
     if(s.rescue||ocean.transfer)bed('liftbeam','vehicles',.48,s.rescue?1.23:.83)
     if(!changed&&s.ride!==ride)play('click','vehicles',.53,ship?.86:1.18)
     if(boat){

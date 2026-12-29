@@ -10,8 +10,8 @@ export function warmGround(kind:RoadKind){
   sound.warm([engines[kind], 'axlehit','brushhit','tyrerock','boulder','trunkhit','sapling','tyregrit','tyreskid','roadwet','snowroll',
     'drivelift','climbgrip',...(kind==='Pangolin'?['pwrstart','pwrstop']:['wheelstart','wheelstop'])])
 }
-export function groundRiftSound(point:Point,entering=true){
-  sound.play('roadgate','vehicles',.84,entering?1.06:.83,point,130,0)
+export function groundRiftSound(point:Point,entering=true,range=130){
+  sound.play('roadgate','vehicles',.84,entering?1.06:.83,point,range,0)
 }
 export function ignition(kind:RoadKind,on:boolean,point?:Point){
   const key=(kind==='Pangolin'?'pwr':'wheel')+(on?'start':'stop')

@@ -189,7 +189,8 @@ export function valid(s: unknown): s is Playground {
         for(const k of locations)if(k&&k>0&&k!==place&&!m.worlds[k])return rejectField('carrier planet')
       }
       for(const k of [...m.craft.map(v=>v.place),...m.atvs.filter((_,i)=>i!==e.carrier.slot)])if(k>0&&k!==place&&!m.worlds[k])return rejectField('vehicle planet')
-      if((a.version===9||a.version===10&&a.garage!==undefined)&&!validGarage(a.garage,e,place,a.vehicles))return rejectField('ground fleet')
+      if((a.version===9||a.version===10&&a.garage!==undefined)&&
+        (!validGarage(a.garage,e,place,a.vehicles)||a.garage?.pending?.stage&&a.industry?.yard?.active))return rejectField('ground fleet')
     }
     const r = e.rail;
     const onTrack = (x: number, z: number) =>

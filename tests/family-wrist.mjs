@@ -74,14 +74,59 @@ try{
   await choose()
   await snap('kestrel')
   assert.equal(await selection.innerText(),'Kestrel')
+  for(const kind of ['Pangolin','Springbok','Kudu']){
+    await press('ArrowLeft')
+    assert.equal(await page.innerText('#hail-screen strong'),kind)
+    await page.waitForFunction(()=>document.querySelector('#hail-screen img').naturalWidth>0)
+  }
   await press('ArrowLeft')
   assert.equal(await selection.innerText(),'Miner 1')
-  await press('ArrowRight')
+  await press('ArrowLeft')
   assert.equal(await selection.innerText(),'Kestrel')
   await press('Escape')
   await page.waitForSelector('#hail-screen',{state:'hidden'})
   assert.deepEqual(calls,[])
   assert(!p.seat&&!k.task&&!m.task)
+  if(process.env.DELIVERY){
+    const labelCar=label+'-delivery'
+    await choose()
+    for(const kind of ['Pangolin','Springbok','Kudu']){
+      await press('ArrowLeft')
+      await page.waitForFunction(()=>document.querySelector('#hail-screen img').naturalWidth>0)
+      await page.waitForTimeout(220)
+      await snap(kind)
+    }
+    assert.equal(await selection.innerText(),'Kudu')
+    await press('e')
+    await page.waitForFunction(()=>document.querySelector('#contextHint').textContent.includes('retrieving'))
+    assert.equal(k.task.stage,'fetch')
+    await page.waitForFunction(()=>crewReport().shot?.kind==='delivery')
+    if(AUDIO==='1')await startIndustryTap(page)
+    await page.waitForFunction(()=>{
+      const s=crewReport().shot
+      return s?.beam&&s.cargo&&s.scale>.95&&s.ship[1]-s.cargo[1]>6
+    },null,{timeout:12000})
+    await snap('tractor')
+    const middle=await page.evaluate(()=>crewReport().shot)
+    console.log('Beam',middle)
+    const car=game.s.fleet[id+'-Kudu']
+    assert.equal(car.carrier,k.id)
+    assert.equal(car.lock,k.id)
+    await page.waitForFunction(()=>!crewReport().shot)
+    await snap('touchdown')
+    if(AUDIO==='1')await stopIndustryTap(page,labelCar,['baylink','liftbeam'],200)
+    assert(!game.s.groundCalls[id]&&!car.carrier&&!car.lock)
+    assert.equal(await page.locator('canvas').first().getAttribute('data-view'),'eyes')
+    await press('e')
+    await page.waitForFunction(()=>document.querySelector('#seat').textContent.includes('Kudu'))
+    assert.equal(p.seat,car.id)
+    console.log('Kudu delivery and boarding passed')
+    await press('e')
+    await page.waitForFunction(()=>document.querySelector('#seat').textContent.includes('On foot'))
+    // Stay clear of the parked Kudu's boarding radius for the ship test.
+    Object.assign(p,{x:205,z:134,y:game.world(0).floor(205,134),yaw:0})
+    await page.waitForFunction(()=>crewReport().position[0]>190)
+  }
   await choose()
   if(AUDIO==='1')await startIndustryTap(page)
   await press('ArrowRight')
@@ -90,7 +135,7 @@ try{
   await snap('miner')
   assert.deepEqual(calls,[])
   await press('e')
-  await page.waitForTimeout(240)
+  await page.waitForTimeout(280)
   await snap('press')
   if(AUDIO==='1'){
     const clip=await stopIndustryTap(page,label,['wristselect','wristcall'])

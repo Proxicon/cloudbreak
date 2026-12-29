@@ -89,10 +89,10 @@ arrive()
 yard.hold.ironOre=4
 t.state.cargo=[4]
 hold()
-tap('ArrowLeft')
+for(let i=0;i<4;i++)tap('ArrowLeft')
 tap('KeyE')
 await flush()
-assert.equal(checkpoint().industry.yard.active,2,'left wraps to the last built miner')
+assert.equal(checkpoint().industry.yard.active,2,'left wraps past the three ground vehicles to the last built miner')
 arrive()
 hold()
 tap('KeyE')
@@ -129,6 +129,50 @@ tap('KeyE')
 assert.ok(t.pickup,'the same miner can return from its berth')
 assert.equal(t.state.sky.shipBay,false)
 arrive()
+
+// Ground calls use the Kestrel even when the active hull is a miner.
+// A failed exchange must leave the former hull, manifest and bay intact.
+let clock=performance.now()
+const frame=()=>step(clock+=100)
+q.jumpTo(252,q.sample(252,100),100)
+frame();frame()
+const parkedMiner=checkpoint()
+const requestKudu=()=>{
+  hold()
+  for(let i=0;i<3;i++)tap('ArrowLeft')
+  tap('KeyE')
+}
+q.saves.save=async()=>false
+requestKudu()
+await flush()
+assert.equal(q.roads.state().pending,null)
+assert.deepEqual(t.ship.toArray(),parkedMiner.expedition.ship)
+assert.deepEqual(checkpoint().industry,parkedMiner.industry)
+assert.equal(yard.miner,true)
+q.saves.save=save
+requestKudu()
+await flush()
+assert.equal(q.roads.state().pending?.kind,'Kudu',document.getElementById('notice').textContent)
+assert.equal(q.roads.state().pending.stage,'approach')
+assert.equal(yard.miner,false)
+assert.deepEqual(yard.hold,{copperOre:5})
+assert.deepEqual(t.state.cargo,[2])
+const ground=checkpoint()
+assert.deepEqual(ground.industry.yard.ships[1],{gear:{},hold:{ironOre:4},relics:[4]})
+tap('KeyX')
+assert.equal(q.roads.state().pending,null)
+const legacy=structuredClone(ground)
+delete legacy.garage.pending.from
+delete legacy.garage.pending.stage
+assert.equal(q.checkpointIssue(legacy),'')
+q.restore(legacy)
+frame()
+assert.equal(q.roads.state().pending?.stage,'approach','an old rift save resumes through Kestrel dispatch')
+q.restore(parkedMiner)
+assert.equal(yard.miner,true)
+assert.equal(q.roads.state().pending,null)
+console.log('Solo wrist · miner to ground delivery, exchange rollback and legacy rift save PASS')
+
 q.jumpTo(5300,30000,36)
 tap('KeyJ')
 assert.equal(t.state.sea.pilot,4)

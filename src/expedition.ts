@@ -661,7 +661,7 @@ export function expedition(
   }
   // A reserve hull leaves Meridian while the old hull takes its berth.
   // Keep the original pose available until the shipyard commits the swap.
-  function dispatchHull(yaw:number,reserve:boolean){
+  function dispatchHull(yaw:number,reserve:boolean,delivery?:import('./ground-save').Site){
     const a=s.sky
     if(s.ride||a.piloting||s.rescue||s.lunar||s.lunarRecall||a.route||a.portal||a.dispatch||
        a.follow||a.reserveETA||menu||jumping!==-1||landing||lift||recall||orbitalPickup||
@@ -669,13 +669,13 @@ export function expedition(
       notify('Wait for the current approach to finish');return
     }
     if(a.shipPlace===MOON&&place!==MOON){
-      if(reserve)notify('Recall the ship from the Moon first')
+      if(reserve||delivery)notify('Recall the ship from the Moon first')
       else recallMoon()
       return
     }
     if(ark.local()&&api.obstructed()){notify('Clear the ship ramp first');return}
     const onDeck=ark.here()&&fortress.aboard(p)
-    const inHall=ark.inHall()&&!onDeck
+    const inHall=!delivery&&ark.inHall()&&!onDeck
     const berth=vec(shipBerth)
     if(!reserve&&inHall&&a.shipBay){notify('Ship ready • Meridian berth');return}
     if(inHall&&(p.distanceTo(berth)<12||padBusy(berth)||ark.busy(berth))){
@@ -687,6 +687,19 @@ export function expedition(
     function rollback(){
       clearLanding();recall=null
       ship.copy(origin);Object.assign(s,before);Object.assign(a,sky);s.sea.afloat=wet
+    }
+    if(delivery){
+      if(place===MOON&&(reserve||a.shipPlace!==place)){notify('Bring your Kestrel across the lunar route first');return}
+      // The garage owns this approach. Leave the pilot on foot and make the
+      // same ship, its hold and its bay available locally for the entire run.
+      if(reserve||!ark.local()||a.shipBay||ship.distanceTo(p)>220||Math.abs(ship.y-p.y)>155||
+        Number.isFinite(world.caves.roof(ship.x,ship.y,ship.z))){
+        ship.set(delivery.x,delivery.y,delivery.z);s.yaw=delivery.yaw
+        sound.play('rift','vehicles',.64,1,ship,260)
+      }
+      s.velocity=a.afterburner=0;s.sea.afloat=false;s.flight='hover';s.dock=-1
+      a.shipPlace=place;a.shipBay=false
+      return rollback
     }
     if(reserve||inHall){
       ship.copy(berth);s.dock=-1;s.flight='park';s.yaw=s.velocity=a.afterburner=0
