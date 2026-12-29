@@ -150,8 +150,8 @@ function timing(times,start,end){
     maxGapMs:round(Math.max(stamps[0]-start,gaps.at(-1),end-stamps.at(-1))),
     gapsOver50ms:gaps.filter(d=>d>50).length}
 }
-function depthRange(rows,start){
-  const depths=rows.filter(([t])=>t>=start).map(([,depth])=>depth)
+function depthRange(rows,start,end){
+  const depths=rows.filter(([t])=>t>=start&&t<end).map(([,depth])=>depth)
   assert.ok(depths.length>1&&Math.max(...depths)-Math.min(...depths)>.1,'No measurable flood at breach')
   return {samples:depths.length,minM:round(Math.min(...depths)),maxM:round(Math.max(...depths)),lastM:round(depths.at(-1))}
 }
@@ -199,13 +199,13 @@ try{
   const results={mode,edge:browser.version(),viewport,rounds,server:{
     samples:snapshots.map(({time,...s})=>({...s,elapsedMs:round(time-steady.time)})),
     bedM:w.terrain.height(796,480),
-    tickHz:round(1000*(end.tick-steady.tick)/(end.time-steady.time)),depth:depthRange(depths,active.time),
+    tickHz:round(1000*(end.tick-steady.tick)/(end.time-steady.time)),depth:depthRange(depths,active.time,flood.time),
     heartbeat:{late:status.late,maxStepMs:round(status.maxMs),saveMs:round(status.saveMs)}
   },clients:[]}
   const windows=times=>Object.fromEntries(['steady','dig','flood'].map((name,i)=>
     [name,timing(times,snapshots[i].time,snapshots[i+1].time)]))
   for(const [i,log] of logs.entries()){
-    const result={edits:log.edits-initial,depth:depthRange(log.depths,active.time),poses:windows(log.poses)}
+    const result={edits:log.edits-initial,depth:depthRange(log.depths,active.time,flood.time),poses:windows(log.poses)}
     results.clients.push(result)
     if(!pages[i])continue
     const {frames,...view}=await pages[i].evaluate(()=>{

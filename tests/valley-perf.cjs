@@ -48,7 +48,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
   },!!process.env.TRACE_GPU)
   // Optional matched probe for releases that counted animation callbacks
   // even when Gelatin declined the frame. Exclude shadow-only and FFT jobs.
-  if(process.env.TRACE_PRESENT)await p.addInitScript(()=>{
+  if(process.env.TRACE_PRESENT||process.env.FULL_RESOLUTION||process.env.GPU_TIMINGS)await p.addInitScript(()=>{
     if(!window.GPUCanvasContext||!window.GPUQueue)return
     const get=GPUCanvasContext.prototype.getCurrentTexture,submit=GPUQueue.prototype.submit
     let acquired=false

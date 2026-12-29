@@ -243,7 +243,9 @@ export async function createCinema(){
     let last=null,lastMap=null,active=pipeline
     for(const o of list){
       if(variants){
-        const variant=variants[o.kind]
+        // The low river variant avoids discard so hidden fragments can
+        // fail depth before refraction. Keep horizon clipping in flight.
+        const variant=o.kind===15&&eye.y>260?undefined:variants[o.kind]
         const next=variant?.pipeline??pipeline
         if(active!==next){
           active=next;lastMap=null
@@ -291,7 +293,7 @@ export async function createCinema(){
     const topology=list===points?'point-list':list===lines?'line-list':'triangle-list'
     const id=list===land?'cloudbreak-land':list===sky?'cloudbreak-sky':list===bolts?'cloudbreak-discharge':transparent?'cloudbreak-'+topology:'cloudbreak-world'
     engine.addRenderPass({id,topology,stage:transparent?'transparent':'postOpaque',
-      fragmentEntry:list===land?'fs_land':'fs_main',
+      fragmentEntry:list===land?'fs_land':list===sky?'fs_sky':'fs_main',
       needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:list===bolts?additive:transparent?blend:undefined,wgsl,vertexBuffers,
       createResources:({pipeline,described})=>{
         const state={group:bind(pipeline),pipeline,spectrum}

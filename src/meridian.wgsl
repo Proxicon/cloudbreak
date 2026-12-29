@@ -601,7 +601,10 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   return surfaceColour(v,front,1.,false);
 }
 @fragment fn fs_flow(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
-  return surfaceColour(v,front,15.,true);
+  return surfaceColour(v,front,15.,false);
+}
+@fragment fn fs_sky(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  return surfaceColour(v,front,6.,false);
 }
 @fragment fn fs_weather(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
   return surfaceColour(v,front,24.,true);
@@ -1009,7 +1012,8 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
       if(cliff>.1 && dist<450.){
         let r=p*.34+small*.17;
         chips=dot(w,vec3f(fbm(r.zy),fbm(r.xz),fbm(r.xy)));
-      }else if(cliff>0.||dist<165.||f.flags.w==4.){
+      }else if(cliff>0.||dist<165.||f.flags.w==2.||f.flags.w==4.){
+        // Even flat terrain can expose rock through Frostfall snow or lava.
         chips=fbm(q*.31+far*1.2);
       }
       let vein=smoothstep(.008,.064,layer);
