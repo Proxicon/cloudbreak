@@ -53,6 +53,7 @@ import { createBuilding } from './building';
 import { createVolume } from './volume';
 import { addOverlook, arrival, createNavigation } from './navigation';
 import {soloIndustry} from './solo-industry'
+import {padTerrain} from './outpost'
 import {localOrbit} from './orbit-play.js'
 import {hitsTrunk} from './modules'
 import {industryUI} from './industry-ui'
@@ -425,12 +426,23 @@ let walkPitch = 0.039;
     onFoot:()=>mode==='explore'&&!trip.state.ride&&trip.state.sea.pilot<0&&!trip.menu&&!trip.state.sky.piloting&&
       !trip.warping&&!trip.state.rescue&&!trip.state.sky.route&&!trip.state.sky.dispatch&&!ocean.transfer&&!trip.wild.held,
     notify,save:()=>void saveGame(),heading:()=>walkYaw+Math.PI,reduced:()=>prefs.reducedFlash,
-    commit:async garage=>practice||saves.save({...snapshot(),version:industry.snapshot()?10:9,garage})
+    commit:async garage=>{
+      if(practice)return true
+      const candidate=snapshot()
+      return saves.save({...candidate,version:candidate.industry?candidate.version:9,garage})
+    }
   })
   let kit:ReturnType<typeof industryUI>
   const atForge=()=>mode==='fortress'||trip.state.sky.piloting||ark.inHall()||ark.here()&&fortress.aboard(player)
   const industry=soloIndustry(valley,player,{
     planet:()=>trip.planet,notice:notify,save:()=>void saveGame(),selected:()=>kit?.selected??'',station:atForge,
+    moonModules:()=>trip.state.sea.worlds[7]?.ground.modules??[],
+    moonShip(){
+      const s=trip.state,a=s.sky
+      if(a.shipPlace!==7)return
+      const {x,y,z}=trip.ship
+      return {x,y,z,pad:s.lunarPad,landed:s.flight==='park'&&s.dock<0&&!a.shipBay&&!a.dispatch&&!s.summon&&!s.lunar&&!s.lunarRecall&&!s.rescue}
+    },
     yardAccess(){
       const s=trip.state,a=s.sky,seated=s.ride==='ship'
       const ready=a.meridian===trip.planet&&!trip.warping&&!trip.closing&&!a.portal&&!a.route&&!a.dispatch&&!s.rescue
@@ -448,12 +460,13 @@ let walkPitch = 0.039;
       if(practice)return true
       const candidate=snapshot()
       candidate.expedition={...candidate.expedition!,cargo}
-      return saves.save({...candidate,version:10,industry:supplies})
+      return saves.save({...candidate,version:supplies.outposts?11:10,industry:supplies})
     },
     vehicle:()=>trip.state.ride==='ship'?'Kestrel':trip.state.sky.piloting||ark.inHall()?'Meridian':atForge()?'Alpha':
       wheeled()?roads.state().rider||'ATV-'+vehicleSlot:trip.state.ride?'Rail':['Anchor','Bubble','Sol','Nova'][trip.state.sea.pilot]??''
   })
   trip.parkedRelics(industry.storedRelic)
+  trip.outpostFlight(industry.outpostFlight)
   const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,valley)
   const orbit=localOrbit(scene,camera,trip,industry,player,rig,()=>drilling,notify,fortress)
   trip.mining=()=>!!cutSeat||orbit.collecting
@@ -471,7 +484,7 @@ let walkPitch = 0.039;
       if(yardCommands.has(op))void industry.order(op,d).then(message=>kit?.receipt(message))
       else kit?.receipt(industry.execute(op,d))
     },
-    canBuild:()=>trip.planet!==7&&mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)&&!trip.warping,
+    canBuild:()=>mode==='explore'&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)&&!trip.warping,
     enter(){pressed.clear();cancelFire();dragActive=dropTap=false;if(document.pointerLockElement===canvas)document.exitPointerLock()},
     leave(){if(!started||paused)return;canvas.focus({preventScroll:true});ignoreClickUntil=performance.now()+160;capture()}
   })
@@ -633,6 +646,15 @@ let walkPitch = 0.039;
   }
   habitat.setClearance(m=>{
     const x=m.x,z=m.z,y=m.y+3
+    if(m.k===14){
+      if(!padTerrain(m,valley.caves.floor)||ark.busy(new THREE.Vector3(x,y,z),34))return false
+      if(Math.abs(player.x-x)<22.5&&Math.abs(player.z-z)<22.5&&Math.abs(player.y-m.y)<2)return false
+      if(ark.local()&&Math.abs(trip.ship.y-y)<12&&Math.abs(x-trip.ship.x)<42&&Math.abs(z-trip.ship.z)<42)return false
+      for(const i of [-16,0,16])for(const j of [-16,0,16])
+        if(valley.protectedSite(x+i,z+j)||valley.ridge(x+i,m.y,z+j,11,12)||valley.caves.solid(x+i,m.y+8,z+j))return false
+      return true
+    }
+    if(m.k===13&&(valley.ridge(x,m.y,z,1.8,8)||valley.caves.solid(x,m.y+8,z)))return false
     if(roads.close(x,y,z,m.k>=11?2:7)||vehicles.some(v=>v.root.visible&&v.root.parent===scene&&Math.abs(v.root.position.y-y)<6&&Math.hypot(x-v.root.position.x,z-v.root.position.z)<(m.k>=11?3:8)))return false
     if(valley.protectedSite(x,z)||valley.ridge(x,m.y,z,m.k>=11?1.8:8,m.k>=11?2.5:6)||ark.busy(new THREE.Vector3(x,y,z),m.k>=11?2:9))return false
     if(m.k>=11&&hitsTrunk(m,industry.roadTrees(x,z,2)))return false
@@ -1015,6 +1037,7 @@ let walkPitch = 0.039;
     if(use)return {label:use.label,act:()=>{
       if(use.part.k===11)kit?.open('craft')
       else if(use.part.k===12)kit?.open('pack',use.store)
+      else if(use.part.k===13||use.part.k===14)kit?.open('outpost')
       else if(habitat.use(player,notify,use.part))void saveGame()
     }}
   }
@@ -1133,10 +1156,10 @@ let walkPitch = 0.039;
     const fluids=state.world.fluids||state.expedition.visit?.fluids||Object.values(state.expedition.sea.worlds).some(w=>w.ground?.fluids)
     const garage=roads.snapshot()
     const supplies=industry.snapshot()
-    return {version:supplies?10:garage?9:fluids?8:graded?7:6,industry:supplies,garage,savedAt:Date.now(),weatherTime:valley.weatherTime(),seed,hour,...state,fortress:fortress.snapshot(),vehicles:vehicles.map(v=>({position:v.root.position.toArray(),yaw:v.root.rotation.y,attached:v.root.parent!==scene,deck:v.root.parent===deckParent})),building:builder.snapshot(),player:player.toArray(),look:[walkYaw,walkPitch]};}
+    return {version:supplies?.outposts?11:supplies?10:garage?9:fluids?8:graded?7:6,industry:supplies,garage,savedAt:Date.now(),weatherTime:valley.weatherTime(),seed,hour,...state,fortress:fortress.snapshot(),vehicles:vehicles.map(v=>({position:v.root.position.toArray(),yaw:v.root.rotation.y,attached:v.root.parent!==scene,deck:v.root.parent===deckParent})),building:builder.snapshot(),player:player.toArray(),look:[walkYaw,walkPitch]};}
   let savingReset=false
   trip.regenerate=async(id:number)=>{
-    if(savingReset||practice||id===0||trip.planet===id)return false
+    if(savingReset||practice||id===0||id===7||trip.planet===id)return false
     savingReset=true
     try{
       const original=structuredClone(snapshot())
@@ -1163,7 +1186,7 @@ let walkPitch = 0.039;
   function restoreGame(source:Playground){
     bootPlanet=-1
     const {game:s,report}=migrate(source,valley.homeData())
-    reset(s.seed);industry.restore(s.version===10?s.industry:undefined);valley.restore(s.world as ReturnType<typeof valley.snapshot>);fortress.restore(s.fortress as ReturnType<typeof fortress.snapshot>);builder.restore(s.building as ReturnType<typeof builder.snapshot>);
+    reset(s.seed);industry.restore(s.version>=10?s.industry:undefined);valley.restore(s.world as ReturnType<typeof valley.snapshot>);fortress.restore(s.fortress as ReturnType<typeof fortress.snapshot>);builder.restore(s.building as ReturnType<typeof builder.snapshot>);
     const legacy=!(s.fortress as {deck?:number}).deck;
     (s.vehicles as {position:number[];yaw:number;attached:boolean;deck?:boolean}[]).slice(0,vehicles.length).forEach((v,i)=>{(v.attached?(v.deck?deckParent:vehicleParents[i]):scene).add(vehicles[i].root);vehicles[i].root.position.fromArray(v.position);
       if(legacy&&i>=3){
@@ -1555,7 +1578,7 @@ let walkPitch = 0.039;
     if(code==='KeyK'&&wheeled()&&!drilling){cab=!cab;pan=elevation=0;cameraInitialized=false;return}
     if(['KeyE','KeyY','KeyC','KeyP','KeyJ','KeyM','KeyT','KeyL','KeyV','KeyR','KeyH','Digit1','Digit2','Digit3'].includes(code)&&mode==='explore')cancelFire()
     if(mode==='explore'&&!trip.menu&&!ocean.open&&!trip.state.ride&&!trip.state.sky.piloting&&[-1,1].includes(trip.state.sea.pilot)){
-    if(trip.planet!==7&&habitat.key(code)){event.preventDefault();return}
+    if(habitat.key(code)){event.preventDefault();return}
     if(habitat.enabled&&code==='KeyX'){habitat.place(player,notify,true);void saveGame();return}
     if(code==='KeyE'&&trip.state.sea.pilot===-1&&!trip.wild.held&&!trip.state.rescue){
       const use=moduleAction()
@@ -2152,7 +2175,8 @@ let walkPitch = 0.039;
     lunar.draw({planet:trip.planet,at:player,route,dt:paused?0:dt,reduced:prefs.reducedFlash,boost:trip.state.sky.afterburner})
     rangeHud({active:started&&!paused&&!trip.menu&&!ocean.open,planet:trip.planet,at:player,route,lock:trip.lunarLock,
       recall:trip.state.lunarRecall?trip.state.lunarRecall.meters/2523+11:null,ship:trip.state.ride==='ship'&&trip.state.flight!=='park',
-      cruise:trip.state.flight==='cruise',belt:trip.state.sky.asteroids})
+      cruise:trip.state.flight==='cruise',belt:trip.state.sky.asteroids,
+      beacon:route?.beacon||trip.planet===0?industry.outpostFlight(route?.beacon)?.name:undefined})
     details(scene,camera,budget.level)
     updateShadows()
     if(gel){
