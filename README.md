@@ -61,6 +61,8 @@ A short tap of **C** still switches views in family play or calls the active shi
 
 Start on **Balanced**. If the default Gelatin renderer fails, try [compatibility mode](http://127.0.0.1:4173/?renderer=compat) or [WebGL 2](http://127.0.0.1:4173/?renderer=webgl). These use simpler water shading. The 40–60 FPS target depends on resolution, hardware and scene.
 
+For a fixed-size picture on Balanced, add `?resolution=full` to the solo or multiplayer URL. The game keeps one render pixel per CSS pixel even during heavy flooding. Distant detail can still change. Remove the query to restore automatic resolution. Your saved settings stay the same.
+
 ### Fly to the Moon
 
 From Home, look for two bright crater rims on the Moon. Aiming at it displays the distance, even on foot. In either the Kestrel or the miner, use **Space** to lift off, point at the Moon and press **F**. If you are already cruising, center the Moon for a second. Clear your mining lock and any rock in the way first.
