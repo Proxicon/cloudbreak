@@ -21,7 +21,8 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   const queue=[],wakes=[],observations=[]
   // Keep gate time and player commands on the game clock. Even a long
   // stall needs only one run per change of release rate or pump command.
-  const gates=[]
+  const gates=[],pours=[]
+  let drainUntil=-1
   let pumpEpoch=land.pumpEpoch
   let climate,cuts
   let running=0,completed=0,coalesced=0,lastProgress=Date.now(),batchMs=0
@@ -37,6 +38,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
   function capture(){
     const key=panelKey()
     const job={seconds:land.seconds,cave:deferredCave||land.waterTick%2===1}
+    if(pours.length)job.pours=pours.splice(0)
     if(land.flow){
       job.gates=gates.splice(0)
       job.lockHeight=p.hydro.lock.height
@@ -137,6 +139,14 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       if(p.id===2){climate.cuts=p.ice.cuts;climate.floes=structuredClone(p.ice.floes)}
     },
     get busy(){return running>0},
+    acquire(){
+      if(!running)return true
+      // Hold new batches briefly. Continue accepting in-flight replies and
+      // include any intervening edits at the next normal capture.
+      drainUntil=land.waterTick+2
+      return false
+    },
+    pour(x,z,q){pours.push([x,z,q])},
     stats(){return {planet:p.id,lanes,pending:running+queue.length+Number(deferred),completed,coalesced,lastProgress,batchMs,pressureSteps,processed,
       oldestMs:running?Math.round(performance.now()-inFlight[0].oldest):0}},
     idle(){return running?new Promise(resolve=>waiting.push(resolve)):Promise.resolve()},
@@ -154,6 +164,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
         if(last&&last.rate===rate&&pump===undefined)last.count++
         else gates.push({rate,pump,count:1})
       }
+      if(land.waterTick<=drainUntil)return
       if(running+queue.length>=12){
         if(deferred)coalesced++
         deferredCave||=land.waterTick%2===1

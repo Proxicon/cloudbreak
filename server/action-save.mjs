@@ -4,7 +4,7 @@
 export function cursors(state){
   const result={}
   for(const p of Object.values(state.planets)){
-    result[p.id]={edits:p.changes.length,cells:p.caves?.length??0,grades:p.ramps?.length??0}
+    result[p.id]={pool:p.poolRev??0,edits:p.changes.length,cells:p.caves?.length??0,grades:p.ramps?.length??0}
   }
   return result
 }
@@ -12,6 +12,14 @@ export function cursors(state){
 export function actionSave(game,base){
   const planets={}
   for(const [id,w] of game.land){
+    // A pump couples the small cargo row to the hydraulic stores. Until a
+    // matching worker checkpoint is durable, save that planet atomically.
+    // This also covers restored cave cells whose old indices no longer exist.
+    if((w.p.poolRev??0)!==(base[id]?.pool??0)){
+      w.snapshot()
+      planets[id]={...w.p,pairedWater:true}
+      continue
+    }
     const {flood,streams,fluids,caves,changes,ramps,...p}=w.p
     const {edits=0,cells=0,grades=0}=base[id]??{}
     p.offset={edits,cells}
@@ -47,6 +55,7 @@ export function recoverActions(base,state){
     if(state.planets[old.id]?.seed!==old.seed)throw Error('Invalid action save planet')
   }
   for(const p of Object.values(state.planets)){
+    if(p.pairedWater){delete p.pairedWater;continue}
     const old=base.planets[p.id]??{}
     const through=old.changes?.length??0
     p.changes=append(old.changes,p.offset.edits,p.changes)

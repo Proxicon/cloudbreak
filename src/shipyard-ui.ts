@@ -16,7 +16,7 @@ export function materialGuide(id:string,icon:Format){
   const recipe=recipes[id],ore=id+'Ore'
   const name=items[id].name
   const method=id==='ilmenite'?
-    'Find violet ilmenite on the Moon. Expose buried faces with tool 4, then click a face to mine it. Smelt 1 ilmenite into 1 titanium ingot.':
+    'Find violet ilmenite on the Moon. Expose buried faces with the excavator, then click a face to mine it. Smelt 1 ilmenite into 1 titanium ingot.':
     items[ore]?
     'Use the cutter '+sites[id]+'. '+
       (['iron','copper','titanium'].includes(id)?'Or scan above Home, fracture an asteroid and beam the exposed seam or drifting pieces. ':'')+

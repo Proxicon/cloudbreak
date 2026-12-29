@@ -281,3 +281,12 @@ Kapoulkine (MIT, https://github.com/zeux/meshoptimizer).
 fflate 0.8.3 (MIT) https://github.com/101arrowz/fflate
 The tree mesh decoder uses the fflate module supplied with Three.js.
 See public/fflate-LICENSE.txt for the copyright and licence.
+
+GroundsJS 0.3.0 by Max Liebscher
+https://github.com/maxliebscher/GroundsJS/tree/eee4dfd0efb38089d8eda4dfe4fd87df71a79129
+The subset in vendor/groundsjs includes the shared hash and surface helpers,
+sand, clay fissures and the washed-silt floodplain. earth-beds.js retains
+only the renderer-independent stream, point bar, wash and floodplain functions.
+Cloudbreak samples these fields on the existing terrain in src/oasis-soil.js.
+Apache 2.0 licence and attribution in vendor/groundsjs/LICENSE and NOTICE,
+also distributed in public/GroundsJS-LICENSE.txt and public/GroundsJS-NOTICE.txt.

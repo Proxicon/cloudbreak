@@ -1,4 +1,5 @@
 import {deliveryTicks,garageId} from './ground-save.mjs'
+import {recallWater} from './oasis-fleet.mjs'
 import {findGarageSite,garageKinds,isGarage,validGarageSite} from '../src/garage.ts'
 import {profiles,isRoad,roadSiteFree} from '../src/driving.ts'
 import {gates} from '../src/course.ts'
@@ -124,6 +125,7 @@ export function callGround(g,p,m){
     (!ship.claimAt||ship.last===id||ship.claimAt<=s.tick)&&!values(s.players).some(q=>q.seat===ship.id),
     'Your Kestrel must be empty and available for delivery')
   check(ship.planet===p.planet||ship.planet!==MOON&&p.planet!==MOON,'Bring your Kestrel across the lunar route first')
+  recallWater(g,ship,p.planet)
   // Bound failed parking searches as well as successful requests.
   const active=g.active.get(id)
   check(!(active.nextSearch>s.tick),'Wait a moment before calling again')

@@ -100,14 +100,15 @@ async function exercise(family){
     await startIndustryTap(page)
     await cycle(1)
     await page.waitForTimeout(450)
-    const button=family?'right':'left'
     await page.mouse.move(680,384)
-    await page.mouse.down({button})
+    if(family)await page.keyboard.down('p')
+    else await page.mouse.down()
     await page.waitForFunction(n=>window.crewReport?crewReport().cells>n:
       !cloudbreakQA.caves.solid(2240,-188,1064),rows.length,{timeout:16000})
     await page.waitForTimeout(550)
     await snap('starboard')
-    await page.mouse.up({button})
+    if(family)await page.keyboard.up('p')
+    else await page.mouse.up()
     const mix=await stopIndustryTap(page,name,['podlock','borespin','borecut','borestop'])
     for(const k of ['borespin','borestop'])assert.equal(mix.events.filter(e=>e.key===k).length,1,k+' repeated on one hold')
     assert.ok(!mix.loops.some(key=>/^bore/.test(key)))

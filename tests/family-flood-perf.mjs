@@ -186,7 +186,7 @@ async function renderPilot({name,pin,device},log){
   assert.equal(await page.evaluate(()=>crewReport().backend),'Gelatin WebGPU')
   if(twin){
     // Drag mode lets two independent windows fire without fighting for
-    // exclusive pointer lock. Use the normal options and right mouse button.
+    // exclusive pointer lock. In Drag to look, P holds the primary tool.
     await page.click('#preferences')
     await page.check('#drag')
     await page.click('#done')
@@ -211,7 +211,7 @@ async function prepareTwin(){
 }
 async function holdTwin(down){
   wire.cut=down
-  await Promise.all(pages.map(p=>down?p.mouse.down({button:'right'}):p.mouse.up({button:'right'})))
+  await Promise.all(pages.map(p=>down?p.keyboard.down('p'):p.keyboard.up('p')))
 }
 
 async function until(check,label){

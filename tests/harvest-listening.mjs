@@ -90,15 +90,15 @@ async function cut(item,x,z,pitch,peer=false){
     Object.assign(input,{lockHarvest:target.id,lockKind:target.kind,harvestOnly:true})
     remote('resume')
   }
-  const button=family?'right':'left'
+  const cut=()=>family?page.keyboard.press('p'):page.mouse.click(650,370)
   if(item==='ironOre'){
     await startIndustryTap(page)
-    await page.mouse.click(650,370,{button})
+    await cut()
     await page.waitForFunction(()=>{
       const scene=window.crewField?.().scene??window.cloudbreakQA.scene
       return scene.userData.harvestPulls.size>0
     },null,{timeout:4000})
-    await page.mouse.click(650,370,{button})
+    await cut()
     const release=await stopIndustryTap(page,prefix+'-release',['linkpulse','linkoff'],750)
     assert(!release.events.some(e=>e.key==='oregrab'))
     assert(!release.loops.some(key=>/^(draw|flux)/.test(key)))
@@ -118,7 +118,7 @@ async function cut(item,x,z,pitch,peer=false){
       const neutral={move:0,strafe:0,lift:0,yaw:1,pitch:0,cut:false}
       remote('input',neutral)
       hold=setInterval(()=>remote('input',neutral),90)
-    }else await page.mouse.click(650,370,{button})
+    }else await cut()
     await page.waitForFunction(()=>{
       const scene=window.crewField?.().scene??window.cloudbreakQA.scene
       return scene.getObjectByName('Harvest · plasma')?.visible

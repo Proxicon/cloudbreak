@@ -4,39 +4,52 @@ import {makeDust,makeGlow} from './impact-textures.js'
 import {stationPose,lens} from './bore-stations.js'
 import {mounts} from './miner-model.js'
 
+import {litres,reminder,shortcutName,shortcuts} from './kit-panels'
+import {worlds} from './orbital'
+
 export function toolBar(parent){
-  const bar=document.createElement('div')
+  const bar=document.createElement('div'),slots=document.createElement('div'),status=document.createElement('small')
   bar.className='equipment'
+  slots.className='kitBar'
   bar.setAttribute('aria-label','Equipped tools')
   bar.hidden=true
-  parent.append(bar)
+  bar.append(slots,status)
+  const info=document.createElement('div')
+  info.id='oasisStatus'
+  info.hidden=true
+  const lines=['risk','activity','balance','source'].map(name=>{
+    const line=document.createElement('div')
+    line.className=name
+    info.append(line)
+    return line
+  })
+  parent.append(bar,info)
   let previous=''
-  return (names,index,cutter,status)=>{
-    bar.hidden=!names.length
-    const key=[...names,index,cutter,status].join('|')
-    if(previous===key)return
-    previous=key
-    bar.replaceChildren()
-    for(const i of [...names.keys(),...cutter?[3]:[]]){
-      const slot=document.createElement('span')
-      const glyph=i===3?'M4 8V4H8M16 4H20V8M20 16V20H16M8 20H4V16M8 12H16M12 8V16':
-        'M14 4L4 14H10L8 20L20 9H13Z'
-      slot.innerHTML='<kbd>'+(i+1)+'</kbd><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="'+glyph+'"/></svg>'
-      slot.setAttribute('aria-current',String(index===i))
-      const label=document.createElement('b')
-      label.textContent=i===3?'Excavator':names[i]
-      slot.append(label)
-      bar.append(slot)
+  return (enabled,loadout,equipped,stock,oasis,message,action)=>{
+    bar.hidden=!enabled
+    const roots=oasis?.roots??{}
+    const key=[loadout.label,...loadout.slots,equipped,stock.helios,...loadout.slots.map(id=>roots[id.slice(5)])].join('|')
+    if(previous!==key){
+      previous=key
+      slots.innerHTML=shortcuts(loadout,stock,roots,equipped)
     }
-    const info=document.createElement('small')
-    info.textContent=status||'Scroll · Tools'
-    bar.append(info)
+    const title=shortcutName(equipped,loadout)+' · '+message
+    if(status.textContent!==title)status.textContent=title
+    const {risk,activity,ship,pack,refill,plantHere,valve,hitch,sprayHere}=oasis??{}
+    const notes=[
+      risk?'Drought · '+worlds[risk.planet]+' ('+Math.round(risk.x)+', '+Math.round(risk.z)+') · '+Math.ceil(risk.remaining/60)+' min left':'',
+      reminder(activity),
+      ship&&(equipped==='excavator'||ship.waterL||ship.tanker||ship.open||ship.pipe)?
+        'Ship '+litres(ship.waterL)+' / '+litres(ship.capacity)+(ship.tanker?' · Tanker '+litres(ship.tankerL)+' / 50,000 L':''):
+        action==='refill'||refill||sprayHere&&equipped==='excavator'||equipped.startsWith('root:')?
+          (action==='refill'?'Filling pack ':'Backpack ')+litres(pack??0)+' / 250 L':'',
+      ship?.open||ship?.pipe?'Pipe '+Math.round(ship.pipe)+' / 100 m · '+ship.hint:
+        valve?'Outlet '+(valve.open?'open':'closed')+' · '+litres(valve.waterL)+(valve.reason?' · '+valve.reason:''):
+        hitch?.hint|| (equipped.startsWith('root:')&&plantHere?plantHere.reason||(plantHere.irrigated?'Water reaches here':'Needs hand watering'):'')
+    ]
+    for(let i=0;i<lines.length;i++)if(lines[i].textContent!==notes[i])lines[i].textContent=notes[i]
+    info.hidden=!notes.some(Boolean)
   }
-}
-export function cycle(count,index,hasCutter,wheel){
-  const ids=Array.from({length:count},(_,i)=>i)
-  if(hasCutter)ids.push(3)
-  return ids[(ids.indexOf(index)+(wheel>0?1:-1)+ids.length)%ids.length]
 }
 
 // The whole scene shares one transient pool. Nothing here changes collision,
@@ -176,7 +189,8 @@ export function beams(scene,sound,caves,camera,extraction){
       }
       fx.at=at
       const gain=p.width>10?.88:1
-      if(p.ready&&!p.harvest){
+      if(p.ready&&p.restore)sound.bed('oasisearth','vehicles',.42,gain,at,135,!!at,'fill'+id)
+      else if(p.ready&&!p.harvest){
         if(fx.heavy)sound.bed('borecut','combat',p.contact?.73:.37,p.contact?.94:1.07,at,240,!!at,'bore'+id)
         else sound.bed('cutbeam','combat',.19,gain,at,130,!!at,'coil'+id)
       }
@@ -255,7 +269,7 @@ export function beams(scene,sound,caves,camera,extraction){
         line.quaternion.setFromUnitVectors(up,delta.normalize())
         const bolt=line.children[2]
         bolt.visible=loaded&&!reduced
-        bolt.position.y=(t*11)%1-.5
+        bolt.position.y=((t*11)%1-.5)*(p.restore?-1:1)
         bolt.scale.set(2.1,.077,2.1)
       }
       fx.corona.visible=fx.focus.visible=(loaded||!!p.harvest)&&onFace

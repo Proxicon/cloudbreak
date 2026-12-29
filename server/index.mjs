@@ -57,6 +57,7 @@ export async function run(dir,port,origin,options={}){
   // Preserve the complete pre-upgrade SQLite database including pilots.
   // Never serve a writable world until VACUUM and the rename have succeeded.
   const copies=initial.schema<5?['before-industry.sqlite']:[]
+  if(initial.schema<8)copies.push('before-oasis.sqlite')
   if(!initial.industry?.yard&&Object.keys(initial.players).length)copies.push('before-asteroid-mining.sqlite')
   if(initial.schema<6)copies.push('before-geology.sqlite')
   if(initial.schema<7)copies.push('before-moon.sqlite')
@@ -125,7 +126,7 @@ export async function run(dir,port,origin,options={}){
   // Only one full checkpoint can be in flight. Capturing its cursor here
   // keeps all subsequent action saves independent of the worker's latency.
   let worker,writing,dirty=false
-  const sent=new Map()
+  const sent=new Map(),topology=new Map()
   function writer(){
     if(!worker){
       worker=new Worker(new URL('./checkpoint.mjs',import.meta.url),{workerData:{dir,foreground}})
@@ -143,7 +144,9 @@ export async function run(dir,port,origin,options={}){
     return worker
   }
   function caveBatch(id,w){
-    const delta=caveDelta(w.p.caves,sent.get(id)??0,w.unsavedHeads)
+    const epoch=w.p.caveEpoch??0,reset=topology.get(id)!==epoch
+    const delta=caveDelta(w.p.caves,reset?0:sent.get(id)??0,w.unsavedHeads)
+    if(reset){delta.reset=true;topology.set(id,epoch)}
     sent.set(id,w.p.caves.length)
     return delta
   }
@@ -172,7 +175,7 @@ export async function run(dir,port,origin,options={}){
           copy.streams[key]=data;transfer.push(data.buffer)
         }
       }
-      if(copy.caves?.length){
+      if(copy.caves?.length||copy.caveEpoch){
         const delta=caveBatch(id,w)
         copy.caves=delta
         transfer.push(delta.runs.buffer,delta.heads.buffer)
@@ -338,7 +341,8 @@ export async function run(dir,port,origin,options={}){
     }
     const land=game.world(p.id),pilot=game.s.players[ws.id]
     const travel=ws.planet!==p.id
-    const reset=force||travel||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    const reset=force||travel||ws.caveEpoch!==p.caveEpoch||ws.edits>p.changes.length||ws.caves>(p.caves?.length??0)
+    ws.caveEpoch=p.caveEpoch
     // A full anchor list on join, travel or revision only. Absolute times
     // keep unchanged patches ageing without per-frame particle traffic.
     if(!reset&&ws.fireRevision===land.fires.revision)delete f.fires
@@ -356,7 +360,7 @@ export async function run(dir,port,origin,options={}){
     else ws.resources=resources
     ws.fleet(f,reset,publicFleet?.wire)
     if(reset||ws.rev!==p.revision){
-      const {flood,caves=[],ramps=[],streams,fluids,prospect,...full}=p
+      const {flood,caves=[],ramps=[],streams,fluids,prospect,grove,fillHistory,...full}=p
       // Skip unrelated map and building work only if every revision since
       // this socket's last delivery was an append. Mixed changes stay atomic.
       const delta=!reset&&(ws.caves<caves.length||ws.grades<ramps.length)&&ws.edits===p.changes.length&&
@@ -476,7 +480,8 @@ export async function run(dir,port,origin,options={}){
           peak('actionMs',performance.now()-now)
           if(changed){
             if(msg.op==='scanOre'||game.active.get(s.id)?.replayed===msg.seq){ws.publish(false,new Map());return}
-            if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op))dirty=true
+            if(['fire','drop','arm','tool','lights','dig','sky','jet','flight','roll','appearance'].includes(msg.op)||
+              msg.op==='oasis'&&['pump','refill','spray','restore'].includes(msg.action))dirty=true
             else save()
             broadcast()
           }
@@ -554,12 +559,13 @@ export async function run(dir,port,origin,options={}){
       if(start-next>50)late++
       peak('lateMs',start-next)
       for(const w of game.land.values()){
-        if(!w.solver&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
+        if(!w.solver&&game.s.tick>=(w.restartWaterAt??0)&&w.cells.size>=16384&&[0,2,6].includes(w.p.id))w.solver=waterJobs(w)
       }
       // Commit hits, inventory and automatic seat changes before exposing
       // the corresponding frame. Movement never queues behind serialization
       // of the whole map on the periodic worker.
       const due=game.step()
+      if(game.oasisDirty)dirty=true
       peak('simulationMs',performance.now()-start)
       if(due)save()
       next+=50
