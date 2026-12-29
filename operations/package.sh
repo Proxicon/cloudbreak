@@ -2,6 +2,7 @@
 set -eu
 # Package the already tested outputs only. No working copy, classic game or saves.
 test -f dist/crew.html
+test ! -e dist/index.html
 test -f dist-server/index.mjs
 test ! -e dist/classic
 mkdir -p release/dist release/node_modules

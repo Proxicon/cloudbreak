@@ -1,11 +1,15 @@
 // A single number accompanies the vehicle pose. The override belongs to
 // one drive, never to the vehicle's saved configuration or the pilot's torch.
-export const headlights=1, braking=2, reversing=4, driving=8, manual=16
+export const headlights=1, braking=2, reversing=4, driving=8, manual=16, roofFlood=32
 export function autoLights(hour:number,covered:boolean){
   return covered||hour<6.75||hour>=17.25
 }
-export function signals(on:boolean,override:boolean|undefined,motion:number){
-  return driving|motion|((override??on)?headlights:0)|(override===undefined?0:manual)
+export function signals(on:boolean,override:number|undefined,motion:number){
+  return driving|motion|(override===undefined?(on?headlights:0):manual|override)
+}
+export function nextBeam(bits:number){
+  if(bits&roofFlood)return 0
+  return bits&headlights?headlights|roofFlood:headlights
 }
 export function roadMotion(speed:number,throttle:number,brake:boolean){
   if(brake||throttle*speed<-.03)return braking

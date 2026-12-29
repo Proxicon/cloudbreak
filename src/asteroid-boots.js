@@ -59,22 +59,31 @@ function walk(planet,state,from,surface,drive,dt){
   // A short foot probe preserves the actual stance through small changes
   // of slope, including the tunnel floor. Never use a radial snap to the
   // outer shell when a pilot has just drilled out the floor beneath them.
-  let next=rockSweep(b,offset(q,surface,.62),offset(q,surface,-1.05),state)
-  if(next&&new Vector3().copy(next.normal).dot(surface)<0)next=undefined
+  function support(at){
+    const hit=rockSweep(b,offset(at,surface,.62),offset(at,surface,-1.05),state)
+    if(hit&&new Vector3().copy(hit.normal).dot(surface)>=0)return hit
+  }
+  let next=support(q)
   if(!next&&!cut){
     next=rockContact(b,q,state)
     if(next&&distance(next,q)>2)next=undefined
   }
-  if(!next)return free(q,surface.y<.6,surface.y<.6?0:-1)
-  if(!cut&&next.normal.y>.78&&deck(b,next))return free(next,false)
-  // Stop the pilot's torso at a wall even when the floor continues.
+  // A cut can remove the floor during a step. A missed foot probe also
+  // occurs when the destination is inside a solid side wall. Sweep the
+  // body before releasing the boots, then fall from the last clear point
+  // if the original floor has gone too.
   if(cut&&(move||strafe)){
     for(const height of [.26,1.7]){
-      const start=offset(p,surface,height),end=offset(next,next.normal,height)
+      const start=offset(p,surface,height),end=offset(next??q,next?.normal??surface,height)
       const wall=rockSweep(b,start,end,state)
-      if(wall&&dot(start,end,wall.normal)<0)return stand(b,p,surface,drive)
+      if(wall&&dot(start,end,wall.normal)<0){
+        const floor=support(p)
+        return floor?stand(b,floor,floor.normal,drive,surface):free(p,surface.y<.6,surface.y<.6?0:-1)
+      }
     }
   }
+  if(!next)return free(q,surface.y<.6,surface.y<.6?0:-1)
+  if(!cut&&next.normal.y>.78&&deck(b,next))return free(next,false)
   return stand(b,next,next.normal,drive,surface)
 }
 

@@ -1,7 +1,7 @@
 import './fixture.mjs'
 import {createScene,defineMaterial,geom,constrain,solveConstraints,renderSoftware,encodePNG} from '@gelatin/engine'
-import {starship} from './qa-starship.mjs'
-import {terrainMesh,TerrainData} from './qa-terrain-data.mjs'
+const {starship}=await import('../src/starship.ts')
+const {terrainMesh,TerrainData}=await import('../src/terrain-data.ts')
 import {Group,Matrix4} from 'three'
 import {writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'

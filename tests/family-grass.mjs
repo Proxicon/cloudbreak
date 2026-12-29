@@ -69,7 +69,7 @@ try{
     function watch(){
       if(!window.testRate)return
       const field=window.crewField?.(),stats=field?.scene.userData.fieldStats
-      if(stats?.blades)detailTrace.push([field.quality,stats.detail])
+      if(stats?.blades)detailTrace.push([field.pacing.level,stats.detail])
       raf(watch)
     }
     raf(watch)
@@ -88,19 +88,20 @@ try{
       await page.waitForFunction(n=>detailTrace.at(-1)?.[1]===n,target)
       return page.evaluate(()=>detailTrace)
     }
-    const lighter=await adjust(35,23)
+    const lighter=await adjust(26,23)
     await capture('reduced')
     const restored=await adjust(60,32)
-    // Full recovery marks a fresh sampling window. A severe drop from
-    // 1.00 lands exactly on .85 and must reach the very next draw.
-    await page.waitForFunction(()=>crewField().quality===1)
-    const urgent=await adjust(20,23)
+    // Two severe intervals take the shared budget directly to level 2.
+    // Grass must shed work on the first draw at that level.
+    await page.waitForFunction(()=>crewField().pacing.level===0)
+    const urgent=await adjust(7,23)
     const inBetween=rows=>rows.filter(([,d])=>d>23&&d<32).length
-    const changed=urgent.findIndex(([q])=>q<1)
+    const changed=urgent.findIndex(([level])=>level>0)
     report.controlled={reductionFrames:inBetween(lighter),recoveryFrames:inBetween(restored),
-      urgentFrames:inBetween(urgent),urgentScale:urgent[changed]?.[0],nextDraw:urgent[changed+1]?.[1]}
+      urgentFrames:inBetween(urgent),urgentLevel:urgent[changed]?.[0],nextDraw:urgent[changed]?.[1]}
     assert.ok(inBetween(lighter)>0&&inBetween(restored)>0)
-    assert.equal(report.controlled.urgentScale,.85)
+    assert.equal(report.controlled.urgentLevel,2)
+    assert.equal(report.controlled.urgentFrames,0)
     assert.equal(report.controlled.nextDraw,23)
     await page.evaluate(()=>{window.testRate=0})
   }
