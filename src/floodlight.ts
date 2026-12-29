@@ -3,8 +3,14 @@ import {lensDepth as optics,type Helios} from './helios'
 
 // The emitting surface sits in front of the mounting plate. These are
 // metre-scale flood optics, not a high intensity point at the centre.
-const throwMetres=180, capacity=12
-const tint=0xffeed5
+const capacity=12
+export const throwMetres=180,floodIntensity=6.8
+export function floodBeam(scene:T.Scene,name:string){
+  const spot=new T.SpotLight(0xffeed5,0,throwMetres,1.36,.56,0)
+  spot.name=name
+  scene.add(spot,spot.target)
+  return spot
+}
 export function createFloodlights(scene:T.Scene,native:boolean){
   // Separate from the eight closest transient light sources. A flash or a
   // passing ship must never switch off a bank of lights in a mine.
@@ -19,10 +25,7 @@ export function createFloodlights(scene:T.Scene,native:boolean){
   // doesn't synchronously recompile every visible material.
   if(!native){
     for(let i=0;i<limit;i++){
-      const spot=new T.SpotLight(tint,0,throwMetres,1.36,.56,0)
-      spot.name='Helios floodlight'
-      spots.push(spot)
-      scene.add(spot,spot.target)
+      spots.push(floodBeam(scene,'Helios floodlight'))
     }
   }
   return (lamps:readonly Helios[],eye:T.Vector3)=>{
@@ -72,7 +75,7 @@ export function createFloodlights(scene:T.Scene,native:boolean){
         const d=Math.hypot(x-other.x,y-other.y,z-other.z)
         overlap+=Math.max(0,alignment)*(1-T.MathUtils.smoothstep(d,8,120))
       }
-      spot.intensity=6.8/(1+.72*overlap)
+      spot.intensity=floodIntensity/(1+.72*overlap)
     }
     for(let i=picked.length;i<spots.length;i++)spots[i].intensity=0
   }

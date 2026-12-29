@@ -1,7 +1,7 @@
 import {isRoad,rollingSpeed} from '../src/driving.ts'
 import {hourAt} from '../src/sky-clock.js'
 import {railCovered} from '../src/tracks.ts'
-import {autoLights,headlights,signals,roadMotion,trainStops} from '../src/road-signals.ts'
+import {autoLights,headlights,signals,nextBeam,roadMotion,trainStops} from '../src/road-signals.ts'
 import {fort,hangar} from './fleet-pose.mjs'
 
 // These belong to the current drive only. Never add settings or inferred
@@ -34,14 +34,14 @@ export function roadLamps(g){
     const brake=rail?control?.lift>0:isRoad(v.kind)&&control?.brake
     const motion=roadMotion(speed,control?.move??0,brake)||(rail?trainMotion:0)
     const drive=a.roadLights
-    const override=drive?.vehicle===v&&drive.epoch===v.epoch&&drive.planet===v.planet?drive.on:undefined
+    const override=drive?.vehicle===v&&drive.epoch===v.epoch&&drive.planet===v.planet?drive.beam:undefined
     return signals(auto,override,motion)
   }
   function toggle(a,v,planet){
     if(!v||active(v)!==a||a.held||planet!==v.planet||!available(v))throw Error('Drive a ground vehicle first')
     if(g.s.tick<(a.roadLights?.next??0))return false
-    const on=!(read(v)&headlights)
-    a.roadLights={vehicle:v,epoch:v.epoch,planet,on,next:g.s.tick+2}
+    const beam=nextBeam(read(v))
+    a.roadLights={vehicle:v,epoch:v.epoch,planet,beam,next:g.s.tick+2}
     return false
   }
   function step(){

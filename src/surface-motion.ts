@@ -3,11 +3,17 @@ import {amplitude,crest} from './swell'
 import {damZ,riverX,shore} from './terrain-data'
 import {east,south} from './flow'
 
-type Pulse={x:number,z:number,y:number,age:number,power:number,blocked:Float32Array}
+type Pulse={x:number,z:number,y:number,age:number,power:number,blocked:Uint8Array,
+ radius:number,inner:number,outer:number,obstacles:boolean}
 export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:number)=>number,
- level:(x:number,z:number)=>number,edges:()=>ArrayLike<number>[],ceiling:(x:number,y:number,z:number)=>number,store?:()=>import("./planet-fluids.js").PlanetFluids){
+ level:(x:number,z:number)=>number,edges:()=>ArrayLike<number>[],ceiling:(x:number,y:number,z:number)=>number,
+ store?:()=>import("./planet-fluids.js").PlanetFluids,shelf?:(x:number,z:number)=>number){
  const pulses:Pulse[]=[]
  const N=160,max=22
+ const rays=Array.from({length:N},(_,j)=>{
+  const a=j*Math.PI*2/N
+  return {a,dx:Math.cos(a),dz:Math.sin(a)}
+ })
  const position=new T.BufferAttribute(new Float32Array(max*N*4*3),3)
  const color=new T.BufferAttribute(new Float32Array(max*N*4*4),4)
  const geo=new T.BufferGeometry(),index:number[]=[]
@@ -48,16 +54,31 @@ export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:nu
  }
  function hit(x:number,y:number,z:number,power:number){
   store?.().disturb(x,z,power)
-  if(pulses.length>=max)pulses.shift()
-  pulses.push({x,y,z,age:0,power:T.MathUtils.clamp(power,.28,7),blocked:new Float32Array(N)})
+  power=T.MathUtils.clamp(power,.28,7)
+  // A raft of splinters can land in one frame. Do not evict the main
+  // impact for a tiny splash while its crest is still travelling.
+  if(pulses.length>=max){
+   let weakest=-1,energy=power
+   for(let i=0;i<pulses.length;i++){
+    const e=pulses[i],remaining=e.power*Math.exp(-e.age*.71)
+    if(remaining<=energy){weakest=i;energy=remaining}
+   }
+   if(weakest<0)return
+   pulses.splice(weakest,1)
+  }
+  pulses.push({x,y,z,age:0,power,blocked:new Uint8Array(N),radius:0,inner:0,outer:9*power*power,obstacles:false})
+ }
+ function lift(delta:number,power:number,age:number){
+  return Math.cos(delta*4/power)*.28*power*Math.exp(-Math.abs(delta)*2/power-age*.71)
  }
  function waveAt(x:number,z:number){
   let h=0
   for(const e of pulses){
-   const angle=Math.atan2(z-e.z,x-e.x)
-   if(e.blocked[(Math.round(angle*N/(2*Math.PI))+N)%N])continue
-   const delta=Math.hypot(x-e.x,z-e.z)-e.age*(3+e.power*2.7)
-   if(Math.abs(delta)<e.power*3)h+=Math.cos(delta*4/e.power)*.28*e.power*Math.exp(-Math.abs(delta)*2/e.power-e.age*.71)
+   // Most vertices on the sea grid lie outside this thin annulus.
+   const dx=x-e.x,dz=z-e.z,d2=dx*dx+dz*dz
+   if(d2<e.inner||d2>=e.outer)continue
+   if(e.obstacles&&e.blocked[(Math.round(Math.atan2(dz,dx)*N/(2*Math.PI))+N)%N])continue
+   h+=lift(Math.sqrt(d2)-e.radius,e.power,e.age)
   }
   return h
  }
@@ -65,27 +86,38 @@ export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:nu
   time=t
   if(!pulses.length){rings.visible=false;return}
   let used=0
-  const id=planet()
+  const id=planet(),local=store?.()
   for(let i=pulses.length-1;i>=0;i--){
    const e=pulses[i],p=e.power
    e.age+=dt
    const fade=1-e.age/(1.55+p*.84)
    if(fade<=0){pulses.splice(i,1);continue}
-   const r=e.age*(3+p*2.7)
+   const r=e.radius=e.age*(3+p*2.7)
+   e.inner=Math.max(0,r-3*p)**2;e.outer=(r+3*p)**2
+   const fracture=id===2&&p>=1.5
    for(let j=0;j<N;j++){
-    const a=j*Math.PI*2/N,dx=Math.cos(a),dz=Math.sin(a)
-    const x=e.x+dx*r,z=e.z+dz*r,top=level(x,z)
-    if(!e.blocked[j]&&(Math.abs(top-e.y)>3||bed(x,z)>top+.04||ceiling(x,top-1.2,z)<Infinity))e.blocked[j]=1
-    const height=top+(e.blocked[j]||store?.().lookup(x,z)?0:amplitude(id,x,z)*crest(x,z,time,id))
-    for(let l=0;l<2;l++)for(let k=0;k<2;k++){
+    const {a,dx,dz}=rays[j]
+    const x=e.x+dx*r,z=e.z+dz*r,top=e.blocked[j]?e.y:level(x,z)
+    if(!e.blocked[j]&&(Math.abs(top-e.y)>3||bed(x,z)>top+.04||
+     id===2&&shelf&&shelf(x,z)>top||ceiling(x,top-1.2,z)<Infinity)){
+     e.blocked[j]=1;e.obstacles=true
+    }
+    const height=top+(e.blocked[j]||local?.lookup(x,z)?0:amplitude(id,x,z)*crest(x,z,time,id))
+    const foam=.46*Math.sin(11*a+e.x)+.31*Math.sin(17*a+t*2)
+    for(let l=0;l<2;l++){
      // Spent foam tears into short irregular streaks rather than
      // drawing a solid white hoop around every splash or impact.
-     const crestNoise=.46*Math.sin(11*a+e.x)+.31*Math.sin(17*a+t*2)+.23*Math.cos(6*a+e.z+l)
+     const crestNoise=foam+.23*Math.cos(6*a+e.z+l)
      const fleck=T.MathUtils.smoothstep(crestNoise,-.12,.76)
-     const d=r-p*l*.9+p*.24*crestNoise+k*(.055+p*.049)*(.66+fleck)
-     const n=((2*used+l)*N+j)*2+k
-     position.setXYZ(n,e.x+dx*d,(e.blocked[j]?e.y:height)+.055+p*.018*fade*(1-k),e.z+dz*d)
-     color.setXYZW(n,.74,.94,1,e.blocked[j]||d<0?0:fade*fade*fleck*(k?.01:.36)*(l?.44:1));mask.setX(n,color.getW(n))
+     const offset=-p*l*.9+p*.24*crestNoise
+     const alpha=fracture?.09+.5*fleck:.36*fleck
+     const y=fracture?height+lift(offset,p,e.age):height
+     for(let k=0;k<2;k++){
+      const d=r+offset+k*(.055+p*(fracture?.078:.049))*(.66+fleck)
+      const n=((2*used+l)*N+j)*2+k
+      position.setXYZ(n,e.x+dx*d,(e.blocked[j]?e.y:y)+.055+p*.018*fade*(1-k),e.z+dz*d)
+      color.setXYZW(n,.74,.94,1,e.blocked[j]||d<0?0:fade*fade*alpha*(k?.028:1)*(l?.44:1));mask.setX(n,color.getW(n))
+     }
     }
    }
    used++

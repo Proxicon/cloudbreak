@@ -61,6 +61,43 @@ test('jet enters the drilled opening and the boots stay on the tunnel floor, wal
   assert.equal(falling.y,p.y)
 })
 
+test('stepping into a shaft wall as the floor is drilled drops the pilot onto the next cut',()=>{
+  const g=new Game(firstWorld()),p=g.create('Driller','#88aacc',0),guest=g.create('Observer','#dd8833',1)
+  const b=fields(0)[0].rocks[0],s=g.s.asteroids
+  g.connect(p.id);g.connect(guest.id)
+  // Place the pilot 5 cm inside the shaft edge. One normal step would
+  // put both feet inside the adjacent unexcavated column.
+  Object.assign(p,{x:b.x-54,y:b.y+b.r*slot.top,z:b.z+.05})
+  let seq=0
+  const act=(op,data)=>g.action(p.id,{op,seq:++seq,seat:null,planet:0,...data})
+  const hold=move=>act('input',{move,strafe:0,lift:0,yaw:0,pitch:-Math.PI/2})
+  act('resume')
+  for(let depth=1;depth<=6;depth++){
+    hold(0)
+    act('orbitCut',{yaw:0,pitch:-Math.PI/2})
+    let stepped=false
+    for(let i=0;i<34;i++){
+      const step=depth>=4&&!stepped&&s.sites[b.id]?.cuts?.length===depth
+      hold(step?1:0)
+      stepped||=step
+      g.step()
+      assert.ok(p.z>=b.z,'crossed the solid shaft wall')
+      assert.ok(p.y>=b.y+4*(22-depth)-.001,'fell through the uncut floor')
+    }
+    const cuts=s.sites[b.id].cuts
+    assert.equal(cuts.length,depth)
+    assert.equal(stepped,depth>=4)
+    assert.equal(p.bootSurface?.id,b.id)
+    assert.ok(Math.abs(p.y-b.y-4*cuts.at(-1)[1])<.001)
+    const remote=g.frame(guest.id).pilots.find(q=>q.id===p.id)
+    assert.deepEqual(remote.bootSurface,p.bootSurface)
+  }
+  const restored=new Game(structuredClone(g.snapshot())),miner=restored.connect(p.id)
+  restored.step()
+  assert.equal(miner.bootSurface?.id,b.id)
+  assert.ok(distance(miner,p)<.001)
+})
+
 test('giant silhouettes have relief on both sides and every landing clearing supports the wings',()=>{
   const profiles=new Set()
   for(let seed=0;seed<4;seed++){

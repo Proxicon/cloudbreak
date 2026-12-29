@@ -2,20 +2,64 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Basalt} from '../src/basalt.js'
 import {magma} from '../src/magma.ts'
-import {phaseView} from '../src/phase-view.ts'
+import {phaseView,snowTint} from '../src/phase-view.ts'
+import {receiveNearby} from '../src/fluid-link.js'
 import {column,weatherChart} from '../src/regions.js'
 import {fronts,drift} from '../src/fronts.js'
 import {climate} from '../src/climate.ts'
 import {burner,backpack} from '../src/burner.ts'
 import * as T from 'three'
 
-test('sea columns and ice lids leave no runoff tiles, independent pools remain visible',()=>{
+test('Frostfall ignores flow-only updates when refreshing snow coverage',()=>{
+  const state={id:2,revision:0,water:new Map(),lidsChanged:0}
+  const sync=(pack,h=0)=>receiveNearby(state,{water:[[[2,2,1,h,pack,0,0,1,0,0]],[]],lava:[[],[]]})
+  sync(.003)
+  const revision=state.snowRevision
+  sync(.003,1)
+  assert.equal(state.snowRevision,revision)
+  sync(0,1)
+  assert.equal(state.snowRevision,revision+1)
+  receiveNearby(state,{water:[[],[...state.water.keys()]],lava:[[],[]]})
+  assert.equal(state.snowRevision,revision+2)
+})
+
+test('Frostfall coats the cap once per weather sample, skips steep ice and restores exposed colours',()=>{
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute([0,2,0,0,1,0,0,-2,0],3))
+  g.setAttribute('normal',new T.Float32BufferAttribute([0,1,0,1,0,0,0,-1,0],3))
+  g.setAttribute('color',new T.Float32BufferAttribute([.5,.6,.7,.3,.4,.5,.1,.2,.3],3))
+  const original=g.attributes.color.array.slice()
+  let samples=0,depth=1
+  const state={revision:0,cover(){samples++;return depth}}
+  snowTint(g,state,6)
+  const {color,snowDepth}=g.attributes
+  assert.equal(samples,4)
+  assert.equal(g.attributes.uv,undefined)
+  assert.equal(snowDepth.getX(0),Math.fround(.86))
+  assert.deepEqual(color.array.slice(3),original.slice(3))
+  assert.ok(color.getX(0)>.5&&color.getZ(0)<.9)
+  snowTint(g,state,11.5)
+  assert.equal(samples,4)
+  assert.equal(color.version,1)
+  depth=.5
+  state.revision++
+  snowTint(g,state,11.5)
+  assert.equal(snowDepth.getX(0),Math.fround(.43))
+  depth=0
+  snowTint(g,state,12)
+  assert.deepEqual(color.array,original)
+  assert.equal(samples,12)
+  g.dispose()
+})
+
+test('Frostfall hides sea, lid and film tiles and keeps pools on separate ledges',()=>{
   const scene=new T.Scene(),water=new T.MeshStandardMaterial(),view=phaseView(scene,undefined,water)
   const cells=[{x:2,z:2,bed:-50,h:50.6,lid:false},{x:6,z:2,bed:2,h:.001,lid:true},{x:6,z:6,bed:1.4,h:.75,lid:true}]
   const lookup=(x,z)=>cells.find(c=>c.x===x&&c.z===z)
-  const state={revision:0,water:cells,lookup,rock:{revision:0,stoneRevision:0,layers:[]}}
+  const state={id:2,revision:0,water:cells,lookup,rock:{revision:0,stoneRevision:0,layers:[]}}
   const mesh=scene.getObjectByName('Runoff and trapped pools')
   try{
+    cells.push({x:2,z:10,bed:12,h:.019,lid:false,foam:0})
     view.update(state,0,0,null)
     assert.equal(mesh.visible,false)
     cells.push({x:2,z:6,bed:5,h:.3,lid:false,foam:0})
@@ -25,6 +69,14 @@ test('sea columns and ice lids leave no runoff tiles, independent pools remain v
     const {attributes:{position:p},drawRange}=mesh.geometry
     for(let i=0;i<drawRange.count;i++)assert.ok(Math.abs(p.getY(i)-5.303)<1e-5)
     assert.equal(cells[1].h,.001)
+    assert.equal(cells[3].h,.019)
+    cells[3].h=.02
+    state.revision++
+    view.update(state,0,0,null)
+    const {attributes:{position:points},drawRange:range}=mesh.geometry
+    const levels=new Set()
+    for(let i=0;i<range.count;i++)levels.add(Math.round(points.getY(i)*1000))
+    assert.deepEqual(levels,new Set([5303,12023]))
   }finally{view.dispose();water.dispose()}
 })
 

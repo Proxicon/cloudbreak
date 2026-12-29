@@ -1,144 +1,142 @@
-// Stage ownership and motion separately from browser input and persistence.
-import './replay.mjs'
+// Exercise the same authoritative transfers seen by every family client.
+import './fixture.mjs'
 import * as T from 'three'
 import assert from 'node:assert/strict'
-const {firstContact,plasma}=await import('./qa-plasma.mjs')
-const {valid}=await import('./qa-saves.mjs')
-const {manifest,overlaps}=await import('./qa-transport.mjs')
-const q=globalThis.cloudbreakQA,t=q.trip,o=q.ocean,f=q.fortressObj
-const V=T.Vector3,act=key=>o.action(key,'explore',0),idle=new Set()
-const sea=()=>t.state.sea,count=()=>manifest(t.state)
-const menu=command=>{act('KeyH');assert(o.open);act(command)}
-function advance(phase='',keys=idle){
- const stages=new Set()
- for(let i=0;i<1300&&phase!==o.phase;i++){
-  if(!o.phase)break
-  if(!stages.has(o.phase))assert(valid(q.snapshot()),'save during '+o.phase)
-  stages.add(o.phase)
-  o.step(.04,keys)
+const {Game,firstWorld}=await import('../server/game.mjs')
+const {planet}=await import('../server/land.mjs')
+const {heavy}=await import('../server/fleet-pose.mjs')
+const {firstContact,plasma}=await import('../src/plasma.ts')
+const V=T.Vector3
+
+function session(state,ids){
+ const game=new Game(state)
+ const crew=ids?ids.map(id=>game.connect(id)):['Helm','Rider','Scout'].map((name,i)=>
+   game.connect(game.create(name,'#7799bb',i).id))
+ const pilot=crew[0],fleet=game.s.fleet,ship=fleet[pilot.id+'-Kestrel']
+ function act(op,data={},who=pilot){
+   return game.action(who.id,{seq:game.active.get(who.id).seq+1,seat:who.seat,
+     epoch:fleet[who.seat]?.epoch,op,...data})
  }
- assert.equal(o.phase,phase,JSON.stringify({stages:[...stages],at:q.state().at,ship:t.ship.toArray()}))
- return [...stages]
-}
-function restore(){
- const snap=structuredClone(q.snapshot())
- assert(valid(snap));const old=count()
- q.restore(snap)
- assert.equal(o.phase,'');assert.deepEqual(count(),old)
- assert.equal(sea().pilot,snap.expedition.sea.pilot)
-}
-function ship(){
- q.reset(2841);t.board()
- Object.assign(t.state,{flight:'hover',dock:-1})
- t.ship.copy(f.toWorld(-39,f.deck+42,-18))
-}
-ship()
-menu('load3');assert.equal(o.phase,'approach');restore()
-assert.equal(sea().craft[3].place,-2)
-menu('load3');advance('lifting')
-for(let n=0;n<12;n++){f.root.position.x+=.8;o.step(.04,idle)}
-assert.equal(o.phase,'lifting')
-act('KeyX');assert.equal(sea().craft[3].place,-2);assert.deepEqual(count(),[])
-menu('load3');advance('lifting')
-for(let n=0;n<12;n++){f.root.position.z-=.8;o.step(.04,idle)}
-advance();assert.deepEqual(count(),[3])
-menu('load0');advance();assert.deepEqual(count(),[0,3])
-restore();assert.deepEqual(count(),[0,3])
-console.log('Nova first, deck displacement 9.6 m during lift, cancel, reload, then Anchor PASS')
-ship()
-for(const i of [0,1,3])sea().craft[i].place=-1
-t.state.reserve.machines[0].place=-1
-act('Tab');act('Digit3');assert.equal(sea().pilot,2)
-act('KeyC');assert(o.open);act('stay')
-assert.equal(sea().pilot,2);assert.equal(o.phase,'');assert.deepEqual(count(),[0,1,3])
-act('KeyC');act('park');advance('lifting');act('KeyX')
-assert.equal(sea().pilot,2);assert.deepEqual(count(),[0,1,3])
-act('KeyC');act('park');advance()
-assert.equal(t.state.ride,'ship');assert.equal(sea().craft[2].place,0)
-restore();assert.deepEqual(count(),[0,1,3])
-console.log('Full offer, decline, cancel passenger lift, park Sol, reload Heavy 4/4 PASS')
-const travel=i=>{t.state.flight='hover';t.ship.y=1650;t.key('KeyT');t.key('Digit'+(i+1));assert.equal(t.planet,i)}
-ship();travel(6)
-const seed=t.state.visit.seed
-const v1=sea().craft[1]
-Object.assign(v1,{place:6,x:83,z:472,y:q.sample(83,472)+4})
-t.ship.set(83,39,472);o.life.update(.01,true)
-menu('load1');assert.equal(o.phase,'');assert.equal(v1.place,6)
-act('Tab');act('Digit2');act('KeyC');assert(!o.phase);assert.equal(sea().pilot,1)
-act('KeyY')
-Object.assign(v1,{x:42,z:325,y:-4});t.ship.set(42,41,325)
-sea().hydro.lock.pilot=1
-menu('load1');assert(!o.phase);assert.equal(v1.place,6)
-sea().hydro.lock.pilot=-1
-const places=sea().craft.map(v=>v.place)
-for(const i of [0,2,3])sea().craft[i].place=-1
-t.state.reserve.machines[0].place=-1
-menu('load1');assert(!o.phase);assert.equal(v1.place,6)
-t.state.reserve.machines[0].place=-2
-sea().craft.forEach((v,i)=>v.place=places[i])
-console.log('Parked and piloted under the arch, active lock, full hold all reject pickup PASS')
-let depth=0
-for(let z=1710;z>=1200;z-=5){
- const y=q.sample(-42,z)
- if(y>=-124)continue
- depth=-y
- Object.assign(sea().craft[1],{place:6,x:-42,y:y+6,z})
- t.ship.set(-42,43,z);break
-}
-assert(depth>124)
-restore()
-const deep=sea().craft[1].y
-assert(deep< -115)
-menu('load1');advance('surface')
-for(let n=0;n<12;n++)o.step(.04,idle)
-assert(sea().craft[1].y>deep);assert.deepEqual(count(),[]);act('KeyX')
-restore()
-menu('load1');advance('lifting')
-assert(Math.abs(sea().craft[1].y-.6)<.04);assert.deepEqual(count(),[])
-restore();assert.equal(sea().craft[1].place,6)
-menu('load1');advance();assert.deepEqual(count(),[1])
-t.ship.set(42,45,315)
-menu('board1');assert.equal(o.phase,'deploying');assert.equal(sea().pilot,-1)
-restore();assert.deepEqual(count(),[1])
-menu('board1');advance();assert.equal(sea().pilot,1)
-for(let i=0;i<20;i++)o.step(.04,new Set(['KeyQ']))
-assert(sea().craft[1].y<0)
-act('KeyC');const stages=advance();assert(stages.includes('surface')&&stages.includes('lifting'));assert.deepEqual(count(),[1])
-menu('drop1');advance();assert.equal(t.state.ride,'ship')
-q.damage(42,280,8,4);const ground=q.sample(42,280)
-travel(0);restore();travel(6)
-assert.equal(t.state.visit.seed,seed);assert.equal(sea().craft[1].place,6);assert.equal(q.sample(42,280),ground)
-console.log('Deep Bubble',deep,'m, cancelled ascent, interrupted beam and deployment, occupied return',stages,'and retention with only Bubble PASS')
-ship();travel(6)
-t.ship.set(42,.6,275);t.state.flight='park';sea().afloat=true;sea().craft[0].place=-1
-menu('board0');assert.equal(o.phase,'rise');o.step(.04,idle);assert(t.ship.y>.6&&t.ship.y<2)
-advance('deploying');act('KeyX');assert.deepEqual(count(),[0]);assert.equal(t.state.ride,'ship')
-menu('board0');advance();assert.equal(sea().pilot,0)
-t.ship.z-=850;act('KeyC');o.step(.04,idle);assert.equal(o.phase,'approach');act('KeyX')
-assert.equal(sea().pilot,0);assert.deepEqual(count(),[])
-t.ship.set(42,29.6,275);act('KeyC');advance('lifting');act('KeyX')
-assert.equal(sea().pilot,0);assert.deepEqual(count(),[])
-act('KeyC');advance();assert.deepEqual(count(),[0])
-console.log('Floating departure, aborted deployment, distant and overhead Anchor calls, cancel in approach and beam PASS')
-ship()
-const a=new V(0,0,0),b=new V(0,0,13)
-assert(overlaps(0,a,0,1,b,0));assert(!overlaps(0,a,0,1,b.set(13,0,0),0))
-for(const i of [2,3]){
- ship();sea().craft[i].place=-1
- let site
- for(let x=330;x<640&&!site;x+=15)for(let z=410;z<880;z+=15){
-  const v=new V(x,40,z)
-  if(o.validDrop(i,v)){site=v;break}
+ function board(who){
+   Object.assign(who,{planet:ship.planet,x:ship.x,y:ship.y,z:ship.z+4})
+   act('board',{target:ship.id},who)
  }
- assert(site);t.ship.copy(site);t.ship.y+=42
- menu('board'+i);assert.equal(o.phase,'deploying')
- const other=sea().craft[i===2?3:2],old={...other}
- Object.assign(other,{place:0,x:site.x,y:site.y,z:site.z});o.step(.04,idle)
- assert(!o.phase);assert.deepEqual(count(),[i]);assert.equal(t.state.ride,'ship')
- Object.assign(other,old);menu('board'+i);advance();assert.equal(sea().pilot,i)
- act('KeyK');restore();assert(sea().views&(1<<i));act('KeyP');advance();assert.equal(sea().pilot,-1);assert.equal(sea().craft[i].place,0)
+ function step(n){for(let i=0;i<n;i++)game.step()}
+ function finish(){
+   const {start,duration}=ship.task
+   step(start+duration-game.s.tick)
+   assert(!ship.task)
+ }
+ const cargo=()=>Object.values(fleet).filter(c=>c.carrier===ship.id&&heavy(c.kind)).map(c=>c.id).sort()
+ const restart=()=>session(structuredClone(game.snapshot()),crew.map(p=>p.id))
+ return {game,crew,pilot,ship,fleet,act,board,step,finish,cargo,restart}
 }
-console.log('Overlap beyond 11 m, blocked at handover, both Titan deployments, view memory and P PASS')
+
+{
+ const s=session(firstWorld()),{ship,crew,fleet,act}=s
+ const {nova}=fleet,site={x:0,z:130,y:s.game.world(0).floor(0,130)}
+ Object.assign(ship,site,{y:32,air:true})
+ Object.assign(nova,site)
+ crew.forEach(s.board)
+ const before=s.cargo()
+ assert.equal(before.length,3)
+ act('load',{target:nova.id})
+ s.step(34)
+ assert(nova.y>site.y&&nova.y<ship.y)
+ assert.equal(nova.lock,ship.id)
+ assert.deepEqual(s.cargo(),before)
+ act('cancel')
+ assert.equal(nova.y,site.y)
+ assert(!nova.lock&&!nova.carrier)
+ act('load',{target:nova.id})
+ s.step(34)
+ const resumed=s.restart()
+ assert.equal(resumed.ship.task.kind,'load')
+ assert.equal(resumed.fleet.nova.lock,ship.id)
+ resumed.finish()
+ const full=[...before,nova.id].sort()
+ assert.deepEqual(resumed.cargo(),full)
+ for(const p of resumed.crew)assert.equal(p.seat,ship.id)
+ assert.equal(resumed.ship.driver,resumed.pilot.id)
+ const other=resumed.fleet.anchor,old={...other}
+ Object.assign(other,site)
+ assert(!resumed.game.frame(resumed.pilot.id).pickups.includes(other.id))
+ assert.throws(()=>resumed.act('load',{target:other.id}),/free bay/)
+ Object.assign(other,old)
+
+ // An occupied destination on the last tick must leave both bay and helm intact.
+ const deploy=()=>resumed.act('deploy',{target:nova.id,enter:true})
+ deploy()
+ resumed.step(resumed.ship.task.duration-1)
+ Object.assign(other,resumed.ship.task.site)
+ resumed.finish()
+ assert.deepEqual(resumed.cargo(),full)
+ assert.equal(resumed.pilot.seat,ship.id)
+ assert(!resumed.fleet.nova.lock)
+ Object.assign(other,old)
+ deploy()
+ resumed.finish()
+ assert.equal(resumed.pilot.seat,nova.id)
+ assert.equal(resumed.fleet.nova.driver,resumed.pilot.id)
+ assert.deepEqual(resumed.cargo(),before)
+ for(const rider of resumed.crew.slice(1)){
+   assert.equal(rider.seat,ship.id)
+   const frame=resumed.game.frame(rider.id)
+   assert.equal(frame.pilots.find(p=>p.id===resumed.pilot.id).seat,nova.id)
+   assert.equal(frame.fleet.find(v=>v.id===nova.id).carrier,null)
+ }
+ console.log('Three pilots, cancelled lift, mid-transfer restart, full bay and blocked landing PASS')
+}
+
+{
+ const state=firstWorld()
+ state.planets[6]=planet(6,-40005536)
+ const s=session(state),{ship,pilot,fleet,act}=s
+ const ocean=s.game.world(6),sub=fleet[pilot.id+'-Bubble']
+ const x=-42
+ let z=1710
+ while(z>=1200&&ocean.floor(x,z)>-145)z-=5
+ assert(z>=1200,'deep ocean site')
+ Object.assign(ship,{planet:6,x,y:.6,z,afloat:true})
+ s.game.carry(ship)
+ s.board(pilot)
+ const aboard=s.cargo()
+ act('deploy',{target:sub.id,enter:true})
+ s.step(1)
+ assert(ship.y>.6&&ship.y<2)
+ act('cancel')
+ assert.deepEqual(s.cargo(),aboard)
+ assert.equal(pilot.seat,ship.id)
+ act('deploy',{target:sub.id,enter:true})
+ s.finish()
+ assert.equal(pilot.seat,sub.id)
+ assert(!sub.carrier)
+ sub.y=-120
+ s.game.carry(sub)
+ act('retrieve')
+ s.step(Math.floor(ship.task.duration*.8))
+ assert(sub.y>-120&&sub.y<ship.y)
+ assert(!sub.carrier)
+ act('cancel')
+ assert.equal(sub.y,-120)
+ assert.equal(pilot.seat,sub.id)
+ act('retrieve')
+ s.step(8)
+ s.game.disconnect(pilot.id)
+ s.step(1)
+ assert(!ship.task&&!sub.lock&&!sub.carrier)
+ s.game.connect(pilot.id)
+ act('retrieve')
+ s.finish()
+ assert.equal(pilot.seat,ship.id)
+ assert.equal(ship.driver,pilot.id)
+ assert.deepEqual(s.cargo(),aboard)
+ const restored=s.restart()
+ assert.equal(restored.pilot.seat,ship.id)
+ assert.deepEqual(restored.cargo(),aboard)
+ console.log('Floating departure, deep Bubble lift, cancellation, disconnect, retrieval and reload PASS')
+}
+
 const impacts=[]
 const world={seed:()=>1,heightAt:()=>-8,water:()=>.6,motion:{hit:(...args)=>impacts.push(args)}}
 const A=new V(0,16,0),B=new V(200,-24,0)

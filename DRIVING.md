@@ -22,7 +22,9 @@ Every pilot also has these three vehicles from the first visit. You can call one
 
 ## Headlights and braking
 
-The Kudu, Springbok, Pangolin, ATV, tracked fortresses and train start each drive with automatic lights. The headlights and red taillights come on at dusk, in caves and in covered rail tunnels. Press **L** to switch the lights on or off for the rest of this drive. Moving the camera leaves the beams pointing down the road. In family play, only the driver controls these lights. Passengers and other pilots see the same settings. Your on-foot torch keeps its own setting.
+The Kudu, Springbok, Pangolin, ATV, tracked fortresses and train start each drive with automatic lights. Low beams and red taillights come on at dusk, in caves and in covered rail tunnels.
+
+Press **L** or click the lights button to cycle through low beams, low beams plus a wide Helios-style roof flood, then off. When automatic low beams are already on, the first press adds the flood. It reaches at least 180 m ahead to light cavern walls and ceilings. The beams follow the vehicle as you turn or climb. Only the driver controls them. Passengers and other pilots see the same setting. Your on-foot torch keeps its own setting.
 
 Hold **S** while moving forward to brake. The rear lamps shine bright red even when the headlights are off. As you start backing up, the white reversing lamps light the ground behind you. **Space** holds the brakes on a wheeled vehicle or train. A family fortress uses **Space** to lift off, so use opposing throttle to brake on the tracks. The fortress retains its flight, landing and hangar controls when off the tracks.
 

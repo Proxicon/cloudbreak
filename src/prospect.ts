@@ -4,13 +4,17 @@ import {biome,habitatAt,hash,key,planet,smooth,track,type TerrainData} from './t
 import {radii} from './globe'
 import {acceptsGround,forestTile,plant,type ForestTree} from './forest'
 import {Outcrops,type Formation,type Fall} from './outcrops'
-import type {Pose,Grade} from './cutter'
+import {cutRange,type Pose,type Grade} from './cutter'
+import {miningModifiers} from './shipyard'
 import type {VoidCell} from './caverns'
 import {validTime,validProspect,stoneLimit,type ProspectState,type Mark,type Cut,type Drop,type Specimen} from './prospect-save'
 import type {StoneShape,wheelRocks} from './wheel-rocks'
 import {validSpecimens} from './test-sites.js'
 export {validProspect,type ProspectState} from './prospect-save'
 
+// The chase-camera check starts one metre behind the eye. The final
+// resource ray always comes from the operator and uses the equipped range.
+const maxShipSight=cutRange('Kestrel')*miningModifiers({range:true}).reach+1
 type Point={x:number,y:number,z:number}
 type Env={
   data:()=>TerrainData
@@ -516,11 +520,14 @@ export class Prospect{
   }
   target(p:Pose,now=this.seconds){
     if(!validTime(now)||![p.x,p.y,p.z,p.dx,p.dy,p.dz,p.flat,p.eye,p.reach].every(Number.isFinite)||
-       p.reach<0||p.reach>100)return
+       p.reach<0||p.reach>(p.kind==='Kestrel'?maxShipSight:100))return
     const x=p.x,y=p.y+p.eye,z=p.z,dx=p.dx*p.flat,dy=p.dy,dz=p.dz*p.flat
     let distance=p.reach+.00001,found:Hit|undefined
     const contact:Contact={epoch:this.epoch,pose:{...p}}
-    this.visited(x,z,p.reach,b=>{
+    // Enclose the projected segment rather than searching a full range
+    // behind the ship. A vertical shot needs only the sites under the eye.
+    const half=p.reach*.5
+    this.visited(x+dx*half,z+dz*half,Math.abs(p.flat)*half,b=>{
       for(let n=0;n<b.patches.length;n++){
         const a=b.patches[n],health=a.max-this.wear(b,n)
         if(health<=0)continue
@@ -542,7 +549,8 @@ export class Prospect{
         shape:{type:'rock',x:f.x,y:f.y,z:f.z,form:f.form,yaw:f.yaw,height:f.height,scale:f.scale}}
       contact.rock=f
     }
-    this.trunkSites(x,z,distance+3,t=>{
+    const trunkHalf=distance*.5
+    this.trunkSites(x+dx*trunkHalf,z+dz*trunkHalf,Math.abs(p.flat)*trunkHalf+3,t=>{
       const m=this.trees.get(t.key),stump=m?.cut!==undefined
       if(m?.removed||m?.crushed||stump&&(now-m.cut!<fallDuration||now-m.cut!>=sprout))return
       const d=trunkHit(t,p,stump)

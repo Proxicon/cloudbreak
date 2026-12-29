@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
 import {Group,Scene,Vector3} from 'three'
 import {createDrive,rollingSpeed,stepDrives} from '../src/driving.ts'
-import {autoLights,roadMotion,headlights,braking,reversing} from '../src/road-signals.ts'
+import {autoLights,roadMotion,headlights,braking,reversing,roofFlood,nextBeam} from '../src/road-signals.ts'
 registerHooks({
   resolve(s,ctx,next){
     if(ctx.parentURL?.endsWith('.ts')&&s.startsWith('.')&&!/\.[jt]s$/.test(s))s+='.ts'
@@ -14,6 +14,9 @@ const {fitRoadLights,createRoadLights}=await import('../src/road-lights.ts')
 const {createGroundModel,poseGround}=await import('../src/ground-models.ts')
 
 test('daylight, night, cover and support-relative signed motion',()=>{
+  assert.equal(nextBeam(0),headlights)
+  assert.equal(nextBeam(headlights|braking),headlights|roofFlood)
+  assert.equal(nextBeam(headlights|roofFlood|reversing),0)
   assert.equal(autoLights(12,false),false)
   assert.equal(autoLights(12,true),true)
   assert.equal(autoLights(17.75,false),true)
@@ -36,7 +39,7 @@ for(const native of [true,false]){
   test(path+' directs all six chassis pairs from their lenses even with the body hidden',()=>{
     const scene=new Scene(),lights=createRoadLights(scene,native)
     const spots=scene.children.filter(o=>o.isSpotLight)
-    assert.equal(spots.length,native?0:4)
+    assert.equal(spots.length,native?0:5)
     for(const kind of ['Kudu','Springbok','Pangolin','ATV','Fortress','Rail']){
       const root=new Group(),deck=new Group()
       scene.add(deck);deck.add(root)
@@ -68,7 +71,25 @@ for(const native of [true,false]){
       const rear=root.getObjectByName('Tail and brake')
       const tail=rear.material.color.r
       assert.ok(f[11]>0&&f[11]<.2)
+      const roof=root.getObjectByName('Roof flood')
+      assert.ok(roof.material.color.r<1&&f[18]===0)
+      pose(headlights|roofFlood)
+      assert.ok(roof.material.color.r>1&&f[3]===1&&f[18]>0)
+      roof.geometry.computeBoundingBox()
+      const expected=roof.geometry.boundingBox.getCenter(new Vector3()).applyMatrix4(root.matrixWorld)
+      const up=new Vector3(0,1,0).transformDirection(root.matrixWorld)
+      const origin=point.clone().addScaledVector(up,f[18]).addScaledVector(direction,f[19])
+      assert.ok(expected.distanceTo(origin)<1e-5)
+      if(!native){
+        const flood=scene.getObjectByName('Road flood')
+        assert.ok(flood.position.distanceTo(expected)<1e-5)
+        assert.ok(flood.distance>=180&&flood.angle>spots[0].angle*3)
+        assert.ok(flood.intensity>0&&spots[0].intensity>0)
+        assert.ok(flood.target.position.clone().sub(flood.position).distanceTo(direction)<1e-5)
+      }
       pose(braking)
+      assert.ok(roof.material.color.r<1&&f[18]===0)
+      if(!native)assert.equal(scene.getObjectByName('Road flood').intensity,0)
       assert.ok(rear.material.color.r>tail)
       assert.equal(f[3],0)
       assert.equal(f[11],1)

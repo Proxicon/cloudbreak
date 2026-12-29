@@ -60,8 +60,9 @@ test('a stationary hand cutter recuts a Kestrel floor directly under a shallow r
   const {game,land,pilot,act}=simulation()
   const x=pilot.x,z=pilot.z,y=pilot.y=-201
   const drill=()=>land.excavate(cutterPose('Kestrel',{x,y:y+6,z},0,0))
-  assert.equal(drill(),'cut')
-  assert.equal(drill(),'cut')
+  // The stationary ship can now reach six successive faces, the last
+  // 158 m down this gallery. Each cut retains the same clearance.
+  for(let i=0;i<6;i++)assert.equal(drill(),'cut')
   assert.equal(drill(),'','stop when the next face is out of range')
   const base=d=>land.passage(x,y,z-d).bottom
   const pitch=-.11,d=1.73/Math.tan(-pitch)

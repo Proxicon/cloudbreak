@@ -48,7 +48,9 @@ type Point={x:number,y:number,z:number}
 // Eye heights are measured from the authoritative actor, not the emitter.
 // Chase cameras converge on the reticle by sending angles only.
 export const eyes:Record<string,number>={Pilot:1.73,Kestrel:6.5,Sol:9,Nova:9,Anchor:4.8,Bubble:1.1,ATV:2.3,Alpha:34,Bravo:34,Delta:34,Rail:7}
-export const cutRange=(kind:string)=>isFortress(kind)?gallery.reach:Math.max(24,sizes[kind][0]+20)
+// The Kestrel and its mining variant share an airframe. Extend the sight
+// and the authoritative centre ray without enlarging a single cut.
+export const cutRange=(kind:string)=>kind==='Kestrel'?164:isFortress(kind)?gallery.reach:Math.max(24,sizes[kind][0]+20)
 export function cutterPose(kind:string,p:Point,yaw:number,pitch:number,station?:number,heading=0){
   const [width,below,above,speed]=sizes[kind]
   const ray=station===undefined?{x:p.x,y:p.y,z:p.z,dx:-Math.sin(yaw),dz:-Math.cos(yaw),

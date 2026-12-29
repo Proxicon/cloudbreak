@@ -8,8 +8,10 @@ import {store} from '../server/storage.mjs'
 import {garageKinds} from '../src/garage.ts'
 import {fleetLink,receiveFleet} from '../src/crew-fleet.js'
 
-function crew(count=2){
-  const g=new Game(firstWorld())
+function crew(count=2,seed){
+  const state=firstWorld()
+  if(seed!==undefined)state.planets[1]={...structuredClone(state.planets[0]),id:1,seed,hydro:undefined}
+  const g=new Game(state)
   const pilots=Array.from({length:count},(_,i)=>{
     const p=g.create('Scout'+i,'#7799bb',i%2)
     g.connect(p.id)
@@ -79,7 +81,9 @@ test('a 16-pilot world has 48 personal choices without spawning any or consuming
 })
 
 test('deliveries validate intent, reserve and recheck the source and keep blocked cargo in the bay',()=>{
-  const {g,pilots:[a,b],w,f}=crew()
+  // Keep the fetch corridor clear until we deliberately flood the deployment
+  // site. A random outcrop can otherwise correctly stop the earlier flight.
+  const {g,pilots:[a,b],w,f}=crew(2,-11)
   put(g,a);put(g,b,321)
   assert.throws(()=>act(g,a,'groundCall',{kind:'ATV'}),/current planet/)
   assert.throws(()=>act(g,a,'groundCall',{kind:'Kudu',planet:4}),/current planet/)

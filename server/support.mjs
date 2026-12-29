@@ -10,7 +10,7 @@ export class Support {
   record([x,y,z]){
     const id=key(x,z)
     let col=this.columns.get(id)
-    if(!col)this.columns.set(id,col={x,z,cuts:[]})
+    if(!col)this.columns.set(id,col={x,z,cuts:[],order:this.columns.size})
     col.cuts.push(y)
     col.spans=null
   }
@@ -43,8 +43,22 @@ export class Support {
     }
     if(impact){
       const {x,z,radius}=impact
-      for(const col of this.columns.values()){
-        if(Math.hypot(col.x*4+2-x,col.z*4+2-z)>radius+9)continue
+      const reach=radius+9
+      const left=Math.floor((x-reach-2)/4),right=Math.ceil((x+reach-2)/4)
+      const back=Math.floor((z-reach-2)/4),front=Math.ceil((z+reach-2)/4)
+      let candidates=this.columns.values()
+      if((right-left+1)*(front-back+1)<this.columns.size){
+        // A small bank cut need only look up the columns in its footprint.
+        // Retain map order for deterministic falls and appended cave indices.
+        const nearby=[]
+        for(let i=left;i<=right;i++)for(let k=back;k<=front;k++){
+          const col=this.columns.get(key(i,k))
+          if(col)nearby.push(col)
+        }
+        candidates=nearby.sort((a,b)=>a.order-b.order)
+      }
+      for(const col of candidates){
+        if(Math.hypot(col.x*4+2-x,col.z*4+2-z)>reach)continue
         col.spans=null
         around(col.x,col.z)
       }

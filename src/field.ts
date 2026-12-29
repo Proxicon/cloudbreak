@@ -179,6 +179,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
  const wash:{id:number,x:number,z:number,power:number}[]=[]
  const tracks:Track[]=[]
  let clock=0,refresh=0,cover=0
+ let resident:{x:number,z:number,radius:number}|undefined
  function pool(kind:Kind):T.InstancedMesh{
   let mesh=pools.get(kind)
   if(!mesh){
@@ -229,18 +230,23 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   for(const mesh of pools.values())mesh.count=0
   stats.stems=stats.blades=stats.rocks=stats.flowers=0
   const cx=Math.floor(eye.x/8),cz=Math.floor(eye.z/8)
-  for(const [k,o] of tiles)if(!radius||(eye.x-o.x)**2+(eye.z-o.z)**2>(radius+18)**2)tiles.delete(k)
+  // A hovering ship can keep several thousand mostly empty ice tiles
+  // resident. Skip the ring search while inside their 7 m apron.
+  const settled=id===2&&resident&&Math.hypot(eye.x-resident.x,eye.z-resident.z)+Math.abs(radius-resident.radius)<1&&
+    !!radius===!!resident.radius
+  if(!settled)for(const [k,o] of tiles)if(!radius||(eye.x-o.x)**2+(eye.z-o.z)**2>(radius+18)**2)tiles.delete(k)
   // Grow outwards. Bound work even on a teleport or fast descent.
   const limit=low?23:light?36:56
   let made=0
   // Visit only each ring's perimeter. Never re-scan the inner square.
-  if(radius>0)outer:for(let r=0;r<=Math.ceil(radius/8)+1;r++)for(let s=0;s<Math.max(1,8*r);s++){
+  if(!settled&&radius>0)outer:for(let r=0;r<=Math.ceil(radius/8)+1;r++)for(let s=0;s<Math.max(1,8*r);s++){
    const edge=r?Math.floor(s/(2*r)):0,t=r?s%(2*r)-r:0
    const a=cx+[t,r,-t,-r][edge],b=cz+[-r,t,r,-t][edge]
    if((a*8+4-eye.x)**2+(b*8+4-eye.z)**2>(radius+7)**2)continue
    const k=key(a,b)
    if(!tiles.has(k)){tiles.set(k,seedTile(a,b,data,cleared));if(++made>=limit)break outer}
   }
+  if(!settled)resident=id===2&&made<limit?{x:eye.x,z:eye.z,radius}:undefined
   // Recheck a single resident tile for changing water levels per frame.
   // Preserve the seeded roots, and keep the cost independent of flood area.
   if(!id&&tiles.size&&dt>0){
@@ -253,6 +259,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   stats.detail=lod.near
   stats.blending=0
   for(const tile of tiles.values()){
+   if(!tile.stems.length)continue
    // Retain offscreen shadow casters near the viewer and all contact history.
    if(frustum&&(tile.x-eye.x)**2+(tile.z-eye.z)**2>18**2&&!frustum.intersectsSphere(tile.bounds))continue
    for(const p of tile.stems){
@@ -324,8 +331,9 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   }
   return refreshShadows
  }
- function reset(){tiles.clear();wake.reset();wash.length=tracks.length=0;cover=0;lod.reset()}
+ function reset(){resident=undefined;tiles.clear();wake.reset();wash.length=tracks.length=0;cover=0;lod.reset()}
  return {draw,wash,tracks,reset,invalidate(touched:Set<string>,impact?:T.Vector3,radius=0,openings?:Set<string>){
+   resident=undefined
    if(openings){
     for(const column of openings){
      const [i,j]=column.split(',').map(Number)

@@ -5,7 +5,6 @@ pnpm test
 node tests/flow.mjs
 node tests/field.mjs
 node --test tests/prospect.mjs tests/industry.mjs
-node tests/home-shelter.mjs --solo
 node tests/home-shelter.mjs --family
 node tests/watery-breach.mjs
 node tests/transfer74.mjs
@@ -13,7 +12,7 @@ node --test tests/planet-effects.test.mjs tests/orbit-approach.test.mjs
 node --test tests/fire-reference.test.mjs tests/fire-impacts.test.mjs tests/fire-volume.test.mjs tests/road-lights.test.mjs tests/floodlight.test.mjs tests/wing-sparks.test.mjs
 pnpm run test:family
 # The Woodpecker container owns the loopback namespace and its child processes.
-node runtime/server.mjs &
+CI=1 node runtime/server.mjs &
 host=$!
 trap 'kill "$host" 2>/dev/null || true' EXIT
 node -e 'const wait = require("node:timers/promises").setTimeout

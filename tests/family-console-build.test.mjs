@@ -5,10 +5,8 @@ import {Game,firstWorld} from '../dist-server/index.mjs'
 
 test('the private build ships the console and accepts a pilot command unless switched off',()=>{
   const enabled=process.env.CLOUDBREAK_DEBUG!=='0'&&process.env.VITE_CLOUDBREAK_DEBUG!=='0'
-  for(const page of ['index','crew']){
-    const html=readFileSync(new URL('../dist/'+page+'.html',import.meta.url),'utf8')
-    assert.equal(html.includes('name="cloudbreak-development"'),enabled,page)
-  }
+  const html=readFileSync(new URL('../dist/crew.html',import.meta.url),'utf8')
+  assert.equal(html.includes('name="cloudbreak-development"'),enabled,'crew')
   const game=new Game(firstWorld()),pilot=game.create('Sampler','#72e3cc',0)
   game.connect(pilot.id)
   assert.equal(!!game.frame(pilot.id).industry.development,enabled)

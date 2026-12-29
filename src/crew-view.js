@@ -6,6 +6,8 @@ import {eyes,head,cutterPose} from './cutter'
 import {wingContact} from './wing-clearance'
 import {stations as mounts,gallery as bore,isFortress} from './bore-stations.js'
 import {metrics} from './metrics.js'
+import {crewDetails,crewPacing} from './crew-pacing.js'
+import {sceneDetail} from './pacing.ts'
 import {localDrive} from './crew-drive.js'
 import {asteroidHit,asteroidRoof} from './asteroids.js'
 import {fieldAltitude,hullBlocked,walkerBlocked} from './orbital-flight.js'
@@ -90,18 +92,19 @@ async function graphics(){
 }
 export async function createView(settings={},send,notify,replaceCanvas){
   let renderer=await graphics()
-  const measure=metrics(document.getElementById('prefs'),true)
+  const measure=metrics(document.getElementById('prefs'))
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
   const orbit=orbitView(scene,camera)
   const jetLamps=packLights(scene)
   document.body.prepend(renderer.domElement)
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12
-  const low=(new URLSearchParams(location.search).get('quality')||settings.quality)==='low'
+  const query=new URLSearchParams(location.search)
+  let pacing=crewPacing(query,settings.quality,renderer,window),submitted=true
+  const {preset}=pacing,low=preset==='low'
   renderer.shadowMap.enabled=!low;renderer.shadowMap.type=T.PCFShadowMap
-  let quality=low?.65:1,urgentDetail=false
   function resize(){
     camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio,1.25,Math.sqrt(2100000/(innerWidth*innerHeight)))*quality)
+    pacing.applyResolution()
     renderer.setSize(innerWidth,innerHeight)
   }
   resize();addEventListener('resize',resize)
@@ -227,16 +230,19 @@ export async function createView(settings={},send,notify,replaceCanvas){
   // Time spent in a background tab is not a GPU stall. Start a fresh
   // sampling window on return and leave the server clock alone.
   let resumed=false
-  document.addEventListener('visibilitychange',()=>{
+  function resetSamples(){
     resumed=true;elapsed=frames=0
-  })
+    submitted=true;pacing.budget.reset()
+  }
+  document.addEventListener('visibilitychange',resetSamples)
   const trackRoot=group(scene),tracks=railway(trackRoot,world.heightAt)
   const race=createFordRun(scene,world.heightAt)
   const diver=new T.Vector3(),trip={state:{sea},finds:Array.from({length:18},()=>new T.Object3D())}
   const life=reef(scene,camera,world,trip,diver,notify,()=>send('scan',{species:sea.journal.at(-1)}))
   const hint=document.getElementById('instruments')
-  const prepared=new Map()
+  const prepared=new Map(),detailRanges=crewDetails(scene)
   function model(v){
+    detailRanges.vehicleAdded()
     // Reuse the precompiled shells for the first actual transfer.
     const ready=prepared.get(v.kind)
     if(ready){
@@ -290,18 +296,23 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const a=pool.get(key);a.used=true;a.root.visible=true
     return a
   }
-  function tag(a,pos,name,color,inbound=false){
+  const projected=new T.Vector3()
+  function tag(a,pos,name,color,height=0,inbound=false){
     if(shot&&!inbound)return
+    const v=projected.copy(pos)
+    v.y+=height
+    const offset=inbound?-Math.min(.25*innerHeight,24+10*innerHeight/camera.position.distanceTo(v)):0
+    v.project(camera)
+    a.tagged=!(v.z>1||v.z<0||Math.abs(v.x)>1||Math.abs(v.y)>1)
+    if(!a.tagged)return
     if(!a.tag){
       a.tag=document.createElement('span');tags.append(a.tag)
     }
-    const v=pos.clone().project(camera)
-    a.tag.hidden=v.z>1||v.z<0||Math.abs(v.x)>1||Math.abs(v.y)>1
-    if(!a.tag.hidden){
-      a.tag.textContent=name
-      a.tag.style.cssText='left:'+50*(1+v.x)+'%;top:'+50*(1-v.y)+'%;border-color:'+color
-      if(inbound)a.tag.style.marginTop=-Math.min(.25*innerHeight,24+10*innerHeight/camera.position.distanceTo(pos))+'px'
-    }
+    // Stationary labels need no DOM writes. In motion, retain their text
+    // nodes and change visibility only when an entry enters or leaves view.
+    if(a.tag.textContent!==name)a.tag.textContent=name
+    const style='left:'+50*(1+v.x)+'%;top:'+50*(1-v.y)+'%;border-color:'+color+(inbound?';margin-top:'+offset+'px':'')
+    if(a.tagStyle!==style)a.tag.style.cssText=a.tagStyle=style
   }
   let arrival=false,aimAt=0,aimRange=26000,rangeSeat,aimSeat,aimOrigin
   function accept(f,player){
@@ -490,7 +501,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
     if(!state)return
-    measure(measured*1000,state.tick,renderer)
+    // Charge backpressure to the prior submission. A rejected
+    // draw still advances input, interpolation, audio and local effects.
+    const previousLevel=pacing.budget.level
+    if(pacing.budget.sample(measured*1000,preset,submitted))pacing.applyResolution()
+    const {light,urgent,road:roadDetail,wash:strength}=sceneDetail(preset,pacing.budget.level,previousLevel)
     display(state,me,map)
     const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
     for(const [id,m] of moving)samplePose(m,time,dt,id===me.id||id===me.seat?world.caves:null)
@@ -498,7 +513,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     // before drawing. Sample the local history on its own input clock.
     const beamsNow=driver.draw(performance.now(),dt,state,me,crew,moving,space,pose)
     sampleDeck(berths)
-    for(const o of pool.values()){o.used=false;if(o.tag)o.tag.hidden=true}
+    for(const o of pool.values()){o.used=false;if(o.tag)o.tagged=false}
     scene.userData.downwash=undefined
     const pos=moving.get(me.id).pos
     if(replay)restoreCaves(pos.y<=caveCeiling?Infinity:performance.now()+(pos.y>44000?1.5:3))
@@ -633,7 +648,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
         cabin.drive??crew.drive,sight?pitch:undefined)
     }else panelView()
     kestrelView(inside&&ship,ship?moving.get(crew.id).speed:0,pos.y)
-    renderer.domElement.dataset.view=inside?crew?'cabin':'eyes':'chase'
+    const view=inside?crew?'cabin':'eyes':'chase'
+    if(renderer.domElement.dataset.view!==view)renderer.domElement.dataset.view=view
     const {x:cx,y:cy,z:cz}=camera.position
     const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
     const listener=shot?camera.rotation.y:pod?Math.atan2(-pod.dx,-pod.dz):heading
@@ -647,10 +663,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(crew||me.transit||world.baseworks.enabled||shot)world.helios.arm(false)
       else world.helios.aim(camera,world,pos,state.planet,state.industry.stock.helios??0,me.id,settings.drag)
     }
-    cutters(beamsNow,me.seat||me.id,settings.flashes,low,moving,t,pod,id=>pool.get(id)?.hull)
+    cutters(beamsNow,me.seat||me.id,settings.flashes,light,moving,t,pod,id=>pool.get(id)?.hull)
     pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
-    bolts.step(dt,low||quality<.72,settings.flashes)
+    bolts.step(dt,light,settings.flashes)
     explosions.step(dt)
     scrapes.step(dt,settings.flashes)
     rubble.draw(t)
@@ -681,11 +697,11 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(edit)readout=edit+' · Z Undo · E Use'
     hint.classList.toggle('sight',!!sight)
     if(hint.textContent!==readout)hint.textContent=readout
-    dock.swell(pos,state.planet,t)
     const targetHour=hourAt(state.sky,t*20)
     const difference=(targetHour-hour+36)%24-12
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
-    world.update(dt,hour,low?'low':'balanced',settings.fog/100,dt,quality<.85,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
+    world.update(dt,hour,preset,settings.fog/100,dt,light,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
+    dock.swell(pos,state.planet,t)
     clouds(camera,dt,hour,settings.weatherQuality,wet||state.planet===7)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
@@ -696,7 +712,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const headlamp=settings.torch&&(ship||suit)?{local:true,height:ship?5:6,orbital:ship&&pos.y>=fieldAltitude}:null
     subView.start(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
-      renderer.world=state.planet;renderer.time=t;renderer.detail=quality<.85?0:1;renderer.submerged=wet
+      // Switching FFT size destroys the ocean textures. Keep the player's
+      // spectrum independent of transient pressure on effects.
+      renderer.world=state.planet;renderer.time=t;renderer.detail=low?0:1;renderer.submerged=wet
     }
     const high=state.planet===7?1:orbitMix(pos.y)
     stars(pos,high)
@@ -768,7 +786,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.lift.rotation.z=a.bank+(spin<1?spin*2*Math.PI*(v.rollDirection||1):0)
         const landed=(!v.task&&!v.air&&!v.spool)||!!v.docked
         if(v.task?.kind==='recall'&&v.owner===me.id&&(!v.task.jump||t*20>=v.task.crossAt))
-          tag(a,m.pos.clone().add(new T.Vector3(0,4,0)),(v.miner?'Miner '+v.serial:'Kestrel')+' inbound · '+Math.round(d)+' m','#a5f6d8',true)
+          tag(a,m.pos,(v.miner?'Miner '+v.serial:'Kestrel')+' inbound · '+Math.round(d)+' m','#a5f6d8',4,true)
         a.quad.root.visible=landed&&state.fleet.some(o=>o.carrier===v.id&&o.kind==='ATV')
         for(const hinge of a.gear)hinge.visible=landed&&!!v.afloat
         const fieldOn=landed&&v.shield&&!v.docked
@@ -779,7 +797,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.shield.grid.rotation.y=t*.044+a.charge*.65
         const fly=!!v.task||v.air||v.spool>0
         if(d<270||featured){
-          a.wash(dt,fly,!!v.boost&&!!(v.velocity||v.task),v.task?85:v.velocity||0,v.lifting||!!v.task||!!v.spool&&!v.air,undefined,0,false,d<80&&quality>.73?1:.32,v.accent,v.task||v.air?1:v.spool,v.orbit)
+          a.wash(dt,fly,!!v.boost&&!!(v.velocity||v.task),v.task?85:v.velocity||0,v.lifting||!!v.task||!!v.spool&&!v.air,undefined,0,false,d<80?strength:Math.min(.32,strength),v.accent,v.task||v.air?1:v.spool,v.orbit)
           if(fly&&d<strongest){strongest=d;wash=scene.userData.downwash}
         }else a.wash.hide()
         a.ramp.rotation.x=T.MathUtils.damp(a.ramp.rotation.x,landed?.135:-Math.PI/2,9,dt)
@@ -798,13 +816,13 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.root.rotation.y=m.yaw+Math.PI
         const seats=[]
         if(d<54)for(const q of state.pilots)if(q.seat===v.id&&(!dashboard||q.id!==me.id))seats.push(q.chair??(q.id===v.driver?0:1))
-        const detail=quality*.625/Math.tan(camera.fov*Math.PI/360)
+        const detail=roadDetail*.625/Math.tan(camera.fov*Math.PI/360)
         poseGround(a,v.kind,m.drive,camera.position.distanceTo(m.pos),dt,detail,seats)
         if(m.drive&&d<100&&!tow&&!v.carrier&&!v.docked){
           const {contacts,pitch,roll,travel}=m.drive
           if(v.driver||Math.abs(m.drive.speed)>.05)
             world.tracks.push({id:v.id,kind:v.kind,x:m.pos.x,y:m.pos.y,z:m.pos.z,yaw:a.root.rotation.y,contacts,pitch,roll,travel})
-          if(d<80)treads.scatter(a,v.kind,m.drive,world,state.planet,dt,low||quality<.85)
+          if(d<80)treads.scatter(a,v.kind,m.drive,world,state.planet,dt,light)
         }
       }
       if(v.signals)roadLights.add(a.coach??a.root,v.signals,v.id===crew?.id,d)
@@ -815,10 +833,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
         const lift=get('lift-sign',()=>({root:group(scene)}))
         tag(lift,m.pos.clone().add(new T.Vector3(116,Math.max(20,pos.y-m.pos.y)+4,233)),'G · Lift','#96ffe6')
       }
-      if(v.kind==='Meridian'&&pos.y>1200&&d>510)tag(a,m.pos.clone().add(new T.Vector3(0,80,0)),'Meridian · '+Math.round(d)+' m · M Dock','#ffc363')
+      if(v.kind==='Meridian'&&pos.y>1200&&d>510)tag(a,m.pos,'Meridian · '+Math.round(d)+' m · M Dock','#ffc363',80)
       if(v.id!==me.seat&&d<200&&!v.task&&!tow&&!crew?.task?.cargo){
         const rider=state.pilots.find(p=>p.id===v.driver)
-        tag(a,m.pos.clone().add(new T.Vector3(0,a.complex?25:6,0)),(v.owner===me.id?'My ':'')+v.kind+(rider?' · '+rider.name:''),rider?.color||'#98d6d7')
+        tag(a,m.pos,(v.owner===me.id?'My ':'')+v.kind+(rider?' · '+rider.name:''),rider?.color||'#98d6d7',a.complex?25:6)
       }
     }
     roadLights.finish()
@@ -827,10 +845,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const walkers=state.pilots.filter(p=>!p.seat&&!p.swim&&!p.transit&&moving.has(p.id))
       .map(p=>{const {x,y,z}=moving.get(p.id).pos;return {id:p.id,x,y,z,jet:p.jet,d:(x-pos.x)**2+(z-pos.z)**2}})
       .sort((a,b)=>a.d-b.d)
-    fires.update(state.fires,t,camera,low||quality<.85,settings.flashes)
+    fires.update(state.fires,t,camera,light,settings.flashes)
     fires.audio()
-    world.landscapes(camera,dt,low,quality<.85,walkers,
-      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgentDetail)
+    world.landscapes(camera,dt,low,light,walkers,
+      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgent)
     for(const p of state.pilots)if(p.transit){
       const a=get('pod'+p.id,()=>railPod(scene))
       a.root.position.copy(moving.get(p.id).pos);a.root.rotation.y=p.yaw
@@ -874,7 +892,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(hidden)a.root.visible=false
       if(reflection&&d<closestSwimmer){scene.userData.swimmer=reflection;closestSwimmer=d}
       if(hidden)continue
-      if(p.id!==me.id)tag(a,m.pos.clone().add(new T.Vector3(0,2.5,0)),p.name,p.color)
+      if(p.id!==me.id)tag(a,m.pos,p.name,p.color,2.5)
     }
     subView.finish()
     for(const p of state.pilots)if(p.jet&&!p.seat)audio.pack(p,moving.get(p.id),me)
@@ -882,7 +900,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       const a=get('portal'+i,()=>portal(scene,i))
       a.root.position.copy(q);a.root.rotation.y=q.yaw
       a.disc.material.opacity=.18+.1*Math.sin(t*3)
-      tag(a,point(q).add(new T.Vector3(0,4,0)),'Portal '+('AB'[i]),i?'#ffae57':'#68deff')
+      tag(a,q,'Portal '+('AB'[i]),i?'#ffae57':'#68deff',4)
       sound.bed('beam','environment',.1,.68,point(q),23,true,'pad'+i)
     }
     for(const q of state.guards){
@@ -928,14 +946,14 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     if(me.beacon?.planet===me.planet){
       const a=get('beacon',()=>{const root=group(scene);panel(root,Ti,0,1,0,.3,2,.3);panel(root,0x60fff4,0,2,0,.7,.34,.7);return {root}})
-      a.root.position.copy(me.beacon);tag(a,point(me.beacon).add(new T.Vector3(0,2.6,0)),'Beacon',me.color)
+      a.root.position.copy(me.beacon);tag(a,me.beacon,'Beacon',me.color,2.6)
     }
     const gallery=trackRoot.visible?state.gallery.map((id,i)=>({id,index:i%3,x:150+i*2,y:16,z:53,shown:true})):[]
     for(const q of state.items.concat(gallery)){
       if(!q.shown&&pos.distanceToSquared(q)>1000*1000)continue
       const a=get('item'+q.id,()=>{const root=group(scene);relic(root,q.index);return {root}})
       a.root.position.copy(q);a.root.rotation.y=t
-      if(!q.shown)tag(a,point(q).add(new T.Vector3(0,3,0)),'Relic · '+Math.round(point(q).distanceTo(pos))+' m','#ffd684')
+      if(!q.shown)tag(a,q,'Relic · '+Math.round(pos.distanceTo(q))+' m','#ffd684',3)
     }
     for(const fx of effects)if(fx.mesh.visible){
       fx.age+=dt
@@ -945,20 +963,27 @@ export async function createView(settings={},send,notify,replaceCanvas){
       fx.mesh.material.opacity=Math.max(0,.46-fx.age*.31)
       fx.mesh.visible=fx.age<1.48
     }
-    for(const a of pool.values())if(!a.used){a.root.visible=false;a.wash?.hide();a.hardware?.(camera,dt,t,0,false,false,0)}
+    for(const a of pool.values()){
+      if(a.tag&&a.tag.hidden===a.tagged)a.tag.hidden=!a.tagged
+      if(!a.used){a.root.visible=false;a.wash?.hide();a.hardware?.(camera,dt,t,0,false,false,0)}
+    }
     engines(camera.position)
     orbit.draw({planet:state.planet,belt:state.asteroids,at:moving.get(crew?.id)?.pos??pos,hand:!crew,ship,
       ships:state.fleet.filter(v=>v.kind==='Kestrel'&&!v.carrier).map(v=>({
         id:v.id,orbit:v.lunar?0:v.orbit,miner:v.miner,local:v===crew,pos:moving.get(v.id)?.pos??v,
         hull:pool.get(v.id)?.hull,running:v.air})),gear:crew?crew.gear:me.handGear,
-      hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.reducedFlash,pulls:state.orbital?.pulls??[],
+      hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.flashes,pulls:state.orbital?.pulls??[],
       auto:state.orbital?.auto,resolve:id=>moving.get(id)?.pos})
-    lunar.draw({planet:state.planet,at:pos,route:crew?.lunar,dt,reduced:settings.reducedFlash,boost:crew?.orbit??0})
+    lunar.draw({planet:state.planet,at:pos,route:crew?.lunar,dt,reduced:settings.flashes,boost:crew?.orbit??0})
     rangeHud({active:!me.transit&&!document.getElementById('hud').hidden,planet:state.planet,at:pos,route:crew?.lunar,
       lock:crew?.lunarLock,recall:state.lunarRecall?.length?(state.lunarRecall[0].meters??118000)/2035:null,
       ship:ship&&crew.air,cruise:crew?.cruise,belt:state.asteroids})
     for(const v of state.fleet)if(v.kind==='Kestrel')moonSound(v.id,v.lunar,v,v===crew,v.lunarRecall)
-    sound.end();renderer.render(scene,camera)
+    sound.end()
+    detailRanges.draw(camera,pacing.budget.level)
+    // Three renders synchronously. Gelatin returns false under GPU pressure.
+    submitted=renderer.render(scene,camera)!==false
+    measure(measured*1000,state.tick,renderer,submitted)
     if(warmFleet){
       // Only this first populated frame includes the actual fortress and
       // base lights. Their count is part of each WebGL program key.
@@ -966,20 +991,16 @@ export async function createView(settings={},send,notify,replaceCanvas){
       warmFleet=undefined
       void renderer.compileAsync(samples,camera,scene).catch(error=>console.warn('Fleet warm-up',error))
     }
-    if(feedback&&!feedback.drawn)feedback.drawn=performance.now()
-    elapsed+=measured;frames++
+    if(submitted&&feedback&&!feedback.drawn)feedback.drawn=performance.now()
+    elapsed+=measured
+    if(submitted)frames++
     if(elapsed>2){
       const fps=frames/elapsed
       renderer.domElement.dataset.fps=fps.toFixed(1)
-      const next=T.MathUtils.clamp(quality+(fps<30?-.15:fps<40?-.1:fps>56?.05:0),low?.5:.55,low?.72:1)
-      // From 1.0 the first severe cut lands exactly on .85. Hold the
-      // grass request until scale changes again, including stable windows.
-      if(next!==quality)urgentDetail=fps<30&&next<quality
-      if(next!==quality){quality=next;resize()}
       frames=elapsed=0
     }
   }
-  if(location.hostname==='127.0.0.1'&&new URLSearchParams(location.search).has('qa')){
+  if(location.hostname==='127.0.0.1'&&query.has('qa')){
     // Instance order changes as field tiles stream. Identify the same stone by its map position.
     function stoneAt(x,z){
       const mesh=scene.getObjectByName('Habitat · stone')
@@ -989,7 +1010,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(Math.abs(a[i+12]-x)<.002&&Math.abs(a[i+14]-z)<.002)return a[i+13]
       return null
     }
-    window.crewField=()=>({scene,world,quality,render:renderer.info.render,memory:renderer.info.memory,
+    window.crewField=()=>({scene,world,quality:renderer.getPixelRatio(),preset,pixelRatio:renderer.getPixelRatio(),
+      pacing:{level:pacing.budget.level,fps:pacing.budget.fps,light:sceneDetail(preset,pacing.budget.level).light},
+      render:renderer.info.render,memory:renderer.info.memory,
       planet:state?.planet,tick:state?.tick,at:moving.get(me?.seat)?.pos,
       cells:cells.length,pendingCaves:replay?replay.length-cells.length:0,
       route:state?.fleet.find(v=>v.id===me?.seat)?.lunar})
@@ -1039,7 +1062,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       send('hold')
       notify('Graphics paused · Waiting for the browser to restore the display')
     })
-    canvas.addEventListener('webglcontextrestored',()=>{resumed=true;send('resume');notify('Display restored')})
+    canvas.addEventListener('webglcontextrestored',()=>{resetSamples();send('resume');notify('Display restored')})
   }
   if(renderer.engine){
     const active=renderer
@@ -1056,13 +1079,14 @@ export async function createView(settings={},send,notify,replaceCanvas){
         replaceCanvas(next.domElement)
         active.domElement.replaceWith(next.domElement)
         renderer=next
+        pacing=crewPacing(query,preset,renderer,window)
         resize()
         scene.userData.nativeOcean=false
         compatibilityFlight(scene)
         subView=dive(scene,world,next)
         roadLights=createRoadLights(scene,false,true)
         watchContext(next.domElement)
-        resumed=true
+        resetSamples()
         next.setAnimationLoop(draw)
         notify('Graphics reset · Continuing in compatibility mode')
       }catch{

@@ -56,7 +56,7 @@ Five new mono clips come from local Stable Audio 3 Small SFX recordings. Listen 
 | Environment | Sustained fire | `firebrush` from the closest patch, fading with distance and at burnout |
 | Environment | Natural end | `fireout` as the last flame subsides |
 | Environment | Water quenches a patch or a hot shot hits ice | `firequench` with the steam |
-| Interface | The driver switches headlights with **L** | `roadlight` once |
+| Interface | The driver cycles low beams, roof flood and off with **L** | `roadlight` once per press |
 
 Scorch recovery, drifting embers, automatic headlights, brake and reversing lights and the glow around existing engines are silent. Engine and weapon sounds keep their own channels. Joining an existing fire starts its nearby crackle without replaying the original hit.
 

@@ -1205,7 +1205,10 @@ export class Game {
               if(burns.length>48)burns.shift()
             }
             if(bore)w.drill(b)
-            else if(!w.cut(b.x,b.z,b.power)){
+            // Contacts are resolved after the volley has been swept. If the
+            // first barrel already opened the shelf, the second still hit
+            // ice. It cannot reach the seabed through that new opening.
+            else if(!w.cut(b.x,b.z,b.power)&&!ice){
               // Both impacts are visible. As in solo, overlapping pulses
               // in a volley share a single surface crater.
               if(!this.scars.has(b.salvo??b.id))w.dig(b.x,b.z,b.power,b.depth??b.power*.62,

@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@gelatin/engine':
-        specifier: 1.7.3
-        version: 1.7.3
+        specifier: 1.9.0
+        version: 1.9.0
       three:
         specifier: 0.187.0
         version: 0.187.0
@@ -39,8 +39,8 @@ packages:
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
 
-  '@gelatin/engine@1.7.3':
-    resolution: {integrity: sha512-ww05VcZvYIv3EBnWhGTlV30/N00RsVa6ipTX7lCGAG/d8EGXp6t63Y/AZ2U3G189wuO9aq944pvPf4hCpI/70w==}
+  '@gelatin/engine@1.9.0':
+    resolution: {integrity: sha512-tlkZI/3JGsHl3Y01Jq4q66qgE+rUD+NipQ6Z9s6Ync0vVCs0VoRjgIzF0GOD0KC1Oh5FeKxE7qEIhmh6ubFAjg==}
     engines: {node: '>=22.0.0'}
     hasBin: true
 
@@ -505,7 +505,7 @@ snapshots:
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 
-  '@gelatin/engine@1.7.3': {}
+  '@gelatin/engine@1.9.0': {}
 
   '@oxc-project/types@0.161.0': {}
 

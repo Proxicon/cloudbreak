@@ -17,10 +17,16 @@ if ($Stop) {
   $state = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'server-state.json') -Raw | ConvertFrom-Json
   if ($state.identity -ne $identity -or $state.pid -ne $health.pid) { throw 'Server ownership could not be verified.' }
   Invoke-RestMethod "$url/__cloudbreak/stop" -Method Post -Headers @{'X-Cloudbreak-Token'=$state.token} | Out-Null
+  # The server acknowledges the stop before it drains workers and SQLite.
+  $statePath = Join-Path $PSScriptRoot 'server-state.json'
+  for ($attempt=0; $attempt -lt 240 -and (Test-Path -LiteralPath $statePath); $attempt++) { Start-Sleep -Milliseconds 250 }
+  if (Test-Path -LiteralPath $statePath) { throw 'Cloudbreak is still shutting down. Allow the checkpoint to finish before restarting.' }
   Write-Host 'Cloudbreak server stopped. Close the game tab to release its graphics.'
   exit 0
 }
-if (!(Test-Path -LiteralPath (Join-Path $root 'dist\index.html'))) { throw 'The built game is missing from dist. Run pnpm install --frozen-lockfile and pnpm run build in the repository first.' }
+foreach ($file in 'dist\crew.html','dist-server\index.mjs','dist-server\hydrology.mjs','dist-server\checkpoint.mjs') {
+  if (!(Test-Path -LiteralPath (Join-Path $root $file))) { throw 'The built multiplayer game is incomplete. Run pnpm install --frozen-lockfile and pnpm run build first.' }
+}
 if (!$health) {
   $runtime = Join-Path $PSScriptRoot 'node.exe'
   if (!(Test-Path -LiteralPath $runtime)) {
@@ -28,18 +34,20 @@ if (!$health) {
     if (!$node) { throw 'Install Node.js 24 and reopen the launcher.' }
     $runtime = $node.Source
   }
-  Start-Process -FilePath $runtime -ArgumentList ('"' + (Join-Path $PSScriptRoot 'server.mjs') + '"') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $PSScriptRoot 'server.log') -RedirectStandardError (Join-Path $PSScriptRoot 'server-error.log') | Out-Null
-  for ($attempt=0; $attempt -lt 20; $attempt++) { Start-Sleep -Milliseconds 250; $health=Health; if ($health) { break } }
+  $hostProcess = Start-Process -FilePath $runtime -ArgumentList ('"' + (Join-Path $PSScriptRoot 'server.mjs') + '" --local') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $PSScriptRoot 'server.log') -RedirectStandardError (Join-Path $PSScriptRoot 'server-error.log') -PassThru
+  for ($attempt=0; $attempt -lt 120; $attempt++) { Start-Sleep -Milliseconds 250; $health=Health; if ($health -or $hostProcess.HasExited) { break } }
 }
 if (!$health -or $health.app -ne 'cloudbreak-works' -or $health.identity -ne $identity) { throw 'Cloudbreak could not use port 4173. Another program may be using it. See runtime\server-error.log. No other program was stopped.' }
+if (!$health.multiplayer -or $health.temporary) { throw 'A different kind of Cloudbreak session is using port 4173. Stop it before opening the local multiplayer world.' }
 if (!$NoBrowser) {
   $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
   if (Test-Path -LiteralPath $edge) {
-    # Keep the existing Edge profile and saves; request the discrete GPU at browser startup.
+    # Reuse the approved Edge profile and request the discrete GPU at startup.
     Start-Process -FilePath $edge -ArgumentList @('--force_high_performance_gpu', $url)
   } else { Start-Process $url }
 }
-Write-Host 'Cloudbreak is ready. Use Stop Cloudbreak Works.cmd when finished.'
+Write-Host 'Cloudbreak is ready. Use Local Parent Access.cmd to approve this browser and create pilots.'
+Write-Host 'Use Stop Cloudbreak Works.cmd when finished.'
 
 
 } finally {
