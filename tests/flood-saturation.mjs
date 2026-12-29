@@ -63,12 +63,21 @@ const expectedVertices=6*(2*(200*30+200*10+30*10)+30)
 console.log('restore pending shells',flush(),'vertices',vertices())
 assert.equal(vertices(),expectedVertices)
 cave.restore(checkpoint.slice(0,-10))
+// No stream call follows this restore. The first pressure tick completes
+// the pending connection graph. Keep the original combined measurement
+// and report the cold stroke separately from subsequent excavation.
+const strokes=[]
 measure('single drill + flow',i=>{
   // The eight samples must fill exactly two 4 m rows per stroke. Starting
   // at a cell centre would extend the last stroke into the intact ceiling.
+  const start=performance.now()
   assert.ok(cave.carve(new T.Vector3(798,-40+i*8,118),new T.Vector3(0,1,0),false).size)
+  const cut=performance.now()
   cave.flow(.2)
+  const end=performance.now()
+  strokes.push({afterRestore:i===0,carveMs:cut-start,flowMs:end-cut,totalMs:end-start})
 },5)
+console.log('solo drill phases',JSON.stringify(strokes))
 flush();assert.equal(vertices(),expectedVertices)
 assert.equal(cave.save().length,60000)
 cave.flow(30)
