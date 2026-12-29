@@ -4,9 +4,9 @@ export type Preset = 'low' | 'balanced' | 'high' | 'ultra'
 
 export function frameBudget() {
   let level = 0, frames = 0, elapsed = 0, weighted = 0, severe = 0, spare = 0, fps = 0
-  let sinceHitch = Infinity, sinceSpike = Infinity
+  let sinceHitch = Infinity, sinceSpike = Infinity, deferred = 0
   function resetWindow() {
-    elapsed = weighted = frames = 0
+    elapsed = weighted = frames = deferred = 0
   }
   function reset(initial = level) {
     level = initial
@@ -14,8 +14,13 @@ export function frameBudget() {
     spare = severe = 0
     resetWindow()
   }
-  function sample(ms: number, preset: Preset) {
+  function sample(ms: number, preset: Preset, submitted = true) {
     if (!Number.isFinite(ms) || ms <= 0) return false
+    // Only presentation uses the interval between accepted frames. Physics,
+    // audio and water continue on every callback while the queue drains.
+    if (!submitted) { deferred += ms; return false }
+    ms += deferred
+    deferred = 0
     // Remember the actual frame rate, but avoid downscaling for a single save or compilation.
     elapsed += ms
     weighted += Math.min(ms, 90)

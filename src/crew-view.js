@@ -958,7 +958,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
       lock:crew?.lunarLock,recall:state.lunarRecall?.length?(state.lunarRecall[0].meters??118000)/2035:null,
       ship:ship&&crew.air,cruise:crew?.cruise,belt:state.asteroids})
     for(const v of state.fleet)if(v.kind==='Kestrel')moonSound(v.id,v.lunar,v,v===crew,v.lunarRecall)
-    sound.end();renderer.render(scene,camera)
+    sound.end()
+    // Three renders synchronously. Gelatin returns false under GPU pressure.
+    const submitted=renderer.render(scene,camera)!==false
     if(warmFleet){
       // Only this first populated frame includes the actual fortress and
       // base lights. Their count is part of each WebGL program key.
@@ -966,8 +968,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
       warmFleet=undefined
       void renderer.compileAsync(samples,camera,scene).catch(error=>console.warn('Fleet warm-up',error))
     }
-    if(feedback&&!feedback.drawn)feedback.drawn=performance.now()
-    elapsed+=measured;frames++
+    if(submitted&&feedback&&!feedback.drawn)feedback.drawn=performance.now()
+    elapsed+=measured
+    if(submitted)frames++
     if(elapsed>2){
       const fps=frames/elapsed
       renderer.domElement.dataset.fps=fps.toFixed(1)

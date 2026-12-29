@@ -238,9 +238,13 @@ export async function createCinema(){
   // Both maps are consumed by the custom world draws. Record them in the
   // same Gelatin frame, after current transforms and uniforms are uploaded.
   // The sun map uses our own projection, independent of stock scene shadows.
-  engine.addComputePass({id:'cloudbreak-sun-depth',stage:'preShadow',
-    shouldDispatch:()=>api.shadowMap.enabled,
+  let pending
+  engine.addComputePass({id:'cloudbreak-prepare',stage:'preShadow',
     execute:encoder=>{
+      // Gelatin can decline a frame when the queue is full. Traverse and
+      // upload only after its render graph has actually accepted the frame.
+      prepare(pending.scene,pending.cam,pending.view)
+      if(!api.shadowMap.enabled)return
       const pass=encoder.beginRenderPass({label:'Cloudbreak sun depth',colorAttachments:[],
         depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
       pass.setPipeline(shadow);draw(pass,shadowGroup,casters)
@@ -293,7 +297,6 @@ export async function createCinema(){
   const cloudTint=new T.Color()
   let sun,eye,rotation
   const collect=o=>{
-    if(o.isDirectionalLight&&o.userData.sun)sun=o
     if(o.isPointLight&&o.intensity>0){lights.push(o);return}
     if(!(o.isMesh||o.isSprite||o.isLineSegments||o.isPoints)||o.count===0||!o.material)return
     if(o.material.userData?.surface===33){
@@ -375,16 +378,26 @@ export async function createCinema(){
   }
   const hsl={},center=new T.Vector3(),axis=new T.Vector3(),pos=new T.Vector3()
   function render(scene,cam){
-    if(engine.deviceLost)return
-    serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=bolts.length=0
-    cards.length=treeCasters.length=0
-    info.render.triangles=0
+    if(engine.deviceLost)return false
     scene.updateMatrixWorld();cam.updateMatrixWorld()
     eye=cam.position;rotation=cam.quaternion
-    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
     cam.getWorldDirection(dir); target.copy(eye).addScaledVector(dir,10);up.set(0,1,0).applyQuaternion(rotation)
     camera.setPose({eye:eye.toArray(),target:target.toArray(),up:up.toArray(),fovDeg:cam.fov,near:cam.near,far:cam.far},{immediate:true})
     const view=camera.getCameraState(cam.aspect,true)
+    if(!sun||pending?.scene!==scene)scene.traverse(o=>{if(o.isDirectionalLight&&o.userData.sun)sun=o})
+    pending={scene,cam,view}
+    if(serial%12===0){
+      const day=daylight()
+      engine.setEnvironment({sunDir:axis.copy(sun?.position??up).normalize().toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
+    }
+    return engine.render(view,api.time)
+  }
+  function daylight(){return sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6}
+  function prepare(scene,cam,view){
+    serial++;used=0;solid.length=glass.length=lines.length=points.length=lights.length=casters.length=bolts.length=0
+    cards.length=treeCasters.length=0
+    info.render.triangles=0
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
     scene.traverseVisible(collect)
     glass.sort((a,b)=>a.order-b.order||b.d-a.d)
     if(used)instances=upload(instances,records,false,used*24)
@@ -392,7 +405,7 @@ export async function createCinema(){
     // Age out still-live geometry only when it leaves the active area.
     if(serial%60===0)for(const [g,o] of cache)if(serial-o.frame>90)releaseGeometry({target:g})
     if(serial%60===0)for(const [map,o] of textures)if(serial-o.frame>180)releaseAtlas({target:map})
-    const day=sun?T.MathUtils.clamp((sun.intensity-.45)/2.7,.035,1):.6
+    const day=daylight()
     axis.copy(sun?.position??up).normalize()
     center.copy(eye).addScaledVector(dir,52)
     lightCam.position.copy(center).addScaledVector(axis,300);lightCam.lookAt(center);lightCam.updateMatrixWorld()
@@ -483,7 +496,6 @@ export async function createCinema(){
     lights.sort((a,b)=>pos.setFromMatrixPosition(a.matrixWorld).distanceToSquared(eye)-pos.setFromMatrixPosition(b.matrixWorld).distanceToSquared(eye))
     lights.slice(0,8).forEach((l,i)=>{const j=48+i*8;frame.set(pos.setFromMatrixPosition(l.matrixWorld).toArray(),j);frame[j+3]=l.intensity;frame.set(l.color.toArray(),j+4);frame[j+7]=l.distance||100})
     queue.writeBuffer(uniform,0,frame)
-    if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
     info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length+bolts.length+cards.length;info.memory.geometries=cache.size+cards.length
     fire.update(scene.userData.fireVolume)
     if(scene.userData.fireVolume?.count){
@@ -491,7 +503,6 @@ export async function createCinema(){
       info.render.triangles+=12*scene.userData.fireVolume.count
       info.memory.textures++
     }
-    engine.render(view,api.time)
   }
   function step(time){if(loop){raf=requestAnimationFrame(step);loop(time)}}
   const api={domElement:canvas,info,render,shadowMap:{enabled:true,type:0},time:0,world:0,detail:1,submerged:false,

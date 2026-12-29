@@ -6,6 +6,16 @@ const {frameBudget}=await import('data:text/javascript;base64,'+Buffer.from(src)
 for(const q of ['balanced','high','ultra','low']){
  const ctrl=frameBudget()
  const frames=(ms,n)=>{for(let i=0;i<n;i++)ctrl.sample(ms,q)}
+ for(let i=0;i<40;i++){
+   ctrl.sample(15,q,false)
+   ctrl.sample(15,q,true)
+ }
+ assert.equal(ctrl.fps,33.3,'count submitted frames, including the wait for space on the GPU')
+ ctrl.sample(2000,q,false)
+ ctrl.reset(0)
+ frames(16,75)
+ assert.equal(ctrl.fps,62.5,'reset discards any deferred interval')
+ ctrl.reset(0)
  frames(2000,1)
  frames(16,90)
  assert.equal(ctrl.level,0,'isolated hitch')

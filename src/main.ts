@@ -155,7 +155,7 @@ async function startGame() {
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  const gel = 'engine' in renderer ? renderer as unknown as {engine:{device:GPUDevice},world:number,time:number,submerged:boolean,depth:number,detail:number,adapterInfo:GPUAdapterInfo} : null;
+  const gel = 'engine' in renderer ? renderer as unknown as {engine:{device:GPUDevice},world:number,time:number,submerged:boolean,depth:number,detail:number,adapterInfo:GPUAdapterInfo,render(scene:THREE.Scene, camera:THREE.Camera):boolean} : null;
   const nativeWebGPU = !!gel;
   const adapterInfo=gel?.adapterInfo;
   const adapterLabel = () => {
@@ -1878,8 +1878,9 @@ let walkPitch = 0.039;
     roadLights.finish()
   }
 
+  let submitted=true
   function adjustResolution(elapsed: number) {
-    if (started && !paused && !trip.menu && budget.sample(elapsed, prefs.quality)) syncQuality()
+    if (started && !paused && !trip.menu && budget.sample(elapsed, prefs.quality,submitted)) syncQuality()
   }
 
   // The cached light matrix is valid only while nearby caster poses stay fixed.
@@ -2246,7 +2247,9 @@ let walkPitch = 0.039;
       gel.submerged=gel.depth>0
     }
     engines(camera.position)
-    renderer.render(scene, camera);renderCount++;
+    if(gel)submitted=gel.render(scene,camera)
+    else renderer.render(scene,camera)
+    if(submitted)renderCount++
   }
 
   resize()
