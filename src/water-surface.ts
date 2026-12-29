@@ -72,6 +72,27 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
   }
   const hidden=new Uint8Array(capacity)
   let near=false,lastX=0,lastZ=0
+  // The renderer can reconstruct the regular inland grid from its heights.
+  // Refined falls, saline shorelines and both Three paths keep the CPU mesh.
+  let heights:Float32Array|undefined
+  function colour(i:number,y:number,bed:number){
+    const a=T.MathUtils.clamp((y-bed)/4,0,1)
+    tint.setXYZ(i,shallow.r+(deep.r-shallow.r)*a,shallow.g+(deep.g-shallow.g)*a,shallow.b+(deep.b-shallow.b)*a)
+    if(salt[i]){
+      const t=T.MathUtils.clamp(1+vertices[i].floor/31,.05,.97)
+      tint.setXYZ(i,T.MathUtils.lerp(tint.getX(i),.012+t*.11,salt[i]),
+        T.MathUtils.lerp(tint.getY(i),.12+t*.38,salt[i]),T.MathUtils.lerp(tint.getZ(i),.23+t*.24,salt[i]))
+    }
+  }
+  function restore(){
+    // On device loss WebGL inherits these same meshes, including culled ones.
+    if(!geo.userData.riverGrid)return
+    geo.userData.riverGrid=undefined
+    for(let i=0;i<vertices.length;i++)colour(i,pos.getY(i),floor.getX(i))
+    normals(geo.drawRange.count,vertices.length)
+    tint.needsUpdate=normal.needsUpdate=true
+  }
+  mesh.userData.restoreRiver=restore
   function update(height:(p:Point)=>number,cx:number,cz:number) {
     const detail=Math.abs(x0-cx)<=128&&Math.abs(z0-cz)<=128
     if(!dirty&&near===detail&&(!detail||!mids.size||cx===lastX&&cz===lastZ))return
@@ -83,29 +104,28 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       uv.needsUpdate=true
       expanded=false
     }
+    const gpu=z0+128<3200&&group.parent?.userData.riverCompute===true
+    if(gpu)heights??=new Float32Array(capacity)
     let floorChanged=false
     let low=Infinity,high=-Infinity
     for(let i=0;i<vertices.length;i++){
       const p=vertices[i],y=height(p)
-      low=Math.min(low,y);high=Math.max(high,y)
+      // All triangles touching the missing-water sentinel are removed.
+      if(y> -999){low=Math.min(low,y);high=Math.max(high,y)}
       pos.setY(i,y)
       const mask=y<=-999?2:p.inlet||p.dryOpening?1:0
       if(hidden[i]!==mask){hidden[i]=mask;rebuild=true}
       const bed=p.bottom??p.floor
       if(y>=bed&&mask!==2){minWet=Math.min(y,minWet);maxWet=Math.max(y,maxWet)}
       if(floor.getX(i)!==Math.fround(bed)){floor.setX(i,bed);floorChanged=true}
-      const a=T.MathUtils.clamp((y-bed)/4,0,1)
-      tint.setXYZ(i,shallow.r+(deep.r-shallow.r)*a,shallow.g+(deep.g-shallow.g)*a,shallow.b+(deep.b-shallow.b)*a)
-      if(salt[i]){
-        const t=T.MathUtils.clamp(1+p.floor/31,.05,.97)
-        tint.setXYZ(i,T.MathUtils.lerp(tint.getX(i),.012+t*.11,salt[i]),
-          T.MathUtils.lerp(tint.getY(i),.12+t*.38,salt[i]),T.MathUtils.lerp(tint.getZ(i),.23+t*.24,salt[i]))
-      }
+      if(gpu)heights![i]=y
+      else colour(i,y,bed)
     }
     const plunges=maxWet-minWet>(detail?2:8)
     let count=geo.drawRange.count,used=vertices.length,topology=false
     mids.clear()
     function midpoint(a:number,b:number){
+      if(gpu&&!mids.size)for(let j=0;j<vertices.length;j++)colour(j,pos.getY(j),floor.getX(j))
       const key=Math.min(a,b)*capacity+Math.max(a,b)
       const cached=mids.get(key)
       if(cached!==undefined)return cached
@@ -163,6 +183,23 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     if(topology)index.needsUpdate=true
     if(floorChanged||mids.size)floor.needsUpdate=true
     if(mids.size)uv.needsUpdate=true
+    const bounds=geo.boundingSphere??=new T.Sphere()
+    if(low===Infinity)low=high=0
+    bounds.center.set(x0+64,(low+high)/2,z0+64)
+    bounds.radius=Math.sqrt(8192+((high-low)/2)**2)+1
+    geo.userData.riverGrid=gpu&&!mids.size?heights:undefined
+    if(geo.userData.riverGrid){
+      pos.needsUpdate=true
+      return
+    }
+    normals(count,used)
+    for(const attr of [pos,tint,normal]){
+      attr.clearUpdateRanges()
+      attr.addUpdateRange(0,used*3)
+      attr.needsUpdate=true
+    }
+  }
+  function normals(count:number,used:number){
     // Average the normals of adjacent faces, weighted by triangle area.
     const nn=normal.array,p=pos.array,ix=index.array
     nn.fill(0,0,used*3)
@@ -190,33 +227,34 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       const inv=1/(Math.sqrt(nn[i]**2+nn[i+1]**2+nn[i+2]**2)||1)
       nn[i]*=inv;nn[i+1]*=inv;nn[i+2]*=inv
     }
-    const bounds=geo.boundingSphere??=new T.Sphere()
-    bounds.center.set(x0+64,(low+high)/2,z0+64)
-    bounds.radius=Math.sqrt(8192+((high-low)/2)**2)+1
-    for(const attr of [pos,tint,normal]){
-      attr.clearUpdateRanges()
-      attr.addUpdateRange(0,used*3)
-      attr.needsUpdate=true
-    }
   }
   return {add,update,x0,z0,urgent:()=>expanded||urgent,mark(now=false){dirty=true;urgent||=now},dispose(){group.remove(mesh);geo.dispose()}}
 }
 
 export function waterSurface(group:T.Group,material:T.Material) {
-  const points=new Map<number,Point>(), patches=new Map<number,ReturnType<typeof patch>>()
+  const patches=new Map<number,ReturnType<typeof patch>>()
+  // A cell key packs a 13-bit column below the row. Keep one reference
+  // per lattice point, grouped by 32 x 32 tile for live bank lookups.
+  // Only allocate the rows actually touched, even along a narrow river.
+  const across=stride/side
+  let tiles:Point[][][]=[]
+  function tile(k:number){return Math.floor(k/(stride*side))*across+((k>>5)&(across-1))}
+  function point(k:number){return tiles[tile(k)]?.[(k>>13)&(side-1)]?.[k&(side-1)]}
   const ordered:Point[]=[]
   let land:TerrainData
   const base=(x:number,z:number)=>(natural(x,z)||regional(x,z)) ? .6 : -1000
   function sample(k:number) {
-    let p=points.get(k)
+    let p=point(k)
     if(!p){
-      const x=east(k),z=south(k),y=base(x,z)
-      p={k,river:natural(x,z),floor:land.vertex(x/4,z/4),base:y,y,linked:false,drawn:y,received:-1}
-      points.set(k,p)
+      const x=east(k),z=south(k),river=natural(x,z),y=river||regional(x,z) ? .6 : -1000
+      p={k,river,floor:land.vertex(x/4,z/4),base:y,y,linked:false,drawn:y,received:-1}
+      const rows=tiles[tile(k)]??=new Array<Point[]>(side)
+      const row=rows[(k>>13)&(side-1)]??=new Array<Point>(side)
+      row[k&(side-1)]=p
     }
     return p
   }
-  function level(k:number){return points.get(k)?.y??base(east(k),south(k))}
+  function level(k:number){return point(k)?.y??base(east(k),south(k))}
   function height(p:Point) {
     if(p.pool!==undefined)return p.pool
     if(p.y!==-1000){
@@ -263,7 +301,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   // the same natural channel vertices on demand so dry shafts and wet
   // edges keep ownership when the distant river mesh catches up.
   function inletPoint(k:number){
-    const p=points.get(k)
+    const p=point(k)
     if(p||riverRow>=8448)return p
     const z=south(k)
     for(const row of [z,z-4]){
@@ -327,7 +365,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   function dispose(){
     links.clear();cuts.clear()
     for(const item of patches.values())item.dispose()
-    patches.clear();points.clear();ordered.length=0
+    patches.clear();tiles=[];ordered.length=0
   }
   // Natural river quads are render geometry. Heights remain available
   // from level() and receive() before distant quads get their first mesh.
@@ -347,6 +385,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   }
   function init(data:TerrainData,distant=false){
     dispose()
+    tiles=new Array<Point[][]>(across*across)
     land=data
     riverRow=-8448
     if(!distant)prepareRiver(false)
@@ -355,11 +394,15 @@ export function waterSurface(group:T.Group,material:T.Material) {
   // bank sample can exist without a solver cell. Match the latest packet,
   // including reordered and partial updates, independently of the mesh.
   let receipt=0
-  function hasCell(k:number){return points.get(k)?.received===receipt}
+  function hasCell(k:number){return point(k)?.received===receipt}
+  // One patch mark per packet suffices even when every depth changes.
+  // Reserve a one-patch border for dry banks at the limits of the grid.
+  const pitch=across+2,marked=new Uint8Array(pitch*pitch)
   // The solver appends new cells in deterministic order. Resolve each key
   // once, then read heights sequentially. Physics never uses rounded values.
   function receive(cells:ArrayLike<number>){
     receipt++
+    marked.fill(0)
     for(let n=0;n<cells.length;n+=2){
       const k=cells[n],d=cells[n+1]
       let p=ordered[n/2]
@@ -378,14 +421,19 @@ export function waterSurface(group:T.Group,material:T.Material) {
         const x=east(k),z=south(k)
         inlets.surfaceChanged?.(x/4,z/4)
         for(let b=(z-8)>>7;b<=(z+4)>>7;b++)
-          for(let a=(x-8)>>7;a<=(x+4)>>7;a++)patches.get(cell(a*128,b*128))?.mark()
+          for(let a=(x-8)>>7;a<=(x+4)>>7;a++){
+            const id=(b+pitch/2)*pitch+a+pitch/2
+            if(marked[id])continue
+            marked[id]=1
+            patches.get(cell(a*128,b*128))?.mark()
+          }
       }
     }
   }
   function edit(x:number,z:number,r:number){
     for(let j=Math.floor((z-r)/4);j<=Math.ceil((z+r)/4);j++)
       for(let i=Math.floor((x-r)/4);i<=Math.ceil((x+r)/4);i++){
-        const p=points.get(cell(i*4,j*4))
+        const p=point(cell(i*4,j*4))
         if(p)p.floor=land.vertex(i,j)
       }
     for(const item of patches.values())if(Math.abs(item.x0+64-x)<r+72&&Math.abs(item.z0+64-z)<r+72)item.mark(true)

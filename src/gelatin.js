@@ -14,6 +14,8 @@ import {seaShaders} from '../vendor/wateryjs/src/offshore/swell-shader.js'
 import meridian from './meridian.wgsl?raw'
 import impostorShader from './impostor.wgsl?raw'
 import {firePass} from './fire-pass.js'
+import {createRiverPass} from './river-pass.js'
+import riverShader from './river-grid.wgsl?raw'
 const wgsl=meridian+'\n'+seaShaders().shade.wgsl
 
 const vertexBuffers=[
@@ -29,6 +31,10 @@ export async function createCinema(){
   const adapter=await engine.init(canvas)
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
+  const river=await createRiverPass(device,riverShader).catch(error=>{
+    console.warn('Using CPU river geometry',error)
+    return null
+  })
   const camera=new OrbitCameraController()
   const orbitalOffset=340+12*8
   const surfaceOffset=orbitalOffset+4
@@ -103,7 +109,7 @@ export async function createCinema(){
   const solid=[],glass=[],casters=[],lights=[],lines=[],points=[],bolts=[]
   let records=new Float32Array(24*8192),instances,used=0,ratio=1,width=1,height=1,raf,loop,serial=0
   const cache=new Map(),unit=new T.Color(),quad=new T.PlaneGeometry()
-  const info={render:{calls:0,triangles:0},memory:{geometries:0,textures:1}}
+  const info={render:{calls:0,triangles:0,river:river?.stats},memory:{geometries:0,textures:1}}
   const upload=(prev,typed,index=false,prefix=0)=>{
     const size=(typed.byteLength+3)&~3
     if(!prev||prev.size<size){
@@ -119,6 +125,7 @@ export async function createCinema(){
     if(!entry)return
     g.removeEventListener('dispose',releaseGeometry)
     cache.delete(g)
+    entry.river?.dispose()
     entry.buffers.forEach(b=>b.destroy())
   }
   function geometry(g){
@@ -141,11 +148,21 @@ export async function createCinema(){
       queue.writeBuffer(grassTargets,g.userData.grassSlot*grassSlotSize*48,packed)
       data.grass=true
     }
+    const grid=river&&g.userData.riverGrid
+    if(grid)river.stage(g,data,count)
+    else if(data.river){
+      // A new drop can turn an ordinary grid into a refined waterfall.
+      // Repopulate the same three streams with the new CPU attributes.
+      data.river.dispose()
+      data.river=undefined
+      data.attrs.fill(undefined,0,3)
+    }
     const list=[at.position,at.normal,at.color,g.index]
-    for(let i=0;i<4;i++){
+    for(let i=grid?3:0;i<4;i++){
       const a=list[i]
       if(i===3&&!a)continue
-      if(!grew&&data.attrs[i]===a&&data.stamp[i]===(a?.version??-1))continue
+      if(!grew&&data.attrs[i]===a&&data.stamp[i]===(a?.version??-1)&&
+         !(dynamic&&i===3&&g.drawRange.count>data.indexUsed))continue
       let array=a?.array
       if(i!==3){
         if(!a)array=new Float32Array(capacity*3).fill(i===2?1:0)
@@ -164,6 +181,7 @@ export async function createCinema(){
       // Static meshes and arbitrary indexed draws retain full uploads.
       const prefix=dynamic?(i===3?(a.version?g.drawRange.count:0):count*3):g.userData.discharge&&i===2&&data.buffers[i]?a.updateRanges[0]?.count:0
       data.buffers[i]=upload(data.buffers[i],array,i===3,prefix)
+      if(dynamic&&i===3)data.indexUsed=prefix||array.length
       data.attrs[i]=a; data.stamp[i]=a?.version??-1
       if(a?.updateRanges?.length)a.clearUpdateRanges()
     }
@@ -251,6 +269,7 @@ export async function createCinema(){
       if(treeCasters.length){pass.setPipeline(treeShadow);draw(pass,treeShadowGroup,treeCasters,treeShadow)}
       pass.end()
     }})
+  if(river)engine.addComputePass({id:'cloudbreak-river',stage:'preOpaque',execute:river.execute})
   engine.addComputePass({id:'cloudbreak-swell',stage:'preOpaque',
     shouldDispatch:()=>!!spectrum,
     execute:encoder=>spectrum.sim.update(api.time,frame[125],frame[125],undefined,encoder)})
@@ -379,6 +398,7 @@ export async function createCinema(){
   const hsl={},center=new T.Vector3(),axis=new T.Vector3(),pos=new T.Vector3()
   function render(scene,cam){
     if(engine.deviceLost)return false
+    scene.userData.riverCompute=!!river
     scene.updateMatrixWorld();cam.updateMatrixWorld()
     eye=cam.position;rotation=cam.quaternion
     cam.getWorldDirection(dir); target.copy(eye).addScaledVector(dir,10);up.set(0,1,0).applyQuaternion(rotation)
@@ -509,6 +529,10 @@ export async function createCinema(){
   const api={domElement:canvas,info,render,shadowMap:{enabled:true,type:0},time:0,world:0,detail:1,submerged:false,
     adapterInfo:adapter?.adapterInfo??engine.adapter?.info,engine,compileAsync:async()=>{},
     release(){
+      if(pending?.scene){
+        pending.scene.userData.riverCompute=false
+        pending.scene.traverse(o=>o.userData.restoreRiver?.())
+      }
       fire.release()
       loading?.abort()
       for(const g of cache.keys())releaseGeometry({target:g})
