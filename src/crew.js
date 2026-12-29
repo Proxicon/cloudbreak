@@ -1,4 +1,5 @@
 import {industryUI} from './industry-ui'
+import {groundRange,tiers} from './outpost'
 import {industrySound,industryWarm,stationSound} from './industry-audio'
 import {isFortress,stations as mounts,nextStation,limitPan} from './bore-stations.js'
 import {yardCommands} from './shipyard'
@@ -319,7 +320,10 @@ function connect(id){
       camera()
     }
     const arrival=f.garage?.find(o=>o.status==='Arriving')
-    if(!first&&p.groundNotice?.id!==me.groundNotice?.id&&p.groundNotice)notify(p.groundNotice.message)
+    if(!first&&p.groundNotice?.id!==me.groundNotice?.id&&p.groundNotice){
+      notify(p.groundNotice.message)
+      if(p.groundNotice.postAlert)sound.play('postAlert','interface',.48)
+    }
     if(f.industry?.scanTick!=null&&frame?.planet===f.planet&&frame.industry?.scanTick===f.industry.scanTick){
       f.industry.scan??=frame.industry.scan
       f.industry.guide??=frame.industry.guide
@@ -412,7 +416,8 @@ function connect(id){
     const status=arrival?arrival.kind+' · '+(arrival.stage==='fetch'?'Kestrel retrieving':arrival.stage==='approach'?'Kestrel inbound':'Tractor drop')+' · '+Math.max(0,(arrival.until-f.tick)/20).toFixed(1)+' s'+(!v?' · X Cancel':''):p.transit?'Pod • '+stops[p.transit.index].name+' · '+Math.ceil((p.transit.start+p.transit.duration-f.tick)/20)+' s':f.quad?'E Drive ATV'+(f.shuttle?' · P Hangar pod':''):f.ramp&&!v?'E Rear ramp':f.shuttle&&!atLift?'P Hangar pod · '+(settings.alwaysRun?'Shift Walk':'Shift Run'):v?.inLock?'Lock transit':f.dam?.lock?'G Pass through lock':atLift?'G Meridian lift':landing(v)?(job.route?'Asteroid landing · ':'Landing · ')+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(v.driver===id?' · V Cancel':''):job?job.kind.toUpperCase()+' · '+Math.max(0,(job.duration+job.start-f.tick)/20).toFixed(1)+' s'+(job.cargo&&v?.driver===id?' · X Cancel':''):
       v?.docked?'M Launch · T Jump with Meridian · E Hangar':
       v?.lunar?v.lunar.paused?'Aim at either world · F Resume':'Assisted flight · F Hover':
-      f.planet===7&&v?.kind==='Kestrel'?'Aim at Home · F Return · '+bar.key('excavator')+' Extract':
+      f.planet===7&&v?.kind==='Kestrel'?(v.driver===id?(v.air?'V Land · ':v.pad?'On pad · Space Lift off · ':''):'')+
+        'Aim at Home · F Return · '+bar.key('excavator')+' Extract':
       orbitalHint||(['Kestrel','Alpha','Bravo','Delta'].includes(v?.kind)&&p.y>=1500?(v.kind==='Kestrel'&&v.driver===id?'V Land · ':'')+(ark?'M Dock with Meridian · '+Math.round(dist(ark))+' m':'M Summon Meridian from '+worlds[f.meridian]):
       cargo.length?'X Pick up '+cargo[0]:!v&&atPortal?'V Use linked portal':
       !v&&incoming?'Approaching · '+Math.round(Math.hypot(dist(incoming),incoming.y-p.y))+' m':
@@ -448,7 +453,7 @@ const outstanding=[]
 let lastInput=-Infinity,lastSync=-Infinity,contactUntil=-Infinity
 let kit,lastEvent=0,kitFocus=false
 let consoleUI,pendingConsole
-const paid=new Set([...yardCommands,'craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore','mountLight','recoverLight'])
+const paid=new Set([...yardCommands,'outpost','craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore','mountLight','recoverLight'])
 function equipLight(){
   if(vehicle()||me.transit)return
   if(view.editor.enabled)view.editor.key('Digit5')
@@ -484,7 +489,7 @@ function bindIndustry(){
   kit=industryUI({
     editor:view.editor,position:()=>vehicle()||me,planet:()=>frame?.planet,
     read:()=>frame?.industry||{stock:{},stores:[],station:false},
-    command:send,canBuild:()=>me.planet!==7&&!vehicle()&&!me?.transit,
+    command:send,canBuild:()=>!vehicle()&&!me?.transit,
     canLight:()=>!vehicle()&&!me?.transit,equipLight,
     shortcuts:bar.read,oasis:()=>frame?.oasis,player:()=>me.id,drag:()=>settings.drag,
     assign(id,index){const msg=bar.assign(id,index);updateBindings();return msg},
@@ -492,7 +497,18 @@ function bindIndustry(){
     enter(){kitFocus=locked();suspend();releaseMouse()},
     leave(){if(!frame||leaving)return;resume();if(kitFocus&&!settings.drag)captureMouse()}
   })
-  view.editor.resources(()=>kit?.bags()||[])
+  view.editor.resources(m=>kit?.bags(undefined,m?.k!==13||!!m.uid)||[])
+  view.editor.beforePlace(part=>{
+    if(frame?.planet!==7||part.k===13&&!part.uid)return
+    const post=frame.industry?.outpost,site=post?.site
+    if(!site){
+      if(post?.local.length>1)throw Error('Select one outpost first')
+      if(part.k===14)throw Error('Place a beacon and select its outpost first')
+      return
+    }
+    if(!site.rights.includes('build'))throw Error('Building permission required')
+    if(groundRange(site,part)>tiers[site.tier]+1e-7)throw Error('Outside the beacon radius')
+  })
   $('inventory').onclick=()=>{if(frame&&!logbook.open&&$('wheel').hidden)kit?.open()}
 }
 function showIndustry(f,old,change){
@@ -514,7 +530,8 @@ function showIndustry(f,old,change){
     industrySound(e.action,e,local,e.item)
     if(e.finished)view.finishHarvest(e,local)
     if(e.action==='smelt'||e.action==='craft')view.editor.press()
-    if(local&&e.amount){
+    if(local&&e.action==='padCargo')say(e.amount+' '+(items[e.item]?.name??e.item)+' to refinery')
+    else if(local&&e.amount){
       if(e.action!=='collect')industrySound('collect')
       say('+'+e.amount+' '+(items[e.item]?.name??e.item)+' · '+(e.inHold?(s.hold?.[e.item]??e.total)+' in hold':s.stock[e.item]+' in pack'))
     }
@@ -527,6 +544,7 @@ function send(op,data={},edge=false){
   if(op==='oasis')data={...data,planet:frame.planet}
   if(paid.has(op)||op==='oasis'&&data.action==='buildTanker'){
     data={...data,cmd:Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),planet:frame.planet,rev:frame.industry?.rev}
+    if(frame.planet===7&&['outpost','craft','placeModule'].includes(op))data.supplyShip=frame.industry?.outpost?.ship?.id??''
     if(op==='craft')data.stationId=frame.industry?.stationId
     if(op==='placeModule')data.container=kit?.selected
   }else if(op==='scanOre'||op==='useModule'||op==='recall')data={...data,planet:frame.planet}
@@ -591,7 +609,7 @@ function prepareBuild(){
   camera()
 }
 function toggleBuild(){
-  if(me.planet===7||vehicle())return notify('Exit your vehicle on a planet to build.')
+  if(vehicle())return notify('Exit your vehicle to build.')
   prepareBuild()
   view.editor.key('Digit5')
 }
@@ -854,7 +872,8 @@ function currentUse(){
   }
   if(use)return {label:use.label,act:()=>{
     if(use.locked){industrySound('lockDenied',me);notify(use.label);return}
-    if(use.k===11)kit?.open('craft')
+    if(use.k===13)kit?.open('outpost')
+    else if(use.k===11)kit?.open('craft')
     else if(use.k===12)kit?.open('pack',use.target)
     else send('useModule',{target:use.target})
   }}
@@ -982,7 +1001,7 @@ function menu(){
       ...(frame.shuttle?[sub('Hangar pod','nav','Choose a pickup point.',shuttle)]:!me.planet?[choose('Call train','radio','Meet the empty train at the nearest track.','trainCall')]:[]),
       ...(frame.ramp?[ramp]:[]),
       ...(frame.dam?[sub('Beacon Dam','gate','Operate nearby controls.',damActions)]:[]),
-      ...(me.planet===7?[]:[choose('Habitat','build','Choose and rotate building parts.',toggleBuild,{},bar.key('build')+' · Editor')])])]
+      choose('Habitat','build','Choose and rotate building parts.',toggleBuild,{},bar.key('build')+' · Editor')])]
   const exit=choose('Exit','exit','Step out here. The pack catches you in open air.','exit',{},frame.oasis?.hitch?.ready?'Leave seat':'E · Leave seat')
   if(v.driver!==me.id)return [...(!v.driver?[choose('Take helm','helm','Volunteer after the 15-second pilot hold.','take')]:[]),exit,rescue]
   const guns=arsenal(v)
@@ -1123,7 +1142,7 @@ addEventListener('keydown',e=>{
     }
     return selectSlot(id)
   }
-  if(!v&&me.planet!==7&&view.editor.key(e.code)){shooting=false;controls(true);return}
+  if(!v&&view.editor.key(e.code)){shooting=false;controls(true);return}
   if(!v&&view.editor.enabled&&['KeyX','KeyZ'].includes(e.code))return send(e.code==='KeyZ'?'undoModule':'removeModule',view.editor.target)
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')
   if(!v&&e.code==='KeyB')send('useModule')

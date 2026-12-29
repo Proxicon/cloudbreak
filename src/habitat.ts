@@ -1,8 +1,10 @@
 import * as T from 'three'
-import {ring,line,oval,panel,Ti,carbon,nickel,Au,ice,batch} from './forge'
-import {parts,side,gate,step,H,tread,ds,label,face,slot,sealRooms,floodRooms,moduleBlocked,moduleFloor,stationConflict,bounds,control,type Module,type Transfer} from './modules'
+import {ring,line,oval,panel,part,softCube,Ti,carbon,nickel,Au,ice,batch} from './forge'
+import {moonParts,parts,side,gate,step,H,tread,ds,label,face,slot,sealRooms,floodRooms,moduleBlocked,moduleFloor,stationConflict,bounds,control,type Module,type Transfer} from './modules'
 export {parts,floodRooms,moduleBlocked,type Module,type Transfer} from './modules'
-import {materials,spanParts,buildCost,hitModule,maxHP,spend,stockText,missing,total,fine,type Stock,type Span} from './industry'
+import {outpostModel} from './outpost-model'
+import {groundRange,tiers,type PostView} from './outpost'
+import {fixedGrade,materials,spanParts,buildCost,hitModule,maxHP,spend,stockText,missing,total,fine,type Stock,type Span} from './industry'
 
 function station(g:T.Group,bench:boolean){
   const accent=bench?0xffab51:0x61dab6
@@ -44,7 +46,8 @@ function model(m:Module){
   const g=new T.Group(),k=m.k
   const block=(c:number,x:number,y:number,z:number,w:number,h:number,d:number)=>panel(g,c,x,y,z,w,h,d,.045)
   const grade=m.material&&materials[m.material],coat=grade?grade.color:Ti
-  if(k>=11){
+  if(m.lunar&&k>=11)outpostModel(g,m)
+  else if(k>=11){
     station(g,k===11)
     for(const x of [-1.31,1.31])for(const z of [-.62,.62]){
       block(carbon,x,-.24,z,.33,.66,.34);block(nickel,x,-.43,z,.42,.31,.45)
@@ -90,8 +93,11 @@ function model(m:Module){
 
   }else if(k===3){
     block(carbon,0,5.56,0,4,.3,1)
-    block(ice,0,5.35,0,3.65,.1,.78)
-    g.add(new T.PointLight(ice,28,11));g.children[g.children.length-1].position.y=5
+    if(m.lunar)part(g,ice,softCube,0,5.35,0,3.65,.1,.78,true)
+    else{
+      block(ice,0,5.35,0,3.65,.1,.78)
+      g.add(new T.PointLight(ice,28,11));g.children[g.children.length-1].position.y=5
+    }
   }else if(k===7||k===8){
     if(k===7)for(let i=0;i<24;i++)block(nickel,0,(i+1)*.25-.13,5.75-i*.5,5,.26,.51)
     else block(nickel,0,2.84,0,10,.3,Math.hypot(12,6)).rotation.x=Math.atan(.5)
@@ -117,15 +123,46 @@ function model(m:Module){
   // Flood-fill rooms on the inside of intact, closed panels.
 export function habitat(scene:T.Scene){
   let list:Module[]=[],index=0,r=0,up=0,on=false
+  let moon=false,placed=(m:Module)=>{},removed=(m:Module)=>{},before=(m:Module)=>{}
+  const names=()=>moon?moonParts:parts
+  let site:PostView['site'],plants:PostView['machines']=[]
   const dry=new Set<string>(),pieces=new Map<Module,T.Group>()
+  // Three caches lit programs by light count. A lamp entering the draw
+  // distance during V descent must never recompile the whole scene.
+  const bayLights=[new T.PointLight(ice,0,11),new T.PointLight(ice,0,11)]
+  for(const light of bayLights){light.name='Lunar bay lamp';scene.add(light)}
+  function illuminate(light:T.PointLight,m?:Module){
+    light.intensity=m?28:0
+    if(m)light.position.set(m.x,m.y+5,m.z)
+  }
+  // Repeated bays share their immutable buffers. Keep motion and lighting on
+  // individual clones. Never build the whole settlement on the handoff frame.
+  const templates=new Map<string,T.Group>(),pending=new Set<Module>()
+  const release=(g:T.Group)=>g.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()})
+  function lunarModel(m:Module){
+    const hp=maxHP(m.material)
+    const key=[m.k,m.material,m.open,m.leaf??0,m.hp<hp/2?2:m.hp<hp?1:0].join('/')
+    let sample=templates.get(key)
+    if(!sample){
+      sample=model(m)
+      sample.userData={}
+      templates.set(key,sample)
+    }
+    const g=sample.clone()
+    if(m.k===11)g.userData.press=g.getObjectByName('Ore press')
+    if(m.k===13)g.userData.antenna=g.getObjectByName('Beacon antenna')
+    g.position.set(m.x,m.y,m.z);g.rotation.y=m.r*Math.PI/2
+    return g
+  }
   const ghost=new T.Mesh(new T.BoxGeometry(1,1,1),new T.MeshBasicMaterial({color:ice,transparent:true,opacity:.27,depthWrite:false}))
   const obstruction=new T.Mesh(ghost.geometry,new T.MeshBasicMaterial({color:0xff572e,transparent:true,opacity:.58,depthWrite:false}))
   ghost.visible=obstruction.visible=false;scene.add(ghost,obstruction)
   let checking:Module|undefined
   const slots=new Map<string,Module>()
   function intersects(q:Module,part:Module){
-    if(!q.hp||Math.abs(q.x-part.x)>12||Math.abs(q.z-part.z)>12)return false
+    if(!q.hp)return false
     if(q.k>=11||part.k>=11)return stationConflict(q,part)
+    if(Math.abs(q.x-part.x)>12||Math.abs(q.z-part.z)>12)return false
     const a=q.y+(q.k===2?6:0),b=part.y+(part.k===2?6:0)
     if(Math.abs(a-b)>=6)return false
     if(q.x===part.x&&q.z===part.z&&[7,8,9,11,12].includes(part.k)&&[7,8,9,11,12].includes(q.k))return true
@@ -133,7 +170,7 @@ export function habitat(scene:T.Scene){
   }
   let target:Module,material='timber',width=1,length=1,grab:Span|undefined,deltaX=0,deltaY=0
   let grabX=0,grabZ=0
-  let supply:()=>Stock[]=()=>[],effect=(action:string,m:Module)=>{},canRemove=(_m:Module)=>true
+  let supply:(at?:Module)=>Stock[]=()=>[],effect=(action:string,m:Module)=>{},canRemove=(_m:Module)=>true
   let pressStart=-1e4,shortcut=5
   function selection():Span{return grab??{...target,material,width,length}}
   function dimensions(){
@@ -141,12 +178,12 @@ export function habitat(scene:T.Scene){
     if(index!==0&&index!==2)length=1
   }
   function configure(k:number,mat:string,w=1,h=1){
-    if(!parts[k]||!Object.hasOwn(materials,mat))return
+    if(!names()[k]||!Object.hasOwn(materials,mat))return
     index=k;material=mat;width=w;length=h;dimensions();on=true;grab=undefined;up=0
   }
   function preview(m:Span,p:T.Vector3){
     checking=undefined
-    const plan=spanParts(m),cost:Stock={},changes:{part:Module,old?:Module}[]=[]
+    const plan=spanParts(m,moon),cost:Stock={},changes:{part:Module,old?:Module}[]=[]
     for(const part of plan){
       checking=part
       const old=slots.get(slot(part))
@@ -155,20 +192,22 @@ export function habitat(scene:T.Scene){
       if(Math.hypot(part.x-p.x,part.z-p.z)>72||Math.abs(part.y-p.y)>20)throw Error('Out of reach')
       if(!old?.hp&&!clearance(part))throw Error('Clear the site or change height')
       if(moduleBlocked([part],p.x,p.y,p.z,.4,1.7))throw Error('Step clear of the build site')
-      const price=buildCost(part.k,part.material!,old)
+      before(old??part)
+      const price=buildCost(part.k,part.material!,old,moon)
       for(const [k,n] of Object.entries(price))cost[k]=(cost[k]??0)+n
       changes.push({part,old})
     }
     checking=undefined
     if(list.length+changes.filter(q=>!q.old).length>4096)throw Error('Module storage full')
-    const need=missing(supply(),cost)
+    const need=missing(supply(changes[0].old??plan[0]),cost)
     return {cost,changes,need}
   }
   function rebuild(m:Module){
+    pending.delete(m)
     const old=pieces.get(m)
-    if(old){scene.remove(old);old.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()});pieces.delete(m)}
+    if(old){scene.remove(old);if(!m.lunar)release(old);pieces.delete(m)}
     if(!m.hp)return
-    const g=model(m);pieces.set(m,g);scene.add(g)
+    const g=m.lunar?lunarModel(m):model(m);pieces.set(m,g);scene.add(g)
   }
   const rooms=new Map<string,Module>()
   const pools=new T.InstancedMesh(new T.PlaneGeometry(11.8,11.8).rotateX(-Math.PI/2),
@@ -252,21 +291,22 @@ export function habitat(scene:T.Scene){
       if(remove){
         const old=list.find(m=>slot(m)===slot({...picked,open:false,hp:100}))
         if(!old)return
-        if(!canRemove(old))throw Error('Empty the crate first')
+        if(!canRemove(old))throw Error(moon?'Empty storage and remove linked parts first':'Empty the crate first')
+        removed(old)
         list.splice(list.indexOf(old),1);old.hp=0;rebuild(old);effect('dismantle',old)
       }else{
         const {cost,changes,need}=preview(picked,p)
-        if(!spend(supply(),cost))throw Error('Need '+stockText(need))
+        if(!spend(supply(changes[0].old??changes[0].part),cost))throw Error('Need '+stockText(need))
         for(const {part,old} of changes){
           if(old){
             old.material=part.material;old.hp=part.hp;rebuild(old)
           }else{
-            if(part.k===12||part.k===11)part.uid=crypto.randomUUID()
-            list.push(part);rebuild(part)
+            if(moon||part.k===12||part.k===11)part.uid=crypto.randomUUID()
+            list.push(part);placed(part);rebuild(part)
           }
         }
         effect(changes[0].old?'repair':'place',changes[0].part)
-        notice((changes.length>1?changes.length+' × ':'')+parts[picked.k]+' · '+stockText(cost))
+        notice((changes.length>1?changes.length+' × ':'')+names()[picked.k]+' · '+stockText(cost))
       }
       seal()
     }catch(e){notice((e as Error).message)}
@@ -274,8 +314,17 @@ export function habitat(scene:T.Scene){
   }
   return {floor,blocked,use,place,waterLevel,configure,selection,
     settings:()=>({k:index,material,width,length}),
-    charge(source:()=>Stock[],sound:typeof effect,remove:typeof canRemove){supply=source;effect=sound;canRemove=remove},
-    resources(source:()=>Stock[]){supply=source},
+    telemetry(view?:PostView){site=view?.site;plants=view?.machines??[]},
+    get plants(){return plants},
+    lunar(value:boolean){
+      if(value===moon)return
+      for(const light of bayLights)illuminate(light)
+      site=undefined;plants=[]
+      moon=value;index=0;material=moon?'stone':'timber';width=length=1;up=0;grab=undefined
+    },
+    onPlace(fn:typeof placed){placed=fn},onRemove(fn:typeof removed){removed=fn},beforePlace(fn:typeof before){before=fn},
+    charge(source:typeof supply,sound:typeof effect,remove:typeof canRemove){supply=source;effect=sound;canRemove=remove},
+    resources(source:typeof supply){supply=source},
     begin(){if(on&&target){grab=selection();grabX=grab.x;grabZ=grab.z;deltaX=deltaY=0}},
     drag(dx:number,dy:number){
       if(!grab)return false
@@ -307,31 +356,55 @@ export function habitat(scene:T.Scene){
       if(!on)return false
       if(grab)return true
       if(code==='KeyR')r=(r+1)%4
-      else if(code==='BracketLeft'||code==='BracketRight')index=(index+(code==='BracketLeft'?parts.length-1:1))%parts.length
+      else if(code==='BracketLeft'||code==='BracketRight')index=(index+(code==='BracketLeft'?names().length-1:1))%names().length
       else if(code==='PageUp'||code==='PageDown')up+=code==='PageUp'?6:-6
       else return false
       dimensions();return true
     },
     update(p:T.Vector3,dir:T.Vector3,ground:(x:number,z:number,y:number)=>number){
-      for(const [m,g] of pieces)g.visible=Math.abs(p.x-m.x)+Math.abs(p.z-m.z)<800&&Math.abs(p.y-m.y)<550
-      const age=(performance.now()-pressStart)/1000
-      if(age<1.6)for(const g of pieces.values())if(g.userData.press)g.userData.press.position.y=2.37-.23*Math.sin(age*Math.PI/.4)**2
+      const now=performance.now()/1000,age=now-pressStart/1000
+      if(pending.size){
+        const end=now*1000+2
+        for(const m of pending){
+          if(Math.abs(p.x-m.x)>3000||Math.abs(p.z-m.z)>3000)continue
+          rebuild(m)
+          if(performance.now()>=end)break
+        }
+      }
+      let first:Module|undefined,second:Module|undefined,near=54,far=54
+      for(const [m,g] of pieces){
+        const distance=Math.hypot(p.x-m.x,p.y-m.y,p.z-m.z)
+        const limit=m.k===14||m.k===13?2400:800
+        g.visible=moon?distance<limit*(g.visible?1.05:.95):Math.abs(p.x-m.x)+Math.abs(p.z-m.z)<800&&Math.abs(p.y-m.y)<550
+        if(!g.visible||distance>280)continue
+        if(m.lunar&&m.k===3&&distance<far){
+          if(distance<near){second=first;far=near;first=m;near=distance}
+          else{second=m;far=distance}
+        }
+        if(g.userData.antenna)g.userData.antenna.rotation.y=now*1.1
+        if(g.userData.press){
+          const cycle=plants.some(q=>q.id===m.uid&&q.running)?now*2:age<1.6?age/.4:0
+          g.userData.press.position.y=2.37-.23*Math.sin(cycle*Math.PI)**2
+        }
+      }
+      illuminate(bayLights[0],first);illuminate(bayLights[1],second)
       if(!on)return ''
-      const station=index>=11
+      const station=index>=11,pad=index===14,reach=pad?26:12
       let x=Math.round((p.x+dir.x*12)/12)*12,z=Math.round((p.z+dir.z*12)/12)*12
       if(station){
         // Hold and drag relative to the view to fine tune the footprint
         // without turning the camera. Quantise after rotating onto the grid.
         const len=Math.hypot(dir.x,dir.z)||1
-        x=fine(grab?grabX-(deltaX*dir.z+deltaY*dir.x)/len/80:p.x+dir.x*12)
-        z=fine(grab?grabZ+(deltaX*dir.x-deltaY*dir.z)/len/80:p.z+dir.z*12)
+        x=fine(grab?grabX-(deltaX*dir.z+deltaY*dir.x)/len/80:p.x+dir.x*reach)
+        z=fine(grab?grabZ+(deltaX*dir.x-deltaY*dir.z)/len/80:p.z+dir.z*reach)
       }
-      const bed=ground(x,z,p.y)
+      let bed=ground(x,z,p.y)
+      if(pad)for(let i=-5;i<=5;i++)for(let j=-5;j<=5;j++)bed=Math.max(bed,ground(x+4.4*i,z+4.4*j,p.y+2))
       let level=(station?fine:Math.round)(Math.max(bed,p.y-4)),best=Infinity
       // Set a new bay on the nearest metre, then carry that level along a wall.
       for(const m of list){
         const span=Math.abs(m.x-x)+Math.abs(m.z-z)
-        if(span>12||Math.abs(m.y-p.y)>7)continue
+        if(span>(pad?40:12)||Math.abs(m.y-p.y)>7)continue
         if(station){
           if(m.k===index&&!up){
             const box=bounds(m)
@@ -339,7 +412,7 @@ export function habitat(scene:T.Scene){
               x=m.x;z=m.z;level=m.y;break
             }
           }
-          if(!m.hp||m.k!==0&&m.k!==2||Math.abs(m.x-x)>6||Math.abs(m.z-z)>6)continue
+          if(pad||!m.hp||m.k!==0&&m.k!==2||Math.abs(m.x-x)>6||Math.abs(m.z-z)>6)continue
           const y=m.y+(m.k===2?6:0)
           if(Math.abs(y-p.y)<Math.min(best,3.5)){level=y;best=Math.abs(y-p.y)}
           continue
@@ -355,15 +428,17 @@ export function habitat(scene:T.Scene){
       const [a,b]=ds[pick.r]
       ghost.visible=true
       ghost.scale.set(index>=11?3.2:11.97+12*(w-1),wall?6:index>=11?1.6:.3,wall?.5:index>=11?1.72:11.97+12*(h-1))
+      if(pad)ghost.scale.set(44,.5,44)
+      if(index===13)ghost.scale.set(3.2,8,3.2)
       ghost.rotation.y=pick.r*Math.PI/2
-      ghost.position.set(pick.x+(wall?6*a:0)+6*(-b*(w-1)+a*(h-1)),pick.y+(wall?3:index===2?6:index>=11?.8:tread({...target,material})),pick.z+(wall?6*b:0)+6*(a*(w-1)+b*(h-1)))
+      ghost.position.set(pick.x+(wall?6*a:0)+6*(-b*(w-1)+a*(h-1)),pick.y+(wall?3:index===2?6:pad?-.07:index===13?4:index>=11?.8:tread({...target,material})),pick.z+(wall?6*b:0)+6*(a*(w-1)+b*(h-1)))
       let detail='',ok=false
       obstruction.visible=false
-      const grade=index>=11?'timber':index===3?'iron':material
+      const grade=fixedGrade(index,moon)||material
       try{
         const {need,cost,changes}=preview(pick,p);ok=!Object.keys(need).length
         const action=changes[0].old?'Refit':'Build'
-        const bags=supply()
+        const bags=supply(changes[0].old??changes[0].part)
         detail=ok?action+' · '+stockText(cost)+' ('+total(bags,grade)+' available)':'Need '+stockText(need)
       }catch(e){
         detail=(e as Error).message
@@ -376,11 +451,19 @@ export function habitat(scene:T.Scene){
       }
       ghost.material.color.setHex(ok?ice:0xff7459)
       const size=station?' · '+x.toFixed(2)+', '+z.toFixed(2)+' m · Drag 5 cm':w*h>1?' · '+w*12+(h>1?' × '+h*12:'')+' m':''
-      return (ok?'✓ ':'× ')+materials[grade].name+' '+parts[index]+size+' · '+detail+'   I Kit · R Rotate · PgUp/Dn · Drag · X Remove · '+shortcut+' Close'
+      const coverage=site?' · '+site.name+' '+Math.round(groundRange(site,pick))+'/'+tiers[site.tier]+' m':''
+      return (ok?'✓ ':'× ')+materials[grade].name+' '+names()[index]+size+coverage+' · '+detail+'   I Kit · R Rotate · PgUp/Dn · Drag · X Remove · '+shortcut+' Close'
     },
     save:()=>list,
     restore(items:Module[]=[],keep=false){
-      for(const g of pieces.values()){scene.remove(g);g.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose()})}
-      pieces.clear();list=items;for(const m of list)if(m.k===6&&m.open){m.open=false;m.leaf=-1}if(!keep){on=ghost.visible=obstruction.visible=false;grab=undefined};list.forEach(rebuild);seal()
+      for(const light of bayLights)illuminate(light)
+      for(const [m,g] of pieces){scene.remove(g);if(!m.lunar)release(g)}
+      pending.clear();pieces.clear()
+      if(templates.size>64){templates.forEach(release);templates.clear()}
+      list=items
+      for(const m of list)if(m.k===6&&m.open){m.open=false;m.leaf=-1}
+      if(!keep){on=ghost.visible=obstruction.visible=false;grab=undefined}
+      for(const m of list)if(m.lunar&&m.hp)pending.add(m);else rebuild(m)
+      seal()
     }}
 }

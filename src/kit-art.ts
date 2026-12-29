@@ -100,7 +100,7 @@ export function kitIcon(id:string){
 }
 
 // Shared oblique projection keeps silhouettes legible as the material changes.
-export function partIcon(k:number,material:string){
+export function partIcon(k:number,material:string,lunar=false){
   const [top,front,side,ink]=shade(items[material].color)
   function box(x:number,y:number,w:number,h:number,depth:number){
     const dy=depth*.52
@@ -115,6 +115,19 @@ export function partIcon(k:number,material:string){
   if(k===7)return wrap(Array.from({length:5},(_,i)=>box(6+i*6,47-i*7,21,7+i*7,8)).reverse().join(''))
   if(k===8)return wrap(path(side,'M34 52 53 12V42Z')+path(front,'M6 52 24 12H53L34 52Z')+line(top,'M6 52 24 12H53M10 47H33M16 33H39M21 19H45',2))
   if(k===9)return wrap(box(11,16,5,37,5)+box(43,16,5,37,5)+box(6,46,42,6,10)+line(glass,'M30 36V13M23 20 30 13 37 20',3))
+  if(lunar&&k===11)return wrap(box(7,27,42,21,9)+box(34,14,5,11,4)+box(29,11,16,4,4)+box(8,24,40,4,9)+
+    disc(21,23,6,'#d58745')+disc(21,23,4,'#ffdf87')+path(ink,'M11 30H30V45H11Z')+
+    line('#ffc572','M14 34H27M14 38H27M14 42H27',2)+line(ink,'M34 34H43M34 39H43M34 44H43',2))
+  if(lunar&&k===12)return wrap(box(7,24,42,24,9)+box(6,21,44,4,9)+
+    path(ink,'M11 28H20V44H11ZM23 28H33V44H23ZM36 28H45V44H36Z')+
+    path(top,'M22 26H34V33H22Z')+line(glass,'M25 30H31',2))
+  if(k===13)return wrap(box(14,49,28,6,8)+path(side,'M18 48 26 20H36L43 48Z')+
+    path(front,'M21 47 29 20H32L30 47Z')+line(glass,'M36 24 39 41',2)+
+    box(22,12,16,9,4)+line(glass,'M25 16H35M16 11Q12 16 16 21M45 11Q49 16 45 21',2.5)+line('#f9b866','M31 5V10',3))
+  if(k===14)return wrap(path(side,'M3 31 32 14 61 31V37L32 54 3 37Z')+
+    path(front,'M3 31 32 48V54L3 37Z')+path(top,'M3 31 32 14 61 31 32 48Z')+
+    path(ink,'M8 31 32 17 56 31 32 45Z')+line('#ffd080','M15 28 25 22H39L49 28V34L39 40H25L15 34Z')+
+    line(edge,'M28 26V36M36 26V36M28 31H36',2.5)+line(glass,'M7 35 13 39M51 39 57 35',2))
   if(k===11)return wrap(box(11,34,5,19,5)+box(41,34,5,19,5)+box(6,28,43,8,10)+box(16,18,13,7,6)+line(dark,'M23 15V25',3))
   if(k===12)return wrap(box(9,24,34,29,12)+line(ink,'M10 30H43L54 24M13 33 39 50M39 33 13 50',3))
   return wrap(box(10,16,38,37,7)+(k===1?

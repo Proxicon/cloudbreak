@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {fieldRockY,fieldTiles,specimen,stone,type Exterior} from './field-tile'
+import {fieldRockY,fieldTiles,specimen,stone,type Exterior,type lunarCover} from './field-tile'
 import {planet,type TerrainData} from './terrain-data'
 import {basaltMesh,groveStones} from './coast'
 import {frontierSites,ridgeShapes} from './frontier'
@@ -46,7 +46,8 @@ function contact(ray:T.Ray,q:Stone,reach:number){
 // camera culling and GPU instance capacity must never change the wheel path.
 export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
   water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,exterior:Exterior,
-  seconds:()=>number,spent:(id:string)=>boolean=()=>false,forest?:Pick<Prospect,'roadStumps'|'revision'>){
+  seconds:()=>number,spent:(id:string)=>boolean=()=>false,forest?:Pick<Prospect,'roadStumps'|'revision'>,
+  coverAt?:ReturnType<typeof lunarCover>){
   const seed=fieldTiles(water,opened,true)
   const tiles=new Map<number,{rocks:Stone[],period:number}>()
   const chunks=new Map<number,Stone[]>()
@@ -189,6 +190,7 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
   const ray=new T.Ray(),seen=new Set<Stone>()
   rise.target=(x:number,y:number,z:number,dx:number,dy:number,dz:number,reach:number)=>{
     if(y>1800+reach)return
+    const covered=planet(get().seed)===7?coverAt?.():undefined
     ray.origin.set(x,y,z);ray.direction.set(dx,dy,dz)
     seen.clear()
     // Each cell has a 4 m margin. Include the end of a short or vertical ray.
@@ -197,6 +199,10 @@ export function wheelRocks(get:()=>TerrainData,clearings:()=>Set<string>,
       for(const q of nearby(x+t*dx,z+t*dz).rocks){
         if(seen.has(q)||spent(q.id))continue
         seen.add(q)
+        if(covered&&q.shoulder){
+          const e=q.shape.matrix.elements
+          if(covered(e[12],q.base,e[14],e[5]))continue
+        }
         const d=contact(ray,q,reach)
         if(d<reach){reach=d;picked=q}
       }

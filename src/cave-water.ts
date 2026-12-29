@@ -35,7 +35,7 @@ export function walls(parts:Module[]){
   // millions of faces on startup should not allocate one string per face.
   const blocked=[new Set<number>(),new Set<number>(),new Set<number>()]
   for(const m of parts){
-    if(!m.hp||m.open||[3,7,8,9,11,12].includes(m.k))continue
+    if(!m.hp||m.open||m.k>=11||[3,7,8,9].includes(m.k))continue
     const cap=m.k===0||m.k===2
     const [dx,dz]=dirs[m.r]
     const axis=cap?1:dx?0:2

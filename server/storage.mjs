@@ -109,7 +109,7 @@ function decode(saved){
   if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
   const state=JSON.parse(saved.data)
   if(!validBelt(state.asteroids))throw Error('Invalid orbital checkpoint')
-  if(![1,2,3,4,5,6,7,8].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+  if(![1,2,3,4,5,6,7,8,9].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
   for(const p of Object.values(state.planets)){
     if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
     if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
@@ -118,7 +118,11 @@ function decode(saved){
     if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)
   }
   if(groundSchema(state)>state.schema)throw Error('Unversioned ground fleet')
-  if(industrySchema(state)>state.schema)throw Error('Unversioned industry')
+  // The pre-release lunar yard used 8 before First Oasis shipped with
+  // that number. Validate its entire ledger, preserve the on-disk version
+  // for backup and inspection, then promote it in Game on writable startup.
+  const industry=industrySchema(state)
+  if(industry>state.schema&&!(state.schema===8&&industry===9))throw Error('Unversioned industry')
   if(oasisSchema(state)>state.schema)throw Error('Unversioned First Oasis')
   if(lunarSchema(state)>state.schema)throw Error('Unversioned lunar flight')
   return state
@@ -265,7 +269,10 @@ export function store(dir,initial){
     approve(key,label){db.prepare('INSERT INTO devices VALUES (?,?)').run(digest(key),label)},
     revoke(id){db.prepare('DELETE FROM devices WHERE id=?').run(id)},
     pin:id=>db.prepare('SELECT pin FROM pilots WHERE id=?').get(id)?.pin,
-    checkpoint(){db.exec('PRAGMA wal_checkpoint(TRUNCATE)');return read()},
+    checkpoint({verify=true}={}){
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      if(verify)return read()
+    },
     backup(path){db.prepare('VACUUM INTO ?').run(path)},
     close(){db.close()}
   }

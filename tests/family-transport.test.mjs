@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {randomInt} from 'node:crypto'
 import {once} from 'node:events'
+import {DatabaseSync} from 'node:sqlite'
 import WebSocket from 'ws'
 import {run,firstWorld} from '../dist-server/index.mjs'
 import {token,pinHash,store} from '../server/storage.mjs'
@@ -32,6 +33,21 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
     rmSync(dir,{recursive:true,force:true})
   })
   const status=()=>JSON.parse(readFileSync(join(dir,'status.json'),'utf8'))
+  async function closeAndCheck(expectedSnapshots){
+    const tick=server.game.s.tick
+    const capture=t.mock.method(server.game,'snapshot')
+    await server.close()
+    server=undefined
+    assert.equal(capture.mock.callCount(),expectedSnapshots,'Full snapshots during shutdown')
+    // A restart can also read the live tables after a crash. Check that a
+    // clean stop actually retired them and restored the portable layout.
+    const disk=new DatabaseSync(join(dir,'family.sqlite'),{readOnly:true})
+    try{
+      const tables=disk.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('world','world_base','latest','blocks','actions')").all()
+      assert.deepEqual(tables.map(r=>r.name),['world'])
+      assert.equal(disk.prepare("SELECT json_extract(data,'$.tick') AS tick FROM world WHERE id=1").get().tick,tick)
+    }finally{disk.close()}
+  }
   async function post(s,path,data={},code=200){
     const response=await fetch(origin+'/api/'+path,{method:'POST',
       headers:{origin,'content-type':'application/json',cookie:s.cookie||''},body:JSON.stringify(data)})
@@ -261,10 +277,10 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   const final=status()
   assert(final.frozen&&final.emptySince&&final.tick===final.saved)
   await blocked(open(b))
-  await server.close()
-  server=undefined
+  await closeAndCheck(0)
   server=await run(dir,port,origin,{version:'check2'})
-  await delay(170)
+  for(let i=0;i<100&&!status().frozen;i++)await delay(50)
+  assert(status().frozen)
   assert.equal(server.game.s.id,world)
   assert.equal(server.game.s.tick,final.tick)
   assert.equal(server.game.s.planets[0].buildings.length,1)
@@ -272,4 +288,11 @@ test('device permissions, live crew, drain, save and restart',{timeout:60000},as
   unlinkSync(closed)
   for(let i=0;i<30&&server.game.s.tick===final.tick;i++)await delay(50)
   assert(server.game.s.tick>final.tick)
+  await closeAndCheck(1)
+  // Admission closes immediately. Until the drain runs there is no
+  // frozen checkpoint to reuse, even if the controller has signalled.
+  writeFileSync(closed,'')
+  server=await run(dir,port,origin,{version:'check3'})
+  assert(status().closed&&!status().frozen)
+  await closeAndCheck(1)
 })

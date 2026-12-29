@@ -16,7 +16,7 @@ export function lunarHud(camera,world){
   const ray=new Vector3()
   const height=(_id,x,z)=>world.heightAt(x,z)
   const set=(el,value)=>{if(el.textContent!==value)el.textContent=value}
-  return ({active,planet,at,route,lock,recall,ship,cruise,belt})=>{
+  return ({active,planet,at,route,lock,recall,ship,cruise,belt,beacon=''})=>{
     if(!active||planet!==0&&planet!==MOON){hud.hidden=true;return}
     camera.getWorldDirection(ray)
     const yaw=Math.atan2(-ray.x,-ray.z),pitch=Math.asin(Math.min(1,Math.max(-1,ray.y)))
@@ -27,19 +27,23 @@ export function lunarHud(camera,world){
     }
     const approach=route?.leg==='approach'
     const ground=approach?Math.max(0,at.y-world.heightAt(at.x,at.z)):0
-    const far=ship&&aim.hidden&&planet===MOON
+    const orbit=route?.leg==='arc'&&route.to===MOON
+    const far=ship&&aim.hidden&&planet===MOON&&!orbit&&!approach
     const looking=aim.on&&lunarSight(planet,at,aim,height,belt)
     if(!looking&&!route&&!far&&recall==null){hud.hidden=true;return}
     hud.hidden=false
     const paused=route?.paused
     const turn=Math.atan2(Math.sin(aim.yaw-yaw),Math.cos(aim.yaw-yaw))
     const cue=far&&!aim.on?(Math.abs(turn)>.095?turn>0?'◀  ':'▶  ':aim.pitch>pitch?'▲  ':'▼  '):''
-    const title=approach?'MOON':aim.to?'MOON':'HOME'
-    const km=(approach?ground:aim.distance)/1000
+    const moon=approach||orbit||aim.to===MOON
+    const named=beacon&&(!route||route.beacon)
+    const title=moon?(named?'MOON · '+beacon:'MOON'):'HOME'
+    const km=(approach?ground:orbit?at.y:aim.distance)/1000
     set(label,recall!=null?'SHIP RETURNING':cue+title+'   ·   '+km.toFixed(1)+' km')
     const message=recall!=null?Math.ceil(recall)+' s to Home':
       paused?'Hovering   ·   Aim at either world and press F':
       approach?'Braking   ·   1.5 km hover':
+      orbit?'Circling to the beacon   ·   F to hover':
       route?(route.leg==='arc'?'Clearing lunar horizon':route.leg==='climb'?'Climbing':Math.round(route.speed)+' m/s')+'   ·   F to hover':
       !ship?'Fly here by starship':far&&!aim.on?'Aim along the horizon cue':
       cruise?(lock>0?'Acquiring course':'Center to lock'):'F   /   Assisted flight'

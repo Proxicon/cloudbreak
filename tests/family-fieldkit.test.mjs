@@ -93,7 +93,7 @@ test('the First Oasis reminder is optional, honours rebinding and escapes crew n
   const {right}=oasisPanel({crews},7,1)
   assert.match(right,/Hold 7/)
   assert.match(right,/Fern &lt;crew>/)
-  assert.match(right,/Start solo/)
+  assert.match(right,/Start my checklist/)
   const activity={counts:[2,7600,1,4,2],pin:1,leader:'peer'}
   assert.equal(reminder(activity),'First Oasis · Bring 5,000 L of water · 5,000 L / 5,000 L')
   assert.match(oasisPanel({activity,crews},7,1).right,/Hide reminder/)

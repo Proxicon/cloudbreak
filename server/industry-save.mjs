@@ -1,6 +1,7 @@
 import {validProspect} from '../src/prospect-save.ts'
 import {validLights,validStock,materials,maxHP} from '../src/industry.ts'
 import {validGear,validOrder} from '../src/shipyard.ts'
+import {validOutposts} from '../src/outpost.ts'
 import {members} from './bases.mjs'
 
 const validId=(s,prefix)=>typeof s==='string'&&new RegExp('^'+prefix+'-[1-9][0-9]{0,15}$').test(s)
@@ -49,7 +50,11 @@ export function industrySchema(s){
         i.bases[m.base]?.planet===w.id&&[m.x,m.y,m.z].every(x=>Number.isFinite(x)&&Math.abs(x)<=300000)&&
         (m.owner==null||pilot(m.owner))&&Number.isInteger(m.hp)&&m.hp>=0&&m.hp<=maxHP(m.material)&&
         (m.material===undefined||typeof m.material==='string'&&Object.hasOwn(materials,m.material)))
-      if(m.k!==undefined)check(Number.isInteger(m.k)&&m.k>=0&&m.k<=12&&Number.isInteger(m.r)&&m.r>=0&&m.r<4)
+      if(m.k!==undefined){
+        check(Number.isInteger(m.k)&&m.k>=0&&m.k<=(w.id===7?14:12)&&Number.isInteger(m.r)&&m.r>=0&&m.r<4)
+        if(w.id===7)check(m.lunar===true&&i.outposts!==undefined&&pilot(m.owner)&&pilot(i.bases[m.base].owner))
+        else check(!m.lunar)
+      }
       if(m.k===12)crates.add(m.uid)
       seen.add(m.uid);assigned.add(m.base)
     }
@@ -64,6 +69,20 @@ export function industrySchema(s){
       check(validCommand(r?.cmd)&&!commands.has(r.cmd)&&typeof r.message==='string'&&r.message.length<=128)
       commands.add(r.cmd)
     }
+  }
+  if(i.outposts!==undefined){
+    const modules=s.planets[7]?.modules??[]
+    check(validOutposts(i.outposts,modules,pilot,id=>typeof id==='string'&&Object.hasOwn(s.fleet,id)&&s.fleet[id].kind==='Kestrel'))
+    const byId=new Map(modules.map(m=>[m.uid,m])),pads=new Set()
+    for(const site of i.outposts.sites){
+      check(site.owner===byId.get(site.id).owner&&site.clock<=s.tick/20)
+      for(const link of site.links)if(byId.get(link.id).k===14)pads.add(link.id)
+    }
+    for(const m of modules){
+      if(m.k===12)check(Object.hasOwn(i.stores,m.uid))
+      if(m.k===14)check(pads.has(m.uid))
+    }
+    return 9
   }
   return 5
 }

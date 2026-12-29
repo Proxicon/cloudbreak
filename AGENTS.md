@@ -9,6 +9,12 @@ This is the multiplayer Gelatin edition of Cloudbreak, a browser sandbox with a 
 - Keep durable task notes, local test reports and explicit next steps under `planning/<topic>/`. Paths under planning and the audio workstation below refer to optional local material. A fresh clone must build and play without any of it. Link shared decisions and reproducible steps in tracked documentation or the PR.
 - Read [operations](operations/README.md) before changes to server, CI or deployment. Build `crew.html` and `dist-server/` together. `runtime/server.mjs` starts the same built server on loopback and handles private first-run setup, health and shutdown. Keep gameplay and persistence in the dedicated server. `pnpm start`, `pnpm dev` and `pnpm run preview` share the same local world. Use a fresh checkout for CI since Vite preserves older hashed assets locally.
 
+## Feature documentation
+
+- Keep [the feature index](docs/README.md) current in the same change as every new or modified game feature. Read the relevant reference first. If a feature has no page, create one under `docs/<topic>/` and link it from the index. Use subpages for individual mechanics and cross-link related topics. For example use `docs/moon/` for lunar mining and outposts, `docs/mining/` for shared mining rules, or `docs/vehicles/`, `docs/home/` and `docs/weather/` for those systems.
+- Describe the behaviour a player can use in this version. Include how to start, controls, costs or limits, outcomes, solo and family differences, persistence, recovery and a short way to check the behaviour where relevant. Keep a brief change history in the index. Update affected guides when controls or rules change and remove stale advice. Keep plans, tentative values, test captures and private data out of the feature reference.
+- Before delivery, run `node --test tests/feature-reference.test.mjs` to check index coverage and relative links. Compare instructions with the current code and gameplay checks. Identify any behaviour still awaiting a live check in the handoff.
+
 ## Family server
 
 - Keep authoritative state in `server/game.mjs`, `server/land.mjs` and `server/storage.mjs`. Movement uses 20 fixed steps per second. The world advances even with nobody connected. Validate input, seat epoch, planet, range, permissions and cooldowns on the server. Never trust a client position or an uploaded browser save.

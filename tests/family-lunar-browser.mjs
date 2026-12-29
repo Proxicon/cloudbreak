@@ -6,19 +6,22 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {lunarSoak,repeats} from './lunar-soak.mjs'
+import {outpost,flightYard} from './lunar-yard.mjs'
 import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {token,pinHash,store} from '../server/storage.mjs'
 import {BELT,MOON,CROSSING,lunarAim} from '../src/lunar.js'
 import {installIndustryTap,startIndustryTap,stopIndustryTap} from './industry-audio.mjs'
 import {checkFamilySound} from './family-lunar-sound.mjs'
 
-const {WWQA,FAMILY_RENDERER='webgl',LUNAR_PORT='4897',LUNAR_AUDIO}=process.env
+const {WWQA,FAMILY_RENDERER='webgl',LUNAR_PORT='4897',LUNAR_AUDIO,FAMILY_QUALITY='balanced'}=process.env
 assert(WWQA,'Set WWQA to a new evidence directory')
 mkdirSync(WWQA,{recursive:true})
 const soundCheck=process.argv.includes('--sound-check')
 assert(!soundCheck||!repeats,'Use --sound-check separately from LUNAR_SOAK')
 const miner=process.argv.includes('miner'),prefix='family-moon-'+FAMILY_RENDERER+(miner?'-miner':'')+(soundCheck?'-sound':'')
 const dir=mkdtempSync(join(tmpdir(),'cloudbreak-moon-')),origin='http://127.0.0.1:'+LUNAR_PORT
+assert(['low','balanced','high','ultra'].includes(FAMILY_QUALITY))
+assert(!outpost||repeats,'Use LUNAR_SOAK=1 or greater for LUNAR_OUTPOST')
 const errors=[],samples=[],angles=lunarAim(0,{x:0,y:BELT,z:0},0,0)
 let server,browser,page,ship,game
 function check(){
@@ -37,16 +40,18 @@ async function capture(label){
   check()
   const info=await page.evaluate(()=>{
     const {tick,ray,position,eye,backend,audio}=window.crewReport()
+    const {preset,pixelRatio}=window.crewField()
     const range=document.querySelector('#lunar-range')
     const deltas=window.lunarFrames.splice(0).sort((a,b)=>a-b)
     const q=value=>deltas[Math.floor(value*deltas.length)]
     const stalls=window.lunarStalls.splice(0)
-    return {tick,ray,position,eye,backend,location:document.querySelector('#location').textContent,
+    return {tick,ray,position,eye,backend,preset,pixelRatio,location:document.querySelector('#location').textContent,
       timing:{count:deltas.length,median:q(.5),p95:q(.95),max:deltas.at(-1),stalls},
       burn:audio.loops.some(key=>key.startsWith('moon-')),
       fps:document.querySelector('canvas').dataset.fps,range:range&&!range.hidden?range.innerText:''}
   })
   assert.ok([...info.ray,...info.position,...info.eye].every(Number.isFinite))
+  assert.equal(info.preset,FAMILY_QUALITY==='low'?'low':'balanced')
   assert.ok(Math.abs(Math.hypot(...info.ray)-1)<.001)
   await page.screenshot({path:join(WWQA,prefix+'-'+label+'.png')})
   samples.push({label,...info})
@@ -61,6 +66,7 @@ async function aimUp(pixels){
 }
 try{
   const initial=new Game(firstWorld()),p=initial.create('Traveller','#6599aa',0)
+  const yard=outpost?flightYard(initial,p.id):undefined
   const starter=initial.s.fleet[p.id+'-Kestrel']
   const hull=miner?{...starter,miner:true,serial:1,id:p.id+'-Miner-1'}:starter
   initial.s.fleet[hull.id]=hull
@@ -86,12 +92,12 @@ try{
   }))
   page.on('pageerror',e=>{if(errors.length<5)errors.push(e.stack?.slice(0,360)??e.message)})
   if(soundCheck||LUNAR_AUDIO&&!repeats)await installIndustryTap(page)
-  await page.addInitScript(()=>{
-    localStorage.setItem('crew-settings',JSON.stringify({quality:'balanced',drag:true,master:.52}))
+  await page.addInitScript(quality=>{
+    localStorage.setItem('crew-settings',JSON.stringify({quality,drag:true,master:.52}))
     localStorage.setItem('gelatin-mix-v1',JSON.stringify({music:0,previous:.52}))
-  })
+  },FAMILY_QUALITY)
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
-  await page.goto(origin+'/?qa&renderer='+FAMILY_RENDERER)
+  await page.goto(origin+'/?qa&renderer='+FAMILY_RENDERER+'&quality='+FAMILY_QUALITY)
   async function login(){
     assert.equal(new URL(page.url()).origin,origin)
     await page.getByRole('button',{name:'Traveller',exact:true}).click()
@@ -101,7 +107,7 @@ try{
     check()
   }
   await login()
-  if(repeats)await lunarSoak(page,{tag:join(WWQA,prefix),backend:FAMILY_RENDERER,miner,errors,game,ship,pilot:p.id})
+  if(repeats)await lunarSoak(page,{tag:join(WWQA,prefix),backend:FAMILY_RENDERER,miner,errors,game,ship,pilot:p.id,yard,quality:FAMILY_QUALITY})
   else if(soundCheck)await checkFamilySound({page,game,ship,pilot:p.id,until,check,login,samples,prefix,
     aim:()=>aimUp(Math.round(angles.pitch/.0025))})
   else await flight(p)

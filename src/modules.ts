@@ -1,11 +1,12 @@
 export const parts=['Foundation','Wall','Ceiling','Lamp','Blast door','Bulkhead','Airlock','Stairs','Ramp','Lift','Garage','Workbench','Storage crate']
-export type Module={x:number;y:number;z:number;k:number;r:number;open:boolean;hp:number;fill?:number;leaf?:-1|0|1;cycle?:number;material?:string;uid?:string;owner?:string;base?:string}
+export const moonParts=[...parts.slice(0,11),'Stone refinery','Metal crate','Outpost beacon','Landing pad']
+export type Module={x:number;y:number;z:number;k:number;r:number;open:boolean;hp:number;fill?:number;leaf?:-1|0|1;cycle?:number;material?:string;uid?:string;owner?:string;base?:string;lunar?:boolean}
 export const side=(k:number)=>k===1||k>=4&&k<=6||k===10
 export const gate=(k:number)=>k===4||k===5||k===6||k===10
 export const step=12,H=6
 // Keep the walking surface above a flat excavated floor. Existing builds retain
 // their original contact plane and the bay origin stays on the metre grid.
-export const tread=(m:Module)=>m.k===0&&m.material?0.18:0
+export const tread=(m:Module)=>m.k===14||m.k===0&&m.material?0.18:0
 export const ds=[[0,-1],[-1,0],[0,1],[1,0]]
 export const label=(x:number,y:number,z:number)=>[x,y,z].join()
 export const face=(m:Module)=>label(m.x+6*ds[m.r][0],m.y,m.z+6*ds[m.r][1])
@@ -20,6 +21,8 @@ export function bounds(m:Module){
     const thickness=k===6?1.8:.3
     return {x:x+a*6,y:y+3,z:z+b*6,w:a?thickness:6,h:3,d:b?thickness:6}
   }
+  if(k===13)return {x,y:y+4,z,w:1.6,h:4,d:1.6}
+  if(k===14)return {x,y:y-.07,z,w:22,h:.25,d:22}
   if(k>=11)return {x,y:y+.725,z,w:a?.88:1.6,h:.725,d:a?1.6:.88}
   if(k===3)return {x,y:y+5.8,z,w:.55,h:.2,d:.55}
   if(k===7||k===8||k===9)return {x,y:y+3,z,w:6,h:3,d:6}
@@ -27,7 +30,7 @@ export function bounds(m:Module){
 }
 export function stationConflict(a:Module,b:Module){
   const s=a.k>=11?a:b,other=s===a?b:a
-  if(other.k===0&&s.y===other.y)return false // rests on this foundation
+  if(s.k!==14&&other.k===0&&s.y===other.y)return false // rests on this foundation
   const u=bounds(s),v=bounds(other)
   return Math.abs(u.x-v.x)<u.w+v.w-1e-6&&Math.abs(u.z-v.z)<u.d+v.d-1e-6&&Math.abs(u.y-v.y)<u.h+v.h-1e-6
 }
@@ -41,7 +44,7 @@ export type Position={x:number,y:number,z:number}
 // Use the actual doorway, not the bay centre. Face direction breaks ties
 // when the pilot is between adjacent controls.
 export function control(m:Module,p:Position,yaw=0){
-  if(!m.hp||!gate(m.k)&&m.k!==9&&m.k!==11&&m.k!==12||Math.abs(m.x-p.x)>16||Math.abs(m.z-p.z)>16)return
+  if(!m.hp||!gate(m.k)&&m.k!==9&&m.k!==11&&m.k!==12&&m.k!==13||Math.abs(m.x-p.x)>16||Math.abs(m.z-p.z)>16)return
   const {x,z,w,d}=bounds(m),dx=x-p.x,dz=z-p.z
   const dy=m.y+(m.k===9&&m.open?6:0)-p.y
   if(Math.abs(dy)>(m.k===9?.7:3.5))return
@@ -49,7 +52,7 @@ export function control(m:Module,p:Position,yaw=0){
   if(m.k===9?(Math.abs(dx)>=6||Math.abs(dz)>=6):m.k>=11?
     Math.hypot(Math.max(0,Math.abs(dx)-w),Math.max(0,Math.abs(dz)-d))>5:dist>=5)return
   const score=dist+Math.abs(dy)+1.5*(dx*Math.sin(yaw)+dz*Math.cos(yaw))/(dist||1)
-  const label=m.k===9?'Ride lift '+(m.open?'down':'up'):m.k===11?'Use workbench':m.k===12?'Open storage crate':
+  const label=m.k===9?'Ride lift '+(m.open?'down':'up'):m.k===13?'Manage outpost':m.k===11?(m.lunar?'Refine minerals':'Use workbench'):m.k===12?'Open storage crate':
     m.k===6&&m.cycle?'Airlock cycling':m.k===6&&m.leaf&&dist<1.35?'Cycle airlock':
     (m.open||m.leaf?'Close ':'Open ')+parts[m.k].toLowerCase()
   return {label,score,x,y:m.y+1.4+(m.k===9&&m.open?6:0),z}
@@ -152,6 +155,8 @@ export function moduleBlocked(list:Module[],x:number,y:number,z:number,w:number,
     return list.some(m=>{
       if(!m.hp||m.k===3||m.k===7||m.k===8)return false
       const [a,b]=ds[m.r],u=Math.abs((x-m.x)*b-(z-m.z)*a),v=(x-m.x)*a+(z-m.z)*b
+      if(m.k===13)return u<w+1.6&&Math.abs(v)<w+1.6&&y<m.y+8&&y+h>m.y
+      if(m.k===14)return u<w+22&&Math.abs(v)<w+22&&y<m.y-.45&&y+h>m.y-.32
       if(m.k===11||m.k===12)return u<w+1.6&&Math.abs(v)<w+.88&&y<m.y+1.45&&y+h>m.y
       if(!side(m.k)){
         const f=m.y+tread(m)+(m.k===2||m.k===9&&m.open?6:0)
@@ -168,6 +173,7 @@ export function moduleBlocked(list:Module[],x:number,y:number,z:number,w:number,
 export function moduleFloor(list:Module[],x:number,z:number,y:number){
     let top=-Infinity
     for(const m of list){
+      if(m.hp&&m.k===14&&Math.abs(x-m.x)<=22&&Math.abs(z-m.z)<=22&&m.y+.18<=y+.65)top=Math.max(top,m.y+.18)
       if(!m.hp||m.k>=11||side(m.k)||m.k===3||Math.abs(x-m.x)>6||Math.abs(z-m.z)>6)continue
       const [a,b]=ds[m.r]
       if((m.k===7||m.k===8)&&Math.abs((x-m.x)*b-(z-m.z)*a)>(m.k===7?2.5:5))continue
