@@ -39,7 +39,11 @@ measure('settled',()=>cave.flow(.2),60)
 measure('queue section rebuild',()=>cave.mesh(),5)
 const flush=()=>{
  let n=0
- while(scene.children.some(m=>m.material?.color?.getHex()===0x756c60&&!m.geometry?.attributes.position)&&n++<250)cave.stream(400,60)
+ // Cave minerals now use per-vertex colours on a white material. Identify
+ // the shell by its surface kind so this actually drives streaming.
+ const shells=scene.children.filter(m=>m.material?.userData.surface===20)
+ assert.ok(shells.length>0)
+ while(shells.some(m=>!m.geometry.hasAttribute('position'))&&n++<250)cave.stream(400,60)
  assert.ok(n<250)
  return n
 }

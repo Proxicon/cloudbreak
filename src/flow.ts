@@ -641,7 +641,9 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
       return {version:1 as const,ticks,cells,sources:[]}
     },
     snapshot:()=>pack(new Array<number>(water.length*2)),
-    packet:()=>pack(new Float64Array(water.length*2)),
+    // Only pass an exclusively owned, retired buffer. Ordinary snapshots
+    // and server checkpoints keep exact, independent storage.
+    packet:(reuse?:Float64Array)=>pack(reuse?mirrorStorage(water.length*2,reuse):new Float64Array(water.length*2)),
     mirrorPacket:(reuse?:Float64Array)=>volumes(mirrorStorage(water.length*2,reuse)),
     get wet(){return new Map(water.map(i=>[keys[i],depth[i]] as const))},
     get supplied(){return supplied},

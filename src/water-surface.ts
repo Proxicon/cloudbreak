@@ -3,7 +3,7 @@ import * as T from 'three'
 import { cell, channel, east, natural, regional, south, stride } from './flow'
 import { shore, smooth, type TerrainData } from './terrain-data'
 
-type Point = { k:number, river:boolean, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, pool?:number, bottom?:number, inlet?:boolean, dryOpening?:boolean }
+type Point = { k:number, river:boolean, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, received:number, pool?:number, bottom?:number, inlet?:boolean, dryOpening?:boolean }
 const side=32, width=side+1, capacity=width*width
 const deep=new T.Color('#125369'), shallow=new T.Color('#55afaa')
 
@@ -211,7 +211,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
     let p=points.get(k)
     if(!p){
       const x=east(k),z=south(k),y=base(x,z)
-      p={k,river:natural(x,z),floor:land.vertex(x/4,z/4),base:y,y,linked:false,drawn:y}
+      p={k,river:natural(x,z),floor:land.vertex(x/4,z/4),base:y,y,linked:false,drawn:y,received:-1}
       points.set(k,p)
     }
     return p
@@ -351,13 +351,20 @@ export function waterSurface(group:T.Group,material:T.Material) {
     riverRow=-8448
     if(!distant)prepareRiver(false)
   }
+  // A dry finite cell still owns its volume. Conversely, a river quad or
+  // bank sample can exist without a solver cell. Match the latest packet,
+  // including reordered and partial updates, independently of the mesh.
+  let receipt=0
+  function hasCell(k:number){return points.get(k)?.received===receipt}
   // The solver appends new cells in deterministic order. Resolve each key
   // once, then read heights sequentially. Physics never uses rounded values.
   function receive(cells:ArrayLike<number>){
+    receipt++
     for(let n=0;n<cells.length;n+=2){
       const k=cells[n],d=cells[n+1]
       let p=ordered[n/2]
       if(!p||p.k!==k)p=ordered[n/2]=sample(k)
+      p.received=receipt
       const y=(d>.003 || p.river) ? p.floor+d : p.base
       if(y!==-1000&&!p.linked){
         add(k);add(k-1);add(k-stride);add(k-stride-1)
@@ -400,5 +407,5 @@ export function waterSurface(group:T.Group,material:T.Material) {
         item.update(height,cx,cz)
     }
   }
-  return {init,prepareRiver,edit,dispose,receive,draw,inlets,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
+  return {init,prepareRiver,edit,dispose,receive,draw,inlets,hasCell,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
 }
