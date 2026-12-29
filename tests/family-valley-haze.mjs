@@ -37,15 +37,16 @@ async function checkMist(page){
         @compute @workgroup_size(1)
         fn check(@builtin(global_invocation_id) index:vec3u){
           let z=select(2800.,-2180.,index.x==1u);
-          f.eye=vec4f(0.,169.,z+60.,0.);
-          f.haze.w=.0008;
+          f.eye=vec4f(0.,169.,z+select(-60.,60.,index.x==1u),0.);
+          f.haze.w=.00023;
+          let base=1.-exp(-pow(650.*f.haze.w,1.55));
           let i=index.x*5u;
-          samples[i]=valleyMist(.02,650.,z-.5);
-          samples[i+1u]=valleyMist(.02,650.,z+.5);
-          samples[i+2u]=valleyMist(.02,650.,z+select(1400.,-1400.,index.x==1u));
+          samples[i]=valleyMist(base,650.,z-.5);
+          samples[i+1u]=valleyMist(base,650.,z+.5);
+          samples[i+2u]=valleyMist(base,650.,z+select(500.,-500.,index.x==1u));
           f.haze.w=0.;
           samples[i+3u]=valleyMist(0.,650.,z);
-          f.haze.w=.0008;
+          f.haze.w=.00023;
           f.flags.w=2.;
           samples[i+4u]=valleyMist(.02,650.,z);
         }`
@@ -106,7 +107,7 @@ try{
         errors.push(m.text().slice(0,200))
     })
     await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
-    await page.goto(origin+'/?qa&resolution=full&quality='+quality+'&renderer='+renderer)
+    await page.goto(origin+'/?qa&nativePixels&resolution=full&quality='+quality+'&renderer='+renderer)
     await page.getByRole('button',{name,exact:true}).click()
     await page.fill('#pin',pin)
     await page.click('#join')
@@ -132,6 +133,7 @@ try{
       console.log(name,angle,JSON.stringify(view))
       assert.equal(view.backend,renderer==='native'?'Gelatin WebGPU':'WebGL 2')
       assert.equal(view.preset,quality)
+      assert.equal(view.pixelRatio,1)
       assert(Math.hypot(view.eye[0]-x,view.eye[1]-169,view.eye[2]-z)<25)
       assert(view.fps>0)
       if(out)await page.screenshot({path:join(out,[renderer,quality,name,angle].join('-')+'.png'),
