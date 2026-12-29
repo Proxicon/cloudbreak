@@ -56,6 +56,20 @@ fly()
 assert.equal(t.planet,MOON)
 assert.equal(t.state.visit.seed,MOON_SEED)
 assert.ok(Math.abs(t.ship.y-q.bed(0,0)-1500)<.01)
+// No render frames during descent. Keep the local ground visible without
+// drawing Home's coarse terrain before the sliced lunar survey finishes.
+const horizon=q.scene.children.find(m=>m.geometry?.parameters?.widthSegments===192)
+const grid=horizon.geometry.attributes.position
+q.valley.lightFocus(p)
+assert.equal(q.valley.ground.visible,true)
+assert.equal(horizon.visible,false)
+q.valley.pause(false)
+for(let i=0;!horizon.visible&&i<Math.ceil(grid.count/512);i++){
+  q.valley.tick(p.x,p.z,p.y)
+  q.valley.lightFocus(p)
+}
+assert.equal(horizon.visible,true)
+assert.ok(Math.abs(grid.getY((grid.count-1)/2)-(q.valley.bedAt(0,0)-.3))<.01)
 t.key('KeyT')
 assert.equal(t.menu,'')
 reload()

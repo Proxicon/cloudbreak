@@ -208,7 +208,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   for(let i=0;i<hp.count;i++)huv.setXY(i,hp.getX(i)/12,hp.getZ(i)/12)
   const horizonColors=new Float32Array(hp.count*3);horizonGeometry.setAttribute('color',new THREE.BufferAttribute(horizonColors,3));
   const horizon=new THREE.Mesh(horizonGeometry,terrainMat);horizon.receiveShadow=false;scene.add(horizon);
-  let hx=0,hz=0;
+  let hx=0,hz=0,horizonSeed=data.seed
   // Build the next ring in slices while the train is moving. Don't
   // expose a new origin with the previous ring's elevations or colours.
   let survey:{x:number;z:number;index:number}|undefined
@@ -238,6 +238,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
    for(let i=0;i<hp.count;i++)hp.setY(i,elevations[i])
    horizon.position.set(hx,0,hz)
    horizonColors.set(tints)
+   horizonSeed=data.seed
    hp.needsUpdate=true;horizonGeometry.getAttribute('color').needsUpdate=true;lightHorizon()
   }
   function refreshHorizon(){
@@ -360,7 +361,10 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       horizonDirty=true
       arriving=true
     }
-    horizon.visible=ground.visible=near
+    // A fast handoff may reach the surface before the new ring is ready.
+    // Keep local tiles visible, but never fill gaps with another world's relief.
+    ground.visible=near
+    horizon.visible=near&&horizonSeed===data.seed
   }
   // On a return flight Home can still be receiving its underground map.
   // Only prepare the horizon here. The detailed ground stays out of the
