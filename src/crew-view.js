@@ -7,6 +7,7 @@ import {wingContact} from './wing-clearance'
 import {stations as mounts,gallery as bore,isFortress} from './bore-stations.js'
 import {metrics} from './metrics.js'
 import {crewDetails,crewPacing} from './crew-pacing.js'
+import {sceneDetail} from './pacing.ts'
 import {localDrive} from './crew-drive.js'
 import {asteroidHit,asteroidRoof} from './asteroids.js'
 import {fieldAltitude,hullBlocked,walkerBlocked} from './orbital-flight.js'
@@ -101,7 +102,6 @@ export async function createView(settings={},send,notify,replaceCanvas){
   let pacing=crewPacing(query,settings.quality,renderer,window),submitted=true
   const {preset}=pacing,low=preset==='low'
   renderer.shadowMap.enabled=!low;renderer.shadowMap.type=T.PCFShadowMap
-  let quality=low?.65:1,urgentDetail=false
   function resize(){
     camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
     pacing.applyResolution()
@@ -503,8 +503,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(!state)return
     // As in solo, charge backpressure to the prior submission. A rejected
     // draw still advances input, interpolation, audio and local effects.
+    const previousLevel=pacing.budget.level
     if(pacing.budget.sample(measured*1000,preset,submitted))pacing.applyResolution()
-    const light=low||pacing.budget.level>=1
+    const {light,urgent,road:roadDetail,wash:strength}=sceneDetail(preset,pacing.budget.level,previousLevel)
     display(state,me,map)
     const time=clock.time(now),t=Math.min(time*.001,state.tick*.05+.12),crew=state.fleet.find(v=>v.id===me.seat)
     for(const [id,m] of moving)samplePose(m,time,dt,id===me.id||id===me.seat?world.caves:null)
@@ -796,7 +797,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.shield.grid.rotation.y=t*.044+a.charge*.65
         const fly=!!v.task||v.air||v.spool>0
         if(d<270||featured){
-          a.wash(dt,fly,!!v.boost&&!!(v.velocity||v.task),v.task?85:v.velocity||0,v.lifting||!!v.task||!!v.spool&&!v.air,undefined,0,false,d<80&&quality>.73?1:.32,v.accent,v.task||v.air?1:v.spool,v.orbit)
+          a.wash(dt,fly,!!v.boost&&!!(v.velocity||v.task),v.task?85:v.velocity||0,v.lifting||!!v.task||!!v.spool&&!v.air,undefined,0,false,d<80?strength:Math.min(.32,strength),v.accent,v.task||v.air?1:v.spool,v.orbit)
           if(fly&&d<strongest){strongest=d;wash=scene.userData.downwash}
         }else a.wash.hide()
         a.ramp.rotation.x=T.MathUtils.damp(a.ramp.rotation.x,landed?.135:-Math.PI/2,9,dt)
@@ -815,7 +816,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         a.root.rotation.y=m.yaw+Math.PI
         const seats=[]
         if(d<54)for(const q of state.pilots)if(q.seat===v.id&&(!dashboard||q.id!==me.id))seats.push(q.chair??(q.id===v.driver?0:1))
-        const detail=quality*.625/Math.tan(camera.fov*Math.PI/360)
+        const detail=roadDetail*.625/Math.tan(camera.fov*Math.PI/360)
         poseGround(a,v.kind,m.drive,camera.position.distanceTo(m.pos),dt,detail,seats)
         if(m.drive&&d<100&&!tow&&!v.carrier&&!v.docked){
           const {contacts,pitch,roll,travel}=m.drive
@@ -846,8 +847,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
       .sort((a,b)=>a.d-b.d)
     fires.update(state.fires,t,camera,light,settings.flashes)
     fires.audio()
-    world.landscapes(camera,dt,low,quality<.85,walkers,
-      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgentDetail)
+    world.landscapes(camera,dt,low,light,walkers,
+      [...pool.values()].filter(o=>o.used&&o.overHull),!!(inside&&crew),!!ship,urgent)
     for(const p of state.pilots)if(p.transit){
       const a=get('pod'+p.id,()=>railPod(scene))
       a.root.position.copy(moving.get(p.id).pos);a.root.rotation.y=p.yaw
@@ -996,11 +997,6 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(elapsed>2){
       const fps=frames/elapsed
       renderer.domElement.dataset.fps=fps.toFixed(1)
-      const next=T.MathUtils.clamp(quality+(fps<30?-.15:fps<40?-.1:fps>56?.05:0),low?.5:.55,low?.72:1)
-      // From 1.0 the first severe cut lands exactly on .85. Hold the
-      // grass request until scale changes again, including stable windows.
-      if(next!==quality)urgentDetail=fps<30&&next<quality
-      quality=next
       frames=elapsed=0
     }
   }
@@ -1014,8 +1010,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
         if(Math.abs(a[i+12]-x)<.002&&Math.abs(a[i+14]-z)<.002)return a[i+13]
       return null
     }
-    window.crewField=()=>({scene,world,quality,preset,pixelRatio:renderer.getPixelRatio(),
-      pacing:{level:pacing.budget.level,fps:pacing.budget.fps,light:low||pacing.budget.level>=1},
+    window.crewField=()=>({scene,world,quality:renderer.getPixelRatio(),preset,pixelRatio:renderer.getPixelRatio(),
+      pacing:{level:pacing.budget.level,fps:pacing.budget.fps,light:sceneDetail(preset,pacing.budget.level).light},
       render:renderer.info.render,memory:renderer.info.memory,
       planet:state?.planet,tick:state?.tick,at:moving.get(me?.seat)?.pos,
       cells:cells.length,pendingCaves:replay?replay.length-cells.length:0,

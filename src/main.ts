@@ -66,7 +66,7 @@ import {migrate} from './migrate'
 import {atvFull} from './transport'
 import {moduleBlocked} from './habitat'
 import {waterworld} from './waterworld'
-import {frameBudget, sceneRatio, type Preset as Quality} from './pacing'
+import {frameBudget, sceneDetail, sceneRatio, type Preset as Quality} from './pacing'
 
 type Mode = 'explore' | 'atv' | 'rover' | 'cannon' | 'build' | 'fortress';
 type Renderer = THREE.WebGLRenderer | WebGPURenderer;
@@ -387,7 +387,7 @@ let walkPitch = 0.039;
   let lastFrame = performance.now();
   const budget = frameBudget(gel?.info.render.river)
   let preset: Quality | undefined
-  const lightEffects = () => budget.level >= 1 || prefs.quality === 'low'
+  const lightEffects = () => sceneDetail(prefs.quality,budget.level).light
   let shadowRefreshes=0
   let weapon=0,heldFire=false,repeating='',saveClock=0,renderCount=0;
   let impactRadius=52,impactDepth=65,dirtyFrame=true;
@@ -1973,8 +1973,7 @@ let walkPitch = 0.039;
     if(player.y<7500||trip.state.lunar?.leg==='approach')valley.tick(player.x,player.z);
     const previousLevel=budget.level
     adjustResolution(elapsed);
-    // A further downgrade while grass is still easing must also shed work.
-    const urgentDetail=budget.level>previousLevel&&budget.level>=2
+    const detail=sceneDetail(prefs.quality,budget.level,previousLevel)
     if (query.has('qa') && elapsed > 0) {
       frameTimes.push(elapsed);
       if (frameTimes.length > 12000) frameTimes.shift();
@@ -2066,7 +2065,7 @@ let walkPitch = 0.039;
     if (!paused&&started){if(repeating)regular();orbs.step(dt,lightEffects(),prefs.reducedFlash);trip.encounters(dt,wheeled(),prefs.reducedMotion||prefs.reducedFlash);effects.step(dt)}
     if(waterDt>0)roads.deliver(waterDt)
     const inside=inspection==='seat'||!inspection&&cab&&!drilling
-    roads.draw(waterDt,prefs.quality==='low'?.55:1-budget.level*.12,inside)
+    roads.draw(waterDt,detail.road,inside)
     const message=element('encounter')
     if(trip.wild.held)element("interaction").hidden=true
     message.classList.toggle('caught',trip.wild.held)
@@ -2145,7 +2144,7 @@ let walkPitch = 0.039;
     const helmetPitch=helmetAim?.pitch??walkPitch
     const helmetOn=mode==='explore'&&(walking||jet)&&(water>player.y+1.5||covered)
     const heavy=mode==='fortress'
-    wash(dt,ark.local()&&(trip.state.flight!=='park'||trip.closing),pressed.has('ShiftLeft')||pressed.has('ShiftRight'),trip.state.velocity,trip.closing,heavy?fortress.root:undefined,Math.abs(heavy?fortress.speed():speed),heavy,prefs.quality==='low'?.3:1-budget.level*.16,undefined,1,trip.state.sky.afterburner)
+    wash(dt,ark.local()&&(trip.state.flight!=='park'||trip.closing),pressed.has('ShiftLeft')||pressed.has('ShiftRight'),trip.state.velocity,trip.closing,heavy?fortress.root:undefined,Math.abs(heavy?fortress.speed():speed),heavy,detail.wash,undefined,1,trip.state.sky.afterburner)
     if(activeRescue)element('key-guide').textContent='ATV recovery • Y to board ship';else if(swim&&mode==='explore'&&!trip.state.ride)element('key-guide').textContent='WASD Swim   Q Dive   Space Rise   C Pickup   Y Rescue'
     ocean.render(dt,started&&!paused,lightEffects(),prefs.reducedFlash,prefs.reducedMotion,mode==='explore',
       inside&&wheeled()?roads.active()??undefined:undefined)
@@ -2226,7 +2225,7 @@ let walkPitch = 0.039;
     const cameraDepth=Math.max(0,waterAt(camera.position.x,camera.position.y,camera.position.z)-camera.position.y)
     clouds(camera,dt,hour,prefs.weatherQuality,cameraDepth>0||trip.planet===7)
     const onFoot=mode==='explore'&&walking&&!swim
-    valley.landscapes(camera,waterDt,prefs.quality==='low',lightEffects(),onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit,false,urgentDetail)
+    valley.landscapes(camera,waterDt,prefs.quality==='low',detail.light,onFoot||jet?[{id:'pilot',x:player.x,y:player.y,z:player.z,jet}]:[],ark.here()?[fortress]:[],ark.inHall()||trip.state.ride==='ship'&&trip.state.sea.cockpit,false,detail.urgent)
     valley.lightFocus(debugView?camera.position:player)
     const route=trip.state.lunar
     lunar.draw({planet:trip.planet,at:player,route,dt:paused?0:dt,reduced:prefs.reducedFlash,boost:trip.state.sky.afterburner})

@@ -2,8 +2,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {stripTypeScriptTypes} from 'node:module'
 const src=stripTypeScriptTypes(fs.readFileSync('src/pacing.ts','utf8'))
-const {frameBudget}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'))
+const {frameBudget,sceneDetail}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'))
 for(const q of ['balanced','high','ultra','low']){
+ for(let level=0;level<=4;level++){
+   const detail=sceneDetail(q,level)
+   assert.equal(detail.light,q==='low'||level>0)
+   assert.equal(detail.road,q==='low'?.55:1-.12*level)
+   assert.equal(detail.wash,q==='low'?.3:1-.16*level)
+   assert.equal(detail.urgent,false,'stable detail has no repeated urgent cuts')
+   assert.equal(sceneDetail(q,level,level-1).urgent,level>=2,'first downgrade eases, further cuts are immediate')
+   assert.equal(sceneDetail(q,level,level+1).urgent,false,'grass always eases back')
+ }
  const ctrl=frameBudget()
  const frames=(ms,n)=>{for(let i=0;i<n;i++)ctrl.sample(ms,q)}
  for(let i=0;i<40;i++){
@@ -21,6 +30,7 @@ for(const q of ['balanced','high','ultra','low']){
  assert.equal(ctrl.level,0,'isolated hitch')
  frames(2000,2)
  assert.equal(ctrl.level,2,'slow frames must count')
+ assert.ok(sceneDetail(q,ctrl.level,0).urgent,'a severe jump skips the easing window')
  assert(ctrl.fps>0&&ctrl.fps<2)
  frames(250,8)
  assert.equal(ctrl.level,4,'bounded degradation')

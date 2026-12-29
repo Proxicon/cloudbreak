@@ -2,6 +2,18 @@
 export const renderScales = [1, 1, .75, .6, .5] as const
 export type Preset = 'low' | 'balanced' | 'high' | 'ultra'
 
+// Keep scene detail independent of the framebuffer scale. The first cut
+// eases grass density. A further downgrade sheds that work on this draw.
+export function sceneDetail(preset:Preset,level:number,previous=level){
+  const low=preset==='low'
+  return {
+    light:low||level>=1,
+    urgent:level>previous&&level>=2,
+    road:low?.55:1-level*.12,
+    wash:low?.3:1-level*.16
+  }
+}
+
 // Balanced normally uses one render pixel per CSS pixel. A full-resolution
 // session can still shed distant detail without resizing either canvas.
 export function sceneRatio(preset:Preset, level:number, area:number, dpr:number, webGpu:boolean, query:URLSearchParams){
