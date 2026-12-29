@@ -15,7 +15,7 @@ import {mountainFlow} from '../src/headwaters.ts'
 import {homeElevations} from '../src/valley.ts'
 import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
 import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
-import {basin,channelDepths,natural} from '../src/flow.ts'
+import {basin,cell,channelDepths,natural} from '../src/flow.ts'
 import {newSea,route,level,breach} from '../src/tides.ts'
 import {PlanetFluids} from '../src/planet-fluids.js'
 import {swashKernel} from './swash.mjs'
@@ -27,6 +27,30 @@ import {amplitude,crest,homeSwell} from '../src/swell.ts'
 export function planet(id,seed){
   return {id,seed,geology:freshGeology(),changes:[],buildings:[],ice:freshIce(),revision:0,hydro:id===0?newSea().hydro:undefined}
 }
+
+// Nearby pilots, cutter rays and water repeatedly sample the same four
+// corners. Cache only Home's unedited substrate. TerrainData.vertex still
+// checks live edits and rail clearance before it asks for a raw height.
+class HomeTerrain extends TerrainData {
+  #keys=new Int32Array(16384)
+  #heights=new Float64Array(this.#keys.length)
+  restoreGeology(state){
+    super.restoreGeology(state)
+    this.#keys.fill(0)
+  }
+  raw(x,z,classic,meridian,legacyIce){
+    const i=x/4,j=z/4
+    if(classic||meridian||legacyIce||!Number.isInteger(i)||!Number.isInteger(j)||!homeRegion(x,z))
+      return super.raw(x,z,classic,meridian,legacyIce)
+    // The surface solver's nonzero cell key is unique inside homeRegion.
+    const key=cell(x,z),slot=(Math.imul(i,73856093)^Math.imul(j,19349663))&(this.#keys.length-1)
+    if(this.#keys[slot]!==key){
+      this.#heights[slot]=super.raw(x,z)
+      this.#keys[slot]=key
+    }
+    return this.#heights[slot]
+  }
+}
 export class Land {
   appended=0
   hasWetCaves=false
@@ -35,7 +59,8 @@ export class Land {
     this.p=record
     const actors=game?[...Object.values(game.s.players),...Object.values(game.s.fleet)].filter(a=>a.planet===record.id):[]
     const geology=upgradeGround(record,actors)
-    this.terrain=new TerrainData(record.seed,record.id?new Float32Array(0):homeElevations(record.seed).heights,geology)
+    this.terrain=record.id?new TerrainData(record.seed,new Float32Array(0),geology):
+      new HomeTerrain(record.seed,homeElevations(record.seed).heights,geology)
     const through=record.waterEditsThrough??record.changes.length
     delete record.waterEditsThrough
     const restored=record.changes.slice(0,through)

@@ -92,7 +92,7 @@ async function graphics(){
 }
 export async function createView(settings={},send,notify,replaceCanvas){
   let renderer=await graphics()
-  const measure=metrics(document.getElementById('prefs'),true)
+  const measure=metrics(document.getElementById('prefs'))
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
   const orbit=orbitView(scene,camera)
   const jetLamps=packLights(scene)

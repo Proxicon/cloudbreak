@@ -1,6 +1,8 @@
-// After pnpm run build, use node tests/family-flood-perf.mjs [single|dual|beam].
+// After pnpm run build, use node tests/family-flood-perf.mjs [single|dual|beam|twin|twin-dual].
 // Dual renders both pilots. Beam holds the on-screen excavator while the
 // second network pilot uses G. Single and dual use paired G presses.
+// Twin keeps both excavators running while pilot two also cuts the bank.
+// Twin-dual renders the second pilot too. Both twin runs require 1920x1080.
 import assert from 'node:assert/strict'
 import {randomInt} from 'node:crypto'
 import {once} from 'node:events'
@@ -14,14 +16,17 @@ import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {pinHash,store,token} from '../server/storage.mjs'
 import {receiveFleet} from '../src/crew-fleet.js'
 import {receiveWater} from '../src/crew-water.js'
+import {expandColumns} from '../src/crew-caves.js'
+import {unpackCaves} from '../server/cave-runs.mjs'
 import {cell,channel} from '../src/flow.ts'
 
 const mode=process.argv[2]??'single',out=process.env.WWQA
-assert.ok(['single','dual','beam'].includes(mode),'Use single, dual or beam')
-const beam=mode==='beam',gaugeZ=beam?488:480,cutsPerRound=beam?1:2
+assert.ok(['single','dual','beam','twin','twin-dual'].includes(mode),'Unknown flood mode')
+const twin=mode==='twin'||mode==='twin-dual',dual=mode==='dual'||mode==='twin-dual'
+const beam=mode==='beam'||twin,gaugeZ=beam?488:480,cutsPerRound=beam?1:2
 const port=Number(process.env.FAMILY_PORT||4898),origin='http://127.0.0.1:'+port
-const viewport=process.env.FULL_HD?{width:1920,height:1080}:{width:1528,height:685}
-const rounds=10,gauge=cell(796,gaugeZ)
+const viewport=twin||process.env.FULL_HD?{width:1920,height:1080}:{width:1528,height:685}
+const rounds=10,gauge=cell(796,gaugeZ),seedRows=16384
 const dir=mkdtempSync(join(tmpdir(),'ford-flood-'))
 const now=()=>performance.timeOrigin+performance.now()
 const pages=[],errors=[]
@@ -32,7 +37,7 @@ async function seed(){
   // An older chain of west-bank cuts, plus enough sealed, buried bores
   // to start the dedicated pressure workers on the normal server path.
   for(let z=144;z<=816;z+=48)assert.ok(w.dig(Math.round(channel(z))-42,z,46,10))
-  w.p.caves=Array.from({length:16384},(_,i)=>[800+(i>>8),-350+(i%256),800,-10000])
+  w.p.caves=Array.from({length:seedRows},(_,i)=>[800+(i>>8),-350+(i%256),800,-10000])
   const db=store(dir,{admin:await pinHash(token()),world:g.snapshot()}),crew=[]
   try{
     for(const [i,name] of ['Larch','Pine'].entries()){
@@ -47,12 +52,50 @@ async function seed(){
   }finally{db.close()}
 }
 
+// Hit ticks can coincide across operators. Attribute unique new cells by
+// matching each reported rock strike to the actual appended 4 m voxel.
+const cellKey=([x,y,z])=>x+','+y+','+z
+function twinTrace(ids){
+  const cells=[],hits=[new Map(),new Map()],overlap=[]
+  return {cells,receive(f,rows){
+    if(f.map&&rows>seedRows){
+      const offset=f.offset??0
+      const add=f.caveColumns?unpackCaves(expandColumns(f.caveColumns)):
+        f.caveRuns?unpackCaves(f.caveRuns):f.excavations??[]
+      if(!offset)cells.length=0
+      if(offset&&offset!==seedRows+cells.length)errors.push('Excavation sequence gap')
+      for(let i=Math.max(0,seedRows-offset);i<add.length;i++)cells.push(cellKey(add[i]))
+    }
+    let mask=0
+    for(const c of f.cutters??[]){
+      const i=ids.indexOf(c.id)
+      if(i<0||!c.contact||!c.strike||c.hitTick===undefined)continue
+      mask|=1<<i
+      hits[i].set(c.hitTick,cellKey(c.strike.map(v=>Math.floor(v/4))))
+    }
+    if(mask===3)overlap.push(now())
+  },report(depths){
+    assert.ok(overlap.length>=2,'Both operators must cut during the same server frames')
+    const fresh=new Set(cells)
+    assert.equal(fresh.size,cells.length,'Duplicate excavation cells')
+    const operators=hits.map((contact,i)=>{
+      // Static yaw keeps each pilot within its own pair of z columns.
+      const lanes=[119+2*i,120+2*i]
+      const removed=new Set([...contact.values()].filter(k=>fresh.has(k)&&lanes.includes(+k.split(',')[2])))
+      assert.ok(removed.size>0,'No new rock cell confirmed for operator '+(i+1))
+      return {contacts:contact.size,confirmedCells:removed.size}
+    })
+    const during=depthRange(depths,overlap[0],overlap.at(-1))
+    return {operators,concurrentFrames:overlap.length,concurrentFlood: during}
+  }}
+}
+
 // Record only aggregate delivery data. The same gauge must change on the
 // server and in the actual surface updates received by each pilot.
-function trace(operator){
+function trace(ids){
   let tick,edits=0,rows=0
-  const poses=[],depths=[],strikes=new Map()
-  return {poses,depths,strikes,get rows(){return rows},get edits(){return edits},receive(f){
+  const poses=[],depths=[],strikes=new Map(),pair=twin?twinTrace(ids):null
+  return {poses,depths,strikes,pair,get rows(){return rows},get edits(){return edits},receive(f){
     if(f.error){errors.push(f.error);return}
     if(f.tick!==tick){poses.push(now());tick=f.tick}
     if(f.map){
@@ -65,12 +108,14 @@ function trace(operator){
         else rows+=f.excavations?.length??0
       }
     }
-    if(beam)for(const c of f.cutters??[])if(c.id===operator&&c.contact&&c.hitTick!==undefined&&!strikes.has(c.hitTick))
+    pair?.receive(f,rows)
+    if(beam)for(const c of f.cutters??[])if(c.id===ids[0]&&c.contact&&c.hitTick!==undefined&&!strikes.has(c.hitTick))
       strikes.set(c.hitTick,now())
     const cells=f.flood?.cells
     if(cells)for(let i=0;i<cells.length;i+=2)if(cells[i]===gauge)depths.push([now(),cells[i+1]])
   }}
 }
+const wire={pitch:-.24,tilt:0,cut:false}
 async function networkPilot({id,pin,device},log){
   const login=await fetch(origin+'/api/login',{method:'POST',headers:{origin,cookie:'device='+device,
     'content-type':'application/json'},body:JSON.stringify({id,pin,version:'local'})})
@@ -94,7 +139,8 @@ async function networkPilot({id,pin,device},log){
   await once(peer,'message',{signal:AbortSignal.timeout(30000)})
   send('resume')
   heartbeat=setInterval(()=>{
-    if(peer.readyState===1)send('input',{move:0,strafe:0,lift:0,yaw:Math.PI/2,pitch:-.24,planet:0})
+    wire.pitch=Math.max(-1.5,Math.min(1.5,wire.pitch+.07*wire.tilt))
+    if(peer.readyState===1)send('input',{move:0,strafe:0,lift:0,yaw:Math.PI/2,pitch:wire.pitch,cut:wire.cut,planet:0})
   },50)
   return ()=>send('dig')
 }
@@ -138,7 +184,34 @@ async function renderPilot({name,pin,device},log){
   await page.waitForFunction(()=>window.crewReport?.().cells>=16384&&document.querySelector('canvas')?.dataset.fps,
     null,{timeout:90000})
   assert.equal(await page.evaluate(()=>crewReport().backend),'Gelatin WebGPU')
+  if(twin){
+    // Drag mode lets two independent windows fire without fighting for
+    // exclusive pointer lock. Use the normal options and right mouse button.
+    await page.click('#preferences')
+    await page.check('#drag')
+    await page.click('#done')
+  }
   return ()=>page.keyboard.press('g')
+}
+
+async function tilt(key,down){
+  wire.tilt=down?(key==='ArrowUp'?1:-1):0
+  await Promise.all(pages.map(p=>down?p.keyboard.down(key):p.keyboard.up(key)))
+}
+async function prepareTwin(){
+  await Promise.all(pages.map(async p=>{
+    await p.mouse.move(viewport.width/2,viewport.height/2)
+    await p.keyboard.press('4')
+    await p.waitForFunction(()=>document.querySelector('.equipment [aria-current=true] b')?.textContent==='Excavator')
+  }))
+  await tilt('ArrowDown',true)
+  await wait(1350)
+  await tilt('ArrowDown',false)
+  await wait(300)
+}
+async function holdTwin(down){
+  wire.cut=down
+  await Promise.all(pages.map(p=>down?p.mouse.down({button:'right'}):p.mouse.up({button:'right'})))
 }
 
 async function until(check,label){
@@ -165,11 +238,11 @@ function depthRange(rows,start,end){
   return {samples:depths.length,minM:round(Math.min(...depths)),maxM:round(Math.max(...depths)),lastM:round(depths.at(-1))}
 }
 try{
-  const crew=await seed(),logs=crew.map(()=>trace(crew[0].id))
+  const crew=await seed(),ids=crew.map(p=>p.id),logs=crew.map(()=>trace(ids))
   server=await run(dir,port,origin,{dist:process.env.FAMILY_DIST||'dist'})
   const g=server.game,w=g.world(0),edits=()=>w.p.changes.filter(e=>!e.drift)
   browser=await chromium.launch({channel:'msedge'})
-  const dig=[await renderPilot(crew[0],logs[0]),await (mode==='dual'?renderPilot:networkPilot)(crew[1],logs[1])]
+  const dig=[await renderPilot(crew[0],logs[0]),await (dual?renderPilot:networkPilot)(crew[1],logs[1])]
   await until(()=>g.active.size===2&&w.solver?.stats().completed>0,'two pilots and pressure workers')
   await wait(5000)
   const initial=edits().length,depths=[],snapshots=[]
@@ -181,7 +254,10 @@ try{
   mark()
   await wait(4000)
   const page=pages[0],initialRows=w.cells.size
-  if(beam){
+  if(twin){
+    await prepareTwin()
+    assert.ok(initialRows===seedRows&&logs.every(log=>log.rows===initialRows))
+  }else if(beam){
     await page.mouse.click(viewport.width/2,viewport.height/2)
     await page.waitForFunction(()=>!!document.pointerLockElement)
     await page.keyboard.press('4')
@@ -193,13 +269,20 @@ try{
     assert.ok(logs.every(log=>log.rows===initialRows))
   }
   mark()
-  if(beam){
+  if(twin)await holdTwin(true)
+  else if(beam){
     await page.mouse.down()
     await page.keyboard.down('ArrowLeft')
   }
   // Keep the normal seven-tick server cooldown intact.
   for(let i=1;i<=rounds;i++){
-    if(beam){
+    if(twin){
+      // Sweep pitch only. A turning operator would move the G crater
+      // away from the depth gauge and into the other operator's lane.
+      if(i%4===1)await tilt('ArrowUp',true)
+      if(i%4===3)await tilt('ArrowDown',true)
+      await dig[1]()
+    }else if(beam){
       if(i===4)await page.keyboard.up('ArrowLeft')
       if(i===5)await page.keyboard.down('ArrowRight')
       if(i===8)await page.keyboard.up('ArrowRight')
@@ -209,12 +292,15 @@ try{
     const tick=g.s.tick
     for(let j=0;j<7;j++){
       await wait(beam&&j===6?225:100)
+      if(twin&&j===5&&i%4===1)await tilt('ArrowUp',false)
       const depth=w.flow.depthAt(gauge)
       if(depth!==undefined)depths.push([now(),depth])
     }
+    if(twin&&i%4===3)await tilt('ArrowDown',false)
     await until(()=>g.s.tick>=tick+7,'dig cooldown')
   }
-  if(beam)await page.mouse.up()
+  if(twin)await holdTwin(false)
+  else if(beam)await page.mouse.up()
   mark()
   await wait(beam?5500:5000)
   mark()
@@ -226,7 +312,7 @@ try{
   if(beam){
     assert.ok(w.cells.size>initialRows,'Excavator did not remove rock')
     await until(()=>logs.every(l=>l.rows===w.cells.size),'both clients receiving all excavations')
-    await page.waitForFunction(n=>crewReport().cells===n,w.cells.size)
+    await Promise.all(pages.map(p=>p.waitForFunction(n=>crewReport().cells===n,w.cells.size)))
   }
   const [steady,active,flood,end]=snapshots
   assert.ok(flood.completed>active.completed&&flood.pressureSteps>active.pressureSteps)
@@ -246,6 +332,10 @@ try{
       result.cutterContacts=[...log.strikes.values()].filter(t=>t>=active.time&&t<flood.time).length
       assert.ok(result.cutterContacts>0,'No cutter contacts received during excavation')
       assert.equal(result.cavernRows,results.server.cavernRows)
+    }
+    if(twin){
+      assert.deepEqual(log.pair.cells,w.p.caves.slice(initialRows).map(cellKey),'Client excavation coordinates differ')
+      result.twin=log.pair.report(log.depths)
     }
     results.clients.push(result)
     if(!pages[i])continue

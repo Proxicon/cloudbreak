@@ -25,13 +25,15 @@ import {drawDial,drawSelection} from './crew-dial'
 import {receiveFleet} from './crew-fleet.js'
 import {receiveWater} from './crew-water.js'
 import {developmentConsole} from './development-view'
+import {basePath,preview} from './deployment.js'
 
 const $=id=>document.getElementById(id)
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value}
 const logbook=$('logbook')
 const lessMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
 const settings={weatherQuality:'medium',alwaysRun:true,quality:'balanced',sensitivity:1,fog:76,drag:false,flashes:lessMotion,reducedMotion:lessMotion,master:sound.previous}
-try{Object.assign(settings,JSON.parse(localStorage.getItem('crew-settings')))}catch{}
+const settingsKey=preview?'flood-preview-crew-settings':'crew-settings'
+try{Object.assign(settings,JSON.parse(localStorage.getItem(settingsKey)))}catch{}
 if(!['low','medium','high'].includes(settings.weatherQuality))settings.weatherQuality='medium'
 const mix=mountMixer($('master'))
 for(const key of Object.keys(settings)){
@@ -45,7 +47,7 @@ for(const key of Object.keys(settings)){
     if(key==='weatherQuality')sound.play('skyselect','interface',.56)
     if(key==='alwaysRun')sound.play('runshift','interface',.55,settings.alwaysRun?1.1:.9)
     if(key==='master'){sound.unlock();sound.setVolume(settings.master);mix()}
-    try{localStorage.setItem('crew-settings',JSON.stringify(settings))}catch{}
+    try{localStorage.setItem(settingsKey,JSON.stringify(settings))}catch{}
   }
 }
 sound.setVolume(settings.master);mix()
@@ -110,7 +112,7 @@ const motion=stop=>{
 motion(matchMedia('(prefers-reduced-motion: reduce)').matches)
 $('motion').onclick=()=>motion(!document.body.classList.contains('still'))
 async function api(path,data={}){
-  const res=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const res=await fetch(basePath+'api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
   const body=await res.json()
   if(!res.ok)throw Error(body.error)
   return body
@@ -242,7 +244,7 @@ function changeView(){
   camera();sound.play('click')
 }
 function connect(id){
-  const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/play?v='+version)
+  const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+basePath+'play?v='+version)
   ws=socket;seq=0;frame=null
   const water=receiveWater()
   outstanding.length=0;lastInput=lastSync=-Infinity
