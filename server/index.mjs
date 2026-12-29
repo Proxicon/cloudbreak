@@ -5,11 +5,10 @@ import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
-import {caveColumns} from '../src/crew-caves.js'
 import {nearby} from '../src/fluid-link.js'
 import {localPacket} from './local-water.mjs'
 import {waterJobs} from './water-jobs.mjs'
-import {packCaves,caveDelta} from './cave-runs.mjs'
+import {wireCaves,caveDelta} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
@@ -383,10 +382,7 @@ export async function run(dir,port,origin,options={}){
       ws.edits=p.changes.length
       f.offset=offset
       if(caves.length-offset>(delta?12:1024)){
-        const runs=packCaves(caves,offset)
-        const columns=runs.length>5000&&caveColumns(runs)
-        if(columns)f.caveColumns=columns
-        else f.caveRuns=runs
+        Object.assign(f,wireCaves(caves,offset))
       }else f.excavations=caves.slice(offset)
       ws.caves=caves.length
       f.map=map
