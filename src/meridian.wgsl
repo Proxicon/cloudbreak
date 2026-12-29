@@ -630,6 +630,18 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
 @fragment fn fs_weather(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
   return surfaceColour(v,front,24.,true);
 }
+// Use the air along the sightline instead of switching haze at a fragment's
+// map coordinate. The river, terrain, close meshes and distant tree cards
+// share the same smooth transition through the coastal and reservoir air.
+fn valleyMist(base:f32,dist:f32,z:f32)->f32{
+  if(f.flags.w!=0. || f.eye.y>=650.){return base;}
+  let middle=(z+f.eye.z)*.5;
+  let bank=smoothstep(-520.,520.,max(middle-2800.,-2180.-middle));
+  let amount=smoothstep(0.,.00079,f.haze.w);
+  let range=1.-exp(-max(0.,dist-18.)*.00046);
+  let extra=range*(1.-smoothstep(180.,650.,f.eye.y))*.94;
+  return mix(base,max(base,extra),bank*amount);
+}
 fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   let view=f.eye.xyz-v.p;let dist=length(view);let eye=view/max(.0001,dist);
   let p=v.p;let t=select(f.eye.w,f.orbitalUp.w,kind==15.||kind==5.);let l=f.sun.xyz;let day=f.sun.w;
@@ -1359,11 +1371,7 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   }else{
     // Frostfall uses the same exponential squared density as Three's FogExp2.
     let depth=dist*f.haze.w;
-    var mist=select(fog,1.-exp(-depth*depth),f.flags.w==2.);
-    if(f.flags.w==0. && f.eye.y<870. && (p.z>2800.||p.z< -2180.)){
-      let range=1.-exp(-max(0.,dist-18.)*.00046);
-      mist=max(mist,range*(1.-smoothstep(180.,650.,f.eye.y))*.94);
-    }
+    let mist=valleyMist(select(fog,1.-exp(-depth*depth),f.flags.w==2.),dist,p.z);
     let coastal=select(0.,smoothstep(2850.,3500.,f.eye.z),f.flags.w==0.);
     let maritime=select(coastal,1.,f.flags.w==2.||f.flags.w==6.);
     let landFog=select(f.haze.rgb,mix(f.haze.rgb,vec3f(.25,.43,.56)*day,.32),f.flags.w==0.);
