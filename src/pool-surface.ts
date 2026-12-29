@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {cellId} from './cave-water'
+import {WaterHeight} from './water-motion'
 import type {VoidCell} from './caverns'
 
 // The column model stores pressure, not four independent surface corners.
@@ -24,7 +25,9 @@ const edges=[
   [1,0,1,3,0,2],[-1,0,2,0,3,1],
   [0,1,3,2,1,0],[0,-1,0,1,2,3]
 ]
-const steps=5
+// Low four bits identify the contributing faces at a corner.
+const inlet=16,sharedBands=32,steps=5
+export type PoolView={x:number,z:number,now:number,previous?:number}
 
 export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?:number){
   const owns=(x:number,z:number)=>tx===undefined||x>>4===tx&&z>>4===tz
@@ -38,11 +41,17 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
   mesh.visible=false
   scene.add(mesh)
   let cap=0,pos:T.BufferAttribute,tint:T.BufferAttribute,uv:T.BufferAttribute,floor:T.BufferAttribute,ix:T.BufferAttribute
-  const joins=new Map<number,number>()
+  let joins=new Map<number,number>(),prior=new Map<number,number>()
   const open=new Set<number>()
   const columns=new Map<number,number>(),drops:number[]=[]
+  // A packet may reorder faces or replace the whole vertex buffer. Transfer
+  // motion by welded lattice corner and pressure layer, never by buffer slot.
+  const tracks:WaterHeight[]=[],moving:number[]=[]
+  const from:(number|WaterHeight)[]=[],faces:number[]=[]
+  let flat=0,drawn=-Infinity
+  const sheets:number[]=[]
   let next=new Int32Array(),layers=new Int32Array(),corners=new Uint32Array()
-  let weights=new Uint8Array(),mouth=new Uint8Array(),ledge=new Float32Array()
+  let weights=new Uint8Array(),flags=new Uint8Array(),ledge=new Float32Array()
   function reserve(n:number){
     if(cap>=n)return
     cap=Math.ceil(n*1.25)
@@ -53,12 +62,65 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
       .setAttribute('color',tint=attrs(3)).setAttribute('uv',uv=attrs(2))
       .setAttribute('seabed',floor=attrs(1))
       .setIndex(ix=new T.BufferAttribute(new Uint32Array(cap*6),1))
-    weights=new Uint8Array(cap*4);mouth=new Uint8Array(cap*4);ledge=new Float32Array(cap*4)
+    weights=new Uint8Array(cap*4);flags=new Uint8Array(cap*4);ledge=new Float32Array(cap*4)
   }
-  function draw(rows:VoidCell[],cells:Map<number,VoidCell>,inlets?:Inlets){
+  function colour(i:number,h:number){
+    const d=T.MathUtils.clamp((h-floor.getX(i))/4,0,1)
+    tint.setXYZ(i,.091-.085*d,.429-.342*d,.402-.261*d)
+  }
+  // Keep the sheet attached at both ends while either pool rises or falls.
+  // Horizontal throw is linear in flight time, vertical travel quadratic.
+  function sheet(j:number,n:number,height:number){
+    const dx=drops[j+4],dz=drops[j+5],reach=Math.min(1.6,.45*Math.sqrt(Math.max(0,height)))
+    for(let step=0;step<=steps;step++){
+      const t=step/steps
+      for(let s=0;s<2;s++){
+        const a=corners[drops[j+s]],b=corners[drops[j+2+s]]
+        const x=pos.getX(a)+dx*t*reach,z=pos.getZ(a)+dz*t*reach
+        const y=T.MathUtils.lerp(pos.getY(a),pos.getY(b)-.13,t*t)
+        pos.setXYZ(n,x,y,z)
+        floor.setX(n,y-1.4)
+        uv.setXY(n,(dz*x-dx*z)/11,-y/12)
+        n++
+      }
+    }
+  }
+  function dropHeight(j:number){
+    const fall=(s:number)=>pos.getY(corners[drops[j+s]])-pos.getY(corners[drops[j+2+s]])
+    return Math.max(fall(0),fall(1))
+  }
+  function advance(now:number,x:number,z:number){
+    if(drawn===now)return moving.length>0
+    let changed=false,n=0
+    for(const i of moving){
+      const track=tracks[i]
+      const near=Math.abs(pos.getX(i)-x)<=128&&Math.abs(pos.getZ(i)-z)<=128
+      const h=Math.fround(track.advance(near?now:Infinity))
+      if(track.moving)moving[n++]=i
+      if(pos.getY(i)===h)continue
+      pos.setY(i,h);colour(i,h);changed=true
+    }
+    if(changed){
+      for(let i=0;i<sheets.length;i+=2)sheet(sheets[i],sheets[i+1],dropHeight(sheets[i]))
+      mesh.geometry.computeVertexNormals()
+      pos.needsUpdate=tint.needsUpdate=true
+      if(sheets.length)uv.needsUpdate=floor.needsUpdate=true
+    }
+    moving.length=n
+    return n>0
+  }
+  function draw(rows:VoidCell[],cells:Map<number,VoidCell>,inlets?:Inlets,view?:PoolView){
     inlets?.start(tile)
+    if(view&&mesh.visible&&rows.length){
+      const spare=prior;prior=joins;joins=spare
+      for(let i=0;i<flat;i++){
+        from[i]=tracks[i]??pos.getY(i)
+        faces[i]=flags[i]
+      }
+    }
+    moving.length=tracks.length=sheets.length=0
     mesh.visible=!!rows.length
-    if(!rows.length){inlets?.finish();return}
+    if(!rows.length){inlets?.finish();return false}
     joins.clear()
     open.clear()
     columns.clear()
@@ -107,18 +169,22 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
     }
     reserve(rows.length+steps*drops.length/6)
     let n=0,count=0
-    function corner(x:number,y:number,z:number,h:number,bed:number,link:boolean){
+    function corner(x:number,y:number,z:number,h:number,bed:number,link:boolean,face:number){
       const key=cellId(x,y,z)
       let i=joins.get(key)
-      if(i===undefined&&open.has(key))i=joins.get(key+1)
-      if(i===undefined&&open.has(key-1))i=joins.get(key-1)
+      if(i===undefined){
+        if(open.has(key))i=joins.get(key+1)
+        if(i===undefined&&open.has(key-1))i=joins.get(key-1)
+        // A weld across two open bands is a topology change at the sill.
+        if(i!==undefined)flags[i]|=sharedBands
+      }
       if(i===undefined){
         i=n++
         pos.setXYZ(i,4*x,h,4*z)
         floor.setX(i,bed)
         ledge[i]=Math.min(h,bed+.06)
         weights[i]=1
-        mouth[i]=0
+        flags[i]=0
       }else{
         pos.setY(i,pos.getY(i)+h)
         floor.setX(i,floor.getX(i)+bed)
@@ -126,7 +192,7 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
         weights[i]++
       }
       joins.set(key,i)
-      if(link)mouth[i]=1
+      flags[i]|=link?face|inlet:face
       return i
     }
     let cursor=0
@@ -137,8 +203,8 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
       const owner=owns(x,z)
       const link=inlets?.join(x*4,z*4,h,owner)??false
       const layer=layers[cursor/4]
-      const a=corner(x,layer,z,h,bed,link),b=corner(x+1,layer,z,h,bed,link)
-      const c=corner(x,layer,z+1,h,bed,link),d=corner(x+1,layer,z+1,h,bed,link)
+      const a=corner(x,layer,z,h,bed,link,1),b=corner(x+1,layer,z,h,bed,link,2)
+      const c=corner(x,layer,z+1,h,bed,link,4),d=corner(x+1,layer,z+1,h,bed,link,8)
       corners[cursor++]=a;corners[cursor++]=b;corners[cursor++]=c;corners[cursor++]=d
       if(!owner)continue
       ix.setXYZ(count,a,c,b);ix.setXYZ(count+3,b,c,d);count+=6
@@ -146,42 +212,52 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
     let low=Infinity,high=-Infinity
     for(let i=0;i<n;i++){
       const x=pos.getX(i),z=pos.getZ(i),head=Math.max(ledge[i],pos.getY(i)/weights[i]),bed=floor.getX(i)/weights[i]
-      const h=mouth[i]?inlets!.edge(x,z,head,bed,owns(x/4,z/4)):head
+      const h=flags[i]&inlet?inlets!.edge(x,z,head,bed,owns(x/4,z/4)):head
       floor.setX(i,bed);pos.setY(i,h)
       low=Math.min(low,h);high=Math.max(high,h)
       const [u,v]=riverUV(x,z)
       uv.setXY(i,u,v)
-      const d=T.MathUtils.clamp((h-bed)/4,0,1)
-      tint.setXYZ(i,.091-.085*d,.429-.342*d,.402-.261*d)
+      colour(i,h)
     }
     inlets?.finish()
-    // Independent normals keep the flat pool calm. Horizontal throw is
-    // linear in flight time, vertical travel is quadratic. Submerge the
-    // toe slightly so waves cannot open a crack above the landing.
+    flat=n
+    if(view&&prior.size){
+      for(const [key,i] of joins){
+        if(flags[i]&(inlet|sharedBands)||Math.abs(pos.getX(i)-view.x)>128||Math.abs(pos.getZ(i)-view.z)>128)continue
+        const slot=prior.get(key)
+        if(slot===undefined||faces[slot]!==flags[i])continue
+        const previous=from[slot],h=pos.getY(i)
+        if(previous===h)continue
+        const track=typeof previous==='number'?new WaterHeight(previous):previous
+        if(track.value<ledge[i])continue
+        track.set(h,view.previous??view.now)
+        if(!track.moving)continue
+        low=Math.min(low,track.value);high=Math.max(high,track.value)
+        tracks[i]=track
+        moving.push(i)
+      }
+      prior.clear();from.length=faces.length=0
+    }
+    // Decide topology from the current packet. An opening or a drain is
+    // effective immediately, even while a wetted vertex is in transition.
     for(let j=0;j<drops.length;j+=6){
-      const dx=drops[j+4],dz=drops[j+5]
-      const fall=(s:number)=>pos.getY(corners[drops[j+s]])-pos.getY(corners[drops[j+2+s]])
-      const height=Math.max(fall(0),fall(1))
-      if(height<=.1)continue
-      const reach=Math.min(1.6,.45*Math.sqrt(height))
+      if(dropHeight(j)<=.1)continue
+      sheets.push(j,n)
       for(let step=0;step<=steps;step++){
         const t=step/steps
-        for(let s=0;s<2;s++){
-          const a=corners[drops[j+s]],b=corners[drops[j+2+s]]
-          const x=pos.getX(a)+dx*t*reach,z=pos.getZ(a)+dz*t*reach
-          const y=T.MathUtils.lerp(pos.getY(a),pos.getY(b)-.13,t*t)
-          pos.setXYZ(n,x,y,z)
-          floor.setX(n,y-1.4)
-          uv.setXY(n,(dz*x-dx*z)/11,-y/12)
-          tint.setXYZ(n,.08+.18*t,.39+.21*t,.43+.19*t)
-          low=Math.min(low,y)
-          n++
-        }
+        for(let s=0;s<2;s++)tint.setXYZ(n++,.08+.18*t,.39+.21*t,.43+.19*t)
         if(step){
           ix.setXYZ(count,n-4,n-3,n-2);ix.setXYZ(count+3,n-2,n-3,n-1);count+=6
         }
       }
     }
+    drawn=view?.now??-Infinity
+    for(const i of moving){
+      const h=tracks[i].advance(drawn)
+      pos.setY(i,h);colour(i,h)
+    }
+    for(let i=0;i<sheets.length;i+=2)sheet(sheets[i],sheets[i+1],dropHeight(sheets[i]))
+    if(sheets.length)low-=.13
     mesh.visible=count>0
     if(tx!==undefined&&tz!==undefined){
       const bounds=mesh.geometry.boundingSphere??=new T.Sphere()
@@ -191,13 +267,15 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
     // Three computes normals over the entire index buffer, including the
     // unused capacity. Retired faces must stop contributing immediately.
     ix.array.fill(0,count)
+    mesh.geometry.userData.liveVertices=n
     mesh.geometry.setDrawRange(0,count)
     mesh.geometry.computeVertexNormals()
     for(const a of [ix,pos,uv,tint,floor]){
       a.clearUpdateRanges();a.addUpdateRange(0,a===ix?count:n*a.itemSize);a.needsUpdate=true
     }
+    return mesh.visible&&moving.length>0
   }
-  return {draw,dispose(){
+  return {draw,advance,dispose(){
     scene.remove(mesh)
     mesh.geometry.dispose()
     if(!skin)mat.dispose()

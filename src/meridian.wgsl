@@ -632,7 +632,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
 }
 fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   let view=f.eye.xyz-v.p;let dist=length(view);let eye=view/max(.0001,dist);
-  let p=v.p;let t=f.eye.w;let l=f.sun.xyz;let day=f.sun.w;
+  let p=v.p;let t=select(f.eye.w,f.orbitalUp.w,kind==15.||kind==5.);let l=f.sun.xyz;let day=f.sun.w;
   let halfV=normalize(l+eye);
   var n=normalize(v.n);var base=v.tint.rgb;var alpha=v.tint.a;
   let altitude=f.globe.w;
@@ -844,7 +844,19 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
     let foamUV=p.xz+vec2f(.22,-.71)*t;
     let film=fbm(q*.39+vec2f(t*.17,-t*.43));
     let eddy=relief(foamUV*.061+.058*film,lod-1.);
-    let spray=relief(foamUV*.341+eddy.gb*.021+film*.064,lod+.25);
+    var spray=relief(foamUV*.341+eddy.gb*.021+film*.064,lod+.25);
+    // Drift the surface texture down the changing head gradient. Two
+    // overlapping short traces avoid stretching or a visible reset as a
+    // new bank opens. Keep flat pools and the sea on their own motion.
+    let stream=select(0.,smoothstep(.024,.32,slope)*(1.-smoothstep(110.,320.,dist)),kind==15.&&!ocean);
+    if(stream>0.){
+      let phase=fract(t*.92);
+      let drift=surfaceN.xz*(.82/(.14+slope));
+      let origin=p.xz*.32+eddy.gb*.044+currents*.053;
+      let a=relief(origin-drift*phase,lod+.25);
+      let b=relief(origin-drift*fract(phase+.5),lod+.25);
+      spray=mix(spray,mix(a,b,abs(phase*2.-1.)),stream);
+    }
     let froth=mix(eddy.a,spray.a,.52);
     let turbulence=clamp(.22+froth*.76+1.24*(spray.r-.42)+.57*(film-.48),.03,1.);
     let crest=smoothstep(.74,1.,film+(.948-n.y)*1.54);
@@ -869,6 +881,7 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
     }
     var body=mix(vec3f(.006,.339,.328),vec3f(.004,.163,.181),smoothstep(.35,6.,waterDepth));
     var foam=k*(crest*.18+select(0.,.14*lace*(1.-smoothstep(.02,.46,waterDepth)),mountain||kind==15.));
+    foam=max(foam,stream*.4*smoothstep(.38,.77,spray.a*.44+spray.r*.6)*lace);
     var offshore=0.;
     var through=1.;
     // The inlet shares the river mesh. Keep its continuous blend, but skip

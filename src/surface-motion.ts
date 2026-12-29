@@ -122,6 +122,9 @@ export function surfaceMotion(scene:T.Scene,planet:()=>number,bed:(x:number,z:nu
    }
    used++
   }
+  // Each pulse has two rings with two vertices per ray. Let Gelatin
+  // reuse its packed attributes and transfer only the visible prefix.
+  geo.userData.liveVertices=used*N*4
   geo.setDrawRange(0,used*N*12);mask.needsUpdate=position.needsUpdate=color.needsUpdate=true;rings.visible=!!used
  }
  return {tick,current,hit,waveAt,clear(){pulses.length=0;rings.visible=false},dispose(){scene.remove(rings);geo.dispose();mat.dispose()}}

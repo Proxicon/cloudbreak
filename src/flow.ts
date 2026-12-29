@@ -41,6 +41,13 @@ export function channelDepths(x:number,z:number,r:number,vertex:(i:number,j:numb
   return depths
 }
 type Field=number[]|Float64Array
+// Above 1.52 m, let a deep cut carry up to 10 m/s across a 4 m face
+// (one eighth of the donor per 50 ms pass). The cap grows continuously
+// from 19 to 38 cm. Keep the shallow four-face budget and the separate
+// pressure limit for small surface differences. Match server/inland.ts.
+function inlandLimit(d:number){
+  return d>1.52?Math.min(.38,d*.125):Math.min(.19,d*.249)
+}
 type InlandKernel={
   reset():void
   bind(size:number,used:number,depth:Field,floor:Field,change:Field):{
@@ -204,7 +211,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
         const drop=Math.min(aperture,head)
         const flux=.41*aperture*Math.sqrt(19.62*drop)*.05/4
         q=Math.min(flux,head*.225,feed?Infinity:d*.249)
-      }else q=Math.min(.19,d*.249,head*.225)
+      }else q=Math.min(inlandLimit(d),head*.225)
       if(q<.000001)continue
       if(spills&&head>.055&&q>.004&&spills.length<spillLimit)spills.push(keys[i],keys[j],head,q)
       if(feed){supplied+=q;inflow+=16*q}
@@ -275,7 +282,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     for(;n<wet.length;n++){
       const i=wet[n]
       if(!interior[i]){offer(i,false);continue}
-      const d=depth[i],limit=Math.min(.19,d*.249)
+      const d=depth[i],limit=inlandLimit(d)
       if(limit<.000001)continue
       const surface=floor[i]+d,start=i*4
       let delta=change[i]
@@ -299,7 +306,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
       if(!interior[i]){offer(i,false,spills);continue}
       // Both the upstream volume and all four downstream slots are
       // finite. Retain face order and the same per-face cutoff as offer.
-      const d=depth[i],limit=Math.min(.19,d*.249)
+      const d=depth[i],limit=inlandLimit(d)
       if(limit<.000001){if(trackRest)interior[i]=resting;continue}
       const surface=floor[i]+d,start=i*4
       let delta=change[i],sent=false
