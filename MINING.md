@@ -10,6 +10,8 @@ At a workbench or a ship's forge, open **I → Smelt & craft**. Two iron ingots 
 
 Each planet supports 256 mounted lights. Gelatin projects up to twelve nearby lights at a time. The Three.js paths project five. The broad beam fades out over 180 m. Overlap it with the next pool of light as you extend a tunnel. Surface openings also admit daylight, which weakens with depth and distance from the opening. You can follow the same rock bed between cuts across all seven worlds.
 
+The **Kestrel and mining ship** can excavate terrain and collect surface rocks, ore and timber from **164 m** away. The ship's Beam reach upgrade extends resource locks to **246 m**. Aim at the first visible face or trunk. At 22 km altitude, **4** switches to [orbital mining](#fly-a-mining-run) for asteroid collection.
+
 **Fortress pilots** can switch excavation stations by tapping **4**. The sequence is bow, starboard, stern, port, then bow again. Each dome has its own sight and twin emitters. Point at rock within 80 m and hold fire. A level cut clears a nominal 124 m wide by 52 m high passage and extends 136 m beyond contact. Fly or drive closer to bring the next face into range. Small aim changes near the centre hold the tunnel level. **1** returns to the primary control. In family play **K** toggles the canopy view.
 
 When a Kestrel wing meets rock, a thud and a few sparks mark the contact. Ease back, climb or slide along the wall. A blocked turn can leave the hull facing a different direction from the sight. Scraping does no damage.

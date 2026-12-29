@@ -76,7 +76,7 @@ test('a Kestrel can reach a distant face with its own upgrades and loses the loc
   const v=g.s.fleet[p.id+'-Kestrel'],x=-38,z=-102
   Object.assign(p,{x:v.x,y:v.y,z:v.z})
   g.board(p,v)
-  Object.assign(v,{x,y:w.floor(x,z)+45,z,vy:0,air:true,yaw:0})
+  Object.assign(v,{x,y:w.floor(x,z)+200,z,vy:0,air:true,yaw:0})
   g.carry(v)
   const pose=cutterPose('Kestrel',v,0,-Math.PI/2)
   assert.equal(w.prospect.target(pose,0),undefined)
