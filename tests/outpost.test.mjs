@@ -17,7 +17,7 @@ function place(c,k,uid,x){
   return m
 }
 function setup(){
-  const box={},ship={...at(36,0,.18),owner:'ada',id:'miner',name:'Miner',hold:{},landed:true}
+  const box={},ship={...at(36,0,.18),owner:'ada',id:'miner',name:'Miner',hold:{},landed:true,pad:'pad'}
   const c={actor:'ada',pos:at(),planet:7,modules:[],state:newOutposts(),pack:{},ships:[ship],
     pilots:['ada','ben','cy'].map(id=>({id,name:id})),crate:id=>id==='box'?box:undefined}
   const beacon=place(c,13,'base',0),mill=place(c,11,'mill',6)
@@ -29,6 +29,41 @@ const grant=(c,right,pilot='ben')=>cmd(c,'grant',{pilot,right})
 const link=(c,part,mode)=>cmd(c,'link',{part,mode})
 const industrial=c=>cmd(c,'industrial',{part:'mill'})
 const valid=c=>validOutposts(c.state,c.modules,id=>c.pilots.some(p=>p.id===id),id=>c.ships.some(v=>v.id===id))
+
+test('uneven solo frames preserve the same half-second processing clock as family',()=>{
+  for(const fps of [10,20,37,60,120]){
+    const {c,site}=setup()
+    c.pack={iron:4,copper:2}
+    industrial(c)
+    site.intake.ilmenite=500
+    tickOutposts(c,1)
+    for(let i=1;i<=120*fps;i++)tickOutposts(c,1+i/fps)
+    assert.equal(site.processed,240)
+    assert.equal(site.intake.ilmenite,260)
+  }
+})
+
+test('only the owner can enrol detached starter parts, and a nearby ship needs a confirmed touchdown',()=>{
+  const {c,ship,site}=setup()
+  const wall={...part(1,12),owner:'ada',uid:'wall'}
+  c.modules.push(wall)
+  grant(c,'manage')
+  assert.throws(()=>cmd({...c,actor:'ben'},'join',{part:'wall'}))
+  cmd(c,'join',{part:'wall'})
+  assert.equal(siteFor(c.state,wall),site)
+  c.pack={iron:4,copper:2}
+  industrial(c)
+  cmd(c,'filter',{id:ship.id,item:'ilmenite'})
+  ship.hold.ilmenite=7
+  delete ship.pad
+  tickOutposts(c,1)
+  assert.equal(ship.hold.ilmenite,7)
+  ship.pad='pad'
+  tickOutposts(c,2)
+  assert.deepEqual(ship.hold,{})
+  assert.equal(site.intake.ilmenite,5)
+  assert.ok(valid(c))
+})
 
 test('one haul pays for a refinery, processes mixed ore off-world and funds an upgrade',()=>{
   const {c,box,ship,site}=setup()

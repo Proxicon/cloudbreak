@@ -2,7 +2,7 @@
 import type {Module} from './modules'
 import type {Helios,LightOp} from './helios'
 export type Stock=Record<string,number>
-export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>,lights?:Helios[],yard?:import('./shipyard').SoloYard}
+export type Supplies={time:number,stock:Stock,stores:Record<string,Stock>,lights?:Helios[],yard?:import('./shipyard').SoloYard,outposts?:import('./outpost').Outposts}
 export const lightLimit=256
 export function validLights(lights:Helios[]|undefined,planet?:number,pilot?:(id:string)=>boolean){
   if(lights===undefined)return true
@@ -22,7 +22,7 @@ export function validLights(lights:Helios[]|undefined,planet?:number,pilot?:(id:
 export function validSupplies(v:Supplies|undefined){
   return !!v&&Number.isFinite(v.time)&&v.time>=0&&v.time<1e12&&validStock(v.stock)&&validLights(v.lights)&&
     !!v.stores&&typeof v.stores==='object'&&!Array.isArray(v.stores)&&Object.keys(v.stores).length<=30000&&
-    Object.entries(v.stores).every(([id,bag])=>/^(crate-[0-6]-[\da-f-]{36}|locker-[A-Za-z0-9 _-]{1,48})$/.test(id)&&validStock(bag))
+    Object.entries(v.stores).every(([id,bag])=>/^(crate-[0-7]-[\da-f-]{36}|locker-[A-Za-z0-9 _-]{1,48})$/.test(id)&&validStock(bag))
 }
 export const MAX_STACK=999999
 export const materials:Record<string,{name:string,color:number,hp:number,armor:number}>={
@@ -158,10 +158,17 @@ export function hitModule(m:Module,power:number){
   m.hp=Math.max(0,m.hp-Math.max(1,Math.round((power-armor*.6)*9)))
   return true
 }
-export function buildCost(k:number,material:string,old?:Module):Stock{
-  if(!Object.hasOwn(materials,material)||!Number.isInteger(k)||k<0||k>12)throw Error('Select a valid material and part')
+export function fixedGrade(k:number,lunar=false){
+  if(k===3)return 'iron'
+  if(k<11)return ''
+  return lunar?(k===11?'stone':k===12?'iron':'titanium'):'timber'
+}
+export function buildCost(k:number,material:string,old?:Module,lunar=false):Stock{
+  if(!Object.hasOwn(materials,material)||!Number.isInteger(k)||k<0||k>(lunar?14:12))throw Error('Select a valid material and part')
+  material=fixedGrade(k,lunar)||material
   const same=old&&(old.material??'stone')===material
-  const base:Stock=k===11?{timber:2,stone:2}:k===12?{timber:2}:k===3?{iron:1}:
+  const base:Stock=k===13?{iron:2,copper:2,titanium:1}:k===14?{stone:16,iron:4,titanium:6}:
+    k===11?(lunar?{stone:4}:{timber:2,stone:2}):k===12?(lunar?{stone:2,iron:1}:{timber:2}):k===3?{iron:1}:
     {[material]:k===0||k===2||k===10?3:2}
   if(k===4||k===5||k===6||k===9||k===10)base.iron=(base.iron??0)+1
   if(same&&old.hp>0){
@@ -174,17 +181,17 @@ export function buildCost(k:number,material:string,old?:Module):Stock{
 export type Span={x:number,y:number,z:number,k:number,r:number,material?:string,width?:number,length?:number}
 export const fine=(v:number)=>Math.round(v*20)/20
 export function validPlacement({k,x,y,z}:Span){
-  return k===11||k===12?[x,y,z].every(n=>Number.isFinite(n)&&fine(n)===n):[x,y,z].every(Number.isSafeInteger)
+  return k>=11&&k<=14?[x,y,z].every(n=>Number.isFinite(n)&&fine(n)===n):[x,y,z].every(Number.isSafeInteger)
 }
-export function spanParts(m:Span):Module[]{
+export function spanParts(m:Span,lunar=false):Module[]{
   const {x,y,z,k,r,width=1,length=1}=m
   if(![k,r,width,length].every(Number.isSafeInteger)||!validPlacement(m)||k<11&&(x%12||z%12)||Math.max(Math.abs(x),Math.abs(z),Math.abs(y))>299900||
-    r<0||r>3||k<0||k>12||width<1||width>5||length<1||length>5||
+    r<0||r>3||k<0||k>(lunar?14:12)||width<1||width>5||length<1||length>5||
     width>1&&![0,1,2].includes(k)||length>1&&![0,2].includes(k))throw Error('Select a valid span up to five bays')
-  const material=k===11||k===12?'timber':k===3?'iron':m.material??'stone'
+  const material=fixedGrade(k,lunar)||(m.material??'stone')
   if(typeof material!=='string'||!Object.hasOwn(materials,material))throw Error('Unknown building material')
   const [a,b]=[[0,-1],[-1,0],[0,1],[1,0]][r],list:Module[]=[]
   for(let i=0;i<width;i++)for(let j=0;j<length;j++)
-    list.push({x:x+12*(-b*i+a*j),y,z:z+12*(a*i+b*j),k,r,material,hp:maxHP(material),open:false})
+    list.push({x:x+12*(-b*i+a*j),y,z:z+12*(a*i+b*j),k,r,material,hp:maxHP(material),open:false,...lunar?{lunar:true}:{}})
   return list
 }
