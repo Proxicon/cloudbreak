@@ -13,7 +13,7 @@ This is the playable Gelatin edition of Cloudbreak, a browser sandbox with a des
 
 - Keep [the feature index](docs/README.md) current in the same change as every new or modified game feature. Read the relevant reference first. If a feature has no page, create one under `docs/<topic>/` and link it from the index. Use subpages for individual mechanics and cross-link related topics. For example use `docs/moon/` for lunar mining and outposts, `docs/mining/` for shared mining rules, or `docs/vehicles/`, `docs/home/` and `docs/weather/` for those systems.
 - Describe the behaviour a player can use in this version. Include how to start, controls, costs or limits, outcomes, solo and family differences, persistence, recovery and a short way to check the behaviour where relevant. Keep a brief change history in the index. Update affected guides when controls or rules change and remove stale advice. Keep plans, tentative values, test captures and private data out of the feature reference.
-- Before delivery, check relative links and compare instructions with the current code and gameplay checks. Identify any behaviour still awaiting a live check in the handoff.
+- Before delivery, run `node --test tests/feature-reference.test.mjs` to check index coverage and relative links. Compare instructions with the current code and gameplay checks. Identify any behaviour still awaiting a live check in the handoff.
 
 ## Family server
 
