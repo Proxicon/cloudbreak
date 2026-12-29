@@ -26,15 +26,17 @@ parentPort.on('message',message=>{
   for(const p of Object.values(snapshot.planets)){
     if(p.fluids?.water instanceof Float64Array){
       const packed=p.fluids.water
-      p.fluids.water=[]
-      for(let i=0;i<packed.length;i+=15)p.fluids.water.push(Array.from(packed.subarray(i,i+15)))
+      if(packed.length%15)throw Error('Incomplete shore row')
+      const rows=p.fluids.water=new Array(packed.length/15)
+      for(let i=0;i<rows.length;i++){
+        const row=rows[i]=new Array(15)
+        for(let j=0;j<15;j++)row[j]=packed[15*i+j]
+      }
     }
-    if(p.flood?.cells instanceof Float64Array)p.flood.cells=Array.from(p.flood.cells)
-    if(p.streams)for(const k of ['cells','momentum'])p.streams[k]=Array.from(p.streams[k])
     if(p.caves?.runs){
       let journal=caves.get(p.id)
       if(!journal)caves.set(p.id,journal=new CheckpointCaves())
-      p.caves=journal.apply(p.caves)
+      p.caves=journal.apply(p.caves,true)
     }
   }
   db.periodic(snapshot,through,yieldToActions)

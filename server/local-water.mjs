@@ -60,7 +60,7 @@ export function receiveLocal(local,packet,editsPending){
 // and repartitions. Re-index when either grows. The bed and depth still
 // come from the current surface on each pressure step.
 const shoreColumns=new WeakMap()
-export function pressureSurfaces(local,owners,n){
+export function pressureSurfaces(local,owners,n,active=-1){
   let c=shoreColumns.get(local)
   if(!c||c.map!==local.water||c.restored!==local.restored||c.size!==local.water.size||
      c.owners!==owners||c.count!==owners.size||c.lanes.length!==n){
@@ -72,8 +72,8 @@ export function pressureSurfaces(local,owners,n){
     c={map:local.water,restored:local.restored,size:local.water.size,owners,count:owners.size,lanes}
     shoreColumns.set(local,c)
   }
-  return c.lanes.map(lane=>{
-    if(!lane.length)return
+  return c.lanes.map((lane,index)=>{
+    if(!lane.length||!(active&(1<<index)))return
     const result=new Float64Array(4*lane.length)
     let i=0
     for(const row of lane){

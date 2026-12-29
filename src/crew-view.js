@@ -378,6 +378,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
           }
         }
         world.baseworks.restore(m.modules||[],append)
+        world.caves.panelsChanged()
         world.helios.sync(m.lights??[])
         // A four-metre foundation is separate from the habitat modules.
         // Reserve its half-diagonal until an undo or dig removes the panel.

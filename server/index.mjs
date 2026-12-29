@@ -5,11 +5,10 @@ import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
-import {caveColumns} from '../src/crew-caves.js'
 import {nearby} from '../src/fluid-link.js'
 import {localPacket} from './local-water.mjs'
 import {waterJobs} from './water-jobs.mjs'
-import {packCaves,caveDelta} from './cave-runs.mjs'
+import {wireCaves,caveDelta} from './cave-runs.mjs'
 import {Worker} from 'node:worker_threads'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
@@ -383,10 +382,7 @@ export async function run(dir,port,origin,options={}){
       ws.edits=p.changes.length
       f.offset=offset
       if(caves.length-offset>(delta?12:1024)){
-        const runs=packCaves(caves,offset)
-        const columns=runs.length>5000&&caveColumns(runs)
-        if(columns)f.caveColumns=columns
-        else f.caveRuns=runs
+        Object.assign(f,wireCaves(caves,offset))
       }else f.excavations=caves.slice(offset)
       ws.caves=caves.length
       f.map=map
@@ -419,7 +415,7 @@ export async function run(dir,port,origin,options={}){
     if(reset)ws.hydroTick=f.tick
     if(!high&&ws.wet.available(ws.window)){
       ws.water??=waterStream()
-      ws.water(f,land,pilot,reset,ws.window)
+      ws.water(f,land,pilot,reset,ws.window,ws.wet.bytes)
       if(f.flood||f.waterHeads||f.waterPart||f.tributaries){
         f.waterBase=ws.wet.base
         const size=JSON.stringify([f.flood,f.spills,f.waterPart,f.waterHeads,f.waterRuns,f.tributaries]).length
@@ -546,7 +542,10 @@ export async function run(dir,port,origin,options={}){
       // Bound idle work to three batches per worker so a later release
       // can drain. Keep joins and the heartbeat live. Once a pilot joins
       // the normal 20 Hz loop takes over without a burst of missed ticks.
-      if(!clients.size&&[...game.land.values()].some(w=>w.solver?.stats().pending>=12)){
+      if(!clients.size&&[...game.land.values()].some(w=>{
+        const s=w.solver?.stats()
+        return s&&s.pending>=(s.capacity??12)
+      })){
         next=start+50
         if(start>=heartbeatAt){heartbeatAt=start+1000;report()}
         return

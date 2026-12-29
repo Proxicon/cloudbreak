@@ -10,7 +10,7 @@ import {packCaves} from './cave-runs.mjs'
 // split a column or a face-connected passage between pressure solvers.
 const column=([x,,z])=>x*160001+z
 const offsets=[1,-1,160001,-160001]
-function partition(rows,n){
+function partition(rows,n,reserve){
   const columns=new Map(),owners=new Map(),groups=[]
   for(const row of rows){
     const key=column(row)
@@ -26,10 +26,21 @@ function partition(rows,n){
     }
     groups.push({keys,weight})
   }
-  const load=Array(n).fill(0)
+  // On very large Home saves leave one of the existing three lanes
+  // light. A new breach then joins small islands instead of waiting for
+  // millions of old rows. Cap their aggregate weight too, so a fragmented
+  // mine can't move all work to the same solver.
+  const load=Array(reserve?n-1:n).fill(0)
+  let spare=131072
   for(const {keys,weight} of groups.sort((a,b)=>b.weight-a.weight)){
-    const lane=load.indexOf(Math.min(...load))
-    load[lane]+=weight
+    let lane
+    if(reserve&&weight<4096&&weight<=spare){
+      lane=n-1
+      spare-=weight
+    }else{
+      lane=load.indexOf(Math.min(...load))
+      load[lane]+=weight
+    }
     for(const key of keys)owners.set(key,lane)
   }
   return owners
@@ -71,6 +82,23 @@ export function extendOwners(owners,rows,offset,assign=()=>0,assigned){
 export function distributor(lanes,home=true){
   let owners,offset=0
   const n=lanes.length
+  // A 64 m tile is only a lookup into whole lanes. It never crops the
+  // pressure graph. A long passage touching the focus still exchanges
+  // water with every cell and outlet at its distant end.
+  const tiles=new Map(),all=(1<<n)-1
+  function activeLanes(focus){
+    if(!home||!focus?.length)return all
+    let mask=0
+    for(const [x,z] of focus){
+      if(!Number.isSafeInteger(Math.floor(x))||!Number.isSafeInteger(Math.floor(z)))return all
+      for(let i=Math.floor((x-300)/64);i<=Math.floor((x+300)/64);i++)
+        for(let k=Math.floor((z-300)/64);k<=Math.floor((z+300)/64);k++){
+          mask|=tiles.get(i*160001+k)??0
+          if(mask===all)return mask
+        }
+    }
+    return mask
+  }
   // The graph samples and exchanges at the centre of each 4 m column.
   // Use the basin's rounding here (including negative half cells), once
   // per column, rather than walking the whole flood every pressure tick.
@@ -78,10 +106,18 @@ export function distributor(lanes,home=true){
   function assigned(key,lane){
     if(!home)return
     const u=Math.round(key/160001),x=4*u+2,z=4*(key-u*160001)+2
-    if(homeRegion(x,z))surfaceKeys[lane].push(cell(x,z))
+    const tile=Math.floor(x/64)*160001+Math.floor(z/64)
+    tiles.set(tile,(tiles.get(tile)??0)|(1<<lane))
+    if(homeRegion(x,z)){
+      // The sampled basin centre is two metres east and south. A face
+      // on a tile edge must wake for either side of the exchange.
+      const sampled=Math.floor((x+2)/64)*160001+Math.floor((z+2)/64)
+      if(sampled!==tile)tiles.set(sampled,(tiles.get(sampled)??0)|(1<<lane))
+      surfaceKeys[lane].push(cell(x,z))
+    }
     if(streamRegion(x,z))streamKeys[lane].push(cell(x,z))
   }
-  function distribute(rows){
+  function distribute(rows,focus){
     const load=lanes.map(l=>l.ids.length)
     function assign(keys){
       const id=load.indexOf(Math.min(...load))
@@ -90,7 +126,8 @@ export function distributor(lanes,home=true){
     }
     const reset=new Set()
     if(!owners||!extendOwners(owners,rows,offset,assign,assigned)){
-      const next=partition(rows,n)
+      const next=partition(rows,n,home&&n>=3&&rows.length>=1_000_000)
+      tiles.clear()
       surfaceKeys=lanes.map(()=>[])
       streamKeys=lanes.map(()=>[])
       if(!owners)for(let i=0;i<n;i++)reset.add(i)
@@ -110,7 +147,8 @@ export function distributor(lanes,home=true){
       add[lane].push(row)
     }
     offset=rows.length
-    return {owners,surfaceKeys,streamKeys,updates:add.map((batch,i)=>({reset:reset.has(i),runs:batch.length?packCaves(batch,0,true):undefined}))}
+    return {owners,surfaceKeys,streamKeys,active:activeLanes(focus),
+      updates:add.map((batch,i)=>({reset:reset.has(i),runs:batch.length?packCaves(batch,0,true):undefined}))}
   }
   return distribute
 }
@@ -164,16 +202,20 @@ export function pressurePool(initial,n){
   let offshore=false,columns,previous=0
   return {
     async advance(job,land,rows,changed){
-      const {updates,owners,surfaceKeys,streamKeys}=distribute(rows)
+      const {updates,owners,surfaceKeys,streamKeys,active}=distribute(rows,job.focus)
       if(columns!==owners||previous!==owners.size){
         columns=owners;previous=owners.size
         offshore=!land.flow||surfaceKeys.reduce((sum,keys)=>sum+keys.length,0)<owners.size
       }
-      const shores=job.cave&&offshore&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
+      const shores=job.cave&&active&&offshore&&land.local.water.size?pressureSurfaces(land.local,owners,n,active):[]
       const replies=await Promise.all(lanes.map(async({worker,index,springs},i)=>{
-        const surface=job.cave&&land.flow?index(land.flow,surfaceKeys[i]):undefined
-        const tributaries=job.cave&&streamKeys[i].length?springs(land.streams,streamKeys[i])?.cells:undefined
-        const local={...job,...updates[i],surface,tributaries,offshore:shores[i]}
+        // Even a sleeping lane must apply topology and door changes,
+        // and return any dirty heads from its last overlapped pass.
+        // Only a real pressure solve can send early surface debits.
+        const cave=job.cave&&!!(active&(1<<i))
+        const surface=cave&&land.flow?index(land.flow,surfaceKeys[i]):undefined
+        const tributaries=cave&&streamKeys[i].length?springs(land.streams,streamKeys[i])?.cells:undefined
+        const local={...job,...updates[i],cave,overlap:cave&&job.overlap,surface,tributaries,offshore:cave?shores[i]:undefined}
         const reply=once(worker,'message')
         worker.postMessage({jobs:[local]},[local.runs,local.offshore,surface?.cells,tributaries].filter(Boolean).map(a=>a.buffer))
         return (await reply)[0]
