@@ -388,9 +388,11 @@ export class Game {
   recall(p,ship,w){
     if(ship.lunar||ship.planet===MOON&&p.planet!==MOON)return recallLunar(this,p,ship)
     check(p.planet!==MOON||ship.planet===MOON,'Fly the ship to the Moon before a local pickup')
-    if(ship.planet===MOON)check(!values(this.s.players).some(q=>q.seat===ship.id),'Ship occupied or reserved')
-    const stowed=ship.carrier===this.s.fleet.meridian.id&&!ship.task&&!ship.lock&&!ship.driver&&!this.occupants(ship).length
-    check((this.parked(ship)||stowed)&&(!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick),'Ship occupied or reserved')
+    // A disconnected passenger still has a seat and can rejoin mid-approach.
+    const stowed=ship.carrier===this.s.fleet.meridian.id
+    check((!ship.carrier||stowed)&&!ship.task&&!ship.lock&&!ship.inLock&&!ship.driver&&
+      (!ship.claimAt||ship.last===p.id||ship.claimAt<=this.s.tick)&&
+      !values(this.s.players).some(q=>q.seat===ship.id),'Ship occupied or reserved')
     // Try the marked aft pad first, then open ground around the caller.
     const ark=this.s.fleet.meridian,aboard=hangar(ark,p)
     if(!aboard&&p.y>=orbitalPickupAltitude)return recallInOrbit(this,p,ship)
@@ -490,7 +492,8 @@ export class Game {
     const a=this.active.get(id),p=this.s.players[id],s=this.s
     check(a&&Number.isSafeInteger(m.seq)&&m.seq>a.seq,'Old message')
     a.seq=m.seq
-    const v=s.fleet[p.seat],w=this.world(p.planet),at=m.target&&Object.hasOwn(s.fleet,m.target)?s.fleet[m.target]:null
+    const v=s.fleet[p.seat],w=this.world(p.planet)
+    const at=typeof m.target==='string'&&Object.hasOwn(s.fleet,m.target)?s.fleet[m.target]:null
     const sameSeat=(m.seat??null)===p.seat&&(!v||m.epoch===v.epoch)
     // A few samples can already be in flight while a seat change is saving.
     // Discard them without moving the new vehicle or interrupting the HUD.
@@ -672,9 +675,9 @@ export class Game {
       if(v)this.exit(p,v,true)
       this.rescue(p)
     }else if(m.op==='recall'&&!v){
-      check(!m.target||at?.miner&&at.owner===id,'Select your own miner')
-      const ship=m.target?at:s.fleet[id+'-Kestrel']
-      this.recall(p,ship,w)
+      check(m.planet===undefined||m.planet===p.planet,'Planet changed')
+      check(m.target===undefined||at?.miner&&at.owner===id,'Select your own miner')
+      this.recall(p,at??s.fleet[id+'-Kestrel'],w)
     }else if(m.op==='beacon'&&!v){
       check(this.safe(p,p),'Choose dry ground')
       p.beacon=p.beacon&&distance(p,p.beacon)<3?null:pos(p)

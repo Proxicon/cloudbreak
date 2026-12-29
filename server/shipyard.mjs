@@ -45,7 +45,8 @@ export function yardView(g,p){
   const ark=g.s.fleet.meridian,seat=g.s.fleet[p.seat],data=g.s.industry.yard
   const here=present(g,p),hand=p.handGear??{}
   const hold=seat?.kind==='Kestrel'?data?.holds[seat.id]??{}:undefined
-  const available=ships(g).filter(v=>here&&(atDock(v,ark)||v.carrier===ark.id)&&
+  const fleet=ships(g)
+  const available=fleet.filter(v=>here&&(atDock(v,ark)||v.carrier===ark.id)&&
     (v.owner===p.id||v.dockPilot===p.id))
   const source=available.find(v=>v.id===p.seat&&v.dockPilot===p.id)??available.find(v=>v.dockPilot===p.id)
   const orders=Object.values(g.s.players).map(o=>({owner:o.id,name:o.name,paid:data?.orders[o.id]??{}}))
@@ -55,7 +56,8 @@ export function yardView(g,p){
     unload:atDock(v,ark)&&v.dockPilot===p.id,own:v.owner===p.id,
     stowed:v.carrier===ark.id,free:vacant(g,v)
   }))
-  const calls=!seat&&!here?ships(g).filter(v=>v.miner&&v.owner===p.id).map(v=>({id:v.id,name:label(v)})):undefined
+  // Wrist calls can reach personal miners outside the current planet or hangar.
+  const calls=seat?undefined:fleet.filter(v=>v.miner&&v.owner===p.id).map(v=>({id:v.id,name:label(v)}))
   return {hold,yard:{present:here,orders,ships:hulls,source:source?.id,seated:p.seat,hand,board:onDeck(p,ark),calls}}
 }
 
