@@ -174,12 +174,15 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   const horizonGeometry=new THREE.PlaneGeometry(6144,6144,192,192);horizonGeometry.rotateX(-Math.PI/2);
   // Streaming removes triangles from the draw list. Compute lighting on the
   // full grid so uncovered vertices already have valid normals on the next frame.
-  const fullGrid=horizonGeometry.index!.array.slice()
+  const fullGrid=horizonGeometry.index!.clone()
   function lightHorizon(){
-    horizonGeometry.index!.array.set(fullGrid)
-    horizonGeometry.computeVertexNormals()
+    // A height change needs normals from every face, but does not change
+    // which faces are covered by streamed tiles. Preserve the draw index.
+    const masked=horizonGeometry.index!
+    horizonGeometry.setIndex(fullGrid)
+    try{horizonGeometry.computeVertexNormals()}
+    finally{horizonGeometry.setIndex(masked)}
     horizonGeometry.computeBoundingSphere()
-    horizonDirty=true
     maskHorizon()
   }
   const huv=horizonGeometry.getAttribute('uv'),hp=horizonGeometry.getAttribute('position')
@@ -226,6 +229,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
    for(let i=0;i<hp.count;i++)hp.setY(i,elevations[i])
    horizon.position.set(hx,0,hz)
    horizonColors.set(tints)
+   horizonDirty=true
    hp.needsUpdate=true;horizonGeometry.getAttribute('color').needsUpdate=true;lightHorizon()
   }
   function refreshHorizon(){
@@ -252,7 +256,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
       const a=z*stride+x
       const wx=hx+hp.getX(a),wz=hz+hp.getZ(a)
       if(Math.abs(wx-hx)<=1536&&Math.abs(wz-hz)<=1536&&chunks.get(key(Math.floor(wx/128),Math.floor(wz/128)))?.group.visible)continue
-      for(let i=0;i<6;i++)index.setX(count++,fullGrid[6*(a-z)+i])
+      for(let i=0;i<6;i++)index.setX(count++,fullGrid.array[6*(a-z)+i])
     }
     index.needsUpdate=true;horizonGeometry.setDrawRange(0,count)
   }
@@ -303,8 +307,17 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     rocks.castShadow=true
     chunk.group.add(rocks)
   }
-  function drop(k:string){const c=chunks.get(k);if(!c)return;wilds.unload(k);ground.remove(c.group);c.mesh.dispose();c.mesh.geometry.dispose();c.group.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose();});chunks.delete(k);horizonDirty=true;}
-  function install(m:MeshData){const k=key(m.cx,m.cz);if(want.get(k)?.step!==m.step)return;drop(k);caves.cut(m.cx,m.cz,m.step,m.indices);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(m.positions,3));geometry.setAttribute('color',new THREE.BufferAttribute(m.colors,3));geometry.setIndex(new THREE.BufferAttribute(m.indices,1));geometry.setAttribute('normal',new THREE.BufferAttribute(m.normals,3));const uvs=new Float32Array(m.positions.length/3*2);for(let i=0;i<uvs.length/2;i++){uvs[i*2]=m.positions[i*3]/12;uvs[i*2+1]=m.positions[i*3+2]/12;}geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,terrainMat);mesh.castShadow=m.step===4;mesh.receiveShadow=true;const group=new THREE.Group();group.visible=!arriving;group.add(mesh);const c={group,mesh,step:m.step,cx:m.cx,cz:m.cz};vegetation(c);chunks.set(k,c);ground.add(group);}
+  function drop(k:string,nextVisible=false){
+    const c=chunks.get(k)
+    // Replacing a visible tile after a blast or LOD change leaves the
+    // same hole in the horizon. Only a coverage change needs a new mask.
+    if((c?.group.visible??false)!==nextVisible)horizonDirty=true
+    if(!c)return
+    wilds.unload(k);ground.remove(c.group);c.mesh.dispose();c.mesh.geometry.dispose()
+    c.group.traverse(o=>{if(o instanceof THREE.InstancedMesh)o.dispose()})
+    chunks.delete(k)
+  }
+  function install(m:MeshData){const k=key(m.cx,m.cz);if(want.get(k)?.step!==m.step)return;drop(k,!arriving);caves.cut(m.cx,m.cz,m.step,m.indices);const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(m.positions,3));geometry.setAttribute('color',new THREE.BufferAttribute(m.colors,3));geometry.setIndex(new THREE.BufferAttribute(m.indices,1));geometry.setAttribute('normal',new THREE.BufferAttribute(m.normals,3));const uvs=new Float32Array(m.positions.length/3*2);for(let i=0;i<uvs.length/2;i++){uvs[i*2]=m.positions[i*3]/12;uvs[i*2+1]=m.positions[i*3+2]/12;}geometry.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,terrainMat);mesh.castShadow=m.step===4;mesh.receiveShadow=true;const group=new THREE.Group();group.visible=!arriving;group.add(mesh);const c={group,mesh,step:m.step,cx:m.cx,cz:m.cz};vegetation(c);chunks.set(k,c);ground.add(group);}
   let centerX=NaN,centerZ=NaN;
   function select(x:number,z:number){const cx=Math.floor(x/128),cz=Math.floor(z/128);if(cx===centerX&&cz===centerZ)return;const distance=Math.max(Math.abs(x-hx),Math.abs(z-hz))
     if(distance>512){
@@ -315,7 +328,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     centerX=cx;centerZ=cz;want.clear();
     for(let ring=0;ring<=LIMITS.far;ring++)for(let dz=-ring;dz<=ring;dz++)for(let dx=-ring;dx<=ring;dx++){
       if(Math.max(Math.abs(dx),Math.abs(dz))!==ring)continue;const a=cx+dx,b=cz+dz;want.set(key(a,b),{cx:a,cz:b,step:ring<=LIMITS.near||caves.detailed(a,b)?4:16});}
-    for(const k of chunks.keys())if(!want.has(k)){drop(k);redraw.delete(k);horizonDirty=true}
+    for(const k of chunks.keys())if(!want.has(k)){drop(k);redraw.delete(k)}
   }
   // Multiple shots in one tile coalesce. Only the current generation
   // can install geometry, and stale completions leave the request queued.
@@ -363,7 +376,6 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     trees.step(x,z,data,cleared)
     if(result){
       const k=key(result.cx,result.cz)
-      if(!chunks.has(k))horizonDirty=true
       redraw.delete(k)
       install(result)
       result=null
@@ -372,7 +384,6 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     const center=want.get(key(centerX,centerZ))
     if(center&&chunks.get(key(centerX,centerZ))?.step!==4){
       install({...terrainMesh(data,centerX,centerZ,4),...center,generation})
-      horizonDirty=true
     }
     maskHorizon()
     if(!busy){
