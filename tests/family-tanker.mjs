@@ -5,6 +5,8 @@ import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {chromium} from 'playwright'
+import {installIndustryTap,startIndustryTap,stopIndustryTap} from './industry-audio.mjs'
+const listening=process.argv.includes('listen')
 import {run,Game,firstWorld} from '../dist-server/index.mjs'
 import {store,pinHash,token} from '../server/storage.mjs'
 
@@ -45,7 +47,8 @@ async function capture(name){
     const {backend,position,eye}=crewReport(),{scene,pacing,tick}=crewField()
     const tank=scene.getObjectByName('Meridian · freshwater tender')
     const pipe=scene.getObjectByName('Deployable water pipe')
-    return {backend,tick,position,eye,fps:pacing.fps,tank:tank?.visible,pipe:pipe?.visible}
+    const fps=pacing.fps||Number.parseFloat(document.querySelector('canvas')?.dataset.fps)
+    return {backend,tick,position,eye,fps,tank:tank?.visible,pipe:pipe?.visible}
   })
   console.log(name,sample.backend,Math.round(sample.fps??0),'fps')
   samples.push({name,...sample})
@@ -68,6 +71,7 @@ try{
   const game=server.game,ship=game.s.fleet[v.id]
   browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL??'msedge'})
   page=await browser.newPage({viewport:{width:1440,height:900}})
+  if(listening)await installIndustryTap(page)
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
   await page.addInitScript(()=>localStorage.setItem('crew-settings',JSON.stringify({drag:true})))
   page.on('pageerror',e=>errors.push(e.message))
@@ -82,6 +86,7 @@ try{
   await page.click('#join')
   await page.waitForFunction(()=>window.crewReport?.().position&&document.querySelector('canvas')?.dataset.fps,null,{timeout:90000})
   assert.ok((await capture('rack')).tank)
+  if(listening)await startIndustryTap(page)
   await page.keyboard.press('e')
   await until(()=>game.s.tankers[0].ship===v.id,'hitch')
   await capture('linked')
@@ -108,6 +113,10 @@ try{
   await until(()=>!ship.pipe,'intake retraction')
   assert.equal(game.s.bombs.length,0)
   await capture('stowed')
+  if(listening){
+    const report=await stopIndustryTap(page,'tanker',['oasislink','oasisdrive','oasisvalve','oasispump','oasisflow'])
+    assert.ok(report.loops.every(k=>!['flow','drive','pump'].some(key=>k===key+v.id)))
+  }
   assert.deepEqual(errors,[])
 }catch(e){
   console.warn('Tanker fixture',errors.slice(0,3),await page?.evaluate(()=>({

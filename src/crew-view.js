@@ -166,7 +166,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const m=moving.get(v.id)
     return cutterPose(v.kind,m.pos,pan,pitch,station,m.yaw)
   }
-  const rig=oasisRig(scene),groves=createGroveView(scene,world)
+  const rig=oasisRig(scene,world),groves=createGroveView(scene,world)
   const tools=group(scene)
   const focus=harvestView(scene,camera,document.getElementById('hud'))
   const cutters=beams(tools,sound,world.caves,camera,focus)

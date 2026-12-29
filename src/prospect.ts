@@ -459,6 +459,7 @@ export class Prospect{
   roadStumps(x:number,z:number,r:number,now=this.seconds):RoadStump[]{
     const result:RoadStump[]=[]
     for(const site of this.tended)if(site.stump&&near(site,x,z,r+3)){
+      if(this.env.opened(site.x,site.z))continue
       const tree=cultivated(site),radius=stumpRadius(tree)
       if(near(tree,x,z,r+radius))result.push({x:site.x,y:site.y,z:site.z,tree,r:radius,height:stumpHeight})
     }
@@ -483,6 +484,7 @@ export class Prospect{
   roadTrees(x:number,z:number,r:number,now:number):RoadTree[]{
     const result:RoadTree[]=[],e=this.env,cleared=e.cleared()
     for(const site of this.tended)if(!site.stump&&site.litres>0&&near(site,x,z,r+3)){
+      if(e.opened(site.x,site.z))continue
       const tree=cultivated(site),radius=stem(tree)
       if(near(tree,x,z,r+radius))result.push({x:site.x,y:site.y,z:site.z,tree,r:radius,height:tree.height,small:false})
     }
@@ -578,6 +580,7 @@ export class Prospect{
     // harvesting of a newly watered shoot.
     for(const site of this.tended){
       if(!site.stump&&!site.dead&&site.litres<500||!near(site,x,z,distance+3))continue
+      if(this.env.opened(site.x,site.z))continue
       const t=cultivated(site),stump=site.stump,d=trunkHit(t,p,stump)
       if(d===undefined||d>=distance)continue
       distance=d

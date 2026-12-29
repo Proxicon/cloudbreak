@@ -94,14 +94,15 @@ export function reminder(activity:OasisKit['activity']){
   const i=activity.pin
   return 'First Oasis · '+objectives[i]+' · '+progress(i,activity.counts[i])
 }
-export function oasisPanel(oasis:OasisKit,excavator:number,step:number){
+export function oasisPanel(oasis:OasisKit,excavator:number,step:number,player?:string,drag=false){
   const a=oasis.activity,crews=oasis.crews??[]
   const key=excavator?'Hold '+excavator:'Hold the excavator key'
+  const primary=drag?'Press P':'Left click'
   const hints=[
-    'Cut a tree with the excavator. Once it falls, click its stump to collect a root. Bring a mixture or five of a favourite species.',
-    'Hover above a river or ocean in either Kestrel. '+key+' and select Water. Left click to fill the tanker first, then the ship. Retract the pipe before you travel.',
+    'Cut a tree with the excavator. Once it falls, aim at the stump. '+primary+' to collect a root. Bring a mixture or five of a favourite species.',
+    'Hover above a river or ocean in either Kestrel. '+key+' and select Water. '+(drag?'Hold P':'Hold left click')+' to fill the tanker first, then the ship. Retract the pipe before you travel.',
     'Dig a small hollow. Ground mode repairs a hole for free and raises a bank for 1 Stone per pulse. In Water mode, hold right click to pour. Press again to use the tanker after the ship empties.',
-    'Select a root in your pack on foot. Plant within 8 m of open water and 2 m above it. Keep the bank low or extend a shallow channel. Hold E near water or a parked tap to refill.',
+    'Select a root in your pack on foot. '+primary+' to plant within 8 m of open water and up to 2 m above it. Keep the bank low or extend a shallow channel. Hold E near water or a parked tap to refill.',
     'One hour of irrigation or two 250 L packs grows a tree. '+key+' on foot and choose Water. Right click to spray. The flow splits evenly between growing trees. Keep water within reach after maturity.'
   ]
   const done=goals.filter((n,i)=>(a?.counts[i]??0)>=n).length
@@ -115,8 +116,9 @@ export function oasisPanel(oasis:OasisKit,excavator:number,step:number){
   const right='<h3>'+objectives[step]+'</h3><p>'+hints[step]+'</p>'+
     (a?'<button data-oasis="pin" data-index="'+(a.pin===step?'':step)+'">'+(a.pin===step?'Hide reminder':'Pin to HUD')+'</button>':
       '<button class="kitStart" data-oasis="start">Start solo</button>')+
-    '<h3>'+(team?esc(team.name)+'’s crew':a?'Your checklist':'Play together')+'</h3>'+
+    '<h3>'+(team?esc(team.name)+'’s crew':a&&player&&a.leader!==player?'Crew checklist':a?'Your checklist':'Play together')+'</h3>'+
     '<small>Share progress with a crew. Your reminder stays personal. All equipment works even without a checklist.</small>'+
-    '<div class="kitActions">'+crews.filter(c=>c.pilot!==a?.leader).map(c=>'<button data-oasis="join" data-pilot="'+esc(c.pilot)+'">Join '+esc(c.name)+'</button>').join('')+'</div>'
+    '<div class="kitActions">'+(a&&player&&a.leader!==player?'<button data-oasis="start">Return to solo</button>':'')+
+    crews.filter(c=>c.pilot!==a?.leader).map(c=>'<button data-oasis="join" data-pilot="'+esc(c.pilot)+'">Join '+esc(c.name)+'</button>').join('')+'</div>'
   return {left,right}
 }

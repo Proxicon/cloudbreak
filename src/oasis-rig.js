@@ -126,7 +126,7 @@ function landingMark(){
 
 // One reusable model per visible unit. The rigid coupling inherits the
 // hull pivot, including roll, pitch, deck motion and departure scale.
-export function oasisRig(scene){
+export function oasisRig(scene,world){
   const caches=new Map(),templates=new Map()
   function instance(key,make,parent=scene){
     let o=caches.get(key)
@@ -169,13 +169,16 @@ export function oasisRig(scene){
       const o=instance('pipe-'+v.id,intake,ship.hull)
       lower(o,pipe,t,d)
       if(!pipe.tip||!pipe.open||pipe.bed==null)continue
-      const surface=pipe.level??pipe.bed
       const tip=pipe.tip
+      // Only the visual foam follows the swell. Intake and clearance
+      // still use the server's water level, including on other pilots.
+      const contact=pipe.level??pipe.bed
+      const surface=pipe.level==null?contact:contact+world.sampleWater(tip.x,tip.y,tip.z,t).swell+.14
       if(v.driver===me.id&&tip.y-surface<2.5){
         const mark=instance('landing',landingMark)
-        mark.position.set(tip.x,surface+.072,tip.z)
+        mark.position.set(tip.x,surface+.1,tip.z)
       }
-      if(!pipe.mode||tip.y-surface>1.4||pipe.length<.35)continue
+      if(!pipe.mode||tip.y-contact>1.4||pipe.length<.35)continue
       const stream=instance('pressure-'+v.id,cascade)
       stream.position.set(tip.x,Math.max(surface,tip.y),tip.z)
       spray(stream,t,Math.max(0,tip.y-surface),pipe.mode==='pour')

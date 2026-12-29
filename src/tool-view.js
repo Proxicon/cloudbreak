@@ -25,7 +25,7 @@ export function toolBar(parent){
   })
   parent.append(bar,info)
   let previous=''
-  return (enabled,loadout,equipped,stock,oasis,message,action)=>{
+  return (enabled,loadout,equipped,stock,oasis,message,action,waterMode)=>{
     bar.hidden=!enabled
     const roots=oasis?.roots??{}
     const key=[loadout.label,...loadout.slots,equipped,stock.helios,...loadout.slots.map(id=>roots[id.slice(5)])].join('|')
@@ -35,13 +35,13 @@ export function toolBar(parent){
     }
     const title=shortcutName(equipped,loadout)+' · '+message
     if(status.textContent!==title)status.textContent=title
-    const {risk,activity,ship,pack,refill,plantHere,valve,hitch,sprayHere}=oasis??{}
+    const {risk,activity,ship,pack,refill,plantHere,valve,hitch}=oasis??{}
     const notes=[
       risk?'Drought · '+worlds[risk.planet]+' ('+Math.round(risk.x)+', '+Math.round(risk.z)+') · '+Math.ceil(risk.remaining/60)+' min left':'',
       reminder(activity),
       ship&&(equipped==='excavator'||ship.waterL||ship.tanker||ship.open||ship.pipe)?
         'Ship '+litres(ship.waterL)+' / '+litres(ship.capacity)+(ship.tanker?' · Tanker '+litres(ship.tankerL)+' / 50,000 L':''):
-        action==='refill'||refill||sprayHere&&equipped==='excavator'||equipped.startsWith('root:')?
+        action==='refill'||refill||waterMode||equipped.startsWith('root:')?
           (action==='refill'?'Filling pack ':'Backpack ')+litres(pack??0)+' / 250 L':'',
       ship?.open||ship?.pipe?'Pipe '+Math.round(ship.pipe)+' / 100 m · '+ship.hint:
         valve?'Outlet '+(valve.open?'open':'closed')+' · '+litres(valve.waterL)+(valve.reason?' · '+valve.reason:''):

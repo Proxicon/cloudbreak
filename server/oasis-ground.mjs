@@ -1,4 +1,4 @@
-import {cellId} from '../src/cave-water.ts'
+import {cellId,network,trappedAir} from '../src/cave-water.ts'
 import {cutterPose,head,gradeKey} from '../src/cutter.ts'
 import {stations,isFortress} from '../src/bore-stations.js'
 import {addStock} from '../src/industry.ts'
@@ -48,34 +48,72 @@ function strike(w,pose){
   }
   throw Error('Aim at the ground or the inside of a cut')
 }
+// Plan the entire displacement before mutating any head. Flooded cells
+// may vent through an existing mouth or into connected spare capacity.
+// A sealed, saturated passage remains unchanged until an outlet is cut.
+function displace(w,remove){
+  const rows=w.p.caves
+  const base=c=>{
+    const id=gradeKey(c)
+    return w.cells.has(id-1)?4*c[1]:Math.min(4*c[1]+4,w.ramps.get(id)?.[3]??4*c[1])
+  }
+  const volume=c=>16*Math.min(4,Math.max(0,c[3]-base(c)))
+  const wet=[...remove].filter(c=>volume(c)>0)
+  if(!wet.length)return
+  const graph=w.graph??network(rows.slice(),w.terrain,w.p.modules??[],undefined,w.ramps)
+  const fills=new Map(),spills=new Map()
+  for(const c of wet){
+    let left=volume(c)
+    const reach=new Set([rows.indexOf(c)])
+    for(const i of reach){
+      const row=rows[i]
+      if(graph.outlets.has(i)){
+        spills.set(row,(spills.get(row)??0)+left)
+        left=0
+        break
+      }
+      if(!remove.has(row)){
+        const old=fills.get(row)??volume(row),delta=Math.min(64-old,left)
+        if(delta>0)fills.set(row,old+delta)
+        left-=delta
+        if(left<1e-7)break
+      }
+      for(let n=0;n<graph.degree(i);n++){
+        const j=graph.faceAt(i,n)
+        if(rows[j][3]!==trappedAir)reach.add(j)
+      }
+    }
+    check(left<1e-7,'Provide a water outlet before sealing this cut')
+  }
+  const applied=[]
+  for(const [[i,,k],amount] of spills){
+    const x=i*4+2,z=k*4+2,q=w.exchange(x,z,-amount)
+    if(q)applied.push([x,z,-q])
+    if(Math.abs(q+amount)>1e-7){
+      for(const args of applied)w.exchange(...args)
+      throw Error('Provide a water outlet before sealing this cut')
+    }
+  }
+  for(const [row,amount] of fills)row[3]=base(row)+amount/16
+}
 function plug(g,w,c,radius){
   const [i,j,k]=c
   const remove=new Set(),time=g.s.tick
-  let displaced=0
   for(let a=-radius;a<=radius;a++)for(let b=-radius;b<=radius;b++){
     if(a*a+b*b>radius*radius)continue
     const row=w.cells.get(cellId(i+a,j,k+b))
     if(!row)continue
+    // Sealing the row below a graded floor reactivates its slope.
+    // Avoid moving the support plane through an existing water charge.
+    const above=gradeKey(row)+1
+    if(w.ramps.has(above)&&w.cells.get(above)?.[3]>4*(j+1))continue
     const x=row[0]*4+2,z=row[2]*4+2
     if(occupied(g,w,x,z,j*4,j*4+4,2))continue
-    const base=w.ramps.get(gradeKey(row))?.[3]??j*4
-    const volume=Math.min(4,Math.max(0,row[3]-base))*16
-    // Don't lift water out of a sealed tunnel. Displace into an adjacent
-    // surviving open column, or surface water at a broken riverbank.
-    if(volume>0&&w.terrain.height(x,z)>4*(j+1))continue
-    displaced+=volume
     remove.add(row)
   }
   check(remove.size,'Clear the fill area or drain the flooded tunnel')
   if(!w.takeGraph())return false
-  if(displaced){
-    const x=i*4+2,z=k*4+2
-    const q=w.exchange(x,z,-displaced)
-    if(Math.abs(q+displaced)>.000001){
-      if(q)w.exchange(x,z,-q)
-      throw Error('Provide a water outlet before sealing this cut')
-    }
-  }
+  displace(w,remove)
   for(const row of remove){
     const [x,y,z]=row
     w.markFill(x,z,y*4,y*4+4)

@@ -15,7 +15,9 @@ export function actionSave(game,base){
     // A pump couples the small cargo row to the hydraulic stores. Until a
     // matching worker checkpoint is durable, save that planet atomically.
     // This also covers restored cave cells whose old indices no longer exist.
-    if((w.p.poolRev??0)!==(base[id]?.pool??0)){
+    // Inferno always commits current basalt with its mining rewards. Its
+    // imported water and cave heads must also come from that same instant.
+    if((w.p.poolRev??0)!==(base[id]?.pool??0)||id===4&&w.p.poolRev){
       w.snapshot()
       planets[id]={...w.p,pairedWater:true}
       continue

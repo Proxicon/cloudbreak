@@ -8,12 +8,18 @@ const amount=(n,max)=>Number.isSafeInteger(n)&&n>=0&&n<=max
 export function validTankers(s){
   const ids=new Set(),hulls=new Set(),racks=new Set()
   checkSave(s.tankers===undefined||Array.isArray(s.tankers)&&s.tankers.length<=128)
+  for(const p of Object.values(s.players))if(p.pondCheck!==undefined){
+    const b=p.pondCheck
+    checkSave(b&&amount(b.planet,7)&&s.planets[b.planet]&&amount(b.until,s.tick+20)&&
+      [b.x,b.z].every(n=>Number.isFinite(n)&&Math.abs(n)<300000)&&amount(b.litres,Number.MAX_SAFE_INTEGER))
+  }
   for(const v of Object.values(s.fleet))if(v.waterL!==undefined)
     checkSave(v.kind==='Kestrel'&&amount(v.waterL,hullCapacity(v)))
   for(const t of s.tankers??[]){
     checkSave(t&&typeof t.id==='string'&&/^tanker-[1-9]\d{0,15}$/.test(t.id)&&
       Number(t.id.slice(7))<s.nextId&&!ids.has(t.id)&&amount(t.waterL,tankCapacity)&&typeof t.open==='boolean')
     ids.add(t.id)
+    if(t.operator!==undefined)checkSave(t.open&&typeof t.operator==='string'&&Object.hasOwn(s.players,t.operator))
     if(t.ship!==undefined){
       checkSave(!t.open&&t.rack===undefined&&typeof t.ship==='string'&&s.fleet[t.ship]?.kind==='Kestrel'&&!hulls.has(t.ship))
       hulls.add(t.ship)

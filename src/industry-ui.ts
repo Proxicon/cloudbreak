@@ -21,7 +21,7 @@ type Options={
   editor:ReturnType<typeof habitat>,command:(op:string,data:Record<string,unknown>)=>void,
   enter:()=>void,leave:()=>void,canBuild:()=>boolean,canLight:()=>boolean,equipLight:()=>void
   shortcuts:()=>Loadout,assign:(id:string,index:number)=>string,equip:(id:string)=>void
-  oasis:()=>OasisKit|undefined,prepareBuild:()=>void
+  oasis:()=>OasisKit|undefined,prepareBuild:()=>void,player:()=>string,drag:()=>boolean
 }
 const name=(id:string)=>items[id]?.name??'Unknown'
 function surveyLabel(r:Reading){
@@ -95,7 +95,7 @@ export function industryUI(o:Options){
       if(base)right+='<h3>Fortress '+esc(base.id.replace('base-','#'))+'</h3>'+(base.owner?'Raids only while the primary owner is online. Protection extends 12 m beyond the base.':'Protected until a parent assigns an owner.')+(base.canShare?
         '<p><button data-share="base">'+(base.shared?'Lock storage':'Share storage')+'</button> <button data-share="build">'+(base.build?'Stop crew building':'Allow crew building')+'</button></p>':'')
     }else if(tab==='oasis'&&oasis){
-      ;({left,right}=oasisPanel(oasis,dig,objective))
+      ;({left,right}=oasisPanel(oasis,dig,objective,o.player(),o.drag()))
     }else if(tab==='craft'){
       left=Object.entries(recipes).map(([id,r])=>{
         const [product,quantity]=Object.entries(r.out)[0]

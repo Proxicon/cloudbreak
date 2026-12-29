@@ -152,6 +152,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
       if(p.id===2){climate.cuts=p.ice.cuts;climate.floes=structuredClone(p.ice.floes)}
     },
     get busy(){return running>0},
+    get editsPending(){return edits!==p.changes.length},
     acquire(){
       if(!running)return true
       // Hold new batches briefly. Continue accepting in-flight replies and

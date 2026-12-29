@@ -56,11 +56,50 @@ function hose(){
   return root
 }
 const axis=new T.Vector3(0,0,1)
+// A continuous column narrows out of the nozzle. Thin streaks peel off
+// along the arc, widening into the spray as it approaches the soil.
+function stream(scene){
+  const rings=28,sides=10
+  const g=new T.BufferGeometry(),faces=[],col=[]
+  const pos=new T.BufferAttribute(new Float32Array((rings+1)*sides*3),3).setUsage(T.DynamicDrawUsage)
+  for(let i=0;i<=rings;i++)for(let k=0;k<sides;k++){
+    const j=i*sides+k,next=i*sides+(k+1)%sides
+    if(i)faces.push(j-sides,j,next,next,next-sides,j-sides)
+    const glint=k%4===0
+    col.push(glint?.62:.12,glint?.92:.58,1)
+  }
+  g.setAttribute('position',pos)
+  g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(faces)
+  const jet=new T.Mesh(g,new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.57,side:T.DoubleSide,depthWrite:false}))
+  jet.frustumCulled=false;jet.name='Oasis · water jet';scene.add(jet)
+  const p=new T.Vector3(),across=new T.Vector3(),up=new T.Vector3(),dir=new T.Vector3()
+  function update(a,b,time){
+    jet.visible=true
+    dir.subVectors(b,a)
+    const arc=.04+dir.length()*.035
+    across.set(-dir.z,0,dir.x)
+    if(across.lengthSq()<.00001)across.set(1,0,0)
+    across.normalize()
+    up.crossVectors(across,dir).normalize()
+    for(let i=0;i<=rings;i++){
+      const u=i/rings
+      p.lerpVectors(a,b,u)
+      p.y+=4*u*(1-u)*arc
+      const r=.032*(1-.83*u)*(1+.14*Math.sin(1.9*i-time*32))
+      for(let k=0;k<sides;k++){
+        const theta=2*Math.PI*k/sides+.09*i+.25*Math.sin(3*time)
+        const x=Math.cos(theta)*r,y=Math.sin(theta)*r
+        pos.setXYZ(i*sides+k,p.x+x*across.x+y*up.x,p.y+y*up.y,p.z+x*across.z+y*up.z)
+      }
+    }
+    pos.needsUpdate=true
+  }
+  return {jet,update,dispose(){scene.remove(jet);g.dispose();jet.material.dispose()}}
+}
 function handWater(scene){
-  const tools=[],pose=new T.Object3D(),to=new T.Vector3(),from=new T.Vector3()
-  const droplets=new T.InstancedMesh(new T.IcosahedronGeometry(1),
-    new T.MeshStandardMaterial({color:0x8addff,roughness:.13,transparent:true,depthWrite:false,opacity:.82,
-      emissive:0x145673,emissiveIntensity:.48}),16*128)
+  const tools=[],streams=[],pose=new T.Object3D(),to=new T.Vector3(),from=new T.Vector3()
+  const droplets=new T.InstancedMesh(new T.SphereGeometry(1,6,4),
+    new T.MeshBasicMaterial({color:0xb1e9ff,transparent:true,depthWrite:false,opacity:.62}),16*192)
   droplets.name='Oasis · spray and refill'
   droplets.frustumCulled=false;droplets.count=0;scene.add(droplets)
   function draw(frame,time,low,moving){
@@ -75,7 +114,7 @@ function handWater(scene){
         const yaw=state.yaw??pilot.yaw
         to.set(q.x,q.y,q.z)
         from.copy(state.pos)
-        if(refill)from.add(pose.position.set(.23*Math.cos(yaw),1.27,-.23*Math.sin(yaw)))
+        if(refill)from.add(pose.position.set(.31*Math.cos(yaw)-.56*Math.sin(yaw),1.09,-.31*Math.sin(yaw)-.56*Math.cos(yaw)))
         else from.add(pose.position.set(q.from.x-pilot.x,q.from.y-pilot.y,q.from.z-pilot.z))
         const span=from.distanceTo(to)
         if(span<.04)continue
@@ -83,31 +122,34 @@ function handWater(scene){
         if(!tool.parent)scene.add(tool)
         tool.visible=true;tool.position.copy(from);tool.lookAt(to)
         for(const o of tool.children)o.castShadow=!low&&!o.material.isMeshBasicMaterial
+        const column=streams[n]??=stream(scene)
+        column.update(from,to,time)
         n++
-        const count=low?56:128
+        const count=low?92:192
         const t=time*Math.min(3,17/span),wide=refill?.05:Math.min(4.7,.34*span)
         pose.quaternion.setFromUnitVectors(axis,pose.position.subVectors(to,from).normalize())
         for(let i=0;i<count;i++){
           const u=(i*.618033989+t*(refill?-1:1)+100000)%1
           const a=i*2.395
-          const r=u*u*wide*(i%3===0?.06:Math.sqrt(i/count))
+          const r=u*u*wide*(i%3===0?.09:Math.sqrt(i/count))
           pose.position.lerpVectors(from,to,u)
           pose.position.x+=Math.cos(a)*r
           pose.position.z+=Math.sin(a)*r
           pose.position.y+=4*u*(1-u)*(.04+span*.035)+(refill?0:Math.sin(4.1*a)*r*.085)
-          const s=(refill?.02:.018+.022*(1-u))*(low?1.3:1)
-          pose.scale.set(s,s,s+.67*span/count)
+          const s=(refill?.008:.003+.018*u)*(low?1.12:1)
+          pose.scale.set(s,s,s+.28*span/count)
           pose.updateMatrix()
           droplets.setMatrixAt(droplets.count++,pose.matrix)
         }
       }
     }
-    for(;n<tools.length;n++)tools[n].visible=false
+    for(;n<tools.length;n++)tools[n].visible=streams[n].jet.visible=false
     droplets.visible=droplets.count>0
     if(droplets.visible)droplets.instanceMatrix.needsUpdate=true
   }
   function dispose(){
     for(const t of tools){scene.remove(t);t.traverse(o=>o.geometry?.dispose())}
+    for(const s of streams)s.dispose()
     scene.remove(droplets);droplets.dispose();droplets.geometry.dispose();droplets.material.dispose()
   }
   return {draw,dispose}

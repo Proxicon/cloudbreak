@@ -2,9 +2,10 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Game,firstWorld} from '../dist-server/index.mjs'
 import {validTankers} from '../server/tanker-save.mjs'
-import {drawTap,recallWater,fleetStep} from '../server/oasis-fleet.mjs'
+import {drawTap,recallWater,fleetFrame,fleetStep} from '../server/oasis-fleet.mjs'
 import {relative} from '../server/fleet-pose.mjs'
 import {tankAft,lipOffset,tapOffset} from '../src/oasis-hardware.js'
+import {BELT,MOON,lunarAim} from '../src/lunar.js'
 
 function send(g,p,op,data={}){
   return g.action(p.id,{seq:g.active.get(p.id).seq+1,op,planet:p.planet,
@@ -64,6 +65,7 @@ const total=w=>Math.round([...w.local.water.values()].reduce((n,c)=>n+c.h*16000,
 for(const miner of [false,true])test((miner?'Miner':'Kestrel')+' hitches one tanker and delivers a counted load across worlds',()=>{
   const {g,p,v,t}=yard(miner),litres=miner?15000:5000
   hover(g,v)
+  action(g,p,'start')
   const {p:rider}=crew(g,'Rider')
   board(g,rider,v)
   assert.throws(()=>action(g,rider,'pipe',{open:true}),/Pilot/)
@@ -92,6 +94,7 @@ for(const miner of [false,true])test((miner?'Miner':'Kestrel')+' hitches one tan
   assert.equal(t.waterL,50000)
   assert.match(v.pipe.hint,/again/)
   assert.equal(total(w),litres)
+  assert.equal(g.frame(p.id).oasis.activity.counts[2],1)
   pump(g,p,'stop')
   pump(g,p,'pour')
   step(g,p,v,690)
@@ -101,6 +104,31 @@ for(const miner of [false,true])test((miner?'Miner':'Kestrel')+' hitches one tan
   assert.equal(total(saved.world(1)),litres+50000)
   assert.equal(saved.s.tankers[0].ship,v.id)
   assert.equal(saved.s.fleet[v.id].pipe,undefined)
+})
+
+test('A linked full tanker stays with the pilot through the lunar crossing and approach',()=>{
+  const {g,p,v,t}=yard()
+  t.waterL=50000
+  Object.assign(v,{x:0,z:0,y:BELT,air:true,yaw:0,waterL:5000})
+  g.carry(v)
+  const aim=lunarAim(v.planet,v,0,0,v.lunar,MOON)
+  send(g,p,'flight',{yaw:aim.yaw,pitch:aim.pitch})
+  assert.equal(v.lunar.leg,'cross')
+  let approached=false
+  for(let i=0;i<1800&&v.lunar;i++){
+    approached||=v.lunar.leg==='approach'
+    const {yaw,pitch}=lunarAim(v.planet,v,0,0,v.lunar,v.planet===MOON?undefined:MOON)??v
+    send(g,p,'input',{yaw,pitch,move:0,strafe:0,lift:0})
+    g.step()
+  }
+  assert.ok(approached)
+  assert.equal(v.lunar,undefined)
+  assert.equal(v.planet,MOON)
+  assert.equal(p.planet,MOON)
+  const {ship,tankers}=g.frame(p.id).oasis
+  assert.equal(ship.waterL,5000)
+  assert.equal(ship.tankerL,50000)
+  assert.equal(tankers.find(q=>q.id===t.id)?.planet,MOON)
 })
 
 test('A dry or distant tip never takes water. A stalled input lease or missing driver stops transfer.',()=>{
@@ -130,6 +158,22 @@ test('A dry or distant tip never takes water. A stalled input lease or missing d
   assert.equal(v.pipe,undefined)
 })
 
+test('Pouring back into an ocean cannot complete the pond objective',()=>{
+  const g=new Game(firstWorld()),{p,v}=crew(g,'Mariner')
+  hover(g,v)
+  board(g,p,v)
+  action(g,p,'start')
+  action(g,p,'pipe',{open:true})
+  pump(g,p,'fill')
+  step(g,p,v,45)
+  pump(g,p,'stop')
+  assert.ok(v.waterL>125)
+  pump(g,p,'pour')
+  step(g,p,v,75)
+  assert.equal(v.waterL,0)
+  assert.equal(g.frame(p.id).oasis.activity.counts[2],0)
+})
+
 function park(){
   const {g,p,v,t}=yard()
   t.waterL=12000
@@ -147,6 +191,18 @@ function park(){
   g.disconnect(p.id)
   return {g,p:other,v:next,t}
 }
+test('An unattended outlet transfers real litres into the dry lunar surface',()=>{
+  const {g,p,t}=park(),w=g.world(MOON)
+  const litres=t.waterL,initial=total(w)
+  Object.assign(p,relative(t,0,0,2))
+  action(g,p,'valve',{target:t.id,open:true})
+  g.disconnect(p.id)
+  for(let i=0;i<30;i++)g.step()
+  const delivered=litres-t.waterL
+  assert.ok(delivered>0&&delivered<=300)
+  assert.equal(total(w)-initial,delivered)
+})
+
 test('A shared tap and lip-limited valve spend one balance. A second pilot can hitch after restart.',()=>{
   const {g,p,v,t}=park()
   Object.assign(p,relative(t,0,0,2))
@@ -168,6 +224,7 @@ test('A shared tap and lip-limited valve spend one balance. A second pilot can h
   g.disconnect(p.id)
   for(let i=0;i<75;i++)fleetStep(g,water)
   assert.equal(t.waterL,11000)
+  assert.ok(Math.abs(fleetFrame(g,p,water).tankers[0].drop-1000/16000)<.001)
   const reload=new Game(structuredClone(g.snapshot()))
   const tank=reload.s.tankers[0]
   assert.ok(tank.open)

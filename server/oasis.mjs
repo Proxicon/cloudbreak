@@ -96,11 +96,15 @@ export function oasisAction(g,p,a,m){
   if(changed)g.s.schema=Math.max(8,g.s.schema)
   return changed
 }
+export function irrigationStep(g){
+  if(!groveStep(g,water))return false
+  g.s.schema=Math.max(8,g.s.schema)
+  return true
+}
 export function oasisStep(g){
-  const fleet=fleetStep(g,water)
-  const grove=groveStep(g,water)
-  if(fleet||grove)g.s.schema=Math.max(8,g.s.schema)
-  return fleet||grove
+  if(!fleetStep(g,water))return false
+  g.s.schema=Math.max(8,g.s.schema)
+  return true
 }
 export function oasisFrame(g,p){
   const leader=group(g,p.id),counts=g.s.players[leader]?.oasisGoals

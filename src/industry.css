@@ -11,7 +11,8 @@
 #industry option{background:#14313c}
 #industry :disabled{opacity:.48;cursor:default}
 #industry :is(button,select):hover:enabled{border-color:var(--sea);background:#244b54;color:white}
-#industry button:is([aria-pressed=true],#kitScan,#kitDeploy){background:var(--sea);color:#08262d}
+#industry button[aria-pressed=true],#industry #kitScan,#industry #kitDeploy{background:var(--sea);color:#08262d}
+#industry :is(button,select):focus-visible{outline:2px solid #a9ffeb;outline-offset:2px}
 #industry :is(header,nav,.kitLine,.kitSource){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #industry :is(header,nav,.kitSource){padding:11px 20px;border-bottom:1px solid var(--line)}
 #industry header{position:static;inset:auto;font:inherit;letter-spacing:normal;text-transform:none;padding-top:17px;border-bottom:none}
@@ -59,7 +60,7 @@
 #industry .kitSteps button{display:grid;grid-template-columns:30px 1fr auto;align-items:center;
   gap:9px;text-align:left;padding:13px}
 #industry .kitSteps button[aria-pressed=true]{color:white;background:#194046;border-color:var(--sea)}
-#industry .kitSteps span{grid-row:1/3;border-radius:50%;width:30px;line-height:30px;text-align:center;background:#072231}
+#industry .kitSteps span{grid-row:1/3;border-radius:50%;width:30px;line-height:30px;text-align:center;background:#072231;color:var(--ink)}
 #industry .kitSteps b{font-size:12px;font-variant-numeric:tabular-nums;color:var(--sea)}
 #industry .kitSteps progress{width:100%;grid-column:2/4;height:4px;border:0;border-radius:3px;background:#071921;accent-color:var(--sea)}
 #industry .kitSteps progress::-webkit-progress-bar{background:#071921}

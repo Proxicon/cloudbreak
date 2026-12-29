@@ -10,7 +10,7 @@ export function validGrove(planet){
   const g=planet.grove
   if(g===undefined)return true
   const ids=new Set()
-  check(g?.version===1&&Array.isArray(g.trees)&&g.trees.length<=maxTrees&&
+  check(g?.version===1&&(g.paidFraction===undefined||bounded(g.paidFraction,1))&&Array.isArray(g.trees)&&g.trees.length<=maxTrees&&
     Array.isArray(g.soil)&&g.soil.length<=maxSoil,'Invalid grove')
   for(const t of g.trees){
     check(validPoint(t)&&Number.isFinite(t.y)&&Math.abs(t.y)<=10000&&Number.isFinite(t.yaw)&&

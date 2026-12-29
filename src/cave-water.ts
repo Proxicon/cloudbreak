@@ -599,7 +599,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   }
   // A pump transfers actual volume. Never count pressure head above a cell
   // ceiling as stored water. The next tick redistributes the changed volume.
-  function transfer(x:number,y:number,z:number,request:number){
+  function transfer(x:number,y:number,z:number,request:number,outlet=surfaceExchange){
     const i=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
     if(i===undefined)return undefined
     const c=list[i],base=bases[i]
@@ -614,7 +614,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     for(const j of queue){
       if(outlets.has(j)){
         const [u,,v]=list[j],rest=request-total
-        total+=surfaceExchange?surfaceExchange(4*u+2,4*v+2,rest):rest
+        total+=outlet?outlet(4*u+2,4*v+2,rest):rest
         if(total<=request+eps)break
       }
       for(let n=0,end=degree(j);n<end;n++){

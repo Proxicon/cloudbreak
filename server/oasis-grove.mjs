@@ -41,7 +41,7 @@ function exposed(w,x,z,head){
   const floor=w.terrain.height(x,z)
   if(!w.opened(x,z))return head>floor
   const mouth=w.passage(x,floor-.01,z)
-  return mouth?.top===Infinity&&mouth.water>mouth.bottom
+  return mouth?.top===Infinity&&head>mouth.bottom
 }
 // Sample actual surface cells. A pressure head underneath solid ground or a
 // wet patch painted by the hose is never a source. A raised bank may be two
@@ -150,11 +150,23 @@ function aim(w,p,yaw,pitch){
   const a=cutterPose('Pilot',p,yaw,pitch)
   const dx=a.dx*a.flat,dz=a.dz*a.flat
   const eye={x:p.x,y:p.y+a.eye,z:p.z}
+  const from={x:p.x+.31*Math.cos(yaw)+.65*dx,y:p.y+1.28+.65*a.dy,z:p.z-.31*Math.sin(yaw)+.65*dz}
+  // A young trunk on the near bank can occupy the reticle while the
+  // ground ray runs beyond the far wall. Wet the base of the first visible
+  // stem instead. Don't let the changing crown capture a sweeping aim.
+  let stem,range=a.reach
+  if(a.flat>.001)for(const t of w.p.grove?.trees??[]){
+    const u=t.x-p.x,v=t.z-p.z,d=(u*a.dx+v*a.dz)/a.flat
+    if(d<.25||d>=range||Math.abs(u*a.dz-v*a.dx)>.65)continue
+    const h=eye.y+d*a.dy-t.y
+    if(h<0||h>Math.min(2.5,Math.max(.72,shapes[t.species][0]*t.litres/need)))continue
+    stem=t;range=d
+  }
   for(let d=.25;d<=a.reach;d+=.25){
-    const x=p.x+d*dx,z=p.z+d*dz,y=w.terrain.height(x,z)
-    if(eye.y+a.dy*d>y)continue
+    const hit=stem&&d>=range
+    const x=hit?stem.x:p.x+d*dx,z=hit?stem.z:p.z+d*dz,y=w.terrain.height(x,z)
+    if(!hit&&eye.y+a.dy*d>y)continue
     if(!outdoors(w,x,z,y)||trace(w.p,eye,{x,y,z}))return
-    const from={x:p.x+.31*Math.cos(yaw)+.65*dx,y:p.y+1.28+.65*a.dy,z:p.z-.31*Math.sin(yaw)+.65*dz}
     return {from,x,y,z}
   }
 }
@@ -203,28 +215,33 @@ function bankStep(g,w,s,water){
   s.wear=Math.max(0,Math.min(1,s.wear+(s.wet>.5?-1/480:2/grace)))
 }
 export function groveStep(game,water){
-  if(game.s.tick%20!==0)return false
+  const second=game.s.tick%20===0
+  if(!second&&!game.irrigationPending)return false
+  game.irrigationPending=false
   let changed=false
   for(const w of game.land.values()){
     const grove=w.p.grove
-    if(!grove)continue
+    if(!grove||!second&&!w.irrigationPending)continue
+    w.irrigationPending=false
     const groups=new Map()
     for(const t of grove.trees){
       const y=w.terrain.height(t.x,t.z)
       if(t.y!==y){t.y=y;changed=true}
       if(t.dead)continue
+      if(!second&&!t.owed)continue
       changed=true
-      t.age++
+      if(second)t.age++
       const source=outdoors(w,t.x,t.z,y)&&irrigation(game,w,t,water)
       t.irrigated=!!source
       if(!source){
+        if(!second)continue
         if(t.dry<grace||game.oasisOnline(t.planterId,t.activityId))t.dry++
         if(t.dry>=death){t.dead=true;t.stress=1;t.owed=0;continue}
       }else{
         if(t.dry||!t.litres)moisten(w,t.x,t.z)
         t.dry=0
         if(t.litres<need){
-          t.owed=Math.min(need-t.litres,t.owed+need/hour)
+          if(second)t.owed=Math.min(need-t.litres,t.owed+need/hour)
           const key=source.x+','+source.z
           const group=groups.get(key)??{source,trees:[],litres:0}
           group.trees.push(t)
@@ -232,19 +249,31 @@ export function groveStep(game,water){
           groups.set(key,group)
         }
       }
-      t.stress=Math.max(Math.min(.99,.96*t.dry/grace),t.stress-1/300)
+      if(second)t.stress=Math.max(Math.min(.99,.96*t.dry/grace),t.stress-1/300)
     }
     // The water ledger accepts whole litres. Persist fractions on the
     // growing trees, aggregate equal claims, and only apply accepted draws.
     for(const {source,trees,litres} of groups.values()){
       const finishing=trees.every(t=>t.litres+t.owed>=need-1e-8)
-      const due=finishing?Math.ceil(litres-1e-8):Math.floor(litres+1e-8)
-      if(!due)continue
-      const drawn=-water.transfer(game,w.p.id,source.x,source.y,source.z,-due,'irrigate')
-      if(drawn>0)distribute(game,trees,drawn,true)
+      // Equal shares can leave half a litre due at two different mouths.
+      // Carry the paid fraction between draws so only one litre is debited.
+      const paid=grove.paidFraction??0
+      const unpaid=Math.max(0,litres-paid)
+      const due=finishing?Math.ceil(unpaid-1e-8):Math.floor(unpaid+1e-8)
+      if(!due&&!paid)continue
+      const drawn=due?-water.transfer(game,w.p.id,source.x,source.y,source.z,-due,'irrigate'):0
+      if(due&&!drawn&&water.busy?.(game,w.p.id)){
+        // Retry the same debt at the next free worker boundary. Never
+        // advance growth, drought or soil wear twice for the same second.
+        game.irrigationPending=w.irrigationPending=true
+        continue
+      }
+      const available=paid+drawn
+      if(available>0)distribute(game,trees,available,true)
+      grove.paidFraction=available-litres>1e-8?available-litres:0
       if(drawn<due)for(const t of trees)t.owed=Math.min(t.owed,1)
     }
-    for(const s of grove.soil){
+    if(second)for(const s of grove.soil){
       const wet=s.wet,wear=s.wear
       bankStep(game,w,s,water)
       if(s.wet!==wet||s.wear!==wear)changed=true
@@ -276,7 +305,8 @@ export function groveFrame(game,p,water){
   if(a&&!p.seat&&!p.transit){
     if(p.roots&&Object.keys(p.roots).length)plantHere=plantSite(game,w,p,a.input?.yaw??p.yaw,water)
     if(p.packL){
-      const hit=aim(w,p,a.input?.cutYaw??a.input?.yaw??p.yaw,a.input?.cutPitch??a.pitch??0)
+      const hit=a.spray?.planet===p.planet&&game.s.tick-a.spray.tick<5?a.spray:
+        aim(w,p,a.input?.cutYaw??a.input?.yaw??p.yaw,a.input?.cutPitch??a.pitch??0)
       if(hit)sprayHere={...hit,targets:sprayTargets(w,hit).length}
     }
   }

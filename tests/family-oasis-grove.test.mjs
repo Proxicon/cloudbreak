@@ -6,6 +6,7 @@ const {groveAction,groveFrame,groveStep,harvestGrove,irrigation,tendBank,validGr
 const {createGroveView,crownCondition}=await import('../src/oasis-grove-view.js')
 const {treeModel}=await import('../src/tree-models.ts')
 const {shapes}=await import('../src/forest.ts')
+const {cellId}=await import('../src/cave-water.ts')
 const {soilMap}=await import('../src/oasis-soil.js')
 const {water:realWater}=await import('../server/oasis-water.mjs')
 const {Game,firstWorld,cutterPose}=await import('../dist-server/index.mjs')
@@ -124,6 +125,33 @@ function fixture(){
   }
   return {p,w,g,a,events,water,step,spray,plant}
 }
+
+test('a breach hides cultivated trunks and stumps from bumpers and cutters until repaired',()=>{
+  const w=new Game(firstWorld()).world(7)
+  const x=102,z=106,y=w.terrain.height(x,z)
+  const site={...fixture().plant(),x,y,z,litres:500}
+  w.prospect.setGrove([site])
+  const cell=[Math.floor(x/4),Math.floor((y-.001)/4),Math.floor(z/4)]
+  const key=cellId(...cell)
+  assert.ok(!w.cells.has(key))
+  for(const stump of [false,true]){
+    Object.assign(site,{stump,litres:stump?0:500})
+    const pose=cutterPose('Pilot',{x,y,z:z+4},0,stump?-.32:0)
+    const road=()=>w.prospect[stump?'roadStumps':'roadTrees'](x,z,1,0).some(q=>q.tree.key===site.id)
+    const aim=()=>w.prospect.target(pose,0)
+    assert.ok(road())
+    const before=aim()
+    assert.equal(before.id,site.id)
+    w.cells.set(key,[...cell,-10000])
+    assert.ok(!road())
+    assert.notEqual(aim()?.id,site.id)
+    assert.equal(w.prospect.strike(before,0),undefined)
+    w.cells.delete(key)
+    assert.ok(road())
+    assert.equal(aim()?.id,site.id)
+    assert.equal(site.wear,0)
+  }
+})
 
 test('one root per successful planting and one maturity credit across harvest and regrowth',()=>{
   const {p,w,g,water,events,spray,plant,step}=fixture()

@@ -1,6 +1,6 @@
 import {isRoad,profiles,drivePose} from '../src/driving.ts'
 import {recallWater,fleetGuard,tankerBlocked} from './oasis-fleet.mjs'
-import {initOasis,oasisAction,oasisStep,oasisFrame} from './oasis.mjs'
+import {initOasis,oasisAction,irrigationStep,oasisStep,oasisFrame} from './oasis.mjs'
 import {createImpactStore} from '../src/fire-impacts.ts'
 import {isGarage,garageKinds,heavyBays} from '../src/garage.ts'
 import {garageId,groundSchema} from './ground-save.mjs'
@@ -47,7 +47,7 @@ import {canonical,radii} from '../src/globe.ts'
 import {deckFloor,rampFit} from '../src/deck.ts'
 import {findBerth} from '../src/deck-berths.js'
 
-const publicSelf=({stock,roots,packL,oasisPin,oasisLeader,oasisGoals,...pilot})=>pilot
+const publicSelf=({stock,roots,packL,oasisPin,oasisLeader,oasisGoals,pondCheck,...pilot})=>pilot
 const values=Object.values
 const distance=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
@@ -526,7 +526,7 @@ export class Game {
       // An older client can only use the bow. Neither client supplies an
       // origin or a reach, and a station change never resets nextCut.
       const station=v&&fortress(v)?m.station??(cut?0:undefined):undefined
-      if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
+      if((cut||!v)&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
       // The steering lease also stops a held terrain cutter. A click on a
       // resource is a finite order, independent of subsequent steering.
       const expired=a.until<s.tick
@@ -558,7 +558,7 @@ export class Game {
           a.input.yaw=Math.atan2(Math.sin(delta),Math.cos(delta))
           if(m.cutYaw!==undefined)a.input.pitch=clamp(m.cutPitch,-1.5,1.5)
         }
-      }else if(cut&&m.cutYaw!==undefined){
+      }else if((cut||!v)&&m.cutYaw!==undefined){
         a.input.cutYaw=m.cutYaw%(2*Math.PI)
         a.input.cutPitch=clamp(m.cutPitch,-Math.PI/2,Math.PI/2)
       }
@@ -1267,6 +1267,9 @@ export class Game {
   step(){
     this.cutters=[]
     this.s.tick++
+    // Allocate the previous solve's available litres before submitting
+    // the next 10 Hz job. A just-submitted worker is necessarily busy.
+    this.oasisDirty=irrigationStep(this)
     let collected=false
     const actors=this.s.tick%2?[]:[...values(this.s.players),...values(this.s.fleet)]
     for(const w of this.land.values()){
@@ -1324,7 +1327,7 @@ export class Game {
     // Pump, valve and irrigation transfers are continuous like movement.
     // A checkpoint captures water and stores together. Independent rewards
     // still commit synchronously against the latest matching pool revision.
-    this.oasisDirty=oasisStep(this)
+    if(oasisStep(this))this.oasisDirty=true
     for(const w of this.land.values())if(w.falls.length){
       const falls=w.falls.splice(0)
       const stride=Math.max(1,Math.ceil(falls.length/48))

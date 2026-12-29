@@ -400,8 +400,8 @@ function connect(id){
       v.lunar?v.driver!==id?'Passenger · Assisted flight':v.lunar.paused?'Aim at Home or the Moon · F Resume':'Mouse Look around · F Hover':
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
       'W/S Drive or reverse · A/D Steer · Space Brake · L Lights · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
-      'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V '+(landing(v)?'Cancel':'Land')+' · E Exit':
-      (arsenal(v)?'1–3 Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
+      'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · R Drop · B Mode · V '+(landing(v)?'Cancel':'Land')+' · E '+(use?.label??'Exit'):
+      (arsenal(v)?arsenal(v).map((_,i)=>bar.key('gun'+i)).join('/')+' Weapons · '+(charging(v)?'Hold left to charge · ':''):'')+'WASD Move · Space/Q Lift · Left or F Fire · E Exit'
     const ark=f.fleet.find(o=>o.kind==='Meridian')
     const approach=v?.driver===id&&shelfFor(v,f)
     const orbitalHint=approach?.rock?(v.air?'V Land on asteroid · '+Math.round(approach.distance)+' m':'Space Lift off · E Exit '+(v.miner?'miner':'Kestrel')):
@@ -486,7 +486,7 @@ function bindIndustry(){
     read:()=>frame?.industry||{stock:{},stores:[],station:false},
     command:send,canBuild:()=>me.planet!==7&&!vehicle()&&!me?.transit,
     canLight:()=>!vehicle()&&!me?.transit,equipLight,
-    shortcuts:bar.read,oasis:()=>frame?.oasis,
+    shortcuts:bar.read,oasis:()=>frame?.oasis,player:()=>me.id,drag:()=>settings.drag,
     assign(id,index){const msg=bar.assign(id,index);updateBindings();return msg},
     equip:selectSlot,prepareBuild:prepareBuild,
     enter(){kitFocus=locked();suspend();releaseMouse()},
@@ -570,11 +570,11 @@ function drawBar(cut){
     !digging?'Scroll · Tools     Tab · Actions':
     waterMode?v?'Water   '+primary+' · Fill    Right · Pour    '+mode:
       'Water   '+primary+' · Dig    Right · Spray'+(o?.sprayHere?' ('+o.sprayHere.targets+')':'')+'    '+mode:
-    me.y>=22000?v?'Click to lock':'Click to cut · Hold to drill':
+    me.y>=22000?v?primary+' · Lock':primary+' · Cut    Hold to drill':
     water.action==='restore'?'Restore · Free    Raise · 1 Stone per pulse':
     cut?.blocked||(cut?.ready?(frame.tick<=contactUntil?'Cutting':'Seeking rock'):shooting?'Charging':
       'Ground   '+primary+' · Dig    Right · Restore / raise    '+mode)
-  equipment(enabled,bar.read(),id,frame.industry?.stock??{},o,msg,water.action)
+  equipment(enabled,bar.read(),id,frame.industry?.stock??{},o,msg,water.action,waterMode)
 }
 function stopTool(){
   water.clear()
@@ -821,9 +821,10 @@ function controls(edge=false,cancelHarvest=false,press=false){
   const cut=digging&&shooting&&!view.editor.enabled
   if(station!==undefined)yaw=limitPan(yaw)
   const hit=station!==undefined&&cut?view.stationTarget(v,station,yaw,pitch):undefined
+  const spray=!v&&digging&&waterMode&&!cut?view.oasisAim():undefined
   const aim=drillHeld&&digging&&!v?{drillAim:view.orbitAim()}:
     station!==undefined?{station,harvestOnly:!!hit,lockHarvest:hit?.id,lockKind:hit?.kind}:
-    cut?view.cutDirection(v?.kind||'Pilot'):undefined
+    cut?view.cutDirection(v?.kind||'Pilot'):spray?{cutYaw:spray.yaw,cutPitch:spray.pitch}:undefined
   if(aim&&!press){delete aim.lockHarvest;delete aim.lockKind}
   if(!v||v.driver===me.id&&!v.inLock)send('input',{breakLunar:keys.has('ArrowUp')||keys.has('ArrowLeft')||keys.has('ArrowRight')||keys.has('ArrowDown')||undefined,cut,...aim,cancelHarvest:cancelHarvest||undefined,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,pole:v?.kind==='Kestrel'?!!v.pole:undefined,torch:v?undefined:!!settings.torch},edge)
   camera(!edge)

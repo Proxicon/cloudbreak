@@ -8,6 +8,7 @@
 .equipment[hidden]{display:none}
 .equipment small{color:#def7f4;padding:4px 6px 0;text-align:center;font-size:12px;white-space:pre-wrap}
 .kitBar{--slot:clamp(39px,4.15vw,52px);display:flex;gap:5px}
+@media(max-width:1530px){.equipment .kitBar{--slot:46px}}
 .kitBar>span,#industry .kitBar button{position:relative;display:grid;place-items:center;
   padding:0;width:var(--slot);height:var(--slot);background:#071823e0;color:#c3dfe6;
   border:1px solid #afd8e03b;border-radius:9px}
@@ -33,6 +34,7 @@
 #toolModes{pointer-events:auto;position:absolute;z-index:12;top:50%;left:50%;translate:-50% -50%;
   min-width:min(96vw,340px);display:grid;gap:11px;padding:14px;background:#081d2bf7;
   border:1px solid #98d9cc80;box-shadow:0 15px 54px #0005;text-align:center;border-radius:16px}
+#hud:has(#toolModes:not([hidden])) :is(#capture,#contextHint){display:none}
 #toolModes>div{display:flex;gap:10px}
 #toolModes button{flex:1;background:#152e3e;border:1px solid #97dae143;border-radius:10px;padding:12px}
 #toolModes small{display:block;color:#b8dbde;font-weight:500}

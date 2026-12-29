@@ -5,6 +5,8 @@ import assert from 'node:assert/strict'
 import {mkdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {join,resolve,dirname} from 'node:path'
 import {chromium} from 'playwright'
+import {installIndustryTap,startIndustryTap,stopIndustryTap} from './industry-audio.mjs'
+const listening=process.argv.includes('listen')
 import {Game,firstWorld,run} from '../dist-server/index.mjs'
 import {pinHash,store,token} from '../server/storage.mjs'
 const {water}=await import('../server/oasis-water.mjs')
@@ -49,6 +51,7 @@ try{
     const f=JSON.parse(payload)
     if(f.error)console.log('Action rejected',f.error)
   }))
+  if(listening)await installIndustryTap(page)
   await page.context().addCookies([{name:'device',value:device,url:origin,httpOnly:true,sameSite:'Strict'}])
   await page.goto(origin+'/?qa&renderer='+renderer+'&quality='+quality)
   await page.getByRole('button',{name:'Planter',exact:true}).click()
@@ -65,6 +68,7 @@ try{
       visible:crewField().scene.children.filter(m=>m.visible&&m.name.startsWith('Oasis ·')).length
     })))
   }
+  await page.waitForTimeout(1200)
   await capture('seedlings')
   await page.mouse.click(640,380)
   await page.waitForFunction(()=>document.pointerLockElement)
@@ -76,22 +80,29 @@ try{
   await page.keyboard.up('4')
   await page.waitForFunction(()=>crewField().scene.userData.oasisMode==='spray')
   await page.waitForFunction(()=>document.pointerLockElement)
+  if(listening)await startIndustryTap(page)
+  const before=sites[1].litres
   await page.mouse.down({button:'right'})
   await page.waitForFunction(()=>crewField().scene.children.some(m=>m.name==='Oasis · spray and refill'&&m.count>0))
   await capture('hose')
   await page.mouse.up({button:'right'})
-  assert.ok(pilot.packL<250&&sites[1].litres>50)
+  assert.ok(pilot.packL<250&&sites[1].litres>=before+10,'spray reaches the centre oak')
   await page.keyboard.press('1')
+  // Centre the canopies instead of looking down at the planting point.
+  await page.evaluate(()=>document.dispatchEvent(new MouseEvent('mousemove',{movementY:-199})))
   await page.keyboard.press('c')
   await page.waitForFunction(()=>document.querySelector('canvas').dataset.view==='chase')
-  Object.assign(pilot,{z:122,y:game.world(7).terrain.height(102,122)})
+  Object.assign(pilot,{z:138,y:game.world(7).terrain.height(102,138)})
   // Stage the ageing snapshots on the disposable server. The simulation
   // tests check real water use and elapsed hours independently.
   for(const t of sites)Object.assign(t,{litres:500,age:90000,stress:0})
   await page.waitForTimeout(900)
   await capture('veterans')
+  if(listening)await stopIndustryTap(page,'grove',['oasishose','oasisgreen'])
   for(const t of sites)t.stress=.92
   await capture('wilting')
+  for(const t of sites)t.stress=0
+  await capture('recovery')
   for(const t of sites){t.dead=true;t.stress=1}
   await capture('dead')
   assert.deepEqual(errors,[])

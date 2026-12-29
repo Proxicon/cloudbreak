@@ -100,9 +100,34 @@ export function drawTap(g,p,target,want){
 function valveAt(g,p,id){
   return g.s.tankers.find(t=>parked(t)&&(!id||id===t.id)&&access(g,p,t,relative(t,0,1.15,2.14)))
 }
-function valve(g,t,open,reason){
+function valve(g,t,open,reason,operator){
   t.open=open;t.reason=reason
+  if(open)t.operator=operator
+  else delete t.operator
   cue(g,t,'tankValve',{open,tanker:t.id})
+}
+// Only a new patch of standing water earns the pond objective. Existing
+// rivers and seas are already wet. Save the observation with the crew so a
+// disconnect or restart during the settling interval cannot erase the goal.
+function observePool(g,id,at,n,dry){
+  const owner=g.s.players[g.oasisCrew?.(id)??id]
+  if(!owner?.oasisGoals||owner.oasisGoals[2]||n<=0)return
+  const {x,z,planet}=at
+  let pool=owner.pondCheck
+  if(!pool||planet!==pool.planet||Math.floor(x/4)!==Math.floor(pool.x/4)||Math.floor(z/4)!==Math.floor(pool.z/4)){
+    if(!dry)return
+    pool=owner.pondCheck={planet,x,z,litres:0}
+  }
+  pool.litres+=n
+  pool.until=g.s.tick+20
+}
+function settlePool(g,owner,water){
+  const pool=owner.pondCheck
+  if(!pool||pool.until>g.s.tick)return false
+  delete owner.pondCheck
+  const {planet,x,z}=pool
+  if(pool.litres>=125&&Number.isFinite(water.level(g,planet,x,z)))g.oasisCredit(owner.id,'pond',1)
+  return true
 }
 function channel(g,t,water){
   const at=relative(t,...lipOffset),w=g.world(t.planet)
@@ -115,9 +140,11 @@ function flow(g,t,water){
   const at=relative(t,...lipOffset),reason=channel(g,t,water)
   if(reason){valve(g,t,false,reason);return}
   const request=Math.min(10,t.waterL)
+  const dry=!Number.isFinite(water.level(g,t.planet,at.x,at.z))
   const moved=water.transfer(g,t.planet,at.x,at.y,at.z,request,'valve')
   if(!moved&&water.busy?.(g,t.planet))return false
   t.waterL-=moved
+  if(t.operator)observePool(g,t.operator,at,moved,dry)
   if(!t.waterL||moved<request||water.level(g,t.planet,at.x,at.z)>=at.y)
     valve(g,t,false,!t.waterL?'Tank empty':moved?'Water at outlet':'Outlet full or blocked')
 }
@@ -199,7 +226,7 @@ export function fleetAction(g,p,m,water){
     if(t.open===m.open)return false
     const reason=m.open&&channel(g,t,water)
     check(!reason,reason)
-    valve(g,t,m.open,m.open?'Feeding channel':'Outlet closed')
+    valve(g,t,m.open,m.open?'Feeding channel':'Outlet closed',p.id)
     return true
   }
   check(v?.kind==='Kestrel'&&v.driver===p.id&&v.planet===p.planet,'Pilot a Kestrel or Miner')
@@ -233,7 +260,8 @@ function transfer(g,v,water,point){
   if(!actual&&water.busy?.(g,v.planet)){pipe.hint='Waiting for water';return false}
   if(!actual){stop(g,v,fill?'Intake dry':'Outlet blocked');return false}
   source.waterL=litres-actual
-  g.oasisCredit(v.driver,fill?'water':'pond',fill?-actual:1)
+  if(fill)g.oasisCredit(v.driver,'water',-actual)
+  else observePool(g,v.driver,{...point,planet:v.planet},actual,pipe.level===null)
   if(fill&&source===v&&source.waterL===capacity)stop(g,v,'Tanks full')
   else if(!fill&&!source.waterL)stop(g,v,source===v&&t?.waterL?'Ship empty · Right click again for tanker':'Tank empty')
   else pipe.hint=(fill?'Filling ':'Pouring from ')+(tank?'tanker':'ship')
@@ -282,13 +310,21 @@ export function fleetStep(g,water){
   let changed=false
   for(const v of Object.values(g.s.fleet))if(v.pipe&&stepPipe(g,v,water))changed=true
   for(const t of g.s.tankers)if(t.open&&flow(g,t,water)!==false)changed=true
+  for(const owner of Object.values(g.s.players))if(settlePool(g,owner,water))changed=true
   return changed
 }
-export function fleetFrame(g,p){
+export function fleetFrame(g,p,water){
   const v=g.s.fleet[p.seat],tankers=[]
   for(const t of g.s.tankers){
     const at=tankPose(g,t)
-    if(at.planet===p.planet&&distance(at,p)<1200)tankers.push({...t,...at})
+    if(at.planet!==p.planet||distance(at,p)>=1200)continue
+    const tank={...t,...at}
+    if(t.open){
+      const {x,y,z}=relative(t,...lipOffset),w=g.world(t.planet)
+      const bed=w.passage(x,y,z)?.bottom??w.floor(x,z)
+      tank.drop=Math.max(0,y-Math.max(bed,water.level(g,t.planet,x,z)))
+    }
+    tankers.push(tank)
   }
   const result={tankers}
   if(v?.kind==='Kestrel'){
