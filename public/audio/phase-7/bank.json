@@ -1743,6 +1743,83 @@
    ],
    "loop": false,
    "score": false
+  },
+  "padAim": {
+   "files": [
+    "padAim-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "padTouch": {
+   "files": [
+    "padTouch-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "padCargo": {
+   "files": [
+    "padCargo-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postBuild": {
+   "files": [
+    "postBuild-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postUpgrade": {
+   "files": [
+    "postUpgrade-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postBeacon": {
+   "files": [
+    "postBeacon-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postAlert": {
+   "files": [
+    "postAlert-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kilnStart": {
+   "files": [
+    "kilnStart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kilnRun": {
+   "files": [
+    "kilnRun-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "kilnLoad": {
+   "files": [
+    "kilnLoad-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kilnStop": {
+   "files": [
+    "kilnStop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

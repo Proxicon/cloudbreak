@@ -12,7 +12,8 @@ import {fieldAltitude,hullBlocked,walkerBlocked} from './orbital-flight.js'
 import {orbitMix} from './orbital'
 import {orbitalStars} from './orbit'
 import {hitsTrunk,bounds} from './modules'
-import {industrySound,harvestSound} from './industry-audio'
+import {padTerrain} from './outpost'
+import {factorySound,industrySound,harvestSound} from './industry-audio'
 import {cutAim} from './cutter-sight'
 import {miningModifiers} from './shipyard'
 import {harvestView} from './harvest-view'
@@ -210,6 +211,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const seatRotation=new T.Euler(0,0,0,'YXZ')
   world.baseworks.setClearance(m=>{
     if(world.protectedSite(m.x,m.z))return false
+    if(m.k===14&&!padTerrain(m,(x,z,y)=>world.caves.floor(x,z,y)))return false
     if(state?.fleet?.some(v=>isRoad(v.kind)&&!v.carrier&&Math.abs(v.y-m.y)<6&&
       Math.hypot(v.x-m.x+.3*(v.vx||0),v.z-m.z+.3*(v.vz||0))<(m.k>=11?3.5:7.5)))return false
     const h=world.caves.floor(m.x,m.z,m.y+.5)
@@ -408,6 +410,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
     clock.observe(f.tick,performance.now(),!moving.size)
     driver.observe(f,player,f.fleet.find(v=>v.id===player.seat))
+    world.baseworks.lunar(f.planet===7)
     if(f.industry?.prospect)world.prospect.sync(f.industry.prospect)
     world.industryTime(f.tick/20)
     if(state?.planet!==f.planet)orbit.reset()
@@ -483,6 +486,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     }
   }
   const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,world),moonSound=lunarAudio(sound)
+  const machines=factorySound()
   let warmFleet,berths=[]
   function draw(now){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
@@ -625,6 +629,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const level=world.baseworks.waterLevel(cx,cy,cz,world.sampleWater(cx,cy,cz,t).height),wet=level>cy
     const listener=shot?camera.rotation.y:pod?Math.atan2(-pod.dx,-pod.dz):heading
     sound.begin(state.planet,camera.position,Math.cos(listener),-Math.sin(listener),wet?1:0,!!crew?.lunar)
+    machines(world.baseworks.plants)
     if(contact?.touch)sound.play('starboots','vehicles',.84,1)
     if(arrival){sound.play('rift','vehicles',.44);sound.play('warp','vehicles',.65);sound.play('arrive','vehicles',.57);arrival=false}
     const kind=crew?.kind||'Pilot'
@@ -941,7 +946,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
       hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.reducedFlash,pulls:state.orbital?.pulls??[],
       auto:state.orbital?.auto,resolve:id=>moving.get(id)?.pos})
     lunar.draw({planet:state.planet,at:pos,route:crew?.lunar,dt,reduced:settings.reducedFlash,boost:crew?.orbit??0})
-    rangeHud({active:!me.transit&&!document.getElementById('hud').hidden,planet:state.planet,at:pos,route:crew?.lunar,
+    rangeHud({beacon:crew?.lunar?.beacon?state.beaconName:state.industry?.outpost?.target?.name,
+      active:!me.transit&&!document.getElementById('hud').hidden,planet:state.planet,at:pos,route:crew?.lunar,
       lock:crew?.lunarLock,recall:state.lunarRecall?.length?(state.lunarRecall[0].meters??118000)/2035:null,
       ship:ship&&crew.air,cruise:crew?.cruise,belt:state.asteroids})
     for(const v of state.fleet)if(v.kind==='Kestrel')moonSound(v.id,v.lunar,v,v===crew,v.lunarRecall)

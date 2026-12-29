@@ -1,4 +1,5 @@
 import {industryUI} from './industry-ui'
+import {groundRange,tiers} from './outpost'
 import {industrySound,industryWarm,stationSound} from './industry-audio'
 import {isFortress,stations as mounts,nextStation,limitPan} from './bore-stations.js'
 import {yardCommands} from './shipyard'
@@ -281,7 +282,10 @@ function connect(id){
       camera()
     }
     const arrival=f.garage?.find(o=>o.status==='Arriving')
-    if(!first&&p.groundNotice?.id!==me.groundNotice?.id&&p.groundNotice)notify(p.groundNotice.message)
+    if(!first&&p.groundNotice?.id!==me.groundNotice?.id&&p.groundNotice){
+      notify(p.groundNotice.message)
+      if(p.groundNotice.postAlert)sound.play('postAlert','interface',.48)
+    }
     if(f.industry?.scanTick!=null&&frame?.planet===f.planet&&frame.industry?.scanTick===f.industry.scanTick){
       f.industry.scan??=frame.industry.scan
       f.industry.guide??=frame.industry.guide
@@ -396,7 +400,7 @@ const outstanding=[]
 let lastInput=-Infinity,lastSync=-Infinity,contactUntil=-Infinity
 let kit,lastEvent=0,kitFocus=false
 let consoleUI,pendingConsole
-const paid=new Set([...yardCommands,'craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore','mountLight','recoverLight'])
+const paid=new Set([...yardCommands,'outpost','craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore','mountLight','recoverLight'])
 function equipLight(){
   if(vehicle()||me.transit)return
   if(view.editor.enabled)view.editor.key('Digit5')
@@ -431,12 +435,23 @@ function bindIndustry(){
   kit=industryUI({
     editor:view.editor,position:()=>vehicle()||me,planet:()=>frame?.planet,
     read:()=>frame?.industry||{stock:{},stores:[],station:false},
-    command:send,canBuild:()=>me.planet!==7&&!vehicle()&&!me?.transit,
+    command:send,canBuild:()=>!vehicle()&&!me?.transit,
     canLight:()=>!vehicle()&&!me?.transit,equipLight,
     enter(){kitFocus=locked();suspend();releaseMouse()},
     leave(){if(!frame||leaving)return;resume();if(kitFocus&&!settings.drag)captureMouse()}
   })
-  view.editor.resources(()=>kit?.bags()||[])
+  view.editor.resources(m=>kit?.bags(undefined,m?.k!==13||!!m.uid)||[])
+  view.editor.beforePlace(part=>{
+    if(frame?.planet!==7||part.k===13&&!part.uid)return
+    const post=frame.industry?.outpost,site=post?.site
+    if(!site){
+      if(post?.local.length>1)throw Error('Select one outpost first')
+      if(part.k===14)throw Error('Place a beacon and select its outpost first')
+      return
+    }
+    if(!site.rights.includes('build'))throw Error('Building permission required')
+    if(groundRange(site,part)>tiers[site.tier]+1e-7)throw Error('Outside the beacon radius')
+  })
   $('inventory').onclick=()=>{if(frame&&!logbook.open&&$('wheel').hidden)kit?.open()}
 }
 function showIndustry(f,old,change){
@@ -458,7 +473,8 @@ function showIndustry(f,old,change){
     industrySound(e.action,e,local,e.item)
     if(e.finished)view.finishHarvest(e,local)
     if(e.action==='smelt'||e.action==='craft')view.editor.press()
-    if(local&&e.amount){
+    if(local&&e.action==='padCargo')say(e.amount+' '+(items[e.item]?.name??e.item)+' to refinery')
+    else if(local&&e.amount){
       if(e.action!=='collect')industrySound('collect')
       say('+'+e.amount+' '+(items[e.item]?.name??e.item)+' · '+(e.inHold?(s.hold?.[e.item]??e.total)+' in hold':s.stock[e.item]+' in pack'))
     }
@@ -470,6 +486,7 @@ function send(op,data={},edge=false){
   const now=performance.now()
   if(paid.has(op)){
     data={...data,cmd:Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),planet:frame.planet,rev:frame.industry?.rev}
+    if(frame.planet===7&&['outpost','craft','placeModule'].includes(op))data.supplyShip=frame.industry?.outpost?.ship?.id??''
     if(op==='craft')data.stationId=frame.industry?.stationId
     if(op==='placeModule')data.container=kit?.selected
   }else if(op==='scanOre'||op==='useModule')data={...data,planet:frame.planet}
@@ -670,7 +687,8 @@ function currentUse(){
   }
   if(use)return {label:use.label,act:()=>{
     if(use.locked){industrySound('lockDenied',me);notify(use.label);return}
-    if(use.k===11)kit?.open('craft')
+    if(use.k===13)kit?.open('outpost')
+    else if(use.k===11)kit?.open('craft')
     else if(use.k===12)kit?.open('pack',use.target)
     else send('useModule',{target:use.target})
   }}
@@ -793,7 +811,7 @@ function menu(){
       ...(frame.shuttle?[sub('Hangar pod','nav','Choose a pickup point.',shuttle)]:!me.planet?[choose('Call train','radio','Meet the empty train at the nearest track.','trainCall')]:[]),
       ...(frame.ramp?[ramp]:[]),
       ...(frame.dam?[sub('Beacon Dam','gate','Operate nearby controls.',damActions)]:[]),
-      ...(me.planet===7?[]:[choose('Habitat','build','Choose and rotate building parts.',()=>view.editor.key('Digit5'),{},'5 · Editor')])])]
+      choose('Habitat','build','Choose and rotate building parts.',()=>view.editor.key('Digit5'),{},'5 · Editor')])]
   const exit=choose('Exit','exit','Step out here. The pack catches you in open air.','exit',{},'E · Leave seat')
   if(v.driver!==me.id)return [...(!v.driver?[choose('Take helm','helm','Volunteer after the 15-second pilot hold.','take')]:[]),exit,rescue]
   const guns=arsenal(v)
@@ -917,7 +935,7 @@ addEventListener('keydown',e=>{
   if(me.transit)return
   if((canIlluminate(v)||canDriveLights(v))&&e.code==='KeyL')return toggleTorch()
   if(!v&&e.code==='Digit6')return view.helios.active?view.helios.arm(false):equipLight()
-  if(!v&&me.planet!==7&&view.editor.key(e.code)){shooting=false;controls(true);return}
+  if(!v&&view.editor.key(e.code)){shooting=false;controls(true);return}
   if(!v&&view.editor.enabled&&['KeyX','KeyZ'].includes(e.code))return send(e.code==='KeyZ'?'undoModule':'removeModule',view.editor.target)
   if(!v&&e.code==='KeyT'&&!frame.shuttle)send('trainCall')
   if(!v&&e.code==='KeyB')send('useModule')

@@ -11,6 +11,7 @@ import {east,south} from './flow'
 import {wave} from './tides'
 import {weatherAudio} from './squall'
 import {sound} from './audio'
+import {factorySound} from './industry-audio'
 import {suitContact,warmSuit} from './suit-audio'
 import type {Gait} from './gait'
 import type {Drive,RoadKind} from './driving'
@@ -45,6 +46,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
   const {play,bed}=sound
   let motorId='',kind:RoadKind='ATV',tracking=false
   const moonSound=lunarAudio(sound)
+  const machines=factorySound()
   const contacts={speed:0,land:0,bump:0,rock:0,boulder:0,trunk:0,sapling:0}
   return (dt:number,hour:number,mode:string,speed:number,keys:Set<string>,beam:boolean,tools?:()=>void,
     drive?:Drive|null,vehicleId?:string,inside=false,gait?:Gait)=>{
@@ -65,6 +67,7 @@ export function listenToWorld(camera:Camera,w:ReturnType<typeof createWorld>,tri
     const drowned=water>p.y+.08
     orbit=p.y>=(orbit?1465:1500)
     sound.begin(n,eye,m[0],m[2],under?.81+depth/110:cab?.62:tunnel?.49:0,!!s.lunar)
+    machines(w.baseworks.plants)
     if(changed){motorId='';tracking=false;sound.warm(['roadgate','wheelstart','pwrstart','trackbrake'])}
     const next=drive?(vehicleId||drive.kind):''
     if(motorId&&next!==motorId)ignition(kind,false)
