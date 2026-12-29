@@ -5,6 +5,8 @@ import { developmentBuild } from './development-build.mjs'
 const hasClassic = existsSync(new URL('./public/classic/index.html', import.meta.url))
 export default {
   base: './',
+  // Keep Gelatin's optional WASM kernels relative to their source modules in dev.
+  optimizeDeps: { exclude: ['@gelatin/engine'] },
   define: {'import.meta.env.VITE_CLOUDBREAK_DEBUG': JSON.stringify(developmentBuild ? '1' : '0')},
   // Keep hashed worker bundles available for tabs open during an update.
   build: { emptyOutDir: false, rollupOptions: {input: {main:'index.html',crew:'crew.html'}} },

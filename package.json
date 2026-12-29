@@ -16,7 +16,7 @@
     "test:smoke": "node tests/smoke.cjs"
   },
   "dependencies": {
-    "@gelatin/engine": "1.7.3",
+    "@gelatin/engine": "1.9.0",
     "three": "0.187.0",
     "ws": "^8.23.4"
   },
