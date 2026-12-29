@@ -5,7 +5,7 @@ import {grassSlots,grassSlotSize} from './grass'
 import * as T from 'three'
 import {WebGpuCinemaRenderer} from '@gelatin/engine/gpu'
 import {OrbitCameraController} from '@gelatin/engine/viewer'
-import {createScene} from '@gelatin/engine'
+import {createScene} from '@gelatin/engine/core'
 import {reliefMap,mipTexture} from './relief.js'
 import {makeWaterGrain} from '../vendor/wateryjs/src/microstructure.js'
 import {createOceanSpectrum} from '../vendor/wateryjs/src/offshore/spectrum.js'
@@ -235,6 +235,21 @@ export async function createCinema(){
       else pass.draw(o.size,o.n,o.start,o.first)
     }
   }
+  // Both maps are consumed by the custom world draws. Record them in the
+  // same Gelatin frame, after current transforms and uniforms are uploaded.
+  // The sun map uses our own projection, independent of stock scene shadows.
+  engine.addComputePass({id:'cloudbreak-sun-depth',stage:'preShadow',
+    shouldDispatch:()=>api.shadowMap.enabled,
+    execute:encoder=>{
+      const pass=encoder.beginRenderPass({label:'Cloudbreak sun depth',colorAttachments:[],
+        depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
+      pass.setPipeline(shadow);draw(pass,shadowGroup,casters)
+      if(treeCasters.length){pass.setPipeline(treeShadow);draw(pass,treeShadowGroup,treeCasters,treeShadow)}
+      pass.end()
+    }})
+  engine.addComputePass({id:'cloudbreak-swell',stage:'preOpaque',
+    shouldDispatch:()=>!!spectrum,
+    execute:encoder=>spectrum.sim.update(api.time,frame[125],frame[125],undefined,encoder)})
   for(const list of [solid,glass,bolts,lines,points]){
     const transparent=list!==solid
     const topology=list===points?'point-list':list===lines?'line-list':'triangle-list'
@@ -385,7 +400,6 @@ export async function createCinema(){
       (api.world===0&&(eye.z>(resolution?2690:3020)||Math.abs(eye.x)>8100||eye.z< -7300)))
     seaState(atSea?(api.detail===0?64:api.detail===3?256:128):0)
     const gain=api.world===2||api.world===0&&Math.abs(eye.z)>67000?.65:1
-    spectrum?.sim.update(api.time,gain,gain)
     info.render.ocean=spectrum?.size??0
     frame.set(view.viewProjReversedZ);frame.set(shadowVP.multiplyMatrices(lightCam.projectionMatrix,lightCam.matrixWorldInverse).elements,16)
     frame.set(eye.toArray(),32);frame[35]=api.time
@@ -469,13 +483,6 @@ export async function createCinema(){
     lights.sort((a,b)=>pos.setFromMatrixPosition(a.matrixWorld).distanceToSquared(eye)-pos.setFromMatrixPosition(b.matrixWorld).distanceToSquared(eye))
     lights.slice(0,8).forEach((l,i)=>{const j=48+i*8;frame.set(pos.setFromMatrixPosition(l.matrixWorld).toArray(),j);frame[j+3]=l.intensity;frame.set(l.color.toArray(),j+4);frame[j+7]=l.distance||100})
     queue.writeBuffer(uniform,0,frame)
-    if(api.shadowMap.enabled){
-      const enc=device.createCommandEncoder()
-      const pass=enc.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:depth,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}})
-      pass.setPipeline(shadow);draw(pass,shadowGroup,casters)
-      if(treeCasters.length){pass.setPipeline(treeShadow);draw(pass,treeShadowGroup,treeCasters,treeShadow)}
-      pass.end();queue.submit([enc.finish()])
-    }
     if(serial%12===1)engine.setEnvironment({sunDir:axis.toArray(),sunIntensity:day*3,exposure:(day*.75+.23)*(api.submerged?1-.36*Math.min(1,api.depth/80):1)})
     info.memory.textures=textures.size+3;info.render.calls=solid.length+glass.length+points.length+lines.length+bolts.length+cards.length;info.memory.geometries=cache.size+cards.length
     fire.update(scene.userData.fireVolume)

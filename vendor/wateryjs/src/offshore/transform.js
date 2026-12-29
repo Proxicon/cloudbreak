@@ -153,7 +153,7 @@ export async function createOceanTransform(device,spectrum,texture,{signal}={}){
     const state=Float32Array.of(0,0,1,1,...spectrum.flow,spectrum.stats.compression,0,...spectrum.lengths,0)
     const staging=new Float32Array(count*8)
     let epoch,index=0,last,version=0,wind=1,swell=1
-    function update(t,windGain=1,swellGain=1,timestampWrites){
+    function update(t,windGain=1,swellGain=1,timestampWrites,frameEncoder){
       if(disposed)throw Error('Ocean transform disposed')
       if(![t,windGain,swellGain].every(Number.isFinite)||windGain<0||swellGain<0)throw RangeError('Invalid sea time or energy')
       if(last===t&&wind===windGain&&swell===swellGain)return
@@ -165,7 +165,7 @@ export async function createOceanTransform(device,spectrum,texture,{signal}={}){
       wind=windGain;swell=swellGain
       state[0]=t-epoch;state[1]=dt>0&&dt<=.26?dt:0;state[2]=wind;state[3]=swell
       device.queue.writeBuffer(clock,0,state)
-      const encoder=device.createCommandEncoder({label:'WateryJS ocean fields'})
+      const encoder=frameEncoder??device.createCommandEncoder({label:'WateryJS ocean fields'})
       const pass=encoder.beginComputePass(timestampWrites?{timestampWrites}:{})
       pass.setPipeline(east);pass.setBindGroup(0,first);pass.dispatchWorkgroups(n,3)
       pass.setPipeline(north);pass.setBindGroup(0,second[index]);pass.dispatchWorkgroups(n,3)
@@ -177,7 +177,7 @@ export async function createOceanTransform(device,spectrum,texture,{signal}={}){
         }
       }
       pass.end()
-      device.queue.submit([encoder.finish()])
+      if(!frameEncoder)device.queue.submit([encoder.finish()])
       index=1-index;last=t;version++
     }
     return {update,dispose,bytes,get version(){return version},get time(){return last},step:.1}

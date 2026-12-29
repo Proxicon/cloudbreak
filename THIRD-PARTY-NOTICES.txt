@@ -215,6 +215,8 @@ language governing permissions and limitations under the License.
 
 WateryJS 0.8.4 (MIT) https://github.com/maxliebscher/WateryJS
 Pinned at 3218d932d4525248f0940272cbab082c363b7e18, runtime source only.
+Local change in src/offshore/transform.js allows a caller-owned command
+encoder so Gelatin can submit the spectral transform with the frame.
 src/meridian.wgsl adapts the falling-sheet detail from src/surface-wgsl.js
 for world-space river slopes and the Gelatin render passes.
 MIT License
