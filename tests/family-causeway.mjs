@@ -18,6 +18,7 @@ import {receiveWater} from '../src/crew-water.js'
 import {causewayState,causewayWorld} from './causeway-world.mjs'
 
 const small=process.env.CAUSEWAY_SMALL==='1'
+const interrupt=process.env.CAUSEWAY_INTERRUPT==='1'
 const seconds=Number(process.env.CAUSEWAY_SECONDS||(small?35:90))
 assert(seconds>=30&&seconds<=1800)
 const log=data=>console.log(JSON.stringify(data))
@@ -80,6 +81,7 @@ async function host(dir,origin,gauges){
       saved,saveMs:round(saveMs),checkpoints,fill:round(100*volume/32640),late,failed,stalled,
       completed:solver?.completed,pending:solver?.pending,coalesced:solver?.coalesced,
       pressure:solver?.pressureSteps,batchMs:solver?.batchMs,oldestMs:solver?.oldestMs,
+      regional:solver?.regional??0,regionalPressure:solver?.regionalPressure??0,
       processed:solver?.processed,cost:solver?.cost,lanes:solver?.lanes}
   }
   const timer=setInterval(()=>process.send({sample:sample()}),500)
@@ -224,6 +226,7 @@ async function trial(){
     const gaugesAt=positions=>gauges.map((_,i)=>(positions.find(s=>s.heads[i]>-11.9)?.at??NaN)-cutAt)
     const gaps=times=>stats(times.slice(1).map((t,i)=>t-times[i]))
     const result={tickHz:hz('tick'),waterHz:hz('completed'),pressureHz:hz('pressure'),
+      fullWaterHz:round(hz('completed')-hz('regional')),fullPressureHz:round(hz('pressure')-hz('regionalPressure')),
       coalesced:end.coalesced-start.coalesced,peakMiB:Math.max(...active.map(s=>s.rssMiB)),
       batchMs:stats(active.map(s=>s.batchMs)),oldestMs:stats(active.map(s=>s.oldestMs)),
       saveMs:stats(active.map(s=>s.saveMs)),checkpoints:end.checkpoints-start.checkpoints,
@@ -233,6 +236,28 @@ async function trial(){
         pressureMs:gaps(p.publications.map(s=>s.at)),heads:p.publications.at(-1)?.heads}))}
     log({result})
     check()
+    if(interrupt){
+      // Exercise the same SQLite recovery path as an abrupt native exit,
+      // without manufacturing a native fault or touching a real service.
+      // Only stop our child, after the last terrain edit is durable.
+      await until(()=>samples.at(-1).saved>=end.tick,'durable cut before interruption')
+      const before=samples.at(-1)
+      assert(child.kill('SIGKILL'))
+      const [code,signal]=await exit
+      assert(signal==='SIGKILL'||process.platform==='win32'&&code!==0)
+      for(const p of peers.splice(0))p.ws.terminate()
+      samples.length=0
+      launch('host',dir,origin,gauges.join(','))
+      await until(()=>samples.at(-1)?.completed>=16&&!samples.at(-1).stalled,'recovered pressure warmup',240000)
+      const restart=samples.at(-1)
+      assert(restart.tick>=before.saved&&restart.rows===before.rows)
+      for(const pilot of crew)peers.push(await connect(origin,pilot,gauges))
+      await until(()=>peers.every(p=>p.receipts>3&&p.rows===restart.rows)&&
+        samples.at(-1).pressure>restart.pressure&&samples.at(-1).checkpoints>restart.checkpoints,
+        'rejoined pilots, water and full save after interruption')
+      log({interruption:{saved:before.saved,reloaded:restart.tick,rows:restart.rows,
+        rejoined:peers.length,checkpoints:samples.at(-1).checkpoints}})
+    }
     for(const p of peers)p.ws.close()
     child.send('close')
     assert.equal((await exit)[0],0,'Server shutdown')
@@ -251,6 +276,7 @@ async function trial(){
       assert(p.pressureMs.n>=5&&p.heads.every((h,i)=>Math.abs(h-end.heads[i])<.1),'Missing gallery water')
     }
     assert(result.tickHz>=18&&result.waterHz>=9&&result.pressureHz>=4.5,'Sustained cadence fell below 90%')
+    assert(result.fullPressureHz>=1&&result.fullWaterHz>=1,'Whole-planet work starved')
   }finally{
     clearInterval(timer)
     for(const p of peers)p.ws.terminate()

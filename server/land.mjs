@@ -233,9 +233,9 @@ export class Land {
     this.waterTick++
     this.solver?.step()
   }
-  surfaceStep(){
+  surfaceStep(focus){
     this.spills.length=0
-    this.flow.step(this.spills,this.seconds,1280)
+    this.flow.step(this.spills,this.seconds,1280,focus)
   }
   noteHead(i){
     this.dirtyBlocks.add(i>>>10);this.unsavedHeads.add(i)

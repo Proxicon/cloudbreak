@@ -130,7 +130,7 @@ async function advance(job){
           routeWave(d,run.rate,run===job.gates.at(-1)&&i===run.count?land.streams.step():undefined)
       }
       job.hydro=d
-      land.surfaceStep()
+      land.surfaceStep(job.focus)
     }
   }
   const surfaceDone=performance.now()

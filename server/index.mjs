@@ -542,7 +542,10 @@ export async function run(dir,port,origin,options={}){
       // Bound idle work to three batches per worker so a later release
       // can drain. Keep joins and the heartbeat live. Once a pilot joins
       // the normal 20 Hz loop takes over without a burst of missed ticks.
-      if(!clients.size&&[...game.land.values()].some(w=>w.solver?.stats().pending>=12)){
+      if(!clients.size&&[...game.land.values()].some(w=>{
+        const s=w.solver?.stats()
+        return s&&s.pending>=(s.capacity??12)
+      })){
         next=start+50
         if(start>=heartbeatAt){heartbeatAt=start+1000;report()}
         return

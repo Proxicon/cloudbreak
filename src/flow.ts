@@ -41,6 +41,11 @@ export function channelDepths(x:number,z:number,r:number,vertex:(i:number,j:numb
   return depths
 }
 type Field=number[]|Float64Array
+// Sixteen 4 m cells per tile. Both halves of a packed key use a grid
+// origin divisible by 16, including in the negative quadrants.
+const tileMask=~(15+15*stride)
+type FlowWindow={tiles:Set<number>,wet:number[],coast:number[],sources:number[]}
+type Focus=readonly (readonly [number,number])[]
 // Above 1.52 m, let a deep cut carry up to 10 m/s across a 4 m face
 // (one eighth of the donor per 50 ms pass). The cap grows continuously
 // from 19 to 38 cm. Keep the shallow four-face budget and the separate
@@ -76,6 +81,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
   }
   const coastalCell:boolean[]=[],channels:boolean[]=[], neighbors:number[]=[], water:number[]=[], incoming:number[]=[]
   const coastWater:number[]=[],interior:number[]=[]
+  // Index wet journal positions, not the mutable depth or a generation
+  // of the WASM field. Keep source insertion order through removals.
+  const wetTiles=new Map<number,number[]>(),sourceTiles=new Map<number,Map<number,number>>()
+  let sourceOrder=0
   const active=1,resting=2
   let trackRest=false
   let ticks=0, supplied=0, inflow=0,outflow=0,coastal=false
@@ -108,6 +117,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
   function fill(i:number,d:number) {
     if(depth[i]<0){
       if(neighbors[i*4]===-1)unlinked++
+      const tile=keys[i]&tileMask
+      let rows=wetTiles.get(tile)
+      if(!rows)wetTiles.set(tile,rows=[])
+      rows.push(water.length)
       water.push(i)
       if(coastalCell[i])coastWater.push(i)
     }
@@ -146,8 +159,22 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     for(let i=0;i<interior.length;i++)if(interior[i]===resting)interior[i]=active
     trackRest=false
   }
-  function admitSource(k:number){
+  function addSource(k:number){
+    if(sources.has(k))return
     sources.add(k)
+    const tile=k&tileMask
+    let mouths=sourceTiles.get(tile)
+    if(!mouths)sourceTiles.set(tile,mouths=new Map())
+    mouths.set(k,sourceOrder++)
+  }
+  function removeSource(k:number){
+    if(sources.delete(k))sourceTiles.get(k&tileMask)!.delete(k)
+  }
+  function clearSources(){
+    sources.clear();sourceTiles.clear();sourceOrder=0
+  }
+  function admitSource(k:number){
+    addSource(k)
     // Source slots are allocated lazily. Choose the coastal clock before
     // the first transfer, including the first tick after deserialisation.
     const z=south(k)
@@ -157,7 +184,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     if(previous)for(let n=0;n<previous.length;n+=2){
       const k=previous[n],i=slot(k)
       if(depth[i]<0)fill(i,previous[n+1])
-      sources.delete(k)
+      removeSource(k)
     }
     for(let b=Math.floor((z-r)/4)-2;b<=Math.ceil((z+r)/4)+2;b++)
       for(let a=Math.floor((x-r)/4)-2;a<=Math.ceil((x+r)/4)+2;a++){
@@ -168,6 +195,45 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
         }
         if((source(a*4,b*4)||source===natural&&regional(a*4,b*4))&&(i===undefined||depth[i]<0))admitSource(k)
       }
+  }
+  // On an intervening step, solve each shared face touching a selected
+  // tile exactly once per donor. The one-cell halo can both supply and
+  // receive, but never moves a cell outside that halo. Rebuild the work
+  // lists from nearby tiles so a new cut or moving pilot takes effect now.
+  function nearbyWindow(focus:Focus):FlowWindow{
+    const tiles=new Set<number>()
+    for(const [x,z] of focus){
+      for(let v=Math.max(-8448,Math.floor((z-300)/64)*64);v<=Math.min(8448,z+300);v+=64)
+        for(let u=Math.max(-9216,Math.floor((x-300)/64)*64);u<=Math.min(9216,x+300);u+=64)
+          tiles.add(cell(u,v))
+    }
+    const search=new Set(tiles)
+    for(const tile of tiles){
+      search.add(tile-16);search.add(tile+16)
+      search.add(tile-16*stride);search.add(tile+16*stride)
+    }
+    const adjacent=(k:number)=>tiles.has((k-1)&tileMask)||tiles.has((k+1)&tileMask)||
+      tiles.has((k-stride)&tileMask)||tiles.has((k+stride)&tileMask)
+    const wet:number[]=[],coast:number[]=[],mouths:[number,number][]=[]
+    for(const tile of search){
+      const inner=tiles.has(tile)
+      const rows=wetTiles.get(tile),feeds=sourceTiles.get(tile)
+      if(rows)for(const n of rows)if(inner||adjacent(keys[water[n]]))wet.push(n)
+      if(feeds)for(const entry of feeds)if(inner||adjacent(entry[0]))mouths.push(entry)
+    }
+    // Match the full pass's face, spill and floating-point debit order.
+    wet.sort((a,b)=>a-b)
+    for(let n=0;n<wet.length;n++){
+      const i=water[wet[n]]
+      wet[n]=i
+      if(coastalCell[i])coast.push(i)
+    }
+    return {tiles,wet,coast,sources:mouths.sort((a,b)=>a[1]-b[1]).map(a=>a[0])}
+  }
+  // Inner cells may exchange through every face. A donor in the halo
+  // has to face back into the selected tiles, even on the tidal route.
+  function receiverTiles(i:number,tiles?:Set<number>){
+    return tiles&&!tiles.has(keys[i]&tileMask)?tiles:undefined
   }
   // Only the open sea boundary supplies wave energy. Cache one sample
   // per mouth for all ten routing passes in this tick.
@@ -192,7 +258,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
   }
   function fringe(i:number,spills?:number[]){offer(i,false,spills)}
   function coastEdge(i:number){offer(i,false,undefined,true)}
-  function offer(i:number,feed:boolean,spills?:number[],extra=false) {
+  function offer(i:number,feed:boolean,spills?:number[],extra=false,tiles?:Set<number>) {
     if(extra&&!coastalCell[i])return
     const d=feed?1:depth[i],surface=feed ? seaLevel(i) : floor[i]+d
     const start=i*4
@@ -202,9 +268,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     if(!feed&&!coastalCell[i]&&depth[neighbors[start]]>=0&&depth[neighbors[start+1]]>=0&&
       depth[neighbors[start+2]]>=0&&depth[neighbors[start+3]]>=0)interior[i]=active
     if(!feed&&d*.249<.000001)return
+    const allowed=receiverTiles(i,tiles)
     for(let n=start;n<start+4;n++){
       const j=neighbors[n]
-      if(j<0||extra&&!coastalCell[j])continue
+      if(j<0||extra&&!coastalCell[j]||allowed&&!allowed.has(keys[j]&tileMask))continue
       const dry=depth[j]<0,outlet=dry&&channels[j]
       if(outlet&&feed)continue
       const downstream=outlet?Math.max(seaLevel(j),floor[j]):floor[j]+(dry?0:depth[j])
@@ -245,10 +312,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
   // Source heights and beds are fixed through the routing passes. Keep
   // initial lazy linking and source order, then replay just the open slots.
   const feeds:number[]=[],coastFeeds:number[]=[]
-  function transfer(spills?:number[],extra=false,first=false) {
+  function transfer(spills?:number[],extra=false,first=false,area?:FlowWindow) {
     if(first){
       feeds.length=coastFeeds.length=0
-      for(const k of sources){
+      for(const k of area?.sources??sources){
         const i=slot(k)
         if(neighbors[4*i]!==-1&&isolated(i))continue
         if(floor[i]<seaLevel(i)){
@@ -258,16 +325,20 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
           }
           feeds.push(i)
           if(coastalCell[i])coastFeeds.push(i)
-          offer(i,true,spills,extra)
+          offer(i,true,spills,extra,area?.tiles)
         }
       }
     }else{
       const open=extra?coastFeeds:feeds
-      for(let n=0;n<open.length;n++)offer(open[n],true,spills,extra)
+      for(let n=0;n<open.length;n++)offer(open[n],true,spills,extra,area?.tiles)
     }
-    const wet=extra?coastWater:water
+    const wet=extra?(area?.coast??coastWater):(area?.wet??water)
     let end=0
-    if(extra){
+    if(area){
+      // The kernel caches the global journal prefix. A changing local
+      // list must not replace its plan or its global rest heuristics.
+      for(const i of wet)offer(i,false,spills,extra,area.tiles)
+    }else if(extra){
       const start=native?kernel?.coast?.(wet,neighbors,coastalCell,coastEdge)??0:0
       for(let n=start;n<wet.length;n++)offer(wet[n],false,spills,true)
     }else{
@@ -280,8 +351,18 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
       if(end<wet.length)sweep(end,wet,depth,floor,change,interior,neighbors,spills)
     }
     // Commit only after every edge has seen the same initial water levels.
-    commit(wet,depth,change,extra,end)
-    for(const i of incoming){fill(i,change[i]);change[i]=0}
+    if(area){
+      for(const i of wet)if(change[i]!==0){
+        wake(i,change[i]);depth[i]+=change[i];change[i]=0
+      }
+    }else commit(wet,depth,change,extra,end)
+    for(const i of incoming){
+      fill(i,change[i]);change[i]=0
+      if(area){
+        area.wet.push(i)
+        if(coastalCell[i])area.coast.push(i)
+      }
+    }
     incoming.length=0
   }
   // Once visual collection ends, a moving flood can finish its pass
@@ -373,7 +454,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
   function share(i:number){
     return demand[i]>capacity[i]?capacity[i]/demand[i]:1
   }
-  function replenish(){
+  function replenish(tiles?:Set<number>){
     for(const i of coastFeeds){
       const k=keys[i]
       if(depth[i]<0&&regional(east(k),south(k)))route.push(i)
@@ -393,10 +474,11 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     // Rebuild from the current depths so a closed cut stops on the same tick.
     for(let n=0;n<route.length;n++){
       const i=route[n],h=n<mouths ? seaLevel(i) : Math.min(.6,floor[i]+depth[i])
+      const allowed=receiverTiles(i,tiles)
       if(neighbors[4*i]===-1)link(i)
       for(let a=4*i;a<4*i+4;a++){
         const j=neighbors[a]
-        if(j<0||depth[j]<=0||(hop[j]&&hop[j]!==hop[i]+1))continue
+        if(j<0||depth[j]<=0||(hop[j]&&hop[j]!==hop[i]+1)||allowed&&!allowed.has(keys[j]&tileMask))continue
         const opening=h-Math.max(floor[i],floor[j])
         if(opening<=0)continue
         if(!hop[j]){
@@ -419,10 +501,11 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     // parent is compressed for lookup, upstream keeps the distribution tree.
     for(let n=route.length-1;n>=mouths;n--){
       const i=route[n],h=Math.min(.6,floor[i]+depth[i])
+      const allowed=receiverTiles(i,tiles)
       upstream[i]=i
       for(let a=4*i;a<4*i+4;a++){
         const j=neighbors[a]
-        if(j<0||floor[j]>=h)continue
+        if(j<0||floor[j]>=h||allowed&&!allowed.has(keys[j]&tileMask))continue
         if(hop[j]===hop[i]){
           // Adjacent lanes round a bend together only if water can
           // cross in both directions. Visit each lateral link once.
@@ -453,17 +536,18 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     route.length=0
     supplied+=delivered;inflow+=16*delivered
   }
-  function step(spills?:number[],seconds?:number,limit=Infinity) {
+  function step(spills?:number[],seconds?:number,limit=Infinity,focus?:Focus) {
     ticks++;clock=seconds??ticks*.1
     spillLimit=limit
+    const area=focus?.length?nearbyWindow(focus):undefined
     // Five times real-time routing at the ocean rim, integrated in bounded
     // passes. Never speed up unrelated rivers in a mixed save.
     const rim=coastal
-    if(rim)for(let i=0;i<8;i++)transfer(undefined,true,i===0)
-    transfer(undefined,false,!rim)
-    transfer(spills)
+    if(rim)for(let i=0;i<8;i++)transfer(undefined,true,i===0,area)
+    transfer(undefined,false,!rim,area)
+    transfer(spills,false,false,area)
     if(spills&&spills.length>limit)spills.length=limit
-    if(coastal)replenish()
+    if(coastal)replenish(area?.tiles)
   }
   // A wake can turn untouched river into a finite reach. Its bordering
   // sources must accompany the next completed worker snapshot.
@@ -474,10 +558,10 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
       if(depth[i]<0&&source(east(k),south(k))&&floor[i]<.6){
         fill(i,.6-floor[i])
         wakeRevision++
-        sources.delete(k)
+        removeSource(k)
         for(const d of [-1,1,stride,-stride]){
           const j=k+d,s=slots.get(j)
-          if((s===undefined||depth[s]<0)&&source(east(j),south(j)))sources.add(j)
+          if((s===undefined||depth[s]<0)&&source(east(j),south(j)))addSource(j)
         }
       }
       return i
@@ -596,7 +680,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     bounds.length=indexed=0
     supplied=0
     slots.clear();coastalCell.length=0;coastal=false
-    sources.clear()
+    clearSources();wetTiles.clear()
     for(const a of [keys,channels,neighbors,water,incoming])a.length=0
     for(let j=0;j<s.cells.length;j+=2)fill(slot(s.cells[j]),s.cells[j+1])
     for(const i of s.sources)admitSource(i)
@@ -607,7 +691,7 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     get wakeRevision(){return wakeRevision},
     sourceKeys:()=>[...sources],
     syncSources(keys:number[]){
-      sources.clear()
+      clearSources()
       for(const k of keys)admitSource(k)
     },
     // Family simulation mirror. Wet slots are append-only. Breaches run
