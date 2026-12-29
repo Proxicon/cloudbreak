@@ -269,7 +269,7 @@ export function waterStream(){
   const tributaries=tributaryLink()
   let caves=waterLink()
   let pending='',preferCaves=false,version=0,part=0,revision,appended,edits,rows,history,rowCount
-  function pressure(frame,land,pilot){
+  function pressure(frame,land,pilot,budget=waterBudget){
     if(!pending){
       const data={tick:frame.tick}
       caves(data,land,pilot)
@@ -288,11 +288,11 @@ export function waterStream(){
       pending=encoded
     }
     frame.waterVersion=version;frame.waterIndex=part++;frame.waterRevision=revision
-    frame.waterPart=pending.slice(0,waterBudget)
-    pending=pending.slice(waterBudget)
+    frame.waterPart=pending.slice(0,budget)
+    pending=pending.slice(budget)
     if(!pending)frame.waterEnd=true
   }
-  return (frame,land,pilot,reset,fast=false)=>{
+  return (frame,land,pilot,reset,fast=false,outstanding)=>{
     tributaries(frame,land.streams,pilot)
     if(pending&&land.p.revision!==revision){
       // A cut can both lower the surface and append cave rows. Neither
@@ -313,7 +313,11 @@ export function waterStream(){
       surface(frame,land,pilot,reset,true)
       if(frame.flood){preferCaves=true;return}
     }
-    if((fast||preferCaves)&&!reset)pressure(frame,land,pilot)
+    // Only use the larger fragment when a windowed client has already
+    // acknowledged every previous byte. A slow peer keeps small pieces
+    // and surface turns. Never put a large pressure layout and flood
+    // patch on the same frame, even if the layout now fits one piece.
+    if((fast||preferCaves)&&!reset)pressure(frame,land,pilot,fast&&outstanding===0?3*waterBudget:waterBudget)
     if((!frame.waterPart&&!frame.waterHeads)||fast&&!frame.waterPart)surface(frame,land,pilot,reset,fast)
     if(!fast&&!preferCaves&&!frame.flood&&!reset)pressure(frame,land,pilot)
     preferCaves=!!frame.flood

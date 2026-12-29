@@ -10,6 +10,13 @@ import {firstWorld} from '../dist-server/index.mjs'
 
 const lanes=n=>Array.from({length:n},()=>({ids:[]}))
 
+test('a focus starting at the rounded surface tile wakes the exchanging cave',()=>{
+  const send=distributor(lanes(2))
+  const rows=[[15,0,-1,1]] // centre (62, -2), sampled basin cell (64, 0)
+  assert.equal(send(rows,[[364,300]]).active,1)
+  assert.equal(send(rows,[[428,300]]).active,0)
+})
+
 test('focus selects entire connected lanes after growth and a bridge',()=>{
   const send=distributor(lanes(3))
   const rows=Array.from({length:300},(_,x)=>[x,-10,0,-38])

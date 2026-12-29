@@ -163,6 +163,33 @@ test('continuous excavation cannot starve a fragmented pressure layout or the su
  assert(next.waterDiscard)
 })
 
+test('an empty receipt window speeds up a pressure layout and delayed credit restores small fragments',()=>{
+ const caves=Array.from({length:8000},(_,i)=>[i%100,0,Math.floor(i/100),i%2+.25])
+ const land={p:{revision:1,caves,changes:[]},knownHeads:new Uint8Array(caves.length).fill(1),wetRevision:1,appended:0}
+ const send=waterStream(),read=receiveWater(),credit=receipts(),pilot={x:0,y:0,z:0}
+ let complete=false
+ for(let tick=1;tick<=10;tick++){
+  const f={tick}
+  assert(credit.available(true))
+  send(f,land,pilot,false,true,credit.bytes)
+  if(tick===1||tick===3)assert.equal(f.waterPart.length,24576)
+  if(tick===2)assert.equal(f.waterPart.length,8192)
+  assert(!f.flood)
+  f.waterBase=credit.base
+  f.waterUpdate=credit.send(f.waterPart.length,!!f.waterEnd)
+  const ack=read(f,pilot)
+  assert(ack)
+  if(tick>1)assert(credit.ack(f.waterUpdate,ack.applied,true))
+  if(f.waterEnd){
+   assert.equal(f.waterRuns.length,3*caves.length)
+   assert.deepEqual(f.waterHeads,[.25,1.25])
+   complete=true
+   break
+  }
+ }
+ assert(complete)
+})
+
 test('part credit is distinct from acceptance of a complete version',()=>{
  const w=receipts()
  const a=w.send(8192,false)

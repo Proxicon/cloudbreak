@@ -415,7 +415,7 @@ export async function run(dir,port,origin,options={}){
     if(reset)ws.hydroTick=f.tick
     if(!high&&ws.wet.available(ws.window)){
       ws.water??=waterStream()
-      ws.water(f,land,pilot,reset,ws.window)
+      ws.water(f,land,pilot,reset,ws.window,ws.wet.bytes)
       if(f.flood||f.waterHeads||f.waterPart||f.tributaries){
         f.waterBase=ws.wet.base
         const size=JSON.stringify([f.flood,f.spills,f.waterPart,f.waterHeads,f.waterRuns,f.tributaries]).length

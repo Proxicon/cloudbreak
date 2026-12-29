@@ -108,7 +108,13 @@ export function distributor(lanes,home=true){
     const u=Math.round(key/160001),x=4*u+2,z=4*(key-u*160001)+2
     const tile=Math.floor(x/64)*160001+Math.floor(z/64)
     tiles.set(tile,(tiles.get(tile)??0)|(1<<lane))
-    if(homeRegion(x,z))surfaceKeys[lane].push(cell(x,z))
+    if(homeRegion(x,z)){
+      // The sampled basin centre is two metres east and south. A face
+      // on a tile edge must wake for either side of the exchange.
+      const sampled=Math.floor((x+2)/64)*160001+Math.floor((z+2)/64)
+      if(sampled!==tile)tiles.set(sampled,(tiles.get(sampled)??0)|(1<<lane))
+      surfaceKeys[lane].push(cell(x,z))
+    }
     if(streamRegion(x,z))streamKeys[lane].push(cell(x,z))
   }
   function distribute(rows,focus){
@@ -201,7 +207,7 @@ export function pressurePool(initial,n){
         columns=owners;previous=owners.size
         offshore=!land.flow||surfaceKeys.reduce((sum,keys)=>sum+keys.length,0)<owners.size
       }
-      const shores=job.cave&&active&&offshore&&land.local.water.size?pressureSurfaces(land.local,owners,n):[]
+      const shores=job.cave&&active&&offshore&&land.local.water.size?pressureSurfaces(land.local,owners,n,active):[]
       const replies=await Promise.all(lanes.map(async({worker,index,springs},i)=>{
         // Even a sleeping lane must apply topology and door changes,
         // and return any dirty heads from its last overlapped pass.

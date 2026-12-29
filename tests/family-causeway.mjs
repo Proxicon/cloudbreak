@@ -204,9 +204,10 @@ async function trial(){
     peers[0].fly(true)
     peers[0].fly(false)
     await until(()=>peers[0].rows>target&&samples.at(-1).heads[0]>-12,'first pilot opening the ocean')
+    const joining=Date.now(),priorFrame=peers[0].frames.length-1
     peers.push(await connect(origin,crew[1],gauges))
     const begin=Date.now(),start=samples.at(-1)
-    log({joinMs:begin-cutAt,start})
+    log({inletMs:joining-cutAt,joinMs:begin-joining,start})
     // Parallel flight lanes alongside the gallery. Continue excavating
     // the seabed without creating extra inlets near the inland gauges.
     timer=setInterval(()=>{
@@ -231,6 +232,7 @@ async function trial(){
       batchMs:stats(active.map(s=>s.batchMs)),oldestMs:stats(active.map(s=>s.oldestMs)),
       saveMs:stats(active.map(s=>s.saveMs)),checkpoints:end.checkpoints-start.checkpoints,
       gaugeArrivalMs:gaugesAt(samples),fill90Ms:(samples.find(s=>s.fill>=90)?.at??NaN)-cutAt,
+      firstPilotMaxGapAtJoinMs:gaps(peers[0].frames.slice(priorFrame,peers[0].frames.findIndex(t=>t>begin)+1)).max,
       end,clients:peers.map(p=>({poseMs:gaps(p.frames.filter(t=>t>=begin)),rows:p.rows,travel:round(p.travel),
         hits:p.hits.size,receipts:p.receipts,gaugeArrivalMs:gaugesAt(p.publications),
         pressureMs:gaps(p.publications.map(s=>s.at)),heads:p.publications.at(-1)?.heads}))}
