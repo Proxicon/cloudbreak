@@ -548,6 +548,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(changed||probeAge>=.12)probeAge=0
     waterMat.color.copy(midnight).lerp(noon,sunLevel);
     clock.value=time
+    scene.userData.riverTime=time
     windTime+=dt*wind
     scene.userData.windTime=windTime
     for(const c of chunks.values()){

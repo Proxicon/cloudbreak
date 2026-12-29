@@ -1,9 +1,10 @@
 import {riverUV,type Inlets} from './pool-surface'
+import {WaterHeight} from './water-motion'
 import * as T from 'three'
 import { cell, channel, east, natural, regional, south, stride } from './flow'
 import { shore, smooth, type TerrainData } from './terrain-data'
 
-type Point = { k:number, river:boolean, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, received:number, pool?:number, bottom?:number, inlet?:boolean, dryOpening?:boolean }
+type Point = { k:number, river:boolean, film?:number, floor:number, base:number, y:number, linked:boolean, drawn:number, received:number, pool?:number, bottom?:number, inlet?:boolean, dryOpening?:boolean, motion?:WaterHeight }
 const side=32, width=side+1, capacity=width*width
 const deep=new T.Color('#125369'), shallow=new T.Color('#55afaa')
 
@@ -93,9 +94,52 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     tint.needsUpdate=normal.needsUpdate=true
   }
   mesh.userData.restoreRiver=restore
-  function update(height:(p:Point)=>number,cx:number,cz:number) {
+  // Regular grids only upload changing heights between packets. A refined
+  // plunge also needs to bend its half-flight samples with the moving lip.
+  const moving:number[]=[]
+  let shown=0
+  function bendHeight(a:number,b:number){
+    const ya=pos.getY(a),yb=pos.getY(b)
+    const distance=Math.max(Math.abs((pos.getX(a)+pos.getX(b))/2-lastX-64),Math.abs((pos.getZ(a)+pos.getZ(b))/2-lastZ-64))
+    // Ballistic midpoint falls a quarter of the total drop. Keep this
+    // component independent of camera distance on both sides of a tile.
+    const fall=Math.abs(ya-yb)
+    const bend=vertices[a].pool===undefined&&vertices[b].pool===undefined&&
+      ya>=floor.getX(a)&&yb>=floor.getX(b)?Math.max(0,fall-8)*.25+Math.min(1.5,Math.max(0,fall-2)*.25)*(1-smooth(118,188,distance)):0
+    return (ya+yb)/2+bend
+  }
+  function advance(now:number){
+    let n=0
+    const grid=geo.userData.riverGrid
+    for(const i of moving){
+      const track=vertices[i].motion
+      if(!track)continue
+      const y=track.advance(now)
+      pos.setY(i,y)
+      if(grid)grid[i]=y
+      else colour(i,y,floor.getX(i))
+      if(track.moving)moving[n++]=i
+    }
+    moving.length=n
+    // Recheck plunge topology once when a surge settles.
+    if(!n)dirty=true
+    if(!grid){
+      for(const [key,i] of mids){
+        const a=Math.floor(key/capacity),b=key%capacity
+        pos.setY(i,bendHeight(a,b))
+        tint.setXYZ(i,(tint.getX(a)+tint.getX(b))/2,(tint.getY(a)+tint.getY(b))/2,(tint.getZ(a)+tint.getZ(b))/2)
+      }
+      normals(geo.drawRange.count,geo.userData.liveVertices)
+      tint.needsUpdate=normal.needsUpdate=true
+    }
+    pos.needsUpdate=true
+  }
+  function update(height:(p:Point)=>number,cx:number,cz:number,now?:number,previous?:number) {
     const detail=Math.abs(x0-cx)<=128&&Math.abs(z0-cz)<=128
-    if(!dirty&&near===detail&&(!detail||!mids.size||cx===lastX&&cz===lastZ))return
+    if(!dirty&&near===detail&&(!detail||!mids.size||cx===lastX&&cz===lastZ)){
+      if(!moving.length)return
+      if(now!==undefined)return advance(now)
+    }
     lastX=cx;lastZ=cz
     near=detail;dirty=false;urgent=false
     let rebuild=expanded||mids.size>0
@@ -108,19 +152,37 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     if(gpu)heights??=new Float32Array(capacity)
     let floorChanged=false
     let low=Infinity,high=-Infinity
+    moving.length=0
     for(let i=0;i<vertices.length;i++){
-      const p=vertices[i],y=height(p)
+      const p=vertices[i],target=height(p)
+      let y=target
+      // Keep collision, volume, aperture ownership and dry masks immediate.
+      // Both sides of a patch border reference the very same track. Never
+      // blend from the missing sample (-1000) or across a newly cut bed.
+      const animate=now!==undefined&&previous!==undefined&&target> -999&&p.pool===undefined&&!p.inlet&&!p.dryOpening&&
+        Math.abs(pos.getX(i)-cx-64)<=224&&Math.abs(pos.getZ(i)-cz-64)<=224
+      if(animate){
+        const before=i<shown?pos.getY(i):-1000
+        if(!p.motion&&before> -999&&Math.abs(before-target)>.001&&floor.getX(i)===Math.fround(p.floor))
+          p.motion=new WaterHeight(before)
+        if(p.motion){
+          p.motion.set(target,previous)
+          y=p.motion.advance(now)
+          if(p.motion.moving)moving.push(i)
+        }
+      }else p.motion=undefined
       // All triangles touching the missing-water sentinel are removed.
-      if(y> -999){low=Math.min(low,y);high=Math.max(high,y)}
+      if(y> -999){low=Math.min(low,y,target);high=Math.max(high,y,target)}
       pos.setY(i,y)
       const mask=y<=-999?2:p.inlet||p.dryOpening?1:0
       if(hidden[i]!==mask){hidden[i]=mask;rebuild=true}
       const bed=p.bottom??p.floor
-      if(y>=bed&&mask!==2){minWet=Math.min(y,minWet);maxWet=Math.max(y,maxWet)}
+      if(y>=bed&&mask!==2){minWet=Math.min(y,minWet,target);maxWet=Math.max(y,maxWet,target)}
       if(floor.getX(i)!==Math.fround(bed)){floor.setX(i,bed);floorChanged=true}
       if(gpu)heights![i]=y
       else colour(i,y,bed)
     }
+    shown=vertices.length
     const plunges=maxWet-minWet>(detail?2:8)
     let count=geo.drawRange.count,used=vertices.length,topology=false
     mids.clear()
@@ -129,15 +191,9 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       const key=Math.min(a,b)*capacity+Math.max(a,b)
       const cached=mids.get(key)
       if(cached!==undefined)return cached
-      const i=used++,ya=pos.getY(a),yb=pos.getY(b)
+      const i=used++
       mids.set(key,i)
-      const distance=Math.max(Math.abs((pos.getX(a)+pos.getX(b))/2-cx-64),Math.abs((pos.getZ(a)+pos.getZ(b))/2-cz-64))
-      // Ballistic midpoint falls a quarter of the total drop. Keep this
-      // component independent of camera distance on both sides of a tile.
-      const fall=Math.abs(ya-yb)
-      const bend=vertices[a].pool===undefined&&vertices[b].pool===undefined&&
-        ya>=floor.getX(a)&&yb>=floor.getX(b)?Math.max(0,fall-8)*.25+Math.min(1.5,Math.max(0,fall-2)*.25)*(1-smooth(118,188,distance)):0
-      pos.setXYZ(i,(pos.getX(a)+pos.getX(b))/2,(ya+yb)/2+bend,(pos.getZ(a)+pos.getZ(b))/2)
+      pos.setXYZ(i,(pos.getX(a)+pos.getX(b))/2,bendHeight(a,b),(pos.getZ(a)+pos.getZ(b))/2)
       floor.setX(i,(floor.getX(a)+floor.getX(b))/2)
       uv.setXY(i,(uv.getX(a)+uv.getX(b))/2,(uv.getY(a)+uv.getY(b))/2)
       tint.setXYZ(i,(tint.getX(a)+tint.getX(b))/2,(tint.getY(a)+tint.getY(b))/2,(tint.getZ(a)+tint.getZ(b))/2)
@@ -228,7 +284,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
       nn[i]*=inv;nn[i+1]*=inv;nn[i+2]*=inv
     }
   }
-  return {add,update,x0,z0,urgent:()=>expanded||urgent,mark(now=false){dirty=true;urgent||=now},dispose(){group.remove(mesh);geo.dispose()}}
+  return {add,update,x0,z0,urgent:()=>expanded||urgent||moving.length>0,mark(now=false){dirty=true;urgent||=now},dispose(){group.remove(mesh);geo.dispose()}}
 }
 
 export function waterSurface(group:T.Group,material:T.Material) {
@@ -385,6 +441,7 @@ export function waterSurface(group:T.Group,material:T.Material) {
   }
   function init(data:TerrainData,distant=false){
     dispose()
+    previous=undefined
     tiles=new Array<Point[][]>(across*across)
     land=data
     riverRow=-8448
@@ -434,7 +491,11 @@ export function waterSurface(group:T.Group,material:T.Material) {
     for(let j=Math.floor((z-r)/4);j<=Math.ceil((z+r)/4);j++)
       for(let i=Math.floor((x-r)/4);i<=Math.ceil((x+r)/4);i++){
         const p=point(cell(i*4,j*4))
-        if(p)p.floor=land.vertex(i,j)
+        if(p){
+          const bed=land.vertex(i,j)
+          if(bed!==p.floor)p.motion=undefined
+          p.floor=bed
+        }
       }
     for(const item of patches.values())if(Math.abs(item.x0+64-x)<r+72&&Math.abs(item.z0+64-z)<r+72)item.mark(true)
   }
@@ -442,7 +503,8 @@ export function waterSurface(group:T.Group,material:T.Material) {
   // distant patches over three frames instead of rebuilding a whole valley
   // on every worker packet. The solver and near camera keep their cadence.
   let batch=0
-  function draw(cx=0,cz=0){
+  let previous:number|undefined
+  function draw(cx=0,cz=0,now?:number){
     for(const p of cuts){
       const dry=inlets.openHead?.(east(p.k)+2,south(p.k)+2)===-10000
       if(dry!==!!p.dryOpening){p.dryOpening=dry;changed(p.k)}
@@ -452,8 +514,13 @@ export function waterSurface(group:T.Group,material:T.Material) {
     let i=0
     for(const item of patches.values()){
       if(i++%3===batch||item.urgent()||Math.abs(item.x0-cx)<=256&&Math.abs(item.z0-cz)<=256)
-        item.update(height,cx,cz)
+        item.update(height,cx,cz,now,previous)
     }
+    previous=now
   }
-  return {init,prepareRiver,edit,dispose,receive,draw,inlets,hasCell,level,surfaceHeight:(k:number)=>height(sample(k)),count:()=>patches.size}
+  function surfaceHeight(k:number){
+    const p=sample(k)
+    return p.motion?.value??height(p)
+  }
+  return {init,prepareRiver,edit,dispose,receive,draw,inlets,hasCell,level,surfaceHeight,count:()=>patches.size}
 }

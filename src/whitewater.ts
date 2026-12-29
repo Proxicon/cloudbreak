@@ -81,6 +81,11 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
   waterfall.material.forceSinglePass=true
   group.add(sheet,drops,waterfall);
   const active:number[]=[],scores=new Float64Array(cap),order=new Uint32Array(cap)
+  // Edge strength follows the same directed face when spill rankings
+  // change. Reusing a slot by rank would transfer the last splash across
+  // the river. This table is bounded by the existing 88 visible spills.
+  const powerNow=new Float32Array(cap),strength=new Map<number,number>()
+  const face=(k:number,j:number)=>4*k+(j===k+1?0:j===k-1?1:j>k?2:3)
   function refresh(edges: ArrayLike<number>, cx: number, cz: number) {
     let n=0
     // Keep the same strongest 88 edges and stable tie order as a full sort.
@@ -103,17 +108,22 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
       }
       scores[lo]=score;order[lo]=i
     }
+    strength.clear()
+    for(let i=0;i<active.length;i+=4)strength.set(face(active[i],active[i+1]),powerNow[i/4])
     active.length=0
     for(let j=0;j<n;j++){
       const i=order[j]
       active.push(edges[i],edges[i+1],edges[i+2],edges[i+3])
+      powerNow[j]=strength.get(face(edges[i],edges[i+1]))??0
     }
   }
   // Foam and spray are cosmetic. Keep the last mesh between animation samples.
-  let next = 0
+  let next = 0, prior = 0
   function animate(t: number, sun: number, low: boolean) {
     if (active.length && sheet.visible && t < next) return
-    next = t + (low ? 1/18 : 1/36)
+    next = t + (low ? 1/18 : active.length<=48 ? 0 : 1/36)
+    const blend=1-Math.exp(-Math.max(0,t-prior)*17)
+    prior=t
     let sheets=0,n = 0,
       m = 0,
       dropsUsed = 0;
@@ -144,7 +154,8 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
         z = south(k),
         dx = (east(j) - x) / 4,
         dz = (south(j) - z) / 4;
-      const power = Math.min(1, Math.sqrt(Math.max(0, drop - 0.055) * flux * 5));
+      const target = Math.min(1, Math.sqrt(Math.max(0, drop - 0.055) * flux * 5));
+      const power = powerNow[i/4] += (target-powerNow[i/4])*blend;
       const phase = hash(k, j, 24),
         speed = 0.52 + phase * 0.19;
       if(drop>.52&&power>.16){

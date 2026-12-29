@@ -219,15 +219,20 @@ export function waterways(group: T.Group, material: T.Material, modern: boolean,
         }
       }
     }
-    const redraw = dirty && time >= last;
-    if(group.visible && (redraw || !dirty)) surface.draw(cx,cz);
-    if (group.visible && redraw) {
+    if (!group.visible) return
+    // Keep presentation moving between solver messages, even while the
+    // next foam selection is rate limited. The authoritative clock can
+    // stall or catch up without interrupting this short visual transition.
+    const now=performance.now()*.001
+    surface.draw(cx,cz,authoritative?now:undefined)
+    if (dirty && now >= last) {
       dirty = false;
-      last = time + (low ? .16 : .085);
-      samples.clear();
+      last = now + (low ? .16 : .085);
       foam.refresh(spills, cx, cz);
     }
-    if (group.visible) foam.animate(time, sun, low);
+    // Spray, rings and sheet landing points follow the drawn waterline.
+    if(spills.length)samples.clear();
+    foam.animate(authoritative?now:time, sun, low);
   }
   function push(x: number, z: number, yaw: number, amount: number) {
     if (!home || level(x, z) <= home.height(x, z)) return;

@@ -487,6 +487,9 @@ export async function createCinema(){
     const globe=scene.userData.orbitalSurface
     if(globe?.visible)target.copy(eye).sub(globe.position).normalize().toArray(frame,orbitalOffset)
     else frame[orbitalOffset+1]=1
+    // The spare component carries the same short cosmetic clock as WebGL.
+    // Casting a week-old server time to f32 loses 62.5 ms between values.
+    frame[orbitalOffset+3]=scene.userData.riverTime??api.time
     const subject=scene.userData.swimmer
     if(subject){
       subject.helmet.toArray(frame,172);frame[175]=.325
