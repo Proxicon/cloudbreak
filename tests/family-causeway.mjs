@@ -19,6 +19,8 @@ import {causewayState,causewayWorld} from './causeway-world.mjs'
 
 const small=process.env.CAUSEWAY_SMALL==='1'
 const interrupt=process.env.CAUSEWAY_INTERRUPT==='1'
+const rejoins=Number(process.env.CAUSEWAY_REJOINS??0)
+assert(Number.isInteger(rejoins)&&rejoins>=0&&rejoins<=50)
 const seconds=Number(process.env.CAUSEWAY_SECONDS||(small?35:90))
 assert(seconds>=30&&seconds<=1800)
 const log=data=>console.log(JSON.stringify(data))
@@ -121,6 +123,7 @@ async function connect(origin,{id,pin,device},gauges){
     previous=f
     const ack=water(f,self)
     assert(ack,'Water continuity')
+    peer.applied=ack.applied
     if(f.waterUpdate||f.fluidUpdate){
       ws.send(JSON.stringify({op:'waterAck',protocol:2,update:f.waterUpdate,fluid:f.fluidUpdate,...ack}))
       peer.receipts++
@@ -133,6 +136,8 @@ async function connect(origin,{id,pin,device},gauges){
     }
     if(f.waterRuns)runs=f.waterRuns
     if(f.waterHeads){
+      peer.pressureVersion=f.waterVersion
+      peer.pressureRevision=f.waterRevision
       const heads=gauges.map(k=>{
         for(let i=0;i<runs.length&&runs[i]<=k;i+=3)if(k<runs[i]+runs[i+1])return f.waterHeads[runs[i+2]]
         return -10000
@@ -234,10 +239,29 @@ async function trial(){
       gaugeArrivalMs:gaugesAt(samples),fill90Ms:(samples.find(s=>s.fill>=90)?.at??NaN)-cutAt,
       firstPilotMaxGapAtJoinMs:gaps(peers[0].frames.slice(priorFrame,peers[0].frames.findIndex(t=>t>begin)+1)).max,
       end,clients:peers.map(p=>({poseMs:gaps(p.frames.filter(t=>t>=begin)),rows:p.rows,travel:round(p.travel),
-        hits:p.hits.size,receipts:p.receipts,gaugeArrivalMs:gaugesAt(p.publications),
+        hits:p.hits.size,receipts:p.receipts,applied:p.applied,pressureVersion:p.pressureVersion,
+        pressureRevision:p.pressureRevision,gaugeArrivalMs:gaugesAt(p.publications),
         pressureMs:gaps(p.publications.map(s=>s.at)),heads:p.publications.at(-1)?.heads}))}
     log({result})
     check()
+    // Keep the measured window comparable. Then overlap additional
+    // compressed map transfers with active pressure and periodic saves.
+    // One pilot stays connected throughout, alternating between seats.
+    for(let i=0;i<rejoins;i++){
+      const index=(i+1)%2
+      const [leaving]=peers.splice(index,1)
+      leaving.ws.terminate()
+      await until(()=>samples.at(-1).players===1,'pilot departure')
+      const observer=peers[0],before=samples.at(-1),frames=observer.frames.length
+      const returning=await connect(origin,crew[index],gauges)
+      peers.splice(index,0,returning)
+      await until(()=>samples.at(-1).players===2&&samples.at(-1).pressure>before.pressure&&
+        observer.frames.length>frames&&returning.receipts>=3&&returning.rows===before.rows&&
+        returning.publications.at(-1)?.heads.every((h,j)=>Math.abs(h-samples.at(-1).heads[j])<.1),
+        'resumed controls and pressure after rejoin')
+      log({rejoin:i+1,elapsedMs:Date.now()-before.at,applied:returning.applied,
+        pressureRevision:returning.pressureRevision,rows:returning.rows,rssMiB:samples.at(-1).rssMiB})
+    }
     if(interrupt){
       // Exercise the same SQLite recovery path as an abrupt native exit,
       // without manufacturing a native fault or touching a real service.

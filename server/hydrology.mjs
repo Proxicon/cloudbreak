@@ -36,14 +36,32 @@ function shoreLane(initial){
     debits.push(x,z,actual)
     return actual
   }
-  let rows
+  let rows,dirty=false
   return {
+    // On a regional inland step, leave distant shore cells on the
+    // global clock. Do not skip edits, hulls, equipment or an outstanding
+    // pressure debit. The guard covers the entire 1.6 km pressure view.
+    advance(job){
+      const {focus,edits,wakes}=job
+      if(focus?.length&&!rooms&&!job.parts&&!edits&&!debits.length&&
+         !wakes?.some(([x,z])=>local.owns(x,z))&&
+         focus.every(([x,z])=>!local.owns(Math.abs(x)+1600,Math.abs(z)+1600)))return
+      return this.step(job)
+    },
+    publish(storage){
+      // A connected passage can reach the offshore grid even when the
+      // surface didn't step. Publish those exchanges in this same batch.
+      if(!dirty&&!debits.length)return
+      dirty=false
+      return localPacket(local,storage)
+    },
     async step({edits,wakes,seconds,hour,wind}){
       const reply=once(worker,'message')
       worker.postMessage({edits,wakes,seconds,hour,wind,parts,debits,rows},rows?[rows.buffer]:[])
       debits.length=0
       const [packet]=await reply
       receiveLocal(local,packet,false)
+      dirty=true
       rows=packet.rows
     },
     async close(){
@@ -102,7 +120,7 @@ async function advance(job){
   }
   const ready=performance.now()
   cost.prepareMs+=ready-start
-  const offshore=shore?.step(job)
+  const offshore=shore?.advance(job)
   if(pressure){
     if(job.offshore)receivePressure(land.local,job.offshore)
   }else{
@@ -197,7 +215,10 @@ async function handle(message){
   if(pressure)sendDebits(heads)
   else{
     const buffers=[heads.buffer]
-    const local=localPacket(land.local,message.shore),editsThrough=message.jobs.at(-1).editsThrough
+    const local=shore?shore.publish(message.shore):localPacket(land.local,message.shore)
+    const editsThrough=message.jobs.at(-1).editsThrough
+    const unusedShore=local?undefined:message.shore
+    if(unusedShore)buffers.push(unusedShore.buffer)
     if(local)buffers.push(local.rows.buffer)
     const flood=publishDepths?.(message.surface)
     if(flood){
@@ -216,6 +237,6 @@ async function handle(message){
       buffers.push(streams.rows.buffer)
     }
     cost.publishMs+=performance.now()-publishing
-    parentPort.postMessage({heads,local,editsThrough,flood,streams,cost,parallel:!!pool,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
+    parentPort.postMessage({heads,local,unusedShore,editsThrough,flood,streams,cost,parallel:!!pool,spills:land.spills,roomEpoch:message.jobs.at(-1).epoch,rooms:parts.length?parts:undefined},buffers)
   }
 }

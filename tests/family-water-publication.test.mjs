@@ -1,7 +1,52 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import {Worker} from 'node:worker_threads'
 import {basin,cell} from '../src/flow.ts'
 import {Game,firstWorld,waterJobs} from '../dist-server/index.mjs'
+
+test('inland focus reuses a distant shore buffer but publishes pressure debits and wakes immediately',async t=>{
+  const game=new Game(firstWorld()),home=game.world(0)
+  home.dig(10002,9002,14,4)
+  const initial=game.snapshot().planets[0]
+  const worker=new Worker(new URL('../dist-server/hydrology.mjs',import.meta.url))
+  t.after(async()=>{
+    if(worker.threadId<0)return
+    const exit=once(worker,'exit')
+    worker.postMessage(null)
+    await exit
+  })
+  worker.postMessage({initial,lanes:1,parallelShore:true})
+  let step=0,shore
+  const inland=[[642,3800]]
+  async function send(...items){
+    const jobs=items.map(args=>({seconds:++step/10,hour:12,wind:1,gates:[],
+      lockHeight:initial.hydro.lock.height,focus:inland,...args}))
+    const reply=once(worker,'message',{signal:AbortSignal.timeout(30000)})
+    worker.postMessage({jobs,shore},shore?[shore.buffer]:[])
+    const [message]=await reply
+    shore=message.local?.rows??message.unusedShore
+    return message
+  }
+  const full=await send({focus:undefined})
+  const size=shore.length
+  assert(size>0)
+  const skip=await send({},{})
+  assert.equal(skip.local,undefined)
+  assert.equal(skip.unusedShore.length,size)
+  // The one-lane fallback advances the entire passage even on a
+  // regional step. A remote source must still be debited and mirrored.
+  const exchange=await send({cave:true,runs:[2500,-29,2250,-10000,2]})
+  assert(exchange.heads.length)
+  assert.equal(exchange.local.tick,full.local.tick)
+  const next=await send({})
+  assert(next.local.tick>full.local.tick)
+  assert.equal((await send({})).local,undefined)
+  const wake=await send({wakes:[[10002,9002,0,.04]]},{})
+  assert(wake.local.tick>next.local.tick)
+  assert((await send({focus:[[8000,0]]})).local.tick>wake.local.tick)
+  assert((await send({edits:[{x:10006,z:9002,radius:8,depth:4}]})).local)
+})
 
 test('worker only sends new coordinates while local cuts race the wet front',()=>{
   const a=basin(()=>-1,()=>false),b=basin(()=>-1,()=>false)

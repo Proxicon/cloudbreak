@@ -93,7 +93,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     if(surface)buffers.push(surface.buffer)
     worker.postMessage({jobs,shore,surface},buffers)
   }
-  worker.on('message',({heads,flood,streams,spills,rooms,roomEpoch,local,editsThrough,cost,parallel})=>{
+  worker.on('message',({heads,flood,streams,spills,rooms,roomEpoch,local,unusedShore,editsThrough,cost,parallel})=>{
     const applying=performance.now()
     activeLanes=parallel?lanes:1
     costs=cost
@@ -126,7 +126,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     if(heads.length)land.wetRevision++
     const {length,pressure,through,started,focused,focusedPressure}=inFlight.shift()
     regional+=focused;regionalPressure+=focusedPressure
-    spare.push({shore:local?.rows,surface:flood?.cells})
+    spare.push({shore:local?.rows??unusedShore,surface:flood?.cells})
     steps+=length;pressureSteps+=pressure
     processed={seconds:through.seconds,edits:through.editsThrough,rows:through.rowsThrough,grades:through.gradesThrough}
     land.waterSample={...processed,steps,pressureSteps,at:Date.now()}
