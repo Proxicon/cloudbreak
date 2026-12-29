@@ -3,7 +3,7 @@ import {rockDetails} from './rock-details.js'
 import {grassProfiles} from '../vendor/weedsjs/blades.js'
 import {createPlantContacts} from '../vendor/weedsjs/contacts.js'
 import {clamp,hash,key,planet,smooth,type TerrainData} from './terrain-data'
-import {fieldRockY,fieldTiles,specimen,stone,type Blade,type Kind,type Tile,type Exterior} from './field-tile'
+import {fieldRockY,fieldTiles,specimen,stone,type Blade,type Kind,type Tile,type Exterior,type lunarCover} from './field-tile'
 export {fieldRockY,specimen} from './field-tile'
 import {grassMaterial} from './grass-material'
 import {grassDetail,grassSlots} from './grass'
@@ -167,7 +167,7 @@ export function disturbance(){
 }
 
 export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,opened:(x:number,z:number)=>boolean,modern=false,exterior?:Exterior,
- spent?:(id:string)=>boolean){
+ spent?:(id:string)=>boolean,coverAt?:ReturnType<typeof lunarCover>){
  const tiles=new Map<string,Tile>(),pools=new Map<Kind,T.InstancedMesh>()
  const grass=grassMaterial(modern),lod=grassDetail()
  const wake=disturbance(),delta=new T.Vector2(),m=new T.Matrix4(),scorched=new T.Color()
@@ -252,6 +252,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
   lod.step(dt,low,light||urgent,urgent)
   stats.detail=lod.near
   stats.blending=0
+  const covered=id===7&&radius>0?coverAt?.():undefined
   for(const tile of tiles.values()){
    // Retain offscreen shadow casters near the viewer and all contact history.
    if(frustum&&(tile.x-eye.x)**2+(tile.z-eye.z)**2>18**2&&!frustum.intersectsSphere(tile.bounds))continue
@@ -260,7 +261,7 @@ export function livingField(scene:T.Scene,water:(x:number,z:number)=>number,open
     if(d2>radius*radius||cleared.size&&cleared.has(key(Math.floor(x/4),Math.floor(z/4))))continue
     const grass=blades(kind),rock=stone(kind),d=Math.sqrt(d2)
     const pull=p.stoneId&&scene.userData.harvestPulls?.get(p.stoneId)
-    if(p.stoneId&&!pull&&spent?.(p.stoneId))continue
+    if(p.stoneId&&!pull&&(spent?.(p.stoneId)||covered?.(x,y,z,size)))continue
     const jitter=hash(x,z,41)
     const range=grass||rock?radius:Math.min(radius,(low?41:62)+jitter*16)
     if(d>=range)continue

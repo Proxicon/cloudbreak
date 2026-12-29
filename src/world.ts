@@ -9,6 +9,7 @@ import {phaseView,snowTint,coastTint} from './phase-view'
 import {magma} from './magma'
 import {squall} from './squall'
 import {livingField,specimen} from './field'
+import {lunarCover} from './field-tile'
 import {climate} from './climate'
 import {icePack,type IceState} from './pack'
 import {amplitude,crest} from './swell'
@@ -176,9 +177,10 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
   bendSurface(terrainMat)
   const rockGeo=specimen('stone')
   const rockMat=new THREE.MeshStandardMaterial({color:'#ded4c7',roughness:1,vertexColors:true})
-  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior,()=>weatherTime,prospect.stoneGone,prospect)
+  const coverAt=lunarCover(baseworks.save)
+  const rockRise=wheelRocks(()=>data,()=>cleared,water,bare.opened,bare.exterior,()=>weatherTime,prospect.stoneGone,prospect,coverAt)
   prospect.bindStones(rockRise)
-  const field=livingField(scene,water,bare.opened,modern,bare.exterior,prospect.stoneGone)
+  const field=livingField(scene,water,bare.opened,modern,bare.exterior,prospect.stoneGone,coverAt)
   rockMat.userData.surface=25
   const dummy=new THREE.Object3D();
   const horizonGeometry=new THREE.PlaneGeometry(6144,6144,192,192);horizonGeometry.rotateX(-Math.PI/2);

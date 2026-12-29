@@ -7,6 +7,7 @@ import {biome,habitatAt,hash,key,planet,riverX,shore,smooth,track,type TerrainDa
 import {homeRegion} from './globe'
 import {rockLift} from './rock-contact'
 import {outcropAnchor} from './outcrops'
+import type {Module} from './modules'
 
 const species={...specimens,...rockDetails.clasts,...rockDetails.ember}
 type Species=keyof typeof species
@@ -20,6 +21,48 @@ const flowers=['poppy','cornflower','oxeyeDaisy'] as const
 const rocks=new Set([...outcrops,...Object.keys(rockDetails.clasts),...Object.keys(rockDetails.ember)])
 type Stone=typeof outcrops[number]|keyof typeof rockDetails.clasts|keyof typeof rockDetails.ember
 export const stone=(n:Kind):n is Stone=>rocks.has(n)
+
+// Cover loose lunar scatter without cutting a tile or consuming the resource.
+// The renderer and cutter use the same full-size roots, independent of LOD.
+// Reindex on placement, removal or a fresh server snapshot. Damage/repair
+// changes hp in place, so consult the live part when testing a root.
+export function lunarCover(parts:()=>Module[]|undefined){
+ const cells=new Map<number,Module[]>()
+ let previous:Module[]=[]
+ const cell=(v:number)=>Math.floor(v/32)
+ function covered(x:number,y:number,z:number,size:number){
+  const near=cells.get(cell(x)*20001+cell(z))
+  if(!near)return false
+  for(const m of near){
+   if(!m.hp||Math.abs(y-m.y)>2.5)continue
+   const reach=(m.k===14?22:m.k===0?6:1.6)+Math.SQRT2*size
+   if(Math.abs(x-m.x)<=reach&&Math.abs(z-m.z)<=reach)return true
+  }
+  return false
+ }
+ return ()=>{
+  const list=parts()
+  if(!list?.length){
+   if(previous.length){previous=[];cells.clear()}
+   return
+  }
+  if(list.length!==previous.length||list.some((m,i)=>previous[i]!==m)){
+   previous=list.slice()
+   cells.clear()
+   for(const m of list){
+    if(m.k!==0&&m.k<11)continue
+    // The largest field root overhangs its centre by less than 3 m.
+    const r=(m.k===14?22:m.k===0?6:1.6)+3
+    for(let i=cell(m.x-r);i<=cell(m.x+r);i++)for(let j=cell(m.z-r);j<=cell(m.z+r);j++){
+     const key=i*20001+j,group=cells.get(key)
+     if(group)group.push(m)
+     else cells.set(key,[m])
+    }
+   }
+  }
+  return cells.size?covered:undefined
+ }
+}
 
 // Keep the seeded roots, yaw and fade independent of the erosion palette.
 // Tall remnants are sparse on slopes. Around a large outcrop only the low

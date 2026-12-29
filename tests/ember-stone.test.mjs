@@ -131,9 +131,54 @@ test('frontier sandstone shares near and far placement and keeps its clearance v
 })
 
 const {wheelRocks}=await import('../src/wheel-rocks.ts')
-const {stone}=await import('../src/field-tile.ts')
+const {stone,lunarCover}=await import('../src/field-tile.ts')
 const {profiles,createDrive,stepDrives}=await import('../src/driving.ts')
 const dry=()=>-10000,intact=()=>false
+test('a lunar deck covers scatter and cutter hits until dismantled, without consuming stone',()=>{
+  const scene=new T.Scene(),data=new TerrainData(-7707,new Float32Array())
+  const cleared=new Set(),parts=[],cover=lunarCover(()=>parts)
+  const field=livingField(scene,dry,intact,false,undefined,undefined,cover)
+  const rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0,undefined,undefined,cover)
+  // The 44 m deck and eye used by the family outpost browser journey.
+  const pad={k:14,x:90,z:48,y:64.5,hp:100,lunar:true},eye=new T.Vector3(90,65.7,74)
+  const draw=()=>field.draw(data,cleared,eye,.02,{x:0,z:0,gust:0},false,false,[])
+  function roots(){
+    draw()
+    const deck=[],edge=[]
+    for(const mesh of scene.children){
+      const a=mesh.instanceMatrix.array
+      for(let i=0;i<mesh.count;i++){
+        const [x,y,z]=a.slice(i*16+12,i*16+15)
+        const d=Math.max(Math.abs(x-pad.x),Math.abs(z-pad.z))
+        if(d<22+Math.SQRT2*a[i*16+5])deck.push({x,y,z,name:mesh.name})
+        else if(d<30)edge.push({x,y,z,name:mesh.name})
+      }
+    }
+    return {deck,edge}
+  }
+  for(let i=0;i<10;i++)draw()
+  const before=roots()
+  assert.ok(before.deck.length>30&&before.edge.length>0)
+  const target=p=>rise.target(p.x,72,p.z,0,-1,0,16)?.id
+  const rock=before.deck.find(p=>target(p))
+  const id=target(rock)
+  assert.match(id,/^f:/)
+  parts.push(pad)
+  assert.deepEqual(roots(),{deck:[],edge:before.edge})
+  assert.equal(target(rock),undefined)
+  pad.hp=0
+  assert.deepEqual(roots(),before)
+  parts[0]={...pad,hp:100,y:44} // An underground deck leaves the surface alone.
+  assert.deepEqual(roots(),before)
+  parts[0]={...pad,hp:100}
+  assert.deepEqual(roots().deck,[])
+  parts.pop()
+  assert.deepEqual(roots(),before)
+  assert.equal(target(rock),id)
+  assert.equal(cleared.size,0)
+  field.dispose()
+})
+
 test('tyre support matches full-size field instances on all seven planets',()=>{
   let data
   const cleared=new Set(),rise=wheelRocks(()=>data,()=>cleared,dry,intact,()=>undefined,()=>0)

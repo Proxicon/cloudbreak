@@ -1,4 +1,5 @@
 import {wheelRocks} from '../src/wheel-rocks.ts'
+import {lunarCover} from '../src/field-tile.ts'
 import {caveSkin} from '../src/cave-skin.ts'
 import {isRoad,createDrive,profiles,stepDrives,trackStep} from '../src/driving.ts'
 import {isGarage} from '../src/garage.ts'
@@ -19,7 +20,8 @@ const wrap=yaw=>Math.atan2(Math.sin(yaw),Math.cos(yaw))
 export function attachStones(g,w){
   const data=()=>w.terrain
   const {exterior}=caveSkin(data,w.cells,w.ramps,(i,j)=>w.support.cuts(i,j))
-  w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior,()=>g.s.tick/20,w.prospect.stoneGone,w.prospect)
+  w.rockRise=wheelRocks(data,()=>w.cleared,(x,z)=>w.water(x,z),w.opened,exterior,()=>g.s.tick/20,
+    w.prospect.stoneGone,w.prospect,w.p.id===7?lunarCover(()=>w.p.modules):undefined)
   w.prospect.bindStones(w.rockRise)
 }
 
