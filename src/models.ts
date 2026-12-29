@@ -37,7 +37,7 @@ export function piece(
       k,
       lit
         ? new T.MeshBasicMaterial({ color: c })
-        : alloy.has(c)?metal(c):new T.MeshStandardMaterial({ color: c, metalness: 0.34, roughness: 0.43 }),
+        : alloy.has(c)?metal(c):new T.MeshStandardMaterial({ color: c, metalness: 0.34, roughness: 0.43, envMap:metal(Ti).envMap, envMapIntensity:.62 }),
     );
   const m = new T.Mesh(geo, mats.get(k));
   m.position.set(x, y, z);

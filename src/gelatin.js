@@ -31,7 +31,8 @@ export async function createCinema(){
   const device=engine.device,queue=device.queue
   const camera=new OrbitCameraController()
   const orbitalOffset=340+12*8
-  const frame=new Float32Array(orbitalOffset+4)
+  const surfaceOffset=orbitalOffset+4
+  const frame=new Float32Array(surfaceOffset+16)
   const uniform=device.createBuffer({size:frame.byteLength,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
   // One immutable destination per swath, shared across tiles, views and shadows.
   // Keep the standard vertex layout for all geometry, including non-grass.
@@ -288,8 +289,14 @@ export async function createCinema(){
     const g=o.isSprite?quad:o.geometry
     if(!g?.attributes.position?.count)return
     // Culling in the tangent plane can otherwise remove patches that bend into view.
-    if(o.frustumCulled&&!o.isSprite&&!frustum.intersectsObject(o)){
-      if(eye.y<250||(!o.userData.flowing&&o.material.userData?.surface!==1&&o.material.userData?.surface!==13))return
+    let shadowOnly=false
+    if(o.frustumCulled&&!o.isSprite&&!frustum.intersectsObject(o)&&
+       (eye.y<250||(!o.userData.flowing&&o.material.userData?.surface!==1&&o.material.userData?.surface!==13))){
+      // An off-screen wing or pilot can still shade the visible landing pad.
+      // Keep these out of the colour pass and skip them completely on Low.
+      if(!api.shadowMap.enabled||!o.castShadow||!o.material.envMap||
+         target.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)>10000)return
+      shadowOnly=true
     }
     const m=Array.isArray(o.material)?o.material[0]:o.material
     if(!m||!m.visible||m.opacity<.002||!m.colorWrite)return
@@ -336,6 +343,7 @@ export async function createCinema(){
     const n=used-first
     if(!n)return
     const item={map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
+    if(shadowOnly){casters.push(item);return}
     if(kind===27){bolts.push(item);return}
     if(o.isPoints){points.push(item);return}
     if(o.isLineSegments){lines.push(item);return}
@@ -388,6 +396,7 @@ export async function createCinema(){
     if(scene.userData.roadLights)frame.set(scene.userData.roadLights,280)
     if(scene.userData.floodlights)frame.set(scene.userData.floodlights,340)
     // During a lunar crossing, the limb must track the tilted Home globe.
+    if(scene.userData.surfaceLight)frame.set(scene.userData.surfaceLight,surfaceOffset)
     const globe=scene.userData.orbitalSurface
     if(globe?.visible)target.copy(eye).sub(globe.position).normalize().toArray(frame,orbitalOffset)
     else frame[orbitalOffset+1]=1

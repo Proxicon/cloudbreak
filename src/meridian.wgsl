@@ -13,6 +13,7 @@ struct Frame {
   limbs:array<vec4f,6>, plumes:array<vec4f,4>, exhaust:vec4f,
   road:array<RoadLamp,3>,
   floodlights:array<Floodlight,12>, orbitalUp:vec4f,
+  skyLight:vec4f, groundLight:vec4f, horizonLight:vec4f, keyLight:vec4f,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(0) @binding(7) var background: texture_2d<f32>;
@@ -419,6 +420,51 @@ fn suitReflection(p:vec3f,n:vec3f,eye:vec3f,water:vec3f)->vec3f{
 fn localSky(point:vec2f)->vec4f{
   let uv=(point-f.chart.xy)*f.chart.z+.5;
   return textureSampleLevel(weatherMap,swellSampler,clamp(uv,vec2f(.008),vec2f(.992)),0.);
+}
+// The lower hemisphere sees the surface, not the blue zenith. Smooth
+// finishes resolve the local moving weather deck in the upper hemisphere.
+// Rougher finishes sample a wider band of the horizon instead.
+fn hullLight(p:vec3f,n:vec3f,eye:vec3f,h:vec3f,base:vec3f,metal:f32,roughness:f32,lit:f32)->vec3f{
+  let skylight=f.skyLight.rgb;
+  let ground=f.groundLight.rgb;
+  let vacuum=f.horizonLight.a;
+  let open=f.groundLight.a;
+  let day=f.keyLight.a;
+  let occlusion=mix(.66,1.,lit);
+  let rough=clamp(roughness,.19,.98);
+  let a=rough*rough;
+  let r=reflect(-eye,n);
+  let band=.075+.72*a;
+  let zenith=mix(f.horizonLight.rgb,skylight,smoothstep(0.,.74,r.y));
+  var sky=mix(zenith,skylight,a);
+  if(r.y>.07&&p.y<f.deck.x&&vacuum<.01&&f.flags.y>0.&&rough<.7){
+    let at=p.xz+r.xz*(f.deck.x+.38*f.deck.y-p.y)/max(.16,r.y);
+    let bank=localSky(at);
+    let uv=(at+f.atmosphere.xy)/f.deck.zw;
+    let mass=textureSampleLevel(clouds3d,swellSampler,vec3f(uv.x,.43,uv.y),0.).r;
+    let overcast=smoothstep(.21,.72,mass+.49*bank.r)*smoothstep(.07,.32,r.y);
+    let cloud=f.cloudTint.rgb*day*(.81-.53*bank.b)*open;
+    sky=mix(sky,cloud,overcast*(1.-a)*.72);
+  }
+  let env=mix(ground,sky,smoothstep(-band,band,r.y))*occlusion;
+  let amb=mix(ground,skylight,.5+.5*n.y);
+  let bounced=amb*occlusion+vec3f(.041,.054,.078)*(.7+.3*open)+day*.105*(1.-vacuum)*open;
+  let nl=max(0.,dot(n,f.sun.xyz));
+  let nv=clamp(dot(n,eye),.001,1.);
+  let nh=clamp(dot(n,h),0.,1.);
+  let vh=clamp(dot(eye,h),0.,1.);
+  // GGX distribution, Smith visibility and Schlick Fresnel. Direct
+  // reflections share the sun shadow and close at the terminator.
+  let f0=mix(vec3f(.04),base,metal);
+  let dh=nh*nh*(a*a-1.)+1.;
+  let distribution=(a*a)/max(.000001,3.141593*dh*dh);
+  let visibility=.5/max(.002,nl*mix(nv,1.,a)+nv*mix(nl,1.,a));
+  let fresnel=mix(f0,vec3f(1.),pow(1.-vh,5.));
+  let specular=min(vec3f(5.),distribution*visibility*fresnel);
+  let key=f.keyLight.rgb*(.17+2.16*day)*open*nl*lit*(1.-.32*f.skyLight.a);
+  let diffuse=base*(1.-metal*.82);
+  let rim=mix(f0,max(f0,vec3f(1.-rough)),pow(1.-nv,5.));
+  return diffuse*bounced+key*(diffuse*(1.-fresnel)+specular)+env*rim*(1.-.41*rough);
 }
 // Weather illumination has its own inputs, independent of the eight lamps.
 fn dischargeLight(p:vec3f,n:vec3f,source:vec4f,reach:f32)->f32{
@@ -1094,9 +1140,15 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     }
     let diffuse=max(.0,dot(n,l));
     let amb=mix(vec3f(.107,.093,.088),vec3f(.32,.429,.57),.5+.5*n.y);
-    let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));
-    let refl=mix(vec3f(.036),base,metallic);
-    rgb=base*(.042+amb*day+sun*diffuse*lit)*(1.-metallic*.56)+refl*(shine*sun*lit*(2.8-rough*2.)+metallic*air(reflect(-eye,n))*.52)+base*v.mat.w;
+    if(kind==0.&&metallic>.05){
+      let rain=f.weather.w*(1.-smoothstep(f.deck.x,f.deck.x+f.deck.y,p.y))*f.groundLight.a;
+      let film=rain*smoothstep(-.25,.8,n.y);
+      rgb=hullLight(p,n,eye,halfV,base*(1.-.09*film),metallic,rough*(1.-.33*film),lit)+base*v.mat.w;
+    }else{
+      let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));
+      let refl=mix(vec3f(.036),base,metallic);
+      rgb=base*(.042+amb*day+sun*diffuse*lit)*(1.-metallic*.56)+refl*(shine*sun*lit*(2.8-rough*2.)+metallic*air(reflect(-eye,n))*.52)+base*v.mat.w;
+    }
     if(kind==26.&&f.flags.z>0.){rgb+=base*vec3f(1.1,.63,.58)*day;}
     // Diffuse wash from the carrier's luminous overhead panels.
     rgb+=base*vec3f(.91,1.12,1.29)*f.lens.w*(.72+.28*n.y);

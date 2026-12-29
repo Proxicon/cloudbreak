@@ -413,7 +413,11 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
   const bounce = new THREE.HemisphereLight(0xc4ecff, 0x916445, 1.7)
   const fill = new THREE.DirectionalLight(0x88baff, 0.12)
   fill.position.set(90, 104, 71)
-  atmosphere.add(sun, bounce, fill)
+  // The dome moves with the eye. A hemisphere light takes its direction
+  // from its absolute position, so it must stay at the world origin.
+  const solarRig=new THREE.Group()
+  solarRig.add(sun)
+  scene.add(bounce,fill,solarRig)
   const starMap = luminousTexture()
   const starsGeometry = new THREE.BufferGeometry()
   const starPositions = new Float32Array(720 * 3)
@@ -533,6 +537,7 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
   reset(initialSeed)
   update(0, 15.8, 'balanced')
   return {
+    sun,solarRig,bounce,fill,zenith,horizon,
     get seed() { return currentSeed },
     ground,
     heightAt,
@@ -544,7 +549,7 @@ export function createValley(scene: THREE.Scene, initialSeed: number, sharedCloc
     stats: () => ({ edits, elevationCode, samples: heights.length, tiles: tiles.length }),
     refreshShadows: () => { sun.shadow.needsUpdate = true },
     dispose() {
-      scene.remove(ground, atmosphere, scenery)
+      scene.remove(ground, atmosphere, scenery, bounce, fill, solarRig)
       if (scene.fog === haze) scene.fog = null
       tiles.forEach((tile) => tile.mesh.geometry.dispose())
       scenery.traverse((object) => {
