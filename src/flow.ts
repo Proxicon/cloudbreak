@@ -1,7 +1,7 @@
 // Sparse 4 m finite volumes. A cell only exchanges water through a shared edge.
 // Unmodified reaches of the stream act as prescribed upstream water levels.
 export type Flood = { version: 1; ticks: number; inflow?:number; outflow?:number; cells: number[]; sources: number[] };
-// Only private worker mirrors use spare capacity. The view always ends
+// Only private solver and worker buffers use spare capacity. The view ends
 // at the last valid value, including after a one-cell extension.
 export function mirrorStorage(length:number,prior?:Float64Array){
   if(prior?.length===length)return prior

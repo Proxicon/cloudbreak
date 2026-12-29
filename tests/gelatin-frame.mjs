@@ -78,11 +78,12 @@ try{
         const q=cloudbreakQA
         q.frames(true)
         if(window.framesSent)framesSent.length=0
-        const from=q.state().renderCount
+        const from=q.state().renderCount,start=performance.now()
         for(let i=0;i<35;i++)await new Promise(requestAnimationFrame)
         const s=q.state(),times=q.frames(true).sort((a,b)=>a-b)
-        return {backend:s.backend,preset:s.quality,ocean:s.render.ocean,frames:s.renderCount-from,
-          fps:Math.round(1000*times.length/times.reduce((a,b)=>a+b,0)),p95:times[Math.floor(times.length*.95)],
+        const frames=s.renderCount-from
+        return {backend:s.backend,preset:s.quality,ocean:s.render.ocean,frames,
+          submittedFps:Math.round(1000*frames/(performance.now()-start)),callbackP95:times[Math.floor(times.length*.95)],
           submits:window.framesSent?.length,transforms:window.framesSent?.filter(x=>x.ocean===1).length,
           shadows:window.framesSent?.filter(x=>x.sun===1).length}
       })
