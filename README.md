@@ -71,7 +71,7 @@ Build your first miner in Meridian’s shipyard. An unavailable miner stays lock
 ### First flight
 
 - Call the Kestrel with **H**, board with **E** and hold **Space** through fan spin-up. Fly with **WASD**, climb with **Space**, descend with **Q** and change cameras with **K**.
-- **F** toggles cruise. Steer with the mouse and roll with **Z/C** above 18 m. While cutting or collecting, **W/S** stay level so you can look down to mine. See [orbital mining](MINING.md#fly-a-mining-run) for collection ranges.
+- **F** toggles cruise. Steer with the mouse and roll with **Z/C** above 18 m. During assisted Moon or Home travel, the mouse looks around while the ship stays on course. Press **F** to hover. While cutting or collecting, **W/S** stay level so you can look down to mine. See [orbital mining](MINING.md#fly-a-mining-run) for collection ranges.
 - Left click fires, right click drops ordnance and **B** toggles surface or seabed detonation. **H** opens cargo and **X** picks up a highlighted vehicle.
 - Above 1,500 m, choose **Tab → Dock** for Meridian or press **T** to travel. If the carrier is away, choose **Summon** first. See the [fleet and fortress guide](MERIDIAN.md), [water and diving guide](WATERWORLD.md) and [audio guide](AUDIO.md).
 

@@ -152,6 +152,20 @@ async function flight(p){
     const mix=await stopIndustryTap(page,prefix+'-departure',['lunarLock','lunarIgnite','lunarBurn'])
     assert(!mix.events.some(e=>['boost','starignite','cruiserush'].includes(e.key)))
   }
+  // Look well beyond the old disengage threshold. The camera must stay
+  // turned across subsequent packets while the server keeps flying.
+  const before=await page.evaluate(()=>crewReport().ray),meters=ship.lunar.meters
+  await page.mouse.move(400,250)
+  await page.mouse.down()
+  await page.mouse.move(760,525,{steps:8})
+  await page.mouse.up()
+  await page.waitForTimeout(650)
+  const side=await capture('look-around')
+  assert.ok(before.reduce((sum,d,i)=>sum+d*side.ray[i],0)<.95,'the camera follows mouse look')
+  assert.ok(!ship.lunar?.paused&&ship.lunar?.meters>meters,'looking around keeps guidance engaged')
+  await page.mouse.down()
+  await page.mouse.move(400,250,{steps:8})
+  await page.mouse.up()
   await until(()=>ship.lunar?.meters>CROSSING/2,'halfway',55000)
   const middle=await capture('halfway')
   assert.match(middle.range,/m\/s/)

@@ -222,7 +222,7 @@ $('entry').onsubmit=async e=>{
     connect(login.id)
   }catch(err){showError(err);$('join').disabled=false}
 }
-let lunarSteer=0
+let lunarLook
 let retry=0,yaw=0,pitch=-.24,callTimer,callStart
 const equipment=toolBar($('hud'))
 let digging=false,drillHeld=false,chosen=0
@@ -324,8 +324,13 @@ function connect(id){
     const v=vehicle()
     if(v?.lunar&&!v.lunar.paused&&v.driver===p.id){
       followHorizon=false
-      if(lunarSteer<.12){yaw=v.yaw;pitch=v.pitch;camera(true)}
-    }else lunarSteer=0
+      // Guidance owns the hull. Carry the pilot's view offset across
+      // snapshots, including the seat epoch change at lunar approach.
+      if(lunarLook?.ship!==v.id)lunarLook={ship:v.id,yaw:0,pitch:0}
+      yaw=v.yaw+lunarLook.yaw
+      pitch=clampPitch(v.pitch+lunarLook.pitch)
+      camera(true)
+    }else lunarLook=undefined
     if(followHorizon&&v?.kind==='Kestrel'){
       if(!v.air||v.cruise||v.docked||v.task&&v.task.kind!=='land')followHorizon=false
       else if(v.task?.soft){
@@ -352,7 +357,7 @@ function connect(id){
     $('field-switch').hidden=v?.kind!=='Kestrel'||v.driver!==id||!!(v.task||v.docked||v.air||v.spool)
     $('field-switch').setAttribute('aria-pressed',String(!!v?.shield))
     const hint=!v?(p.swim?'Q Dive · Space Surface':p.jet?'Space/Q Fly · '+swift:p.vy< -7?'WASD Steer · J Jetpack':'Space Jump · J Jetpack · '+(settings.alwaysRun?'Shift Walk':'Shift Run'))+' · Tap C View · Hold C Call · H Kestrel · Tab Ground fleet · G Dig · E '+(use?.label??'Use'):
-      v.lunar?v.driver!==id?'Passenger · Assisted flight':v.lunar.paused?'Aim at Home or the Moon · F Resume':'F Hover · Steer to disengage':
+      v.lunar?v.driver!==id?'Passenger · Assisted flight':v.lunar.paused?'Aim at Home or the Moon · F Resume':'Mouse Look around · F Hover':
       v.driver!==id?'Passenger · E Exit':isRoad(v.kind)?
       'W/S Drive or reverse · A/D Steer · Space Brake · L Lights · Shift Boost · C Retrieve · E Exit':v.kind==='Kestrel'?
       'F '+(v.cruise?'Hover · W/S Speed · A/D Turn':'Cruise · WASD Hover')+' · Space/Q Lift · '+swift+' · Z/C Roll · Left Fire · Right Drop · B Mode · V '+(landing(v)?'Cancel':'Land')+' · E Exit':
@@ -643,9 +648,13 @@ function bindMouse(canvas,replacing=false){
     if(view.hail.active()||kit?.isOpen||view.editor.drag(e.movementX,e.movementY))return
     if(!frame||!$('wheel').hidden||(!locked()&&(!(e.buttons&1)||e.target!==view.canvas)))return
     if(e.movementX||e.movementY)followHorizon=false
-    if(vehicle()?.lunar&&!vehicle().lunar.paused)lunarSteer+=Math.hypot(e.movementX,e.movementY)*.0025*settings.sensitivity
     yaw-=e.movementX*.0025*settings.sensitivity;pitch=clampPitch(pitch-e.movementY*.0025*settings.sensitivity)
     camera()
+    if(lunarLook){
+      const v=vehicle()
+      lunarLook.yaw=yaw-v.yaw
+      lunarLook.pitch=pitch-v.pitch
+    }
   })
 }
 const movement=/^(Key[WASDQ]|Space|ShiftLeft|ShiftRight)$/
@@ -672,7 +681,7 @@ function controls(edge=false,cancelHarvest=false,press=false){
     station!==undefined?{station,harvestOnly:!!hit,lockHarvest:hit?.id,lockKind:hit?.kind}:
     cut?view.cutDirection(v?.kind||'Pilot'):undefined
   if(aim&&!press){delete aim.lockHarvest;delete aim.lockKind}
-  if(!v||v.driver===me.id&&!v.inLock)send('input',{breakLunar:lunarSteer>=.12||keys.has('ArrowUp')||keys.has('ArrowLeft')||keys.has('ArrowRight')||keys.has('ArrowDown')||undefined,cut,...aim,cancelHarvest:cancelHarvest||undefined,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,pole:v?.kind==='Kestrel'?!!v.pole:undefined,torch:v?undefined:!!settings.torch},edge)
+  if(!v||v.driver===me.id&&!v.inLock)send('input',{breakLunar:keys.has('ArrowUp')||keys.has('ArrowLeft')||keys.has('ArrowRight')||keys.has('ArrowDown')||undefined,cut,...aim,cancelHarvest:cancelHarvest||undefined,planet:frame.planet,brake:isRoad(v?.kind)&&keys.has('Space'),move:axis('KeyW','KeyS'),strafe,lift:axis('Space','KeyQ'),yaw,pitch,boost,pole:v?.kind==='Kestrel'?!!v.pole:undefined,torch:v?undefined:!!settings.torch},edge)
   camera(!edge)
 }
 setInterval(controls,50)
