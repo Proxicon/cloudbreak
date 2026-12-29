@@ -34,6 +34,25 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
    }).observe({type:'long-animation-frame'})
    new PerformanceObserver(entries=>{for(const e of entries.getEntries())window.stalls.push(Math.round(e.duration))}).observe({type:'longtask'})
   },!!process.env.TRACE_GPU)
+  // Optional matched probe for releases that counted animation callbacks
+  // even when Gelatin declined the frame. Exclude shadow-only and FFT jobs.
+  if(process.env.TRACE_PRESENT)await p.addInitScript(()=>{
+    if(!window.GPUCanvasContext||!window.GPUQueue)return
+    const get=GPUCanvasContext.prototype.getCurrentTexture,submit=GPUQueue.prototype.submit
+    let acquired=false
+    window.presentTimes=[]
+    GPUCanvasContext.prototype.getCurrentTexture=function(){
+      const texture=get.call(this)
+      acquired=true
+      return texture
+    }
+    GPUQueue.prototype.submit=function(commands){
+      const result=submit.call(this,commands)
+      if(acquired)presentTimes.push(performance.now())
+      acquired=false
+      return result
+    }
+  })
   await p.goto((process.env.GAME||'http://127.0.0.1:4173/index.html')+'?qa&renderer='+renderer)
   await p.waitForFunction(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled,null,{timeout:90000})
   const check=await p.evaluate(async text=>{
@@ -62,12 +81,23 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
   })
   const results=[]
   async function measure(scene,duration,extra){
-   await p.evaluate(()=>{cloudbreakQA.frames(true);window.stalls.length=0})
+   await p.evaluate(()=>{
+     cloudbreakQA.frames(true);window.stalls.length=0
+     if(window.presentTimes){presentTimes.length=0;window.presentStart=performance.now()}
+   })
    if(extra)await extra()
    await p.waitForTimeout(duration)
    const stats=await p.evaluate(()=>{
+    const now=performance.now()
     const q=cloudbreakQA,s=q.state(),a=q.frames(true).sort((a,b)=>a-b),w=q.snapshot().world
-    return {frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],p99:a[Math.floor(.99*a.length)],over350:a.filter(n=>n>=350).length,max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
+    let gpu
+    if(window.presentTimes){
+      const times=presentTimes.slice(1).map((t,i)=>t-presentTimes[i]).sort((a,b)=>a-b)
+      if(!times.length)throw Error('Expected WebGPU canvas submissions')
+      gpu={frames:presentTimes.length,fps:+(1000*presentTimes.length/(now-presentStart)).toFixed(1),
+        p95:+times[Math.floor(.95*times.length)].toFixed(1),max:+times.at(-1).toFixed(1)}
+    }
+    return {gpu,frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],p99:a[Math.floor(.99*a.length)],over350:a.filter(n=>n>=350).length,max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
    })
    if(process.env.BLOCK||process.env.TRACE_HULL){
     const trace=await p.evaluate(()=>window.hullTrace)
