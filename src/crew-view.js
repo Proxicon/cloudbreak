@@ -501,7 +501,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
     if(!state)return
-    // As in solo, charge backpressure to the prior submission. A rejected
+    // Charge backpressure to the prior submission. A rejected
     // draw still advances input, interpolation, audio and local effects.
     const previousLevel=pacing.budget.level
     if(pacing.budget.sample(measured*1000,preset,submitted))pacing.applyResolution()
@@ -713,7 +713,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     subView.start(camera,crew?.kind==='Bubble'?{...crew,local:crew.driver===me.id}:headlamp,pos,direction,level)
     if(renderer.engine){
       // Switching FFT size destroys the ocean textures. Keep the player's
-      // spectrum as in solo, independent of transient pressure on effects.
+      // spectrum independent of transient pressure on effects.
       renderer.world=state.planet;renderer.time=t;renderer.detail=low?0:1;renderer.submerged=wet
     }
     const high=state.planet===7?1:orbitMix(pos.y)

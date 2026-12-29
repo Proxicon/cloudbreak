@@ -243,9 +243,9 @@ export async function createCinema(){
     let last=null,lastMap=null,active=pipeline
     for(const o of list){
       if(variants){
-        // The low river variant avoids discard so hidden fragments can
-        // fail depth before refraction. Keep horizon clipping in flight.
-        const variant=o.kind===15&&eye.y>260?undefined:variants[o.kind]
+        // Opaque cave walls and river surfaces can use early depth
+        // rejection below the altitude that needs horizon clipping.
+        const variant=eye.y>260&&o.kind!==24?undefined:variants[o.kind]
         const next=variant?.pipeline??pipeline
         if(active!==next){
           active=next;lastMap=null
@@ -297,12 +297,13 @@ export async function createCinema(){
       needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:list===bolts?additive:transparent?blend:undefined,wgsl,vertexBuffers,
       createResources:({pipeline,described})=>{
         const state={group:bind(pipeline),pipeline,spectrum}
-        // Preserve the order of interleaved glass, rivers, clouds and spray.
+        // Preserve the order of interleaved solid and transparent meshes.
         // Derive variants from Gelatin's live HDR, blend and depth descriptor.
-        if(list===glass&&described?.fragment){
+        if((list===glass||list===solid)&&described?.fragment){
           const variant=entryPoint=>({pipeline:device.createRenderPipeline({...described,
             fragment:{...described.fragment,entryPoint}})})
-          state.variants={15:variant('fs_flow'),24:variant('fs_weather')}
+          state.variants=list===solid?{20:variant('fs_cave')}:
+            {5:variant('fs_falls'),15:variant('fs_flow'),24:variant('fs_weather')}
         }
         return state
       },
@@ -350,6 +351,9 @@ export async function createCinema(){
       if(o.geometry.instanceCount>0){cards.push(o);info.render.triangles+=o.geometry.instanceCount*2}
       return
     }
+    // cloudDeck discards every fragment underwater. Skip only that
+    // weather layer, leaving the sky, water and moving shadows intact.
+    if(api.submerged&&o.material.userData?.surface===24)return
     if(o.renderOrder===-25||o.name==='High graphics canyon haze volume')return
     const g=o.isSprite?quad:o.geometry
     if(!g?.attributes.position?.count)return

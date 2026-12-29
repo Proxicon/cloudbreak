@@ -570,7 +570,8 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   let floorT=(-30.-origin.y)/dy;
   let shaftStart=max(0.,min(floorT,roof));
   let shaftEnd=min(limit,max(floorT,roof));
-  if(shaftEnd>shaftStart){
+  // The rain ramp is zero for every sample before 45 metres.
+  if(shaftEnd>shaftStart&&shaftEnd>45.){
     let step=(shaftEnd-shaftStart)/8.;
     var depth=0.;
     for(var i=0.;i<8.;i+=1.){
@@ -599,6 +600,12 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
 // horizon clipping altitude, no land fragment needs a discard.
 @fragment fn fs_land(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
   return surfaceColour(v,front,1.,false);
+}
+@fragment fn fs_cave(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  return surfaceColour(v,front,20.,false);
+}
+@fragment fn fs_falls(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
+  return surfaceColour(v,front,5.,false);
 }
 @fragment fn fs_flow(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
   return surfaceColour(v,front,15.,false);
@@ -654,9 +661,13 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   // the air, matching Three's DoubleSide normal handling on tunnel walls.
   if(kind==20.&&!front){n=-n;}
   let sun=vec3f(1.,.91,.78)*day*2.24;
-  var lit=shade(p,n);
+  // A sealed wall multiplies its direct sunlight by zero. Its diffuse
+  // cover, local lamps and underwater attenuation still run normally.
+  let sealed=kind==20.&&v.uv.y<=0.;
+  var lit=0.;
+  if(!sealed){lit=shade(p,n);}
   if(kind!=6.&&p.y<f.deck.x){
-    if(f.flags.x>0.){
+    if(f.flags.x>0.&&!sealed){
       let projected=p.xz+l.xz*(f.deck.x+.32*f.deck.y-p.y)/max(.27,l.y);
       let bank=localSky(projected);
       let uv=(projected+f.atmosphere.xy)/f.deck.zw;
