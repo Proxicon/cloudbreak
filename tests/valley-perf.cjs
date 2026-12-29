@@ -53,7 +53,8 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
       return result
     }
   })
-  await p.goto((process.env.GAME||'http://127.0.0.1:4173/index.html')+'?qa&renderer='+renderer)
+  const pixels=process.env.NATIVE_PIXELS?'&nativePixels':''
+  await p.goto((process.env.GAME||'http://127.0.0.1:4173/index.html')+'?qa&renderer='+renderer+pixels)
   await p.waitForFunction(()=>window.cloudbreakQA&&!document.querySelector('#play').disabled,null,{timeout:90000})
   const check=await p.evaluate(async text=>{
    const q=cloudbreakQA
@@ -97,7 +98,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
       gpu={frames:presentTimes.length,fps:+(1000*presentTimes.length/(now-presentStart)).toFixed(1),
         p95:+times[Math.floor(.95*times.length)].toFixed(1),max:+times.at(-1).toFixed(1)}
     }
-    return {gpu,frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],p99:a[Math.floor(.99*a.length)],over350:a.filter(n=>n>=350).length,max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
+    return {gpu,river:s.render.river,frames:a.length,fps:+(1000*a.length/a.reduce((n,t)=>n+t,0)).toFixed(1),median:a[a.length>>1],p95:a[Math.floor(.95*a.length)],p99:a[Math.floor(.99*a.length)],over350:a.filter(n=>n>=350).length,max:a.at(-1),over25:a.filter(n=>n>25).length,over50:a.filter(n=>n>50).length,over140:a.filter(n=>n>140).length,longTasks:window.stalls.length,mainMax:Math.max(0,...window.stalls),edits:w.count,cells:w.flood.cells.length/2,ticks:w.flood.ticks,scale:s.pixelRatio,calls:s.render.drawCalls??s.render.calls,triangles:s.render.triangles,water:s.world.water,pacing:s.pacing,memory:s.memory.geometries}
    })
    if(process.env.BLOCK||process.env.TRACE_HULL){
     const trace=await p.evaluate(()=>window.hullTrace)
@@ -107,6 +108,7 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
     const d=cloudbreakQA.trip.state.sea.hydro
     return {repair:d.repair,ticks:d.ticks,stored:d.stored,peak:Math.max(...d.wave),exited:d.exited}
    })
+   if(pixels)assert.equal(stats.scale,1,'fixed-resolution replay')
    console.log(scene,JSON.stringify(stats));results.push({scene,...stats})
    fs.writeFileSync(path.join(out,label+'.json'),JSON.stringify({check,results,errors},null,2))
   }
@@ -148,6 +150,15 @@ const out=process.env.WWQA||'planning/phase-7/evidence'
      console.log('CPU samples',JSON.stringify(samples))
     }
     assert(results.at(-1).edits>=check.edits+11)
+    if(process.env.CHECK_RIVER){
+     const [before,after]=results.slice(-2).map(x=>x.river)
+     assert(after?.dispatches>before?.dispatches,'no new river compute work during overlapping edits')
+     const vertices=after.vertices-before.vertices,heights=after.heightBytes-before.heightBytes
+     const bytes=heights+after.gridBytes-before.gridBytes
+     assert.equal(heights,vertices*4)
+     assert(bytes<vertices*36,'river grid uploads exceed the original three float32x3 attributes')
+     console.log('Overlap river compute',JSON.stringify({vertices,bytes,originalBytes:vertices*36}))
+    }
    }
    if(process.env.SOAK_VALLEY){
     assert(results.at(-1).dam.repair>0)
