@@ -195,7 +195,8 @@ async function extract(mode){
   result.veins.push({mode,range,reach,actual})
   assert.ok(actual<reach&&actual>reach-65,'Approach failed to stop near the new beam limit')
   await until(v=>/Vein.*\n.*Extract/.test(v.status),'Extractor did not show in range')
-  await page.mouse.click(680,384,{button:family?'right':'left'})
+  const cut=()=>family?page.keyboard.press('p'):page.mouse.click(680,384)
+  await cut()
   await pose(mode+'-locked',mode,true)
   await move('w',mode,true)
   await shot(mode+'-cut')
@@ -206,7 +207,7 @@ async function extract(mode){
   await pose(mode+'-released',mode)
   await move('w',mode)
   await settled()
-  if(miner)await page.mouse.click(680,384,{button:family?'right':'left'})
+  if(miner)await cut()
   await page.keyboard.press('1')
 }
 try{

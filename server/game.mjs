@@ -1,4 +1,6 @@
 import {isRoad,profiles,drivePose} from '../src/driving.ts'
+import {recallWater,fleetGuard,tankerBlocked} from './oasis-fleet.mjs'
+import {initOasis,oasisAction,irrigationStep,oasisStep,oasisFrame} from './oasis.mjs'
 import {createImpactStore} from '../src/fire-impacts.ts'
 import {isGarage,garageKinds,heavyBays} from '../src/garage.ts'
 import {garageId,groundSchema} from './ground-save.mjs'
@@ -45,7 +47,7 @@ import {canonical,radii} from '../src/globe.ts'
 import {deckFloor,rampFit} from '../src/deck.ts'
 import {findBerth} from '../src/deck-berths.js'
 
-const publicSelf=({stock,...pilot})=>pilot
+const publicSelf=({stock,roots,packL,oasisPin,oasisLeader,oasisGoals,pondCheck,...pilot})=>pilot
 const values=Object.values
 const distance=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pos=({x,y,z,planet,yaw})=>({x,y,z,planet,yaw})
@@ -85,6 +87,7 @@ export class Game {
     const lunar=lunarSchema(state)
     migrate(state)
     this.s=state
+    initOasis(this)
     initOrbit(this)
     this.active=new Map()
     this.roadLamps=roadLamps(this)
@@ -106,6 +109,7 @@ export class Game {
     for(const v of values(state.fleet)) {
       check(Object.hasOwn(maxSeats,v.kind)&&this.land.has(v.planet),'Invalid fleet')
       hover(v)
+      if(v.kind==='Kestrel')delete v.pipe
       // Old builds raised a field on every parked ship. Only explicitly
       // switched fields survive a reload.
       if(v.kind==='Kestrel'&&!v.manualShield)v.shield=false
@@ -137,7 +141,7 @@ export class Game {
     if(!this.land.has(id)){
       check(Number.isInteger(id)&&id>0&&id<worlds.length,'Unknown planet')
       const p=planet(id,id===MOON?MOON_SEED:-randomInt(1,10000001)*10-id)
-      if(id===MOON)this.s.schema=7
+      if(id===MOON)this.s.schema=Math.max(7,this.s.schema)
       this.s.planets[id]=p
       p.sky={...morning,tick:this.s.tick}
       this.addLand(p)
@@ -386,6 +390,7 @@ export class Game {
     }
   }
   recall(p,ship,w){
+    recallWater(this,ship,p.planet)
     if(ship.lunar||ship.planet===MOON&&p.planet!==MOON)return recallLunar(this,p,ship)
     check(p.planet!==MOON||ship.planet===MOON,'Fly the ship to the Moon before a local pickup')
     // A disconnected passenger still has a seat and can rejoin mid-approach.
@@ -501,6 +506,8 @@ export class Game {
     check(sameSeat,'Seat changed')
     if(v?.lunar&&!['input','flight','take','hold','resume','rescue','appearance'].includes(m.op))
       throw Error('Disengage guidance before using local controls')
+    if(fleetGuard(this,p,m)===false)return false
+    if(m.op==='oasis')return oasisAction(this,p,a,m)
     if(m.op==='orbitCut')return orbitCut(this,p,m)
     if(m.op==='roadLights')return this.roadLamps.toggle(a,v,m.planet)
     if(m.op==='input'){
@@ -519,7 +526,7 @@ export class Game {
       // An older client can only use the bow. Neither client supplies an
       // origin or a reach, and a station change never resets nextCut.
       const station=v&&fortress(v)?m.station??(cut?0:undefined):undefined
-      if(cut&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
+      if((cut||!v)&&m.cutYaw!==undefined)check(Number.isFinite(m.cutYaw)&&Number.isFinite(m.cutPitch),'Invalid beam direction')
       // The steering lease also stops a held terrain cutter. A click on a
       // resource is a finite order, independent of subsequent steering.
       const expired=a.until<s.tick
@@ -551,7 +558,7 @@ export class Game {
           a.input.yaw=Math.atan2(Math.sin(delta),Math.cos(delta))
           if(m.cutYaw!==undefined)a.input.pitch=clamp(m.cutPitch,-1.5,1.5)
         }
-      }else if(cut&&m.cutYaw!==undefined){
+      }else if((cut||!v)&&m.cutYaw!==undefined){
         a.input.cutYaw=m.cutYaw%(2*Math.PI)
         a.input.cutPitch=clamp(m.cutPitch,-Math.PI/2,Math.PI/2)
       }
@@ -719,6 +726,7 @@ export class Game {
         check(v.y>=1500&&ark.planet!==v.planet,'Climb to orbit first')
         check(this.parked(ark)&&!values(s.fleet).some(o=>o.docked===ark.id||o.task?.dock===ark.id)&&
           !values(s.players).some(q=>!q.seat&&(hangar(ark,q)||onMeridianRoof(ark,q))),'Meridian in use')
+        recallWater(this,ark,v.planet)
         Object.assign(ark,point(42,-1780,v.planet,17980))
         this.carry(ark)
       }else if(m.op==='warp'){
@@ -904,7 +912,7 @@ export class Game {
         if(!cruise)v.velocity=0
       }
       const ark=this.s.fleet.meridian
-      const cutting=drive.cut||a?.lockInput||a?.press?.tick===this.s.tick||this.extractors.pulling(v.driver)
+      const cutting=v.pipe?.open||v.pipe?.length>0||drive.cut||a?.lockInput||a?.press?.tick===this.s.tick||this.extractors.pulling(v.driver)
       const flight=flightMotion(v,drive,cruise,ark.planet===v.planet?ark.y+20:18000,cutting)
       climb=flight.climb
       const side=v.side,forward=flight.forward
@@ -913,7 +921,8 @@ export class Game {
         const scale=manualScale(v.planet,v,Math.hypot(dx,dz,climb)/dt)
         dx*=scale;dz*=scale;climb*=scale
       }
-      if(v.planet!==MOON&&v.air&&a&&!a.held&&!v.task&&a.until>=this.s.tick){
+      // Hold station over a narrow pond while the intake is deployed.
+      if(!v.pipe&&v.planet!==MOON&&v.air&&a&&!a.held&&!v.task&&a.until>=this.s.tick){
         const cross=drift(w.terrain.seed,radii[t.planet],t.x,t.z,this.s.tick*.05,w.p.sky.wind,
           t.y-Math.max(w.terrain.height(t.x,t.z),w.water(t.x,t.z)),t.y)
         dx+=dt*cross.x;dz+=dt*cross.z
@@ -1120,7 +1129,7 @@ export class Game {
       q.y=w.surface(q.x,q.z,this.s.tick)
     }
     if(!v&&walkerBlocked(q.planet,q.x,q.y,q.z,.4,1.75,this.s.asteroids))return
-    if(v?.kind==='Kestrel'&&hullBlocked(t.planet,t,q,t.yaw,q.yaw,this.s.asteroids)||
+    if(v?.kind==='Kestrel'&&(tankerBlocked(this,v,q)||hullBlocked(t.planet,t,q,t.yaw,q.yaw,this.s.asteroids))||
         w.prospect.blocksHull(v?.kind??'Pilot',q.x,q.y,q.z,q.yaw,t)){
       if(v?.kind==='Kestrel')v.velocity=v.side=v.vertical=v.orbit=0
       return
@@ -1258,6 +1267,9 @@ export class Game {
   step(){
     this.cutters=[]
     this.s.tick++
+    // Allocate the previous solve's available litres before submitting
+    // the next 10 Hz job. A just-submitted worker is necessarily busy.
+    this.oasisDirty=irrigationStep(this)
     let collected=false
     const actors=this.s.tick%2?[]:[...values(this.s.players),...values(this.s.fleet)]
     for(const w of this.land.values()){
@@ -1312,6 +1324,10 @@ export class Game {
     this.s.bombs=this.s.bombs.filter(b=>!this.impact(b))
     for(const contact of this.contacts)contact()
     stepOrbit(this)
+    // Pump, valve and irrigation transfers are continuous like movement.
+    // A checkpoint captures water and stores together. Independent rewards
+    // still commit synchronously against the latest matching pool revision.
+    if(oasisStep(this))this.oasisDirty=true
     for(const w of this.land.values())if(w.falls.length){
       const falls=w.falls.splice(0)
       const stride=Math.max(1,Math.ceil(falls.length/48))
@@ -1339,7 +1355,7 @@ export class Game {
     const confirmed=hit&&this.s.tick-hit.hitTick<=5&&hit.planet===p.planet&&hit.id===(p.seat??p.id)&&
       hit.epoch===this.s.fleet[p.seat]?.epoch?hit:undefined
     return {tick:this.s.tick,applied:a.applied,confirmed,planet:p.planet,sky:this.world(p.planet).p.sky??morning,excavationFull:this.world(p.planet).full,ack:a.seq,
-      garage:garageList(this,id),industry:industryFrame(this,p,a),lunarRecall:lunarRecall.length?lunarRecall:undefined,
+      garage:garageList(this,id),industry:industryFrame(this,p,a),oasis:oasisFrame(this,p),lunarRecall:lunarRecall.length?lunarRecall:undefined,
       ...orbitFrame(this,p,a),
       pilots:[...this.active.keys()].map(k=>this.s.players[k]).filter(here).map(q=>{
         const pilot=q===p?publicSelf(q):{...pos(q),id:q.id,name:q.name,color:q.color,flame:q.flame,suit:q.suit,mark:q.mark,seat:q.seat,chair:q.chair,transit:!!q.transit,flare:q.flare,jet:q.jet,swim:q.swim,vy:q.vy}

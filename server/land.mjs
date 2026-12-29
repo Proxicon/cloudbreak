@@ -7,6 +7,7 @@ import {excavationMemory} from './excavation-memory.mjs'
 import {grades,gradeKey,section,solidAt} from '../src/cutter.ts'
 import {recheckRadius} from '../src/bore-stations.js'
 import {Support} from './support.mjs'
+import {fillIndex} from './oasis-ground.mjs'
 import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms} from '../src/modules.ts'
 import {bore,passage,openDrop} from '../src/excavation.ts'
 import {network,cellId,signature} from '../src/cave-water.ts'
@@ -58,6 +59,7 @@ export class Land {
   constructor(record,{mirror=false,game}={}){
     this.game=game
     this.p=record
+    fillIndex(this)
     const actors=game?[...Object.values(game.s.players),...Object.values(game.s.fleet)].filter(a=>a.planet===record.id):[]
     const geology=upgradeGround(record,actors)
     this.terrain=record.id?new TerrainData(record.seed,new Float32Array(0),geology):
@@ -144,12 +146,16 @@ export class Land {
         fits:()=>!this.lowMemory()
       })
       this.prospect.restore(record.prospect,record.caves,members(record),(game?.s.tick??0)/20)
+      this.prospect.setGrove(record.grove?.trees??[])
       if(!record.prospect)this.saveProspect()
       if(this.cells.size)this.collapse()
     }
   }
-  exchange=(x,z,q,head)=>this.local.owns(x,z)?this.local.exchange(x,z,q,head):
-    this.streams?.exchange(x,z,q,head)??this.flow?.exchange(x,z,q,head)??0
+  exchange=(x,z,q,head)=>{
+    if(this.local.inland&&q<0)this.local.ensure(x,z)
+    return this.local.owns(x,z)?this.local.exchange(x,z,q,head):
+      this.streams?.exchange(x,z,q,head)??this.flow?.exchange(x,z,q,head)??0
+  }
   hazard(x,z,r){
     if(routeGuard(this.terrain,x,z,r)||this.guarded({x,z,y:0,h:100000},r,true))return true
     const state=this.game?.s
@@ -233,6 +239,17 @@ export class Land {
     this.waterTick++
     this.solver?.step()
   }
+  // Cave removal changes row identities. Retire the drained pressure
+  // graph, then let the normal worker startup seed the replacement.
+  takeGraph(){
+    if(!this.solver)return true
+    if(!this.solver.acquire())return false
+    const old=this.solver
+    this.solver=undefined
+    this.restartWaterAt=(this.game?.s.tick??0)+40
+    void old.close()
+    return true
+  }
   surfaceStep(focus){
     this.spills.length=0
     this.flow.step(this.spills,this.seconds,1280,focus)
@@ -251,7 +268,7 @@ export class Land {
     if(!this.solver&&this.waterTick%2===1&&this.cells.size){
       // Dry tunnels on planets without an ocean have no source
       // until a room, a pump or an existing water head needs the graph.
-      if(!this.flow&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.knownHeads.length&&!p.modules?.length)return
+      if(!this.flow&&!this.local.water.size&&!this.local.owns(0,0)&&!this.hasWetCaves&&!this.knownHeads.length&&!p.modules?.length)return
       this.graph??=network(p.caves.slice(),this.terrain,p.modules||[],i=>this.noteHead(i),this.ramps)
       if(this.graph.tick((x,z,col)=>this.water(x,z,true,col),this.exchange))this.wetRevision++
     }
@@ -475,8 +492,8 @@ export class Land {
       this.rockRise?.invalidate()
       this.prospect?.invalidateTrees()
       this.iceNodes?.clear()
-      if(this.p.id===4)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)
-      if(this.local.owns(x,z)||this.p.id===4)this.local.patch(x,z,radius)
+      if(this.p.id===4&&depth>0)this.local.rock.mine(x,this.terrain.height(x,z)+depth,z,radius)
+      if(this.local.owns(x,z)||this.p.id===4||this.local.inland&&this.local.water.size)this.local.patch(x,z,radius)
     }
     this.graph?.refresh(tiles)
     this.streams?.edit(x,z,radius)

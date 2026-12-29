@@ -145,8 +145,9 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     scene.add(mesh)
     return {mesh,fade,last:frame}
   }
-  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number,tilt=0,angle=0,flatten?:number,section?:T.BufferGeometry){
-    const form=tree.species+'/'+variant+'/'
+  function add(tree:ForestTree, variant:number, level:Level, tint:T.Color, fade:number,tilt=0,angle=0,flatten?:number,section?:T.BufferGeometry,
+               condition?:{key:string,prepare:(g:T.BufferGeometry)=>T.BufferGeometry}){
+    const form=tree.species+'/'+variant+'/'+(condition?condition.key+'/':'')
     if(section)level=0
     let id=section?'cut/'+section.id:form+level,b=batches.get(id)
     // A sudden arrival can expose dozens of cold forms in one frame.
@@ -168,7 +169,8 @@ export function treeBatches(scene:T.Scene,modern:boolean){
       }else expanded++
     }
     if(!b||b.mesh.count===b.fade.count){
-      b=create(tree.species,variant,level,b,section)
+      const geometry=!b&&condition?condition.prepare(treeModel(tree.species,variant,level)):section
+      b=create(tree.species,variant,level,b,geometry)
       batches.set(id,b)
     }
     const mesh=b.mesh,n=mesh.count++,h=tree.height

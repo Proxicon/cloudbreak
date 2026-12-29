@@ -1,6 +1,7 @@
 // Timed manoeuvres are part of the saved world. One ship owns a transfer
 // until the final tick. Cargo stays attached until touchdown.
 import {isRoad} from '../src/driving.ts'
+import {tankerBlocked} from './tanker-fit.mjs'
 import {hullBlocked,landingDeck,fieldAltitude} from '../src/orbital-flight.js'
 import {planAsteroidLanding,planAsteroidRecall,sampleAsteroidLanding} from '../src/asteroid-landing.js'
 import {nearMeridianHull,onMeridianRoof} from '../src/meridian-roof.js'
@@ -300,6 +301,8 @@ export function advance(g,v){
     if(u===1)Object.assign(next,to)
     // Check the actual changing yaw and altitude, including approaches
     // restored from a checkpoint. A rift only touches its destination.
+    if(v.kind==='Kestrel'&&tankerBlocked(g,v,next,crossing?next:v))
+      return abortApproach(g,v,'Tanker clearance blocked · hovering')
     if(v.kind==='Kestrel'&&(!crossing||t.route)&&(
       hullBlocked(next.planet,crossing?next:v,next,crossing?next.yaw:v.yaw,next.yaw,g.s.asteroids)||
       (kind==='land'||recall&&t.route&&!t.route.hover)&&to.y>=fieldAltitude&&landingDeck(to.planet,to,g.s.asteroids)!==to.y)){

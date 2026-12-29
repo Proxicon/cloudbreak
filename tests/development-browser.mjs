@@ -118,7 +118,8 @@ try{
     await move(x,z+5,z)
     await page.keyboard.press('4')
     await page.locator('.harvest:visible').waitFor({timeout:6500})
-    await page.mouse.click(650,370,{button:family?'right':'left'})
+    if(family)await page.keyboard.press('p')
+    else await page.mouse.click(650,370)
     await page.waitForFunction(()=>(window.crewReport?.().industry??cloudbreakQA.industry.read()).stock.hardwood>0,
       null,{timeout:6500})
     const stock=await page.evaluate(()=>(window.crewReport?.().industry??cloudbreakQA.industry.read()).stock)

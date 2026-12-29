@@ -52,7 +52,7 @@ Keep the pre-switch backup paired with its old application. Earlier servers cann
 
 ### Family lunar flights
 
-The server reads schemas 1 through 7. Before admitting writers to an older world it keeps a local `before-moon.sqlite` copy. A family on schema 6 moves to schema 7 on first assisted flight or lunar world creation. Pair the old application with a pre-upgrade backup for rollback. An earlier binary cannot load lunar positions or inventory. Keep all backups on the host and out of the release.
+The server reads schemas 1 through 8. It keeps a local `before-moon.sqlite` copy for worlds older than schema 7 and a `before-oasis.sqlite` copy for worlds older than schema 8. Older worlds begin with empty water stores and no imported trees. Schema 8 persists water cargo, tanker attachments and outlets, restored terrain, species roots, planted trees, soil, drought time and tracked activities. Active pipe movement and pump commands stop on restart. A water transfer and its matching source or destination share a checkpoint. Pair the old application with a pre-upgrade backup for rollback. Keep all backups on the host and out of the release.
 
 The ship stores the route, position, seats and hold together. Flight in open space uses Home coordinates beyond the ordinary altitude limit. Pilots there see one another separately from the pilots at Home. A driver disconnect pauses the crossing and reserves the helm for 15 seconds. Reconnect and aim at either body with F to continue. An unoccupied ship on automatic recall keeps flying through a restart or empty session. It waits outside the belt if the owner cannot accept a pickup.
 
@@ -112,7 +112,7 @@ Run `python3 -B tests/update_test.py` in WSL, `pnpm run build` and `pnpm run tes
 
 ## Excavation save compatibility
 
-The server reads schemas 1 through 7. Graded excavation requires at least schema 2 with per-planet `gradeVersion` 1. Floor profiles pair a cave cell with a centre height and two slopes. They must travel with the cave rows in backups. Browser playground versions are historical and independent of server schemas. Older readers cannot safely preserve graded floors.
+The server reads schemas 1 through 8. Graded excavation requires at least schema 2 with per-planet `gradeVersion` 1. Floor profiles pair a cave cell with a centre height and two slopes. They must travel with the cave rows in backups. Browser playground versions are historical and independent of server schemas. Older readers cannot safely preserve graded floors.
 
 Keep the pre-switch SQLite checkpoint and application together. Verify the world ID, saved tick, digest and idle interval before allowing a switch. If validation fails before play, roll back to the paired application and data through the controller. Once play resumes, retain the newest data and use a compatible build or a forward repair. Never downgrade the schema flag or restore an old checkpoint over new progress. Test upgrades and rollbacks on disposable copies.
 

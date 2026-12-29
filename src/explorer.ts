@@ -14,7 +14,7 @@ marker.setAttribute('color',new T.BufferAttribute(new Float32Array(marker.attrib
 const up=new V(0,1,0)
 const {clamp,damp}=T.MathUtils
 
-export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:number}){
+export function explorer(scene:T.Object3D,pilot?:{id?:string,color:string,suit:number,mark:number}){
  const body=layer(scene,'Scout • explorer'),suit=layer(body,'EVA • pressure shell')
  const shell=layer(suit,'Cuirass'),head=layer(suit,'Helmet'),pack=layer(suit,'Flight unit')
  const fit=pilot?.suit ? .88 : 1
@@ -112,6 +112,8 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
   exhaust(accent,flight?flow:0)
   for(let i=0;i<2;i++)lamps[i].set((2*i-1)*lamp.x,lamp.y,lamp.z).applyMatrix4(head.matrixWorld)
 
+  const hose=pilot?.id&&scene.parent?.userData.hosePitch?.get(pilot.id)
+
   for(const {side:s,links,hand,foot,points} of limbs){
    const [arm,elbow,wrist,hip,knee,ankle]=points
    arm.set(.35*s*fit,.443,0).applyMatrix4(suit.matrix)
@@ -175,9 +177,16 @@ export function explorer(scene:T.Object3D,pilot?:{color:string,suit:number,mark:
      wristPanel.light(tap,!!call?.called,call?.miner)
     }
    }
+   if(s<0&&typeof hose==='number'&&!atv&&!hail){
+    // The nozzle sits another 32 cm beyond the glove. Use the same local
+    // grip on foot, in a hover and while moving between two plantings.
+    elbow.set(-.414,1.04+.12*Math.sin(hose),.085)
+    wrist.set(-.31,1.23+.33*Math.sin(hose),.33*Math.cos(hose))
+   }
    hand.position.copy(wrist);foot.position.copy(ankle)
    hand.rotation.z=s>0?-hail*1.22:hail*.44
    hand.rotation.x=atv?-.88:swim?-1.26:-.13-swing*.23
+   if(s<0&&typeof hose==='number'&&!atv&&!hail)hand.rotation.x=-1.21-hose
    foot.rotation.x=spread>.02?1.67*spread:flight&&!flare?.53+lean*.33:swim?1.13:atv?-.16:rise*.39
    for(let i=0;i<4;i++){
     const m=links[i],j=i<2?i:i+1

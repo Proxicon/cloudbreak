@@ -315,3 +315,28 @@ Run `node --test tests/geology-audio.mjs` for timing, positions, clearance and c
 ## Orbital approach
 
 The Kestrel braking thrusters use the new single take `skyflare` on Vehicles. The downward crossing of 1,500 m above the chosen landing site triggers it once. Solo uses the piloted ship, and family uses the server landing task and the ship's position for remote listeners. A transfer still uses `warp` and a completed landing retains its contact cue.
+
+## First Oasis
+
+Ten new local Stable Audio 3 Small effects live in the phase 7 bank. The private production catalogue records the original takes. Ship only the edited Ogg clips and their bank entries. The mixer follows confirmed server actions and visible movement. A parked tanker is quiet with its valve shut. Natural irrigation, soil drying and time passing are silent. The first visible growth and full crown each have a foliage cue.
+
+| Event | Cue | Mixer |
+| --- | --- | --- |
+| Fabrication, hitch and landing feet | oasislink | Vehicles |
+| Pipe, pump and outlet switching | oasisvalve | Vehicles |
+| Moving pipe and pump load | oasisdrive, oasispump | Vehicles |
+| Discharge and unattended outlet | oasisflow | Environment |
+| Filling a pack and spraying | oasisdraw, oasishose | Vehicles |
+| Reverse beam in contact | oasisearth | Vehicles |
+| Uprooting and planting | oasisplant | Environment |
+| New leaves | oasisgreen | Environment |
+
+Use a fresh `WWQA` folder, the built client and server, and a free `FAMILY_PORT`. Run these in sequence.
+
+```sh
+node tests/family-tanker.mjs listen
+node tests/family-oasis-grove-browser.mjs listen
+node tests/oasis-listening.mjs
+```
+
+The first two capture the piloting and gardening actions with the normal mix. The third records a second pilot and a parked outlet with the score muted. Review the three stereo captures and event reports for masking, repeated starts and an audible stop when a control is released. The tap reads only the game output after its limiter.

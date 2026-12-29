@@ -14,8 +14,11 @@ import {fieldAltitude,hullBlocked,walkerBlocked} from './orbital-flight.js'
 import {orbitMix} from './orbital'
 import {orbitalStars} from './orbit'
 import {hitsTrunk,bounds} from './modules'
+import {hardwareSound} from './oasis-sound.js'
 import {industrySound,harvestSound} from './industry-audio'
 import {cutAim} from './cutter-sight'
+import {oasisRig} from './oasis-rig.js'
+import {createGroveView} from './oasis-grove-view.js'
 import {miningModifiers} from './shipyard'
 import {harvestView} from './harvest-view'
 import {beams} from './tool-view.js'
@@ -163,6 +166,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const m=moving.get(v.id)
     return cutterPose(v.kind,m.pos,pan,pitch,station,m.yaw)
   }
+  const rig=oasisRig(scene,world),groves=createGroveView(scene,world)
   const tools=group(scene)
   const focus=harvestView(scene,camera,document.getElementById('hud'))
   const cutters=beams(tools,sound,world.caves,camera,focus)
@@ -423,6 +427,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     clock.observe(f.tick,performance.now(),!moving.size)
     driver.observe(f,player,f.fleet.find(v=>v.id===player.seat))
     if(f.industry?.prospect)world.prospect.sync(f.industry.prospect)
+    groves.sync(f)
     world.industryTime(f.tick/20)
     if(state?.planet!==f.planet)orbit.reset()
     // The owner hears the command even if the empty ship is on the
@@ -445,6 +450,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
       if(seen.size>128)seen.delete(seen.values().next().value)
+      if(hardwareSound(e,f,me))continue
       if(e.type==='wingBump'){
         if(e.planet===f.planet&&f.tick-e.tick<9)scrapes.hit(e,e.ship===me.seat,settings.flashes)
         continue
@@ -640,6 +646,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     hud.classList.toggle('cinematic',!!shot||!!call)
     hud.classList.toggle('inbound',shot?.kind==='recall')
     hud.classList.toggle('flight-chase',!!ship&&!inside&&!shot)
+    if(!shot&&!call)rig.camera(camera,state,crew,pos,inside,settings.reducedMotion)
     camera.updateMatrixWorld()
     if(inside&&crew&&!ship){
       const cabin=moving.get(crew.id),sub=crew.kind==='Bubble'
@@ -664,7 +671,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(crew||me.transit||world.baseworks.enabled||shot)world.helios.arm(false)
       else world.helios.aim(camera,world,pos,state.planet,state.industry.stock.helios??0,me.id,settings.drag)
     }
-    cutters(beamsNow,me.seat||me.id,settings.flashes,light,moving,t,pod,id=>pool.get(id)?.hull)
+    cutters(state.oasis?.beams?.length?[...beamsNow,...state.oasis.beams]:beamsNow,me.seat||me.id,settings.flashes,light,moving,t,pod,id=>pool.get(id)?.hull)
     pullAudio(beamsNow,me.seat||me.id)
     audio.scene(state,pos,crew,inside,wet,hydro,dt,world)
     bolts.step(dt,light,settings.flashes)
@@ -779,7 +786,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         // rock. Draw the accepted heading and keep the tips level here.
         const covered=Number.isFinite(world.caves.roof(m.pos.x,m.pos.y,m.pos.z))
         const airborne=(v.air||v.cruise)&&!v.task&&!covered&&!m.moored&&!v.docked
-        const cutting=local&&(beamsNow.some(c=>c.id===v.id)||state.orbital?.pulls.some(p=>p.source===v.id))
+        const cutting=v.pipe?.open||v.pipe?.length>0||local&&(beamsNow.some(c=>c.id===v.id)||state.orbital?.pulls.some(p=>p.source===v.id))
         a.root.rotation.set(0,local&&!covered&&!v.task?.route?yaw:m.yaw,0,'YXZ')
         a.lift.rotation.x=airborne?(local?flightPitch(pitch,v.cruise,cutting):m.pitch):0
         a.bank=covered?0:T.MathUtils.damp(a.bank,v.bank||0,6.8,dt)
@@ -968,6 +975,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
       if(a.tag&&a.tag.hidden===a.tagged)a.tag.hidden=!a.tagged
       if(!a.used){a.root.visible=false;a.wash?.hide();a.hardware?.(camera,dt,t,0,false,false,0)}
     }
+    rig.draw(state,moving,pool,me,crew,pos,dt,t,camera)
+    groves.draw(camera,t,low,moving)
     engines(camera.position)
     orbit.draw({planet:state.planet,belt:state.asteroids,at:moving.get(crew?.id)?.pos??pos,hand:!crew,ship,
       ships:state.fleet.filter(v=>v.kind==='Kestrel'&&!v.carrier).map(v=>({
@@ -1106,6 +1115,17 @@ export async function createView(settings={},send,notify,replaceCanvas){
     focus.finish(e)
   },stationTarget(v,index,pan,pitch){
     return world.prospect.target(stationRay(v,index,pan,pitch))
+  },oasisAim(){
+    const pos=moving.get(me?.id)?.pos
+    if(shot||!pos||me.seat)return
+    const ray=camera.getWorldDirection(new T.Vector3())
+    const point=world.rayHit(camera.position,ray,36)
+    if(point){
+      const delta=point.clone().sub(pos)
+      delta.y-=1.73
+      if(delta.dot(ray)>0)ray.copy(delta)
+    }
+    return {yaw:Math.atan2(-ray.x,-ray.z),pitch:Math.atan2(ray.y,Math.hypot(ray.x,ray.z))}
   },cutDirection(kind){
     const pos=moving.get(me?.seat||me?.id)?.pos
     if(shot||!pos||!head(kind))return
@@ -1128,7 +1148,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const delta=target.sub(aimOrigin)
     if(delta.dot(ray)<1)return {yaw,pitch,focus:12}
     return {yaw:Math.atan2(-delta.x,-delta.z),pitch:T.MathUtils.clamp(Math.atan2(delta.y,Math.hypot(delta.x,delta.z)),-1.5,1.5),focus:delta.length()}
-  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,get canvas(){return renderer.domElement},camera(y,p,first,stepping,digging,index){
+  },conditions:world.air,accept,predict,journal,editor:world.baseworks,scan:()=>life.scan(),salvage:()=>life.collect>=0&&!life.held,get canvas(){return renderer.domElement},camera(y,p,first,stepping,digging,index,oasisMode){
+    scene.userData.oasisMode=oasisMode
     station=index
     excavator=digging
     if(first!==firstPerson)rangeSeat=undefined

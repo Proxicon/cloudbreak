@@ -131,7 +131,9 @@ export function heliosView(scene:T.Scene){
   hint.id='heliosHint';hint.hidden=true
   document.body.append(hint)
   let command:{op:'mountLight'|'recoverLight',yaw:number,pitch:number}|undefined
-  function arm(on:boolean){
+  let shortcut=6
+  function arm(on:boolean,key=6){
+    shortcut=key
     armed=on;command=undefined;ghost.visible=false;hint.hidden=true
   }
   function aim(camera:T.Camera,world:World,p:T.Vector3,planet:number,count:number,owner?:string,rightClick=false){
@@ -149,7 +151,7 @@ export function heliosView(scene:T.Scene){
       finish.color.set(reason?0xff795e:0x75ffda)
     }
     hint.hidden=false
-    const text='Helios × '+count+'  ·  '+(reason||((rightClick?'Right click':'Click')+' to '+(recover?'recover':'mount')))+'  ·  6 exit'
+    const text='Helios × '+count+'  ·  '+(reason||((rightClick?'Right click':'Click')+' to '+(recover?'recover':'mount')))+'  ·  '+shortcut+' exit'
     if(hint.textContent!==text)hint.textContent=text
   }
   function sync(next:Helios[]){
