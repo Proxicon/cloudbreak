@@ -124,6 +124,8 @@ pnpm start
 
 ## Development
 
+See the [Gelatin integration audit](GELATIN.md) for the renderer and simulation boundaries, the 40-recipe review and the offline checks in `pnpm run audit:gelatin`.
+
 Use `node tests/living-landscapes.mjs` and `node --test tests/planet-effects.test.mjs` for field and weather checks. For a staged Edge run set `GAME` to the local index URL and `WWQA` to a new capture folder. Run `node tests/landscapes.cjs native balanced` with `PLANETS=1` for the extended route. Set `MATRIX=1` for the short pass and repeat for native, compat and webgl on each preset. Use `node tests/weather-save.cjs` with `PREVIOUS_DIST` pointing at the prior build to rehearse a rollback in a disposable profile.
 
 For decorative rocks, run `node tests/rock-contact.mjs` and `node tests/field.mjs` to check mesh contact and excavated terrain. Run `node tests/family-rocks.mjs` after a build to check support through digging and reconnect with two disposable pilots. Set `FAMILY_EVIDENCE` to a new folder to retain captures.
