@@ -20,7 +20,7 @@ const rigid=(n:Kind)=>stone(n)||['brainCoral','tableCoral','whiteWaterLily','duc
 
 // Many tapered ribbons per draw instance. The reduced patch retains the same
 // roots as the near patch. Its wider blades carry the field colour into the soil.
-function swath(kind:Blade|'stubble'|'fringe',next?:T.BufferGeometry){
+export function swath(kind:Blade|'stubble'|'fringe',next?:T.BufferGeometry){
  const fringe=kind==='fringe',far=fringe||kind==='stubble',spec=grassProfiles[far?'meadow':kind]
  const p:number[]=[],c:number[]=[],ix:number[]=[]
  const destination:number[]=[],roots:number[]=[]

@@ -4,6 +4,7 @@ import {lastGrades,recoverActions} from './action-save.mjs'
 import {industrySchema} from './industry-save.mjs'
 import {groundSchema} from './ground-save.mjs'
 import {lunarSchema} from './lunar-save.mjs'
+import {oasisSchema} from './oasis-save.mjs'
 import {CheckpointCaves,packCaves,unpackCaves} from './cave-runs.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -36,7 +37,7 @@ function prepared(world){
     // need only the final surface of each cell, just like solo snapshots.
     if(p.ramps?.length)planets[id]={...planets[id],ramps:lastGrades(p.ramps)}
   }
-  return {...world,planets,schema:Math.max(world.schema,groundSchema(world),industrySchema(world),lunarSchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))}
+  return {...world,planets,schema:Math.max(world.schema,groundSchema(world),industrySchema(world),lunarSchema(world),oasisSchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))}
 }
 const encode=world=>JSON.stringify(prepared(world))
 
@@ -108,7 +109,7 @@ function decode(saved){
   if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
   const state=JSON.parse(saved.data)
   if(!validBelt(state.asteroids))throw Error('Invalid orbital checkpoint')
-  if(![1,2,3,4,5,6,7].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+  if(![1,2,3,4,5,6,7,8].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
   for(const p of Object.values(state.planets)){
     if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
     if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
@@ -118,6 +119,7 @@ function decode(saved){
   }
   if(groundSchema(state)>state.schema)throw Error('Unversioned ground fleet')
   if(industrySchema(state)>state.schema)throw Error('Unversioned industry')
+  if(oasisSchema(state)>state.schema)throw Error('Unversioned First Oasis')
   if(lunarSchema(state)>state.schema)throw Error('Unversioned lunar flight')
   return state
 }

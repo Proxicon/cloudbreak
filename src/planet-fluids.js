@@ -63,6 +63,8 @@ function faceSpeed(owner,a,east,pole){
 export class PlanetFluids {
  constructor(land,id,radius){
   this.land=land;this.id=id;this.radius=radius
+  // Imported ponds use the same finite solver, but have no ocean boundary.
+  this.inland=id!==0&&id!==2&&id!==6
   this.half=Math.round(Math.PI*radius/4)*4;this.pole=Math.round(this.half/8)*4
   this.rock=new Basalt(land);this.flowing=false;this.lidsChanged=0
   this.water=new Map();this.restored=0;this.tick=0;this.remainder=0;this.revision=0
@@ -77,7 +79,7 @@ export class PlanetFluids {
   this.solver=new Swash(writeFaces)
   this.edges=[];this.all=[];this.dirty=false;this.climate=new Map();this.interval=-1
  }
- owns(x,z){return this.id===6||this.id===2||this.id===0&&!home(x,z)}
+ owns(x,z){return this.inland?this.water.size>0&&!!this.lookup(x,z):this.id!==0||!home(x,z)}
  // Canonicalise tile centres, including mirrored charts streamed across
  // a pole. Round the half-circuit once so opposite faces share an id.
  wrap(x,z){
@@ -95,6 +97,7 @@ export class PlanetFluids {
  }
  level(x,z){
   const c=this.lookup(x,z)
+  if(!c&&this.inland)return -10000
   if(!c||c.sea||c.lid)return .6
   return c.h>1e-7?c.bed+c.h:-10000
  }
@@ -110,7 +113,7 @@ export class PlanetFluids {
   const floor=this.land.height(x,z),natural=this.land.raw(x,z)
   const ice=this.id===2?this.lid(x,z,true):-Infinity
   const lid=ice>floor,bed=lid?ice:floor
-  const h=lid?0:Math.max(0,.6-(legacy?bed:natural))
+  const h=lid||this.inland?0:Math.max(0,.6-(legacy?bed:natural))
   // Use the same field order for new, restored and open-sea cells so
   // the solver can gather mixed shores with one object layout. Swash
   // assigns index on each gather. It is never part of a checkpoint.
@@ -123,7 +126,8 @@ export class PlanetFluids {
    if(Math.hypot(a-x,b-z)>r+3)continue
    if(this.id===4){
     this.rock.open(a,b,this.land.height(a,b),Infinity)
-   }else if(this.owns(a,b)){
+   }
+   if(this.owns(a,b)){
     const c=this.ensure(a,b,legacy)
     if(!c.lid)c.bed=this.land.height(c.x,c.z)
    }
@@ -268,6 +272,7 @@ export class PlanetFluids {
     // Only an untracked neighbour can start a new patch. Keep the
     // original traversal order even when several faces are exposed.
     if(this.boundary.at(-1)!==c)this.boundary.push(c)
+    if(this.inland)continue
     b=sea.get(k)
     if(!b){
      const bed=this.land.height(x,z)
@@ -318,12 +323,12 @@ export class PlanetFluids {
    // A new patch needs a bed at or above sea level and below this
    // head. Skip submerged banks without caching terrain across edits.
    const head=c.bed+c.h-.0001
-   if(head<=.6)continue
+   if(!this.inland&&head<=.6)continue
    for(const [dx,dz] of neighbours){
     const x=c.x+dx,z=c.z+dz
-    if(this.lookup(x,z)||!this.owns(x,z))continue
+    if(this.lookup(x,z)||!this.inland&&!this.owns(x,z))continue
     const bed=this.land.height(x,z)
-    if(bed>=.6&&bed<head)next.push([x,z])
+    if((this.inland||bed>=.6)&&bed<head)next.push([x,z])
    }
   }
   for(const [x,z] of next)this.ensure(x,z)

@@ -239,7 +239,7 @@ export function phaseView(scene:T.Scene,ground?:(x:number,z:number,y:number)=>nu
   // surface. Keep the full measured depth for pressure and contact.
   const frost=state.id===2
   const runoff=(c:{lid:boolean,bed:number,h:number})=>
-    (frost?c.h>=.02:c.h>.0001)&&(!water&&!frost||!c.lid&&c.bed>=.6)
+    (frost?c.h>=.02:c.h>.0001)&&(state.inland||!water&&!frost||!c.lid&&c.bed>=.6)
   const wet=[]
   for(const c of state.water.values())if(runoff(c)&&Math.abs(x-c.x)<256&&Math.abs(z-c.z)<256)wet.push(c)
   // A shared corner above this pool can expose both side triangles.

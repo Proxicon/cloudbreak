@@ -20,7 +20,7 @@ const errors=[]
 const shot=name=>page.screenshot({path:join(WWQA,prefix+'-'+name+'.png')})
 page.on('pageerror',e=>errors.push(e.message))
 const wait=ms=>page.waitForTimeout(ms)
-const fire=()=>page.mouse.click(680,384,{button:family?'right':'left'})
+const fire=()=>family?page.keyboard.press('p'):page.mouse.click(680,384)
 const rock={x:5100,y:30014,z:0}
 const pose={x:5100,y:30000,z:74,yaw:0,pitch:0}
 async function loadCrew(){

@@ -1757,6 +1757,76 @@
    ],
    "loop": false,
    "score": false
+  },
+  "oasisdrive": {
+   "files": [
+    "oasisdrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasispump": {
+   "files": [
+    "oasispump-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasisflow": {
+   "files": [
+    "oasisflow-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasishose": {
+   "files": [
+    "oasishose-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasislink": {
+   "files": [
+    "oasislink-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oasisvalve": {
+   "files": [
+    "oasisvalve-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oasisearth": {
+   "files": [
+    "oasisearth-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasisplant": {
+   "files": [
+    "oasisplant-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oasisdraw": {
+   "files": [
+    "oasisdraw-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasisgreen": {
+   "files": [
+    "oasisgreen-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

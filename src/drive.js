@@ -42,10 +42,13 @@ export function thrust(v,drive,cruise,excavating=false){
     v.velocity=v.vertical=v.side=0
     return 0
   }
-  const speed=cruise?(drive.boost?390:185)*(1+.8*drive.move):(drive.boost?147:64)*drive.move
+  // A lowered intake is for precise hovering over a small pond. Keep the
+  // thrust envelope identical for pilot prediction and authoritative flight.
+  const pumping=!!(v.pipe?.open||v.pipe?.length)
+  const speed=cruise?(drive.boost?390:185)*(1+.8*drive.move):(pumping?5:drive.boost?147:64)*drive.move
   v.velocity=approach(v.velocity||0,speed,dt*(cruise?88:speed?52:132))
-  v.side=approach(v.side||0,cruise?0:drive.strafe*60,dt*(drive.strafe?42:96))
-  const target=drive.lift*(drive.boost?24:12)
+  v.side=approach(v.side||0,cruise?0:drive.strafe*(pumping?5:60),dt*(drive.strafe?42:96))
+  const target=drive.lift*(pumping?4:drive.boost?24:12)
   v.vertical=approach(v.vertical||0,target,dt*(target&&target*(v.vertical||0)>=0?12:42))
   return dt*((cruise&&drive.lift?0:v.velocity*Math.sin(v.pitch))+v.vertical)
 }

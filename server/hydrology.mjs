@@ -92,6 +92,12 @@ function exchange(x,z,request,head){
 async function advance(job){
   const start=performance.now()
   const {hydro,cave,edits,runs,parts:updated,reset,surface}=job
+  // The game has reserved these exact amounts at an idle batch boundary.
+  // Apply before advancing either shore or pressure. Never replay in a lane.
+  if(!pressure&&job.pours)for(const [x,z,q] of job.pours){
+    const actual=land.exchange(x,z,q)
+    if(Math.abs(actual-q)>1e-7)throw Error('Inconsistent tanker transfer')
+  }
   if(reset){cells.length=0;land.cells.clear();land.graph=undefined}
   if(updated){
     land.p.modules=parts=updated

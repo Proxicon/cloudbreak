@@ -35,7 +35,7 @@ parentPort.on('message',message=>{
     }
     if(p.caves?.runs){
       let journal=caves.get(p.id)
-      if(!journal)caves.set(p.id,journal=new CheckpointCaves())
+      if(!journal||p.caves.reset)caves.set(p.id,journal=new CheckpointCaves())
       p.caves=journal.apply(p.caves,true)
     }
   }

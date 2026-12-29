@@ -1,3 +1,4 @@
+import {sampleOasis,oasisBeds} from './oasis-sound.js'
 import {phaseSound} from './phase-sound.js'
 import {brakingHeight} from './orbit-approach'
 import {strongest} from './scene-audio'
@@ -33,6 +34,7 @@ export function crewSound(){
     }
     const before=last
     last=f
+    sampleOasis(f,before)
     if(!before||before.planet!==f.planet)return
     for(const p of f.pilots){
       const q=before.pilots.find(o=>o.id===p.id)
@@ -113,6 +115,7 @@ export function crewSound(){
   }
   function scene(f,p,v,inside,wet,h,dt,w){
     const n=f.planet
+    oasisBeds(f,v?.id)
     const depth=w.water(p.x,p.z)-w.bedAt(p.x,p.z)
     phases(w.fluids(),p,dt,wet,!wet&&p.y<40&&depth>-.3&&depth<4&&w.water(p.x,p.z)===.6)
     sound.score(p.y>5000?'orbit':themes[n],v?.kind==='Kestrel'&&v.air,wet,dt)
