@@ -50,7 +50,9 @@ export function writeSheet(drop:Spill,corners:Uint32Array,pos:BufferAttribute,uv
       floor.setX(n,y-1.4)
       // One shared material and draw call. The reserved UV band carries
       // flight time separately from world-aligned surface coordinates.
-      uv.setXY(n,(px+.81*pz)/11,-8192+t)
+      // Carry the lip coordinate with the water. Projecting the bent
+      // position instead can collapse a diagonal turn to one texel.
+      uv.setXY(n,(u+.81*v)/11,-8192+t)
     }
   }
 }

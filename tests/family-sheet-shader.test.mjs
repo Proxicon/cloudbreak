@@ -32,12 +32,13 @@ test('a sheet carries flight time on all three vertices of each triangle, even a
     }
     assert.ok(sheet.size&&surface.size)
     const y=i=>position.getY(i),lip=Math.max(...[...surface].map(y)),toe=Math.min(...[...surface].map(y))-.13
-    const times=new Set()
+    const times=new Set(),first=Math.min(...sheet)
     for(const i of sheet){
       const t=uv.getY(i)+8192
       times.add(t)
       assert.ok(Math.abs(y(i)-(lip+(toe-lip)*t*t))<.006,'streaks accelerate along the fall')
-      assert.ok(Math.abs(uv.getX(i)-(position.getX(i)+.81*position.getZ(i))/11)<1e-6)
+      const origin=first+(i-first)%3
+      assert.ok(Math.abs(uv.getX(i)-(position.getX(origin)+.81*position.getZ(origin))/11)<1e-6)
     }
     assert.ok(times.has(0)&&times.has(1)&&times.size>2)
   }
