@@ -126,6 +126,7 @@ try{
       },{pitch,fog})
       await page.waitForFunction(p=>Math.abs(Math.asin(crewReport().ray[1])-p)<.025,pitch)
       await page.waitForTimeout(1800)
+      await page.waitForFunction(()=>+document.querySelector('canvas').dataset.fps>0,null,{timeout:60000})
       const view=await page.evaluate(()=>{
         const {backend,eye,ray,hour}=crewReport(),{preset,pixelRatio}=crewField()
         return {backend,eye,ray,hour,preset,pixelRatio,fps:+document.querySelector('canvas').dataset.fps}

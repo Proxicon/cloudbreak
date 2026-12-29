@@ -101,8 +101,15 @@ async function connect(origin,{id,pin,device},gauges){
     'content-type':'application/json'},body:JSON.stringify({id,pin,version:'local'})})
   assert.equal(login.status,200)
   const cookie='device='+device+'; '+login.headers.get('set-cookie').split(';')[0]
+  return openPilot(origin,id,cookie,gauges)
+}
+
+async function openPilot(origin,id,cookie,gauges){
   const ws=new WebSocket(origin.replace('http:','ws:')+'/play?v=local',{origin,headers:{cookie}})
   const water=receiveWater(),peer={ws,rows:0,frames:[],publications:[],hits:new Set(),travel:0,receipts:0}
+  // Follow the browser on transport loss. Logging in on each dropped
+  // socket would exercise the six PIN attempts per minute limit instead.
+  peer.reconnect=()=>openPilot(origin,id,cookie,gauges)
   let previous,seq=0,runs=[],first
   function act(op,data){
     const v=peer.ship
@@ -253,7 +260,7 @@ async function trial(){
       leaving.ws.terminate()
       await until(()=>samples.at(-1).players===1,'pilot departure')
       const observer=peers[0],before=samples.at(-1),frames=observer.frames.length
-      const returning=await connect(origin,crew[index],gauges)
+      const returning=await leaving.reconnect()
       peers.splice(index,0,returning)
       await until(()=>samples.at(-1).players===2&&samples.at(-1).pressure>before.pressure&&
         observer.frames.length>frames&&returning.receipts>=3&&returning.rows===before.rows&&
