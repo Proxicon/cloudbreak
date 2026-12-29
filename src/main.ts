@@ -155,7 +155,7 @@ async function startGame() {
   renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
-  const gel = 'engine' in renderer ? renderer as unknown as {engine:{device:GPUDevice},world:number,time:number,submerged:boolean,depth:number,detail:number,adapterInfo:GPUAdapterInfo,render(scene:THREE.Scene, camera:THREE.Camera):boolean} : null;
+  const gel = 'engine' in renderer ? renderer as unknown as {engine:{device:GPUDevice},world:number,time:number,submerged:boolean,depth:number,detail:number,adapterInfo:GPUAdapterInfo,info:{render:{river?:{vertices:number}}},render(scene:THREE.Scene, camera:THREE.Camera):boolean} : null;
   const nativeWebGPU = !!gel;
   const adapterInfo=gel?.adapterInfo;
   const adapterLabel = () => {
@@ -385,7 +385,7 @@ let walkPitch = 0.039;
   let previousLens:number|null=null
   let cameraInitialized = false;
   let lastFrame = performance.now();
-  const budget = frameBudget()
+  const budget = frameBudget(gel?.info.render.river)
   let preset: Quality | undefined
   const lightEffects = () => budget.level >= 1 || prefs.quality === 'low'
   let shadowRefreshes=0

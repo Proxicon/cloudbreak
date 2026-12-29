@@ -51,4 +51,31 @@ for(const q of ['balanced','high','ultra','low']){
  frames(2000,1)
  assert.equal(ctrl.level,0,'separate slow frames across pause')
 }
-console.log('Adaptive resolution, rescue, hysteresis and recovery across all presets PASS')
+const river={vertices:0}
+const wet=frameBudget(river)
+function backlog(preset,active=true){
+ for(let i=0;i<40;i++){
+   if(active)river.vertices+=1024
+   wet.sample(15,preset,false)
+   wet.sample(15,preset,true)
+ }
+}
+wet.reset(1)
+backlog('balanced',false)
+assert.equal(wet.level,1,'dry scene retains normal budget')
+for(let i=0;i<40;i++){river.vertices++;wet.sample(30,'balanced')}
+assert.equal(wet.level,1,'CPU work without a busy GPU does not trigger river scaling')
+backlog('balanced')
+assert.equal(wet.level,2,'active water and sustained GPU backpressure lower render scale')
+backlog('balanced')
+assert.equal(wet.level,2,'water pressure alone cannot force minimum detail')
+for(let i=0;i<360;i++){river.vertices++;wet.sample(20,'balanced')}
+assert.equal(wet.level,2,'avoid repeated scale changes during a wave')
+for(let i=0;i<360;i++)wet.sample(20,'balanced')
+assert.equal(wet.level,1,'full resolution returns after the wave')
+for(const q of ['low','high']){
+ wet.reset(1)
+ backlog(q)
+ assert.equal(wet.level,1,'respect other presets')
+}
+console.log('Adaptive resolution, river backpressure, rescue, hysteresis and recovery across all presets PASS')

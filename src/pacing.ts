@@ -2,11 +2,13 @@
 export const renderScales = [1, 1, .75, .6, .5] as const
 export type Preset = 'low' | 'balanced' | 'high' | 'ultra'
 
-export function frameBudget() {
+export function frameBudget(river?:{readonly vertices:number}) {
   let level = 0, frames = 0, elapsed = 0, weighted = 0, severe = 0, spare = 0, fps = 0
   let sinceHitch = Infinity, sinceSpike = Infinity, deferred = 0
+  let waiting=0, startVertices=river?.vertices
   function resetWindow() {
-    elapsed = weighted = frames = deferred = 0
+    elapsed = weighted = frames = deferred = waiting = 0
+    startVertices=river?.vertices
   }
   function reset(initial = level) {
     level = initial
@@ -18,7 +20,7 @@ export function frameBudget() {
     if (!Number.isFinite(ms) || ms <= 0) return false
     // Only presentation uses the interval between accepted frames. Physics,
     // audio and water continue on every callback while the queue drains.
-    if (!submitted) { deferred += ms; return false }
+    if (!submitted) { deferred += ms; waiting += ms; return false }
     ms += deferred
     deferred = 0
     // Remember the actual frame rate, but avoid downscaling for a single save or compilation.
@@ -40,13 +42,20 @@ export function frameBudget() {
     fps = Math.round(emergency ? 20000 / pair : 10000 * frames / elapsed) / 10
     const mean = weighted / frames
     const target = preset === 'ultra' ? 24 : preset === 'high' ? 41 : 35
+    // Balanced already shortens distant detail at level 1. If moving water
+    // is still missing 40 FPS with the queue full for a quarter of a window,
+    // use the existing 75% scale. A long CPU edit alone cannot trigger this.
+    const flowing=preset==='balanced'&&river?.vertices!==startVertices
+    const waterPressure=flowing&&level===1&&waiting>=elapsed*.25&&mean>25
     let next = level
-    if (emergency || cluster || burst || mean > target) {
+    if (emergency || cluster || burst || mean > target || waterPressure) {
       sinceHitch = Infinity
       next = Math.min(renderScales.length - 1, level + (emergency || mean >= 65 ? 2 : 1))
       spare = 0
     } else {
-      spare = elapsed / frames < (preset === 'ultra' ? 17.5 : 23) ? spare + elapsed : 0
+      // Allow headroom for the jump from 75% to full size on a wet scene.
+      const recover=preset==='ultra'?17.5:flowing&&level===2?19:23
+      spare = elapsed / frames < recover ? spare + elapsed : 0
       if (spare >= 6000 && level > 0) {
         next--
         spare = 0
