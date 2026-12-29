@@ -155,7 +155,8 @@ export function whitewater(group: T.Group, modern: boolean, height: (x: number, 
         dx = (east(j) - x) / 4,
         dz = (south(j) - z) / 4;
       const target = Math.min(1, Math.sqrt(Math.max(0, drop - 0.055) * flux * 5));
-      const power = powerNow[i/4] += (target-powerNow[i/4])*blend;
+      const power=powerNow[i/4]+(target-powerNow[i/4])*blend
+      powerNow[i/4]=power
       const phase = hash(k, j, 24),
         speed = 0.52 + phase * 0.19;
       if(drop>.52&&power>.16){

@@ -28,7 +28,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   type Patch={id:number,tx:number,tz:number,rows:Set<VoidCell>,pool?:ReturnType<typeof poolSurface>}
   const pools=new Map<number,Patch>(),dirtyPools=new Set<Patch>()
   const movingPools=new Set<ReturnType<typeof poolSurface>>()
-  let presented=false
+  let lastPoolFrame:number|undefined,presented=false
   const solo=authoritative?undefined:poolSurface(scene,skin)
   function touch(x:number,z:number,c?:VoidCell,visible=false){
     for(let tz=(z-1)>>4;tz<=(z+1)>>4;tz++)for(let tx=(x-1)>>4;tx<=(x+1)>>4;tx++){
@@ -313,10 +313,16 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
   }
   function stream(x:number,z:number){
     if(restoring)return
+    // The initial snapshot has no displayed predecessor. Once visible,
+    // revisit only dirty geometry and patches still moving between packets.
     if(waterDirty||movingPools.size){
       const now=performance.now()/1000
-      if(waterDirty){waterDirty=false;waterMesh(presented?{x,z,now}:undefined)}
+      if(waterDirty){
+        waterDirty=false
+        waterMesh(presented?{x,z,now,previous:lastPoolFrame}:undefined)
+      }
       for(const pool of movingPools)if(!pool.advance(now,x,z))movingPools.delete(pool)
+      lastPoolFrame=movingPools.size?now:undefined
     }
     presented=true
     if(relight.size){
@@ -713,7 +719,7 @@ export function caverns(scene:T.Scene,get:()=>TerrainData,lake:(x:number,z:numbe
       for(const p of pools.values())p.pool?.dispose()
       if(seaCuts.size)seaGeometry++
       pools.clear();dirtyPools.clear();seaCuts.clear()
-      movingPools.clear();presented=false
+      movingPools.clear();lastPoolFrame=undefined;presented=false
       waterDirty=false;elapsed=0;sections.clear();cells.clear();columns.clear();tiles.clear()
       for(const c of list)put(c)
       pending.clear();graph=undefined;warming=undefined

@@ -94,7 +94,7 @@ function patch(group:T.Group, material:T.Material, sample:(k:number)=>Point, x0:
     tint.needsUpdate=normal.needsUpdate=true
   }
   mesh.userData.restoreRiver=restore
-  // Regular grids only upload changing heights between packets. A refined
+  // Regular grids only upload heights between packets. A refined
   // plunge also needs to bend its half-flight samples with the moving lip.
   const moving:number[]=[]
   let shown=0

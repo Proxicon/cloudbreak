@@ -14,7 +14,7 @@ export class WaterHeight {
     const gap=now-this.start
     // A short tail covers jitter. Do not turn a stall or a previously
     // stationary pool into seconds of catch-up on the next packet.
-    if(gap>.035)this.span=gap>.55 ? .17 : Math.min(.32,Math.max(.135,.3*this.span+.7*(gap+.045)))
+    if(gap>.035)this.span=gap>.55 ? .17 : Math.min(.32,Math.max(.155,.3*this.span+.7*(gap+.045)))
     this.from=this.value
     this.target=y
     this.start=now

@@ -17,7 +17,7 @@ function nearbySpills(edges,x,z){
 // Remember the depth actually delivered to this browser. Slow changes
 // accumulate, and crossing a wet/dry boundary always reaches the renderer.
 export function surfaceLink(){
-  let patch,hadSpills=false,front=-Infinity,cut
+  let patch,hadSpills=false,front=-Infinity,frontStep=-1,cut
   const same=(d,old)=>Math.abs(d-old)<.001&&(d>.003)===(old>.003)&&(d===0)===(old===0)
   // Store 32 adjacent cells together. Two presence masks distinguish
   // this scan from the last one, even when only part of a row leaves
@@ -124,8 +124,13 @@ export function surfaceLink(){
     }
     // A full scan can be two seconds apart. Read the 44 m square at the
     // pilot and 28 m at the cut every water step, sharing delivered depths.
-    if(live&&!reset&&f.tick-front>=2){
+    // A rescan or first packet can land on the opposite phase to the
+    // solver. Follow its committed tick so a 10 Hz flow doesn't alternate
+    // 50 and 150 ms deliveries. Retain the periodic read for stationary
+    // solvers while the pilot changes position.
+    if(live&&!reset&&(land.flow.ticks!==frontStep||f.tick-front>=2)){
       front=f.tick
+      frontStep=land.flow.ticks
       foreground(x,z,5)
       if(cut&&(Math.abs(x-cut.x)>8||Math.abs(z-cut.z)>8))foreground(cut.x,cut.z,3)
     }

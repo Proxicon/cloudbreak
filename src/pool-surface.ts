@@ -27,7 +27,7 @@ const edges=[
 ]
 // Low four bits identify the contributing faces at a corner.
 const inlet=16,sharedBands=32,steps=5
-export type PoolView={x:number,z:number,now:number}
+export type PoolView={x:number,z:number,now:number,previous?:number}
 
 export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?:number){
   const owns=(x:number,z:number)=>tx===undefined||x>>4===tx&&z>>4===tz
@@ -41,13 +41,14 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
   mesh.visible=false
   scene.add(mesh)
   let cap=0,pos:T.BufferAttribute,tint:T.BufferAttribute,uv:T.BufferAttribute,floor:T.BufferAttribute,ix:T.BufferAttribute
-  const joins=new Map<number,number>()
+  let joins=new Map<number,number>(),prior=new Map<number,number>()
   const open=new Set<number>()
   const columns=new Map<number,number>(),drops:number[]=[]
   // A packet may reorder faces or replace the whole vertex buffer. Transfer
   // motion by welded lattice corner and pressure layer, never by buffer slot.
-  const prior=new Map<number,number>(),moving=new Map<number,WaterHeight>()
+  const tracks:WaterHeight[]=[],moving:number[]=[]
   const from:(number|WaterHeight)[]=[],faces:number[]=[]
+  let flat=0,drawn=-Infinity
   const sheets:number[]=[]
   let next=new Int32Array(),layers=new Int32Array(),corners=new Uint32Array()
   let weights=new Uint8Array(),flags=new Uint8Array(),ledge=new Float32Array()
@@ -89,12 +90,13 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
     return Math.max(fall(0),fall(1))
   }
   function advance(now:number,x:number,z:number){
-    let changed=false,running=false
-    for(const [i,track] of moving){
-      if(!track.moving)continue
+    if(drawn===now)return moving.length>0
+    let changed=false,n=0
+    for(const i of moving){
+      const track=tracks[i]
       const near=Math.abs(pos.getX(i)-x)<=128&&Math.abs(pos.getZ(i)-z)<=128
       const h=Math.fround(track.advance(near?now:Infinity))
-      running||=track.moving
+      if(track.moving)moving[n++]=i
       if(pos.getY(i)===h)continue
       pos.setY(i,h);colour(i,h);changed=true
     }
@@ -104,17 +106,19 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
       pos.needsUpdate=tint.needsUpdate=true
       if(sheets.length)uv.needsUpdate=floor.needsUpdate=true
     }
-    return running
+    moving.length=n
+    return n>0
   }
   function draw(rows:VoidCell[],cells:Map<number,VoidCell>,inlets?:Inlets,view?:PoolView){
     inlets?.start(tile)
-    if(view&&mesh.visible&&rows.length)for(const [key,i] of joins){
-      if(flags[i]&(inlet|sharedBands)||Math.abs(pos.getX(i)-view.x)>128||Math.abs(pos.getZ(i)-view.z)>128)continue
-      prior.set(key,from.length)
-      from.push(moving.get(i)??pos.getY(i))
-      faces.push(flags[i])
+    if(view&&mesh.visible&&rows.length){
+      const spare=prior;prior=joins;joins=spare
+      for(let i=0;i<flat;i++){
+        from[i]=tracks[i]??pos.getY(i)
+        faces[i]=flags[i]
+      }
     }
-    moving.clear();sheets.length=0
+    moving.length=tracks.length=sheets.length=0
     mesh.visible=!!rows.length
     if(!rows.length){inlets?.finish();return false}
     joins.clear()
@@ -216,18 +220,21 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
       colour(i,h)
     }
     inlets?.finish()
+    flat=n
     if(view&&prior.size){
       for(const [key,i] of joins){
+        if(flags[i]&(inlet|sharedBands)||Math.abs(pos.getX(i)-view.x)>128||Math.abs(pos.getZ(i)-view.z)>128)continue
         const slot=prior.get(key)
         if(slot===undefined||faces[slot]!==flags[i])continue
         const previous=from[slot],h=pos.getY(i)
         if(previous===h)continue
         const track=typeof previous==='number'?new WaterHeight(previous):previous
         if(track.value<ledge[i])continue
-        track.set(h,view.now)
+        track.set(h,view.previous??view.now)
         if(!track.moving)continue
         low=Math.min(low,track.value);high=Math.max(high,track.value)
-        moving.set(i,track)
+        tracks[i]=track
+        moving.push(i)
       }
       prior.clear();from.length=faces.length=0
     }
@@ -244,8 +251,9 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
         }
       }
     }
-    if(view)for(const [i,track] of moving){
-      const h=track.advance(view.now)
+    drawn=view?.now??-Infinity
+    for(const i of moving){
+      const h=tracks[i].advance(drawn)
       pos.setY(i,h);colour(i,h)
     }
     for(let i=0;i<sheets.length;i+=2)sheet(sheets[i],sheets[i+1],dropHeight(sheets[i]))
@@ -265,7 +273,7 @@ export function poolSurface(scene:T.Scene,skin?:T.Material,tile=0,tx?:number,tz?
     for(const a of [ix,pos,uv,tint,floor]){
       a.clearUpdateRanges();a.addUpdateRange(0,a===ix?count:n*a.itemSize);a.needsUpdate=true
     }
-    return mesh.visible&&moving.size>0
+    return mesh.visible&&moving.length>0
   }
   return {draw,advance,dispose(){
     scene.remove(mesh)

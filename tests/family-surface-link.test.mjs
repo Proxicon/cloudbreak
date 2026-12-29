@@ -118,3 +118,17 @@ test('only a recent nearby cutter hit advances a distant surface between full sc
   assert.equal(readPair(hit,-400),undefined)
   assert.equal(readPair(hit,0,602),undefined)
 })
+
+test('odd-tick admission does not turn regular solver updates into 50/150 ms pairs',()=>{
+  const send=surfaceLink(),pilot={x:0,z:0},k=cell(144,0),received=[]
+  const flow={ticks:0,depthAt:key=>key===k?flow.ticks:undefined,nearby:()=>({cells:[k,flow.ticks],ticks:flow.ticks})}
+  const land={flow,p:{changes:[]},spills:[]}
+  for(let tick=1;tick<=22;tick++){
+    if(tick===3)land.p.changes.push({x:144,z:0,radius:24})
+    flow.ticks=tick>>1
+    const f={tick}
+    send(f,land,pilot,tick===1,true)
+    if(tick>3&&f.flood)received.push(tick)
+  }
+  assert.deepEqual(received,[4,6,8,10,12,14,16,18,20,22])
+})

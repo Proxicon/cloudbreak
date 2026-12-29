@@ -143,6 +143,8 @@ try{
     return {backend,eye,ray,preset,pixelRatio}
   })
   const initial=await view()
+  assert.equal(initial.pixelRatio,1)
+  assert.equal(initial.preset,'balanced')
   assert.equal(initial.backend,backend==='native'?'Gelatin WebGPU':'WebGL 2')
   const snap=async label=>{
     if(!out)return
@@ -168,8 +170,10 @@ try{
   for(const s of stats){
     assert.ok(s.received.changes>5,'Missing live changes')
     // Count real extra steps where the display outpaces the data feed.
-    if(!process.env.BASELINE&&s.received.held>=20)
+    if(!process.env.BASELINE&&s.received.held>=20){
       assert.ok(s.drawn.held<s.received.held*.5,'Held more than half the available frames at '+s.x)
+      assert.ok(s.drawn.p95Ms<s.received.p95Ms,'No reduction in visible stepping at '+s.x)
+    }
   }
 }finally{
   await browser?.close()
