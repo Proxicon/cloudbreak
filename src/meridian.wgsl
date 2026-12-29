@@ -424,19 +424,22 @@ fn localSky(point:vec2f)->vec4f{
 // The lower hemisphere sees the surface, not the blue zenith. Smooth
 // finishes resolve the local moving weather deck in the upper hemisphere.
 // Rougher finishes sample a wider band of the horizon instead.
-fn hullLight(p:vec3f,n:vec3f,eye:vec3f,h:vec3f,base:vec3f,metal:f32,roughness:f32,lit:f32)->vec3f{
+fn hullLight(p:vec3f,n:vec3f,eye:vec3f,h:vec3f,base:vec3f,metal:f32,roughness:f32,lit:f32,sun:vec3f)->vec3f{
   let skylight=f.skyLight.rgb;
   let ground=f.groundLight.rgb;
   let vacuum=f.horizonLight.a;
   let open=f.groundLight.a;
-  let day=f.keyLight.a;
+  let day=f.sun.w;
   let occlusion=mix(.66,1.,lit);
   let rough=clamp(roughness,.19,.98);
   let a=rough*rough;
   let r=reflect(-eye,n);
   let band=.075+.72*a;
   let zenith=mix(f.horizonLight.rgb,skylight,smoothstep(0.,.74,r.y));
-  var sky=mix(zenith,skylight,a);
+  // Use the same atmosphere as the visible sky and the water. Limit
+  // the sharp solar disc here because GGX resolves the direct sun below.
+  let atmosphere=min(air(r),vec3f(1.15))*open*(1.-vacuum);
+  var sky=mix(atmosphere,mix(zenith,skylight,a),min(.94,a+.33*f.skyLight.a));
   if(r.y>.07&&p.y<f.deck.x&&vacuum<.01&&f.flags.y>0.&&rough<.7){
     let at=p.xz+r.xz*(f.deck.x+.38*f.deck.y-p.y)/max(.16,r.y);
     let bank=localSky(at);
@@ -461,7 +464,10 @@ fn hullLight(p:vec3f,n:vec3f,eye:vec3f,h:vec3f,base:vec3f,metal:f32,roughness:f3
   let visibility=.5/max(.002,nl*mix(nv,1.,a)+nv*mix(nl,1.,a));
   let fresnel=mix(f0,vec3f(1.),pow(1.-vh,5.));
   let specular=min(vec3f(5.),distribution*visibility*fresnel);
-  let key=f.keyLight.rgb*(.17+2.16*day)*open*nl*lit*(1.-.32*f.skyLight.a);
+  // The terrain already projects cloud shadow into lit. Tint the
+  // warmer low sun and the night key without dimming overcast twice.
+  let solar=mix(f.keyLight.rgb*(.17+2.16*f.keyLight.a),sun,smoothstep(.05,.48,f.sun.y));
+  let key=solar*open*nl*lit;
   let diffuse=base*(1.-metal*.82);
   let rim=mix(f0,max(f0,vec3f(1.-rough)),pow(1.-nv,5.));
   return diffuse*bounced+key*(diffuse*(1.-fresnel)+specular)+env*rim*(1.-.41*rough);
@@ -1143,7 +1149,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     if(kind==0.&&metallic>.05){
       let rain=f.weather.w*(1.-smoothstep(f.deck.x,f.deck.x+f.deck.y,p.y))*f.groundLight.a;
       let film=rain*smoothstep(-.25,.8,n.y);
-      rgb=hullLight(p,n,eye,halfV,base*(1.-.09*film),metallic,rough*(1.-.33*film),lit)+base*v.mat.w;
+      rgb=hullLight(p,n,eye,halfV,base*(1.-.09*film),metallic,rough*(1.-.33*film),lit,sun)+base*v.mat.w;
     }else{
       let shine=pow(max(dot(n,halfV),0.),mix(220.,4.,rough*rough));
       let refl=mix(vec3f(.036),base,metallic);

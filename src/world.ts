@@ -497,8 +497,11 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     if(changed||probeAge>=.12){
       const {x,z}=observer,bed=data.height(x,z),region=homeRegion(x,z)?biome(x,z):'Grasslands'
       const earth=id?surfaceColor(id,bed):region==='Desert valley'?[.59,.37,.19]:[.22,.31,.12]
-      const flooded=water(x,z)>bed+.12
-      groundLight.fromArray(flooded?[.034,.245,.304]:groundTint(x,z,data.seed,bed,region,earth))
+      const depth=water(x,z)-bed
+      if(depth>.12){
+        const deep=THREE.MathUtils.smoothstep(depth,.35,id===6?21:6)
+        groundLight.setRGB(.006,.339-.176*deep,.328-.147*deep)
+      }else groundLight.fromArray(groundTint(x,z,data.seed,bed,region,earth))
       if(id===2&&ice.top(x,z)>ice.bottom)groundLight.setRGB(.61,.76,.86)
       groundLight.lerp(noon,THREE.MathUtils.smoothstep(observer.y,800,14000)*.26)
       groundLight.multiplyScalar(1-.85*THREE.MathUtils.smoothstep(observer.y,8000,40000))
