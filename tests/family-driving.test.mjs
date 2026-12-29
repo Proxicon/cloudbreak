@@ -29,9 +29,9 @@ function step(g,n=1){for(let i=0;i<n;i++)g.step()}
 const input=(g,p,args={})=>act(g,p,'input',{move:1,strafe:0,lift:0,yaw:0,pitch:0,...args})
 function deploy(g,p,kind){
   act(g,p,'groundCall',{kind})
-  step(g,40)
+  step(g,g.s.groundCalls[p.id].until-g.s.tick)
   const v=g.s.fleet[p.id+'-'+kind]
-  assert.ok(v)
+  assert.ok(v&&!v.carrier&&!v.lock,p.groundNotice?.message)
   return v
 }
 function board(g,p,v){
@@ -58,12 +58,17 @@ test('a 16-pilot world has 48 personal choices without spawning any or consuming
   act(g,a,'groundCall',{kind:'Kudu'})
   act(g,b,'groundCall',{kind:'Kudu'})
   const [first,second]=[a,b].map(p=>g.s.groundCalls[p.id].site)
-  assert.ok(Math.hypot(first.x-second.x,first.z-second.z)>9)
-  step(g,39)
+  assert.ok(Math.hypot(first.x-second.x,first.z-second.z)>=32)
+  step(g,99)
   assert.ok(!f[a.id+'-Kudu'])
   assert.equal(g.frame(a.id).garage[0].status,'Arriving')
-  step(g,2)
+  step(g,1)
   assert.equal(Object.values(f).filter(v=>v.kind==='Kudu').length,2)
+  for(const p of [a,b]){
+    assert.equal(f[p.id+'-Kudu'].carrier,p.id+'-Kestrel')
+    assert.equal(g.frame(p.id).garage[0].stage,'approach')
+  }
+  step(g,128)
   for(const p of [a,b]){
     const vehicle=f[p.id+'-Kudu']
     assert.equal(vehicle.owner,p.id)
@@ -73,7 +78,7 @@ test('a 16-pilot world has 48 personal choices without spawning any or consuming
   }
 })
 
-test('on-foot rifts validate intent, reserve and recheck an exit and leave the source intact on failure',()=>{
+test('deliveries validate intent, reserve and recheck the source and keep blocked cargo in the bay',()=>{
   const {g,pilots:[a,b],w,f}=crew()
   put(g,a);put(g,b,321)
   assert.throws(()=>act(g,a,'groundCall',{kind:'ATV'}),/current planet/)
@@ -88,18 +93,18 @@ test('on-foot rifts validate intent, reserve and recheck an exit and leave the s
   put(g,a,325)
   act(g,a,'groundCall',{kind:'Kudu',x:-80000})
   assert.ok(Math.abs(g.s.groundCalls[a.id].site.x-a.x)<=32)
-  assert.throws(()=>act(g,a,'groundCall',{kind:'Springbok'}),/rift/)
+  assert.throws(()=>act(g,a,'groundCall',{kind:'Springbok'}),/delivery/)
   assert.throws(()=>act(g,b,'groundCancel'),/No vehicle/)
   assert.throws(()=>board(g,b,v),/closer/)
   act(g,a,'groundCancel')
-  assert.throws(()=>act(g,a,'groundCall',{kind:'Kudu'}),/rift/)
+  assert.throws(()=>act(g,a,'groundCall',{kind:'Kudu'}),/delivery/)
   step(g,12)
   act(g,a,'groundCall',{kind:'Kudu'})
-  step(g,20)
+  step(g,86)
   assert.ok(g.frame(a.id).events.some(e=>e.type==='groundRift'&&!e.entering&&e.vehicle===v.id))
   const {site}=g.s.groundCalls[a.id]
   put(g,b,site.x,site.z)
-  step(g,20)
+  step(g,14)
   assert.match(a.groundNotice.message,/blocked/)
   for(const [k,n] of Object.entries(source))assert.equal(v[k],n)
   assert.equal(g.s.groundCalls[a.id],undefined)
@@ -107,22 +112,29 @@ test('on-foot rifts validate intent, reserve and recheck an exit and leave the s
   plain(land)
   put(g,a,401,450,1)
   act(g,a,'groundCall',{kind:'Kudu'})
-  step(g,39)
+  step(g,227)
+  const ship=f[a.id+'-Kestrel']
+  assert.equal(v.carrier,ship.id)
+  assert.equal(v.lock,ship.id)
+  assert.equal(ship.task.kind,'deploy')
   land.water=()=>19
   step(g)
-  assert.equal(v.planet,0)
-  assert.equal(v.x,source.x)
+  assert.equal(v.planet,1)
+  assert.equal(v.carrier,ship.id)
+  assert.equal(v.lock,undefined)
+  assert.match(a.groundNotice.message,/blocked.*aboard/)
   assert.throws(()=>act(g,a,'groundCall',{kind:'Pangolin'}),/solid/)
   land.water=()=>-1000
   put(g,a,401,450,1)
   act(g,a,'groundCall',{kind:'Kudu'})
-  step(g,40)
+  assert.equal(ship.task.stage,'approach')
+  step(g,128)
   assert.equal(v.planet,1)
   assert.equal(v.epoch,source.epoch+1)
   assert.equal(g.frame(b.id).fleet.some(o=>o.id===v.id),false)
   assert.equal(g.frame(a.id).fleet.filter(o=>o.id===v.id).length,1)
   assert.equal(Object.values(f).filter(o=>o.kind==='Kudu').length,1)
-  assert.equal(f[a.id+'-ATV'].planet,w.p.id)
+  assert.equal(f[a.id+'-ATV'].planet,ship.planet)
 })
 
 test('crew chairs survive reload, a lost pilot is held for 15 s, and nobody is recalled inside',()=>{
@@ -418,7 +430,7 @@ test('schema 3 rollback is retained, pending calls resume once, invalid ownershi
     const restarted=new Game(db.read())
     assert.equal(restarted.s.schema,6)
     assert.equal(restarted.s.groundCalls[a.id].kind,'Kudu')
-    step(restarted,50)
+    step(restarted,restarted.s.groundCalls[a.id].until-restarted.s.tick+2)
     const key=a.id+'-Kudu'
     assert.ok(restarted.s.fleet[key].road)
     assert.equal(restarted.s.groundCalls[a.id],undefined)

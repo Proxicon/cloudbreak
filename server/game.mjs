@@ -1277,6 +1277,7 @@ export class Game {
     }
     for(const v of values(this.s.fleet)){
       if(v.carrier||v.lock||v.inLock||v.docked&&!v.task)continue
+      if(v.task?.kind==='delivery')continue // finishCalls advances the fetch and approach together with the bay.
       if(v.kind==='Rail'){this.excavate(v,this.active.get(v.driver));railStep(this,v,this.active.get(v.driver));continue}
       if(v.task){
         const before=pos(v)

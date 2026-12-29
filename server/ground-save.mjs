@@ -6,6 +6,7 @@ import {BELT,CROSSING} from '../src/lunar.js'
 // Garage ownership is implicit. An absent pilot/model key is an unused
 // vehicle, not a second copy waiting at Home.
 export const garageId=(owner,kind)=>owner+'-'+kind
+export const deliveryTicks={fetch:100,approach:60,deploy:68}
 const keys=Object.entries
 const check=ok=>{if(!ok)throw Error('Invalid ground fleet checkpoint')}
 const bounded=(n,bound)=>Number.isFinite(n)&&Math.abs(n)<=bound
@@ -20,6 +21,7 @@ export function groundSchema(s){
   let version=s.groundCalls?4:1
   for(const [id,v] of keys(s.fleet)){
     if(v.trackSpeed!==undefined)check(bounded(v.trackSpeed,100))
+    if(v.task?.delivery||v.task?.kind==='delivery')check(calls[v.owner]?.ship===id)
     if(v.task?.cargo&&isGarage(s.fleet[v.task.cargo]?.kind))check(s.fleet[v.task.cargo].lock===id)
     if(!isRoad(v.kind)){check(v.road===undefined);continue}
     if(!isGarage(v.kind)&&v.road===undefined)continue
@@ -44,7 +46,7 @@ export function groundSchema(s){
         check(v.road===undefined&&(!v.carrier||v.carrier===ship.id&&!seats.size))
         if(v.lock){
           const t=ship.task
-          check(v.lock===ship.id&&t?.cargo===id&&calls[v.owner]?.kind!==v.kind)
+          check(v.lock===ship.id&&t?.cargo===id&&(calls[v.owner]?.kind!==v.kind||t.delivery===true))
           check(['load','deploy','retrieve'].includes(t.kind)&&!!v.carrier===(t.kind==='deploy'))
           check([t.from,t.site,t.to].every(q=>pose(q)&&q.planet===v.planet))
           check(counter(t.start)&&t.start<=s.tick&&counter(t.duration)&&t.start+t.duration>s.tick)
@@ -65,9 +67,29 @@ export function groundSchema(s){
   for(const [id,call] of keys(calls)){
     check(Object.hasOwn(s.players,id)&&call&&isGarage(call.kind))
     check(pose(call.site)&&Number.isInteger(call.planet)&&s.planets[call.planet])
-    check(counter(call.until)&&call.until>s.tick&&call.until<=s.tick+40)
+    check(counter(call.until)&&call.until>s.tick)
     const v=s.fleet[garageId(id,call.kind)]
     check(v?call.source===v.epoch&&!v.driver&&!Object.values(s.players).some(p=>p.seat===v.id):call.source===null)
+    if(call.ship===undefined){check(call.until<=s.tick+40);continue}
+    const ship=s.fleet[call.ship],t=ship?.task
+    check(call.ship===id+'-Kestrel'&&ship?.owner===id&&ship.kind==='Kestrel'&&!ship.miner&&!ship.driver&&
+      !ship.docked&&!ship.carrier&&!ship.lunar&&!ship.lock&&!Object.values(s.players).some(p=>p.seat===ship.id))
+    const {stage}=call
+    check(t?.delivery===true&&typeof stage==='string'&&Object.hasOwn(deliveryTicks,stage)&&t.stage===stage&&t.duration===deliveryTicks[stage]&&
+      counter(t.start)&&t.start<=s.tick&&s.tick<t.start+t.duration)
+    check(pose(t.from)&&s.planets[t.from.planet]&&[t.to,t.site].every(q=>pose(q)&&q.planet===call.planet))
+    check(t.site.x===call.site.x&&t.site.z===call.site.z&&t.site.y===call.site.y&&t.site.yaw===call.site.yaw-Math.PI)
+    if(t.jump)check(pose(t.jump)&&t.jump.planet===call.planet&&t.crossAt===t.start+14)
+    else check(t.crossAt===undefined&&!t.berth)
+    if(t.berth)check((t.berth.docked==='meridian'&&!t.berth.carrier||t.berth.carrier==='meridian'&&!t.berth.docked)&&
+      (!t.berth.dockPilot||Object.hasOwn(s.players,t.berth.dockPilot)))
+    check(ship.planet===(t.jump&&s.tick<t.crossAt?t.from.planet:call.planet))
+    const left=stage==='fetch'?deliveryTicks.approach+deliveryTicks.deploy:stage==='approach'?deliveryTicks.deploy:0
+    check(call.until===t.start+t.duration+left)
+    if(stage==='fetch')check(!v?.carrier&&!v?.lock)
+    else check(v?.carrier===ship.id&&t.to.x===t.site.x&&t.to.z===t.site.z&&t.to.y===t.site.y+23)
+    if(stage==='deploy')check(t.kind==='deploy'&&t.cargo===v.id&&v.lock===ship.id&&!t.enter&&!t.jump)
+    else check(t.kind==='delivery'&&!t.cargo&&!v?.lock)
   }
   return version
 }

@@ -33,7 +33,8 @@ test('a shared Kudu retains the driver choice through clock changes, never acros
   const {g,w,p,join,act,enter,input,seen}=fixture()
   Object.assign(p,{x:252,z:100,y:w.floor(252,100)})
   act('groundCall',{kind:'Kudu'})
-  for(let i=0;i<40;i++)g.step()
+  const until=g.s.groundCalls[p.id].until
+  while(g.s.tick<until)g.step()
   const car=g.s.fleet[p.id+'-Kudu']
   enter(car)
   const rider=join('Rider')

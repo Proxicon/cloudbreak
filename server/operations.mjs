@@ -16,16 +16,8 @@ const lerp=(a,b,t)=>a+(b-a)*t
 const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 const range=(a,b)=>a.planet===b.planet?Math.hypot(a.x-b.x,a.z-b.z):Infinity
 const pickupRise=(a,b)=>Math.min(36,range(a,b)*.3)
-import {pose,heavy,mech,fort,relative,local,hangar} from './fleet-pose.mjs'
-export {heavy,mech,fort,relative,local,hangar}
-export function approach(g,v,to,kind,seconds,extra={}){
-  check(!v.task,'Manoeuvre in progress')
-  delete v.dockPilot
-  if(extra.dock&&v.kind==='Kestrel')extra.dockPilot=v.driver??v.owner
-  if(fort(v.kind))v.trackSpeed=0
-  Object.assign(v,{cruise:false,velocity:0,vertical:0,side:0,orbit:0,spool:0,shield:false,boost:false,pitch:0,bank:0,rollStart:null,docked:null,
-    task:{kind,start:g.s.tick,duration:Math.ceil(seconds*20),from:pose(v),to:pose(to),...extra}})
-}
+import {approach,pose,heavy,mech,fort,relative,local,hangar} from './fleet-pose.mjs'
+export {approach,heavy,mech,fort,relative,local,hangar}
 // Heavy craft share the hold. Each road model has its own slot.
 function freeBay(g,v,o){
   const cargo=values(g.s.fleet).filter(c=>c.carrier===v.id)
