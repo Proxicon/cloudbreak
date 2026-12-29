@@ -152,7 +152,9 @@ export function industryAction(g,w,p,m,a){
   const store=stores.find(s=>s.id===m.container)
   if(m.container!=null&&m.container!=='')check(store,'Storage out of range or locked')
   const bags=[p.stock]
-  if(store)bags.push(store.stock)
+  // Selecting a lunar crate is for transfers. Only the chosen site's
+  // linked output can fund construction, via Build and Spend below.
+  if(store&&!(p.planet===7&&store.id.startsWith('part-')))bags.push(store.stock)
   let action,message,at=g.s.fleet[p.seat]??p
   if(development&&m.op==='development'){
     check(!m.container,'Development grants use your pack')

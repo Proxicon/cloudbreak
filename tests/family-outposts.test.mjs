@@ -139,6 +139,11 @@ test('one selected site owns the spend, independent of visits, operation and wit
   assert.throws(()=>b.build(0,72,48),/permission/)
   grant('build')
   assert.throws(()=>b.build(0,72,48),/Need/)
+  grant('withdraw')
+  b.at(54,52)
+  assert.throws(()=>b.act('placeModule',{k:0,x:72,z:48,y:64,r:0,container:crate.uid}),/Need/)
+  assert.equal(stock.stone,9)
+  grant('withdraw')
   grant('spend')
   const floor=b.build(0,72,48)
   assert.equal(stock.stone,6)
@@ -151,6 +156,7 @@ test('one selected site owns the spend, independent of visits, operation and wit
   b.at(48,52)
   b.p.stock.ironOre=2
   assert.throws(()=>b.act('craft',{stationId:mill.uid,recipe:'iron'}),/Station/)
+  g.s.tick+=20
   grant('operate')
   b.act('craft',{stationId:mill.uid,recipe:'iron'})
   assert.equal(b.p.stock.iron,1)
