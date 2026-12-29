@@ -30,6 +30,8 @@ Gelatin runs `river-grid.wgsl` at `preOpaque` on its current command encoder. Ea
 
 Both Three.js fallbacks, refined plunges and coastal patches continue using the CPU geometry. A failed compute pipeline leaves the WebGPU renderer on CPU-built water. On a family device loss, the renderer regenerates CPU attributes on all staged grids before WebGL takes over. The geometry cache releases the grid resources on refinement, disposal or eviction. Meridian skips coastal noise where the coastal weight is zero and avoids bubble sampling outside the active areas. Presets, solver precision, audio, time and saves are unchanged.
 
+In solo play, Balanced first trims distant detail. If the river pass processes new vertices, deferred frames account for at least a quarter of the sampling window and the weighted frame interval still exceeds 25 ms, the controller can then use the existing 75% internal resolution. To return to full size from that level it requires six seconds of headroom, averaging below 19 ms per submitted frame while the water changes or 23 ms when quiet. The HUD, simulation grid and saved quality stay independent of this adjustment. Run `node tests/pacing.mjs` to check activation and recovery.
+
 ## Planet scale and contact
 
 - `globe.ts` handles signed arc metres, poles and wrapping. `planet-lod.ts` and `globe-worker.ts` track 96 root patches. `projection.ts` and Meridian bend the horizon. `orbital-flight.js` handles the approach above 20 km. `lunar.js` has a separate 118 km crossing. A floating origin can stabilize local calculations but does not define a spherical surface or its seams.
