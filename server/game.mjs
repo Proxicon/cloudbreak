@@ -1175,7 +1175,9 @@ export class Game {
         v.velocity=v.side=v.vertical=0
         return
       }
-      if(v.pad&&(q.air||q.x!==v.x||q.z!==v.z))delete v.pad
+      // The first centimetres of lift precede the air threshold. Release
+      // the berth before this tick's checkpoint as soon as the hull moves.
+      if(v.pad&&(q.air||q.x!==v.x||q.y!==v.y||q.z!==v.z))delete v.pad
     }
     if(q.pole!==undefined&&drive!==neutral)drive.yaw=q.yaw
     Object.assign(t,q)

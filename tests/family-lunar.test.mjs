@@ -416,7 +416,15 @@ test('a pad is reserved once, can be cancelled or blocked, and a parked ship sta
   invalid.fleet[v.id].pad='part-999999'
   assert.throws(()=>new Game(invalid),/lunar checkpoint/)
   site.grants[p.id]=[]
-  for(let i=0;i<45&&!v.air;i++){controls(g,p,v,0,{lift:1});g.step()}
+  // Save every tick of spool and takeoff, including the first movement
+  // below the flight solver's 35 cm airborne threshold.
+  const base=cursors(g.s)
+  db.startPlay()
+  for(let i=0;i<45&&!v.air;i++){
+    controls(g,p,v,0,{lift:1});g.step()
+    db.action(actionSave(g,base),i+1)
+    if(v.y!==pad.y+.18)assert.equal(v.pad,undefined)
+  }
   assert.equal(v.air,true)
   assert.equal(v.pad,undefined)
 })
