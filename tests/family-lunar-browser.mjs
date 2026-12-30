@@ -84,7 +84,7 @@ try{
   game=server.game
   ship=game.s.fleet[hull.id]
   browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',args:['--enable-unsafe-swiftshader']})
-  page=await browser.newPage({viewport:{width:1280,height:800}})
+  page=await browser.newPage({viewport:{width:1920,height:1080}})
   page.setDefaultTimeout(45000)
   page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
     const frame=JSON.parse(payload)
@@ -144,6 +144,7 @@ async function flight(p){
     }
     requestAnimationFrame(measure)
   })
+  await capture('before-aim')
   await aimUp(Math.round(angles.pitch/.0025))
   const target=page.locator('#lunar-range')
   await target.waitFor({state:'visible',timeout:8000})
