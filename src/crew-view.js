@@ -252,8 +252,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const life=reef(scene,camera,world,trip,diver,notify,()=>send('scan',{species:sea.journal.at(-1)}))
   const hint=document.getElementById('instruments')
   const prepared=new Map(),detailRanges=crewDetails(scene)
-  function model(v){
-    detailRanges.vehicleAdded()
+  let nextRigAt=0
+  function model(v,preparing=false){
+    if(!preparing)detailRanges.vehicleAdded()
     // Reuse the precompiled shells for the first actual transfer.
     const ready=prepared.get(v.kind)
     if(ready){
@@ -305,6 +306,10 @@ export async function createView(settings={},send,notify,replaceCanvas){
       pool.set(key,entry)
     }
     const a=pool.get(key);a.used=true;a.root.visible=true
+    if(a.preparedForLanding){
+      a.preparedForLanding=false
+      detailRanges.vehicleAdded()
+    }
     return a
   }
   const projected=new T.Vector3()
@@ -754,11 +759,13 @@ export async function createView(settings={},send,notify,replaceCanvas){
     let strongest=Infinity,wash
     // Spread parked rigs over approach frames. Keep their original draw
     // distances and skip this preparation entirely in stationary orbit.
-    if(crew?.task?.kind==='land'&&pos.y>520&&pos.y<2800){
+    if(crew?.task?.kind==='land'&&pos.y>520&&pos.y<6600&&now>=nextRigAt){
       const approaching=state.fleet.find(v=>!v.carrier&&v.kind!=='Meridian'&&!v.task&&
         !pool.has(v.id)&&Math.hypot(v.x-pos.x,v.z-pos.z)<480)
       if(approaching){
-        const rig=model(approaching)
+        nextRigAt=now+80
+        const rig=model(approaching,true)
+        rig.preparedForLanding=true
         rig.root.visible=false
         pool.set(approaching.id,rig)
       }
