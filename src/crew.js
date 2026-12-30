@@ -363,7 +363,8 @@ function connect(id){
       camera()
       send(consoleUI?.open?'hold':'resume');text('notice','')
     }
-    if(f.waterUpdate||f.fluidUpdate)send('waterAck',{protocol:2,update:f.waterUpdate,fluid:f.fluidUpdate,...receipt})
+    if(f.waterUpdate||f.fluidUpdate||f.orbitalSurface)send('waterAck',{protocol:2,update:f.waterUpdate,
+      fluid:f.fluidUpdate,surface:f.orbitalSurface?.update,...receipt})
     const v=vehicle()
     if(v?.lunar&&!v.lunar.paused&&v.driver===p.id){
       followHorizon=false

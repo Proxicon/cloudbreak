@@ -24,7 +24,7 @@ function deckRing(g:T.Object3D,x:number,y:number,z:number,r:number,c:number,widt
 }
 // Faceted pressure hull with variable section, layered armoured spars and
 // exposed radiator banks. Each section is an axial station in metres.
-function crown(g:T.Group){
+function crown(g:T.Group,distant=false){
   function shell(x:number,y:number,stations:number[][],colour:number){
     const v:number[]=[],i:number[]=[]
     for(const [z,w,h] of stations){
@@ -48,6 +48,13 @@ function crown(g:T.Group){
   for(const a of sides){
     shell(0,88+a*46,bow,Ti)
     shell(0,88+a*89,shoulder,nickel)
+    if(distant){
+      shell(a*530,46,nacelle,joint)
+      panel(g,Ti,a*530,114,-323,194,38,1230)
+      panel(g,carbon,a*344,79,-395,382,78,848)
+      strip(g,ice,a*530,42,383,125,66,5)
+      continue
+    }
     for(let j=0;j<14;j++){
       const z=-1340+j*123
       panel(g,j%4===0?Au:Ti,0,88+a*(z< -800?145:135),z,232,13,110,5)
@@ -226,6 +233,18 @@ function hangar(g:T.Group){
  }
  furnishings(trim,sign)
  batch(trim,false)
+}
+// A returning pilot can see Meridian from over 25 km away. Use its real
+// hull sections without constructing the station interiors and doors on
+// the frame that flight control returns from a lunar crossing.
+export function carrierHull(scene:T.Scene){
+ const root=layer(scene,'Meridian • distant hull')
+ panel(root,carbon,0,8,252,912,23,402)
+ panel(root,Ti,0,165,250,910,31,400)
+ panel(root,joint,0,82,-134,893,148,402)
+ for(const x of [-450,-150,150,450])panel(root,nickel,x,82,252,17,148,402)
+ crown(root,true)
+ return {root}
 }
 export function mothership(scene:T.Scene){
  const root=layer(scene,'Meridian • orbital carrier'),outer=layer(root),hall=layer(root),skin=layer(root)

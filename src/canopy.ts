@@ -199,7 +199,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
     models.begin(time,world===3,low)
     cards.begin(camera)
     if(eye.y<range+480)for(const tile of tiles.values()){
-      if(!tile.trees.length)continue
+      if(!tile.trees.length||tile.bounds.distanceToPoint(eye)>range)continue
       const center=tile.bounds.center
       const horizontal=(eye.x-center.x)**2+(eye.z-center.z)**2
       if(horizontal>(range+120)**2)continue

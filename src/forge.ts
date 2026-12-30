@@ -43,8 +43,20 @@ export function part(root:T.Object3D,c:number,geo:T.BufferGeometry,x=0,y=0,z=0,w
  root.add(o)
  return o
 }
+// Mirrored panels and successive vehicles share immutable geometry. Limit
+// retained shapes for assemblies with procedurally varying dimensions.
+const panels=new Map<string,T.BufferGeometry>()
 export function panel(p:T.Object3D,c:number,x:number,y:number,z:number,w:number,h:number,d:number,r=.12){
- return part(p,c,r<=0?box:new RoundedBoxGeometry(w,h,d,1,Math.min(r,Math.min(w,h,d)*.43)),x,y,z,r<=0?w:1,r<=0?h:1,r<=0?d:1)
+ if(r<=0)return part(p,c,box,x,y,z,w,h,d)
+ const bevel=Math.min(r,Math.min(w,h,d)*.43)
+ const key=w+','+h+','+d+','+bevel
+ let geometry=panels.get(key)
+ if(!geometry){
+  geometry=new RoundedBoxGeometry(w,h,d,1,bevel)
+  if(panels.size>=384)panels.delete(panels.keys().next().value!)
+  panels.set(key,geometry)
+ }
+ return part(p,c,geometry,x,y,z)
 }
 export function oval(p:T.Object3D,c:number,x:number,y:number,z:number,w:number,h:number,d:number,lit=false){
  return part(p,c,round,x,y,z,w,h,d,lit)
@@ -91,7 +103,9 @@ export function batch(g:T.Object3D,cast=true){
  for(const o of [...g.children]){
   if(!(o instanceof T.Mesh)||o instanceof T.InstancedMesh||Array.isArray(o.material)||o.children.length)continue
   if(o.matrixAutoUpdate)o.updateMatrix()
-  const geo:T.BufferGeometry=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone()
+  // Cloning a RoundedBoxGeometry runs its constructor and discards the
+  // newly generated vertices. The batch only needs independent attributes.
+  const geo:T.BufferGeometry=o.geometry.index?o.geometry.toNonIndexed():new T.BufferGeometry().copy(o.geometry)
   geo.applyMatrix4(o.matrix)
   if(!set.has(o.material))set.set(o.material,[])
   set.get(o.material)!.push(geo)
@@ -122,6 +136,11 @@ export function details(scene:T.Scene,camera:T.PerspectiveCamera,level:number){
  camera.getWorldPosition(eye)
  const zoom=.625/Math.tan(camera.fov*Math.PI/360)
  for(const {o,d,protect} of levels.get(scene)??[]){
+  // A hidden parent suppresses the entire assembly. The object's own
+  // visibility must still be tested so a returning camera can reveal it.
+  let parent=o.parent
+  while(parent?.visible)parent=parent.parent
+  if(parent)continue
   o.getWorldPosition(point)
   const cutoff=Math.max(protect,d*zoom*(1-.13*level))*(o.visible?1.08:.96)
   o.visible=point.distanceToSquared(eye)<cutoff*cutoff

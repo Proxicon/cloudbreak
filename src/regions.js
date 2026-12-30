@@ -1,3 +1,4 @@
+import {stormCover} from './storm-structure.js'
 import {presets} from '../vendor/allweatherjs/weather.js'
 
 // Lower edge, depth, horizontal scale, moisture bias, convective fraction
@@ -50,15 +51,17 @@ export function column(air,x,z,out={cover:0,form:0,storm:0,precip:0,base:0,depth
   const moist=band(seed^782461,east+1750,north+2600,radial,2650)
   const local=band(seed^3569,east+air.z*.17,north,radial,1170)
   const form=band(seed^47701,east,north,radial,3140)
-  const humidity=clamp(.43+1.68*(moist-.5)+.79*(local-.5)+layout[4]+air.heating)
+  // Planet-spanning moisture bands connect groups of local clouds. The
+  // sampled volume wraps the globe and is advected by the shared wind.
+  const broad=band(seed^4221,east+.31*north,north*1.7+.28*radial,radial,11800)
+  const humidity=clamp(.365+1.24*(moist-.5)+.64*(local-.5)+1.13*(broad-.5)+layout[4]+air.heating)
   const cumulus=clamp(layout[5]+(form-.5)*1.08+(local-.5)*.45)
   let storm=0,precip=0
   for(const c of air.near){
     const u=(x-c.x)*c.scale/c.r,v=(z-c.z)/c.r,d2=u*u+v*v
-    if(d2>=1)continue
-    const d=Math.sqrt(d2)
-    storm=Math.max(storm,c.strength*smooth(clamp((1-d)/.45)))
-    precip=Math.max(precip,c.rate*smooth(clamp((.82-d)/.4)))
+    if(d2>=(c.shape?.extent??1)**2)continue
+    storm=Math.max(storm,c.strength*stormCover(c.shape,u,v))
+    if(d2<1)precip=Math.max(precip,c.rate*smooth(clamp((.82-Math.sqrt(d2))/.4)))
   }
   // A low mist can change visibility without putting the cloud deck on
   // the ground. Dry interiors and frozen coasts have their own precipitation.

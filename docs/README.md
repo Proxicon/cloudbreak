@@ -4,6 +4,7 @@ Use this index to find a mechanic by activity or location. For installation and 
 
 | Topic | What to look up |
 | --- | --- |
+| [Planet flight](planet-flight/README.md) | Follow landmarks from orbit, view weather and floods, adjust graphics and recover after a reconnect |
 | [Moon](moon/README.md) | Assisted travel from Home, landing, prospecting and the return flight |
 | [Moon outposts](moon/outposts.md) | Build from local ore, connect storage, set pilot permissions, return to a pad and run a refinery |
 | [First Oasis](../README.md#first-oasis) | Build a pond, transport water, plant roots and maintain an irrigated grove |
@@ -18,6 +19,8 @@ Use this index to find a mechanic by activity or location. For installation and 
 | [Sound](../AUDIO.md) | Sound controls and playback checks |
 
 ## Change history
+
+- **Planet flight** · Updated views from space through landing on all seven planets and the view of Home from the Moon. Added guidance on growing storm clouds, live surface edits, flooding and graphics settings.
 
 - **Moon outposts** · Added the empty-pack workshop route, construction costs, beacon coverage, crew and cargo access, assisted landing and industrial processing. Added a [mining and storage reference](mining/README.md) and updated the workshop and sound guides.
 - **Moon flight and mining** · Added a dedicated lunar reference for the Kestrel and mining ship. Linked existing topic guides here so older bookmarks still work.

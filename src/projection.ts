@@ -18,8 +18,9 @@ export function bendSurface(m:T.MeshStandardMaterial|MeshStandardNodeMaterial){
     const offset=modelWorldMatrix.mul(vec4(0,0,0,1)).xyz
     const p=positionLocal.add(offset)
     const delta=p.xz.sub(cameraPosition.xz),r=delta.length().max(.001)
-    const angle=r.div(globe.x).min(globe.z)
-    const height=p.y.mul(angle.smoothstep(globe.z.mul(.91),globe.z).oneMinus())
+    const arc=r.div(globe.x)
+    const angle=arc.min(globe.z.add(.062).add(cameraPosition.y.smoothstep(55,260).oneMinus().mul(.34)))
+    const height=p.y.mul(arc.smoothstep(globe.z.mul(.90),globe.z.add(.05)).mul(cameraPosition.y.smoothstep(100,650)).oneMinus())
     const radius=globe.x.add(height)
     const xz=cameraPosition.xz.add(delta.mul(radius.mul(angle.sin()).mul(globe.y).div(r)))
     const result=vec3(xz.x,radius.mul(angle.cos()).sub(globe.x).mul(globe.y),xz.y)
@@ -35,8 +36,9 @@ export function bendSurface(m:T.MeshStandardMaterial|MeshStandardNodeMaterial){
         shader.vertexShader.replace('#include <project_vertex>',`
         vec3 surface=transformed+modelMatrix[3].xyz;
         vec2 delta=surface.xz-cameraPosition.xz;
-        float r=max(.001,length(delta)),a=min(r/globe.x,globe.z);
-        float rad=globe.x+surface.y*(1.-smoothstep(.91*globe.z,globe.z,a));
+        float r=max(.001,length(delta)),arc=r/globe.x;
+        float a=min(arc,globe.z+.062+.34*(1.-smoothstep(55.,260.,cameraPosition.y)));
+        float rad=globe.x+surface.y*(1.-smoothstep(.90*globe.z,globe.z+.05,arc)*smoothstep(100.,650.,cameraPosition.y));
         vec2 xz=cameraPosition.xz+delta*(rad*sin(a)*globe.y/r);
         transformed=mix(surface,vec3(xz.x,(rad*cos(a)-globe.x)*globe.y,xz.y),smoothstep(55.,260.,cameraPosition.y))-modelMatrix[3].xyz;
         #include <project_vertex>`)
