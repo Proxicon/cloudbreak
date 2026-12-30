@@ -1,9 +1,13 @@
+// Start the pressure map while the orbital surface is still opaque. The
+// fastest assisted approach has only ~81 ms between 6 km and the fade.
+export const localWaterCeiling=8000
+
 // The wire is ordered. Receiving a fragment releases its byte allowance,
 // not the complete pressure layout. Reject a missing base before rendering.
 export function receiveWater(){
   let pending='',version,index=0,applied=0,local=0
   return (frame,pilot)=>{
-    if(frame.streamReset||frame.map&&frame.editOffset===undefined||pilot.y>=6000){
+    if(frame.streamReset||frame.map&&frame.editOffset===undefined||pilot.y>=localWaterCeiling){
       pending='';version=undefined;index=applied=local=0
     }
     if(frame.waterDiscard){pending='';version=undefined;index=0}
