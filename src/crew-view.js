@@ -11,6 +11,8 @@ import {sceneDetail} from './pacing.ts'
 import {localDrive} from './crew-drive.js'
 import {asteroidHit,asteroidRoof} from './asteroids.js'
 import {fieldAltitude,hullBlocked,walkerBlocked} from './orbital-flight.js'
+import {localWaterCeiling} from './crew-water.js'
+import {updateOrbitalMaterial} from './orbital-material.js'
 import {orbitMix} from './orbital'
 import {orbitalStars} from './orbit'
 import {hitsTrunk,bounds} from './modules'
@@ -43,6 +45,7 @@ import {slipstream,bayLighting} from './crew-air.js'
 import {hourAt,windTime} from './sky-clock.js'
 import {unpackCaves} from '../server/cave-runs.mjs'
 import {receiveNearby} from './fluid-link.js'
+import {receiveSurfaces,surfaceCell} from './orbital-surface.js'
 import {caveReplay,expandColumns} from './crew-caves.js'
 import {rockfall} from './rockfall.js'
 import {stations,pod as railPod} from './skyrail.js'
@@ -66,7 +69,7 @@ import {newSea} from './tides'
 import {TerrainData} from './terrain-data'
 import {createFortress} from './fortress'
 import {createVehicle} from './complex'
-import {mothership} from './mothership'
+import {carrierHull,mothership} from './mothership'
 import {fleet,floats} from './fleet'
 import {radar} from './crew-radar'
 import {portal,transfer,recallRift} from './crew-effects'
@@ -98,6 +101,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
   let renderer=await graphics()
   const measure=metrics(document.getElementById('prefs'))
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
+  scene.userData.orbitCamera=camera
+  const surfaces=scene.userData.orbitalSurfaces=new Map(),acceptSurfaces=receiveSurfaces(surfaces)
   const orbit=orbitView(scene,camera)
   const jetLamps=packLights(scene)
   document.body.prepend(renderer.domElement)
@@ -127,7 +132,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
   let cells=[],waterRuns=[],hour,replay
   // Finish before the first low-altitude terrain request, including a
   // transfer or a large correction that skips the usual descent.
-  const caveCeiling=8000
+  const caveCeiling=localWaterCeiling
   function restoreCaves(until=Infinity){
     while(replay){
       if(replay.step(cells,world)){replay=undefined;break}
@@ -340,7 +345,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
         m.changes=f.caveOnly?map.changes:map.changes.concat(m.changes)
       }
       const highHome=f.planet===0&&player.y>caveCeiling
-      const orbitalArrival=changedWorld&&player.y>=6000&&(highHome||f.planet===7||state?.planet===7)
+      const orbitalArrival=changedWorld&&player.y>=6000
       if(!append){
         cells.length=f.offset||0
         if(orbitalArrival&&highHome)replay=caveReplay(f)
@@ -416,6 +421,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(f.ice)world.ice.sync(f.ice)
     if(f.flood)world.receiveFlood(f.flood,f.spills??world.spills())
     if(f.tributaries)world.receiveStreams(f.tributaries)
+    if(!acceptSurfaces(f,map))return false
     f.fires??=state?.planet===f.planet?state.fires:[]
     if(state&&state.planet!==f.planet)arrival=!f.fleet.find(v=>v.id===player.seat)?.lunar
     if(me&&player.planet===me.planet&&!player.seat&&!me.seat&&!(player.vy< -7)&&point(player).distanceTo(point(me))>40)sound.play('portal','environment',.65)
@@ -718,6 +724,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     hour=(hour+difference*(1-Math.exp(-3.6*dt))+24)%24
     world.update(dt,hour,preset,settings.fog/100,dt,light,state.sky.wind,t,pos,settings.flashes,windTime(state.sky,t*20))
     dock.swell(pos,state.planet,t)
+    scene.userData.weatherBudget=low?.6:pacing.budget.level>=3?.55:pacing.budget.level>=2?.78:1
     clouds(camera,dt,hour,settings.weatherQuality,wet||state.planet===7)
     if(!low)world.refreshShadows()
     wind(pos,!crew&&!me.jet&&!me.swim?me.vy||0:0,dt,settings.flashes)
@@ -745,6 +752,17 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const hauling=state.fleet.filter(v=>v.task?.cargo)
     roadLights.start()
     let strongest=Infinity,wash
+    // Spread parked rigs over approach frames. Keep their original draw
+    // distances and skip this preparation entirely in stationary orbit.
+    if(crew?.task?.kind==='land'&&pos.y>520&&pos.y<2800){
+      const approaching=state.fleet.find(v=>!v.carrier&&v.kind!=='Meridian'&&!v.task&&
+        !pool.has(v.id)&&Math.hypot(v.x-pos.x,v.z-pos.z)<480)
+      if(approaching){
+        const rig=model(approaching)
+        rig.root.visible=false
+        pool.set(approaching.id,rig)
+      }
+    }
     for(const v of state.fleet){
       const tow=hauling.find(o=>o.task.cargo===v.id)
       if(v.carrier&&!tow)continue
@@ -753,7 +771,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
       const m=lift?{...track,pos:lift.pos}:track,d=m.pos.distanceTo(pos)
       const featured=shot&&(shot.ship===v.id||shot.cargo===v.id)
       if(!featured&&(v.kind==='Meridian'?pos.y<970:d>(v.task?.jump?1300:v.kind==='Kestrel'?1000:500)))continue
-      const a=get(v.id,()=>model(v))
+      const farCarrier=v.kind==='Meridian'&&d>11500&&!featured&&!v.task&&!pool.has(v.id)
+      const a=farCarrier?get('hull:'+v.id,()=>carrierHull(scene)):get(v.id,()=>model(v))
       a.root.position.copy(m.pos);a.root.rotation.y=m.yaw
       const occludes=!inside&&(pod||(height||shot)&&camera.position.distanceTo(pos)<range*.55)
       a.root.visible=!((inside&&!sight&&!dashboard||occludes)&&crew?.id===v.id)
@@ -993,6 +1012,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
       hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.flashes,pulls:state.orbital?.pulls??[],
       auto:state.orbital?.auto,resolve:id=>moving.get(id)?.pos})
     lunar.draw({planet:state.planet,at:pos,route:crew?.lunar,dt,reduced:settings.flashes,boost:crew?.orbit??0})
+    updateOrbitalMaterial(scene,camera,state.planet,hour,t,low)
     rangeHud({beacon:crew?.lunar?.beacon?state.beaconName:state.industry?.outpost?.target?.name,
       active:!me.transit&&!document.getElementById('hud').hidden,planet:state.planet,at:pos,route:crew?.lunar,
       lock:crew?.lunarLock,recall:state.lunarRecall?.length?(state.lunarRecall[0].meters??118000)/2035:null,
@@ -1049,7 +1069,15 @@ export async function createView(settings={},send,notify,replaceCanvas){
       return {pitch:ship.lift.rotation.x,yaw:ship.root.rotation.y,bank:ship.lift.rotation.z,at:ship.root.position.toArray(),
         up:new T.Vector3(0,1,0).applyQuaternion(camera.quaternion).toArray()}
     }
-    window.crewReport=(x,z)=>({hover:hoverReport(),fires:fires.stats,impacts:state?.fires,industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
+    function surfaceReport(x,z,id){
+      const body=surfaces.get(id)
+      if(!body)return
+      const {version,editVersion,ready,tick,sample,editsThrough,water}=body
+      return {id,version,editVersion,ready,tick,waterTick:sample,editsThrough,size:water.size,
+        sample:water.get(surfaceCell(x,z))}
+    }
+    window.crewReport=(x,z)=>({orbitalSurface:surfaceReport(x,z,state?.planet),
+      remoteSurface:surfaceReport(x,z,state?.planet===7?0:7),hover:hoverReport(),fires:fires.stats,impacts:state?.fires,industry:state?.industry,stoneY:x===undefined?undefined:stoneAt(x,z),driver:driver.stats,sample:state?.waterSample,feedback,hour,weather:world.air(),samples:scene.userData.cloudSamples,backend:renderer.engine?'Gelatin WebGPU':renderer instanceof WebGPURenderer?'Three GPU renderer':'WebGL 2',low,bay:scene.userData.hangar,cells:cells.length,audio:sound.report(),plasma:bolts.report(),
       shot:shotReport(),wingContact:scrapes.stats,dust:scene.userData.dustStats,frame:previous,tick:state?.tick,eye:camera.position.toArray(),ray:camera.getWorldDirection(new T.Vector3()).toArray(),position:moving.get(me?.id)?.pos.toArray()})
   }
   if(renderer.isWebGLRenderer){

@@ -16,7 +16,8 @@ import impostorShader from './impostor.wgsl?raw'
 import {firePass} from './fire-pass.js'
 import {createRiverPass} from './river-pass.js'
 import riverShader from './river-grid.wgsl?raw'
-const wgsl=meridian+'\n'+seaShaders().shade.wgsl
+import orbitalShader from './orbital.wgsl?raw'
+const wgsl=meridian+'\n'+seaShaders().shade.wgsl+'\n'+orbitalShader
 
 const vertexBuffers=[
   ...[0,1,2].map(shaderLocation=>({arrayStride:12,attributes:[{shaderLocation,format:'float32x3',offset:0}]})),
@@ -208,27 +209,52 @@ export async function createCinema(){
   const textures=new Map()
   const wrap=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'})
   const clamp=device.createSampler({magFilter:'linear',minFilter:'linear'})
+  const lunarFilter=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',addressModeU:'repeat'})
   const treeFilter=device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear'})
   const white={version:0,image:{width:1,height:1,data:new Uint8Array([255,255,255,255])}}
-  function materialGroup(map,pipeline){
+  const bodyBuffer=device.createBuffer({size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+  let planetLight
+  function textureEntry(map){
     let entry=textures.get(map)
     const source=map.image
     if(!entry||entry.version!==map.version){
-      entry?.texture.destroy()
-      const mips=map.userData?.treeAtlas?map.mipmaps:null
-      const texture=device.createTexture({size:[source.width,source.height],mipLevelCount:mips?.length??1,format:map.colorSpace===T.SRGBColorSpace?'rgba8unorm-srgb':'rgba8unorm',
-        usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
+      const mips=map.userData?.treeAtlas||map.userData?.lunarTile||map.userData?.orbitalTile?map.mipmaps:null
+      if(!entry||!map.userData?.orbitalField||source.width!==entry.texture.width||source.height!==entry.texture.height){
+        entry?.texture.destroy()
+        const texture=device.createTexture({size:[source.width,source.height],mipLevelCount:mips?.length??1,format:map.colorSpace===T.SRGBColorSpace?'rgba8unorm-srgb':'rgba8unorm',
+          usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT})
+        entry={texture,view:texture.createView(),groups:new Map()}
+        textures.set(map,entry)
+        if(mips||map.userData?.orbitalField)map.addEventListener('dispose',releaseAtlas)
+      }
+      const {texture}=entry
       if(mips){
         mips.forEach(({data,width,height},mipLevel)=>queue.writeTexture({texture,mipLevel},data,{bytesPerRow:width*4},[width,height]))
-        map.addEventListener('dispose',releaseAtlas)
-      }else if(source.data)queue.writeTexture({texture},source.data,{bytesPerRow:source.width*4},[source.width,source.height])
+      }else if(source.data)queue.writeTexture({texture},source.data,{bytesPerRow:source.width*4},[source.width,map.userData?.uploadRows??source.height])
       else queue.copyExternalImageToTexture({source,flipY:map.flipY},{texture},[source.width,source.height])
-      entry={texture,view:texture.createView(),version:map.version,groups:new Map()}
-      textures.set(map,entry)
+      entry.version=map.version
     }
     entry.frame=serial
+    return entry
+  }
+  function orbitGroup(m,pipeline){
+    const o=m.userData,s=planetLight
+    const entry=textureEntry(m.map)
+    const views=[entry.view,treeFilter,textureEntry(o.orbitalRelief).view,
+      textureEntry(o.previousAlbedo??m.map).view,textureEntry(o.previousRelief??o.orbitalRelief).view,
+      textureEntry(s.sky).view,textureEntry(s.prev).view,textureEntry(s.water).view]
+    let cached=entry.groups.get(pipeline)
+    if(!cached||views.some((v,i)=>cached.views[i]!==v)){
+      const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(1),
+        entries:views.map((resource,binding)=>({binding,resource}))})
+      entry.groups.set(pipeline,cached={views,group})
+    }
+    return cached.group
+  }
+  function materialGroup(map,pipeline){
+    const entry=textureEntry(map)
     if(!entry.groups.has(pipeline))entry.groups.set(pipeline,device.createBindGroup({layout:pipeline.getBindGroupLayout(1),entries:[
-      {binding:0,resource:entry.view},{binding:1,resource:map.userData?.treeAtlas?treeFilter:map.wrapS===T.RepeatWrapping?wrap:clamp}]}))
+      {binding:0,resource:entry.view},{binding:1,resource:map.userData?.treeAtlas?treeFilter:map.userData?.lunarTile?lunarFilter:map.wrapS===T.RepeatWrapping?wrap:clamp}]}))
     return entry.groups.get(pipeline)
   }
   function releaseAtlas({target}){
@@ -245,7 +271,7 @@ export async function createCinema(){
       if(variants){
         // Opaque cave walls and river surfaces can use early depth
         // rejection below the altitude that needs horizon clipping.
-        const variant=eye.y>260&&o.kind!==24?undefined:variants[o.kind]
+        const variant=eye.y>260&&o.kind!==24&&o.kind!==17?undefined:variants[o.kind]
         const next=variant?.pipeline??pipeline
         if(active!==next){
           active=next;lastMap=null
@@ -254,7 +280,7 @@ export async function createCinema(){
         }
       }
       if(active&&o.map!==lastMap){
-        pass.setBindGroup(1,materialGroup(o.map,active));lastMap=o.map
+        pass.setBindGroup(1,o.kind===17?orbitGroup(o.material,active):materialGroup(o.map,active));lastMap=o.map
       }
       const buffers=o.geo.buffers
       if(last!==buffers){
@@ -302,8 +328,13 @@ export async function createCinema(){
         if((list===glass||list===solid)&&described?.fragment){
           const variant=entryPoint=>({pipeline:device.createRenderPipeline({...described,
             fragment:{...described.fragment,entryPoint}})})
-          state.variants=list===solid?{20:variant('fs_cave')}:
-            {5:variant('fs_falls'),15:variant('fs_flow'),24:variant('fs_weather')}
+          const orbit=variant('fs_orbital')
+          orbit.group=device.createBindGroup({layout:orbit.pipeline.getBindGroupLayout(0),entries:[
+            {binding:0,resource:{buffer:uniform}},{binding:5,resource:oceanSampler},
+            {binding:9,resource:cloudView},{binding:10,resource:weatherView},
+            {binding:11,resource:{buffer:grassTargets}},{binding:12,resource:{buffer:bodyBuffer}}]})
+          state.variants=list===solid?{17:orbit,20:variant('fs_cave')}:
+            {5:variant('fs_falls'),15:variant('fs_flow'),17:orbit,24:variant('fs_weather')}
         }
         return state
       },
@@ -312,7 +343,7 @@ export async function createCinema(){
         if(resources.spectrum!==spectrum||resources.color!==color||resources.bed!==bed){
           resources.color=color;resources.bed=bed
           resources.group=bind(resources.pipeline,false,color??emptyColor,bed??depth);resources.spectrum=spectrum
-          if(resources.variants)for(const v of Object.values(resources.variants))v.group=bind(v.pipeline,false,color??emptyColor,bed??depth)
+          if(resources.variants)for(const v of Object.values(resources.variants))if(v!==resources.variants[17])v.group=bind(v.pipeline,false,color??emptyColor,bed??depth)
         }
         draw(pass,resources.group,list,resources.pipeline,resources.variants)
       }})
@@ -410,11 +441,12 @@ export async function createCinema(){
       records[offset+19]=m.opacity
       records[offset+20]=kind;records[offset+21]=(m.roughness??.8)*(m.roughnessMap&&!m.map?-1:1);records[offset+22]=m.metalness??0
       records[offset+23]=glow
+      if(kind===17)records[offset+22]=m.userData.orbitalBlend??1
       if(kind===32){records[offset+22]=o.userData.treeFade[j];records[offset+23]=m.userData.treeGlow}
     }
     const n=used-first
     if(!n)return
-    const item={kind,map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
+    const item={kind,material:m,map:m.map??m.roughnessMap??white,geo:geometry(g),n,first,start,size,d:eye.distanceToSquared(target.setFromMatrixPosition(o.matrixWorld)),order:o.renderOrder}
     if(shadowOnly){casters.push(item);return}
     if(kind===27){bolts.push(item);return}
     if(o.isPoints){points.push(item);return}
@@ -485,6 +517,8 @@ export async function createCinema(){
     // During a lunar crossing, the limb must track the tilted Home globe.
     if(scene.userData.surfaceLight)frame.set(scene.userData.surfaceLight,surfaceOffset)
     const globe=scene.userData.orbitalSurface
+    planetLight=scene.userData.planetLight
+    if(globe?.visible&&planetLight)queue.writeBuffer(bodyBuffer,0,planetLight.params)
     if(globe?.visible)target.copy(eye).sub(globe.position).normalize().toArray(frame,orbitalOffset)
     else frame[orbitalOffset+1]=1
     // The spare component carries the same short cosmetic clock as WebGL.
@@ -523,6 +557,7 @@ export async function createCinema(){
       queue.writeTexture({texture:volume},cloudSource,{bytesPerRow:512,rowsPerImage:32},[128,32,128])
     }
     frame[147]=scene.userData.cloudSamples??8
+    frame[164]=scene.userData.weatherBudget??1
     const chart=scene.userData.weatherChart
     if(chart&&chart.version!==weatherVersion){
       queue.writeTexture({texture:weatherMap},chart.data,{bytesPerRow:256},[64,64])
@@ -534,10 +569,7 @@ export async function createCinema(){
     scene.userData.discharge?.channel.toArray(frame,196)
     scene.userData.cloudPulse?.toArray(frame,200)
     scene.userData.precipitationVeil?.toArray(frame,204)
-    air?.near?.slice(0,4).forEach(({x,z,r,strength,scale},i)=>{
-      frame.set([x,z,r,strength],148+4*i)
-      frame[164+i]=scale
-    })
+
     frame.set([air?.rain??0,air?.snow??0,air?.flash??0,air?.wetness??0],168)
     const beam=scene.userData.subBeam
     if(beam?.on){
@@ -575,6 +607,7 @@ export async function createCinema(){
         pending.scene.userData.riverCompute=false
         pending.scene.traverse(o=>o.userData.restoreRiver?.())
       }
+      bodyBuffer.destroy()
       fire.release()
       loading?.abort()
       for(const g of cache.keys())releaseGeometry({target:g})

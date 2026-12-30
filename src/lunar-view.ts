@@ -1,11 +1,11 @@
 import * as T from 'three'
 import {radii} from './globe'
-import {bodyMap} from './lunar-map'
+import {lunarChart,lunarSegments,previewHome,type LunarInput} from './lunar-map'
 import {lunarAim,MOON} from './lunar.js'
 
 type Point={x:number,y:number,z:number}
 type Flight={planet:number,at:Point,dt:number,reduced:boolean,route?:{leg:string,to:number,meters?:number,paused?:boolean}|null,boost?:number}
-type MapData=ReturnType<typeof bodyMap>
+type MapData=ReturnType<ReturnType<typeof lunarChart>['update']>
 const R=radii[7]
 const smooth=T.MathUtils.smoothstep
 
@@ -14,14 +14,15 @@ const smooth=T.MathUtils.smoothstep
 function globe(id:0|7){
   const texture=new T.DataTexture(new Uint8Array(4),0,0)
   texture.wrapS=T.RepeatWrapping
-  texture.generateMipmaps=true
+  texture.generateMipmaps=!id
+  texture.userData.lunarTile=id===7
   texture.minFilter=T.LinearMipmapLinearFilter
   texture.magFilter=T.LinearFilter
   // Keep one Three pipeline for the whole crossing. Switching opaque state
   // on the first frame of the terrain fade would compile a second program.
   const material=new T.MeshBasicMaterial({fog:false,map:texture,toneMapped:false,transparent:id===7})
   material.userData.lunarShell=id===7
-  const body=new T.Mesh(new T.SphereGeometry(1,96,64),material)
+  const body=new T.Mesh(new T.SphereGeometry(1,id?lunarSegments:96,id?lunarSegments/2:64),material)
   body.name=id?'Moon • paired basins':'Home • lunar sky'
   body.userData.orbital=true
   body.renderOrder=-21
@@ -71,31 +72,66 @@ export function lunarView(scene:T.Scene,camera:T.Camera){
   const moon=globe(7),home=globe(0),wake=dust()
   scene.add(moon,home,wake.mesh)
   const basis=new T.Matrix4(),axis=new T.Vector3(),down=new T.Vector3(0,-1,0),tilt=new T.Quaternion()
-  let worker:Worker|undefined,disposed=false
-  function install({id,data,width,height}:MapData){
+  const face=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),-Math.PI/2)
+  let worker:Worker|undefined,disposed=false,busy=false,width=0,sent=0,source:unknown,version=-1
+  let geology:unknown,journal:unknown,preserved=0
+  let fallback:ReturnType<typeof lunarChart>|undefined
+  function install({mipmaps,heights}:MapData){
     if(disposed)return
-    const map=(id===7?moon:home).material.map!
-    map.image={data,width,height}
+    busy=false
+    const body=scene.userData.orbitalSurfaces?.get(MOON)
+    // A reset or a shorter journal supersedes a job already in flight.
+    if(source!==body||journal!==body?.changes||sent>(body?.changes.length??0))return
+    const map=moon.material.map!
+    map.image=mipmaps[0]
+    map.mipmaps=mipmaps
     map.needsUpdate=true
+    const {position,normal}=moon.geometry.attributes
+    for(let i=0;i<heights.length;i++){
+      const d=1+heights[i]/R
+      position.setXYZ(i,normal.getX(i)*d,normal.getY(i)*d,normal.getZ(i)*d)
+    }
+    position.needsUpdate=true
+    moon.geometry.computeBoundingSphere()
   }
-  function fallback(){
+  function recover(){
     worker?.terminate();worker=undefined
-    if(!disposed)for(const id of [7,0] as const)if(!(id===7?moon:home).material.map!.version)install(bodyMap(id,256))
+    busy=false;width=0;version=-1
   }
   try{
     worker=new Worker(new URL('./lunar-worker.ts',import.meta.url),{type:'module'})
-    worker.onmessage=({data}:{data:MapData})=>{
-      install(data)
-      if(data.id===0){worker?.terminate();worker=undefined}
+    worker.onmessage=({data}:{data:MapData})=>install(data)
+    worker.onerror=recover;worker.onmessageerror=recover
+  }catch{recover()}
+  function chart(){
+    if(busy)return
+    const body=scene.userData.orbitalSurfaces?.get(MOON)
+    if(!body&&source&&moon.material.map!.version)return
+    const changes=body?.changes??[],revision=body?.editVersion??0
+    const target=worker?(width?2048:256):256
+    const keep=body?.geology?.preserved?.length??0
+    const changed=source!==body||journal!==body?.changes||geology!==body?.geology||preserved!==keep
+    if(width===target&&version===revision&&!changed)return
+    const reset=width!==target||changed||sent>=changes.length
+    const input:LunarInput={width:target,reset,geology:reset?body?.geology:undefined,changes:changes.slice(reset?0:sent)}
+    width=target;source=body;version=revision;sent=changes.length
+    geology=body?.geology;journal=body?.changes;preserved=keep
+    if(worker){
+      busy=true
+      try{worker.postMessage(input)}catch{recover()}
+    }else{
+      if(reset||!fallback)fallback=lunarChart(width,input.geology)
+      install(fallback.update(input.changes))
     }
-    worker.onerror=fallback
-  }catch{fallback()}
+  }
 
   function draw({planet,at,route,dt,reduced,boost=0}:Flight){
     const crossing=route?.leg==='cross'
     const local=planet===MOON
     moon.visible=home.visible=wake.mesh.visible=false
-    if(planet!==0&&!local)return
+    if(disposed||planet!==0&&!local)return
+    chart()
+    const earth=scene.userData.orbitalSurface as T.Group|undefined
     if(local){
       const lon=at.x/R,lat=at.z/R,a=Math.sin(lon),b=Math.cos(lon),c=Math.sin(lat),d=Math.cos(lat)
       // East/up/south tangent frame. The last approach frame and first local
@@ -112,15 +148,24 @@ export function lunarView(scene:T.Scene,camera:T.Camera){
       moon.scale.setScalar(R*(alpha<1?.22:1))
       if(alpha<1)moon.position.lerp(camera.position,.78)
       const aim=lunarAim(planet,at,0,0,null,0)!
-      home.visible=home.material.map!.version>0
-      home.scale.setScalar(radii[0])
-      home.position.copy(camera.position).addScaledVector(axis.copy(aim.direction),aim.distance+radii[0])
-      // A far-side aim can point to the navigation marker instead of the
-      // planet. Only the geometric bearing governs rendering and occultation.
       const pitch=Math.asin(T.MathUtils.clamp(aim.direction.y,-1,1))
-      home.rotation.set(pitch,Math.atan2(-aim.direction.x,-aim.direction.z),0,'YXZ')
-      // Allow terrain to occult the lower limb, then hide a fully set Home.
-      if(pitch+aim.radius < -Math.acos(R/(R+Math.max(at.y,0))))home.visible=false
+      const visible=pitch+aim.radius >= -Math.acos(R/(R+Math.max(at.y,0)))
+      if(earth){
+        earth.position.copy(camera.position).addScaledVector(axis.copy(aim.direction),aim.distance+radii[0])
+        // Attach Home to the lunar frame. A yaw derived from the marker
+        // would spin the globe near the zenith and across the far-side pole.
+        earth.quaternion.copy(moon.quaternion).multiply(face)
+        earth.visible=visible
+      }else{
+        if(!home.material.map!.version){
+          home.material.map!.image=previewHome(128)
+          home.material.map!.needsUpdate=true
+        }
+        home.visible=visible
+        home.scale.setScalar(radii[0])
+        home.position.copy(camera.position).addScaledVector(axis.copy(aim.direction),aim.distance+radii[0])
+        home.rotation.set(pitch,Math.atan2(-aim.direction.x,-aim.direction.z),0,'YXZ')
+      }
     }else{
       const aim=lunarAim(0,at,0,0,route,MOON)!
       moon.material.opacity=1
@@ -133,12 +178,15 @@ export function lunarView(scene:T.Scene,camera:T.Camera){
       if(crossing){
         // Reuse the single Home globe along the reciprocal flight bearing.
         // Its radius and distance are unchanged by this rotation.
-        const earth=scene.userData.orbitalSurface as T.Group|undefined
         if(earth){
           const back=lunarAim(0,at,0,0,route,0)!
-          tilt.setFromUnitVectors(down,axis.copy(back.direction))
-          earth.position.sub(camera.position).applyQuaternion(tilt).add(camera.position)
-          earth.quaternion.premultiply(tilt)
+          // The steering pitch stops 0.021 rad short of vertical. Remove
+          // that residual tilt by 44 km, where the ordinary local frame
+          // resumes, and never accumulate rotation when a frame is redrawn.
+          axis.copy(back.direction).lerp(down,1-smooth(route.meters??0,0,2500)).normalize()
+          tilt.setFromUnitVectors(down,axis)
+          earth.position.set(at.x,-radii[0],at.z).sub(camera.position).applyQuaternion(tilt).add(camera.position)
+          earth.quaternion.copy(earth.userData.fixedBasis??new T.Quaternion()).premultiply(tilt)
         }
         const course=lunarAim(0,at,0,0,route)!
         wake.mesh.position.copy(camera.position)
@@ -149,6 +197,8 @@ export function lunarView(scene:T.Scene,camera:T.Camera){
   }
   return {draw,dispose(){
     disposed=true;worker?.terminate()
+    worker=fallback=undefined
+    source=journal=geology=undefined
     for(const o of [moon,home,wake.mesh]){
       scene.remove(o);o.geometry.dispose();o.material.map?.dispose();o.material.dispose()
     }

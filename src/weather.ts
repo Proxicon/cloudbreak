@@ -31,9 +31,9 @@ function cloudField(){
    }
   }
  }
- for(let i=0;i<64;i++){
+ for(let i=0;i<36;i++){
   const u=hash(i,71,413)*n,v=hash(i,13,826)*n
-  const span=4+hash(i,44,673)*7,base=1.5+6*hash(i,95,346)
+  const span=5+hash(i,44,673)*10,base=1.5+6*hash(i,95,346)
   for(let j=0;j<9;j++){
    const r=span*(.21+.55*hash(i,j,873)),lift=6+17*hash(i,j,39)
    dome(u+span*(hash(i,j,782)-.5)*2,v+span*(hash(i,j,349)-.5)*1.38,r,r*.86,base,base+lift)
@@ -92,6 +92,8 @@ export function weather(scene:T.Scene,modern:boolean){
  chart.minFilter=chart.magFilter=T.LinearFilter
  let version=0
  scene.userData.cloudField=map.image.data
+ scene.userData.orbitVolume=map
+ scene.userData.orbitChart=chart
  const opt={side:T.BackSide,transparent:true,depthWrite:false,fog:false}
  const mat=modern?new MeshBasicNodeMaterial({...opt,depthTest:false}):new T.ShaderMaterial({...opt,
  uniforms:{field:{value:map},pulse,wind,deck,region,veil,samples,light,shade,cover,chart:{value:chart}},
@@ -121,7 +123,7 @@ export function weather(scene:T.Scene,modern:boolean){
   vec4 sky=skyAt(p.xz);
   float h=((p.y-deck.x)/deck.y-.24*(1.-sky.r)+.12*sky.b)/(.34+.66*sky.g+.88*sky.b);
   if(h<=0.||h>=1.||sky.r<.07)continue;
-  vec2 uv=(p.xz+wind)/deck.zw;
+  vec2 uv=(p.xz+wind)/deck.zw+(sky.rg-.5)*vec2(.095,.135)+vec2(.082,-.037)*h*sky.b;
   vec4 v=textureLod(field,vec3(uv.x,h,uv.y),0.);
   float core=mix(v.x,v.a,.16+.84*soft);
   vec2 billow=uv*2.73+wind*.000024;
@@ -129,11 +131,16 @@ export function weather(scene:T.Scene,modern:boolean){
   float profile=smoothstep(0.,.18,h)*(1.-smoothstep(.49,1.,h));
   float sheet=(.72*(1.-sky.g)*smoothstep(.25,.85,sky.r)+.26*smoothstep(.68,.97,sky.r))*(.18+.78*v.b)*profile;
   float tuft=smoothstep(.26,.76,v.b*.64+.36*detail);
-  float turret=sky.b*profile*(smoothstep(.04,.47,h)*.44+.62*tuft*tuft+.35*core)*(.24+.76*sky.b);
-  float mass=sheet+turret+max(0.,core*(.52+1.22*detail)-.38*(1.-sky.r)-.15*(1.-detail))*smoothstep(.07,.55,sky.r);
+  float billows=smoothstep(.32,.81,.56*v.b+.28*detail+.37*core);
+  float bank=smoothstep(.33,.88,sky.r+.21*(v.b-.5)),lift=smoothstep(.04,.47,h);
+  float tower=profile*(lift*.44+.62*tuft*tuft+.35*core)*(.08+.98*billows);
+  float shelf=smoothstep(.51,.69,h)*(1.-smoothstep(.76,.94,h))*(.12+.39*tuft);
+  float turret=sky.b*(tower+shelf)*(.24+.76*sky.b);
+  float mass=sheet*(.16+.56*billows)*bank+turret+max(0.,core*(.52+1.22*detail)-.38*(1.-sky.r)-.15*(1.-detail))*bank;
   float q=(1.-exp(-mass*weight*stepSize*.015))*(1.-alpha)*(1.-smoothstep(.63*reach,reach,t));
-  alpha+=q;lit+=q*mix(v.y*(.62+.64*detail),.12+.72*h+.19*tuft,clamp(sheet+sky.b,0.,1.))*(1.-sky.b*(1.-h)*.94);
-  shadow+=q*sky.b;
+  float rimLight=lift*(1.-billows)*sky.b*.35;
+  alpha+=q;lit+=q*(mix(v.y*(.62+.64*detail),.12+.72*h+.19*tuft,clamp(sheet+sky.b,0.,1.))+rimLight)*(1.-sky.b*(1.-h)*.88);
+  shadow+=q*sky.b*(1.-.62*lift);
   if(pulse.w>0.){
    vec3 delta=(p-pulse.xyz)/310.;
    glow+=q/(1.+dot(delta,delta));
@@ -201,14 +208,18 @@ export function weather(scene:T.Scene,modern:boolean){
    const t=start.add(i.toFloat().add(jitter.mul(weight)).mul(step)),p=cameraPosition.add(dir.mul(t))
    const s=atlas.sample(p.xz.sub(region.xy).mul(region.z).add(.5).clamp(.008,.992)).level(float(0))
    const h=p.y.sub(deck.x).div(deck.y).sub(s.r.oneMinus().mul(.24)).add(s.b.mul(.12)).div(s.g.mul(.66).add(.34).add(s.b.mul(.88)))
-   const uv=p.xz.add(wind).div(deck.zw)
+   const uv=p.xz.add(wind).div(deck.zw).add(s.rg.sub(.5).mul(vec2(.095,.135))).add(vec2(.082,-.037).mul(h).mul(s.b))
    const v=texture3D(map,vec3(uv.x,h,uv.y)).level(float(0))
    const core=mix(v.x,v.a,step.smoothstep(24,88).mul(.84).add(.16))
    const profile=h.smoothstep(0,.18).mul(h.smoothstep(.49,1).oneMinus())
    const sheet=s.g.oneMinus().mul(.72).mul(s.r.smoothstep(.25,.85)).add(s.r.smoothstep(.68,.97).mul(.26)).mul(v.b.mul(.78).add(.18)).mul(profile)
    const tuft=v.b.smoothstep(.26,.76)
-   const turret=s.b.mul(profile).mul(h.smoothstep(.04,.47).mul(.44).add(tuft.mul(tuft).mul(.62)).add(core.mul(.35))).mul(s.b.mul(.76).add(.24))
-   const mass=core.mul(v.b.mul(1.22).add(.52)).sub(s.r.oneMinus().mul(.38)).sub(v.b.oneMinus().mul(.15)).max(0).mul(s.r.smoothstep(.07,.55)).add(sheet).add(turret)
+   const billows=v.b.mul(.84).add(core.mul(.37)).smoothstep(.32,.81)
+   const bank=s.r.add(v.b.sub(.5).mul(.21)).smoothstep(.33,.88)
+   const tower=profile.mul(h.smoothstep(.04,.47).mul(.44).add(tuft.mul(tuft).mul(.62)).add(core.mul(.35))).mul(billows.mul(.98).add(.08))
+   const shelf=h.smoothstep(.51,.69).mul(h.smoothstep(.76,.94).oneMinus()).mul(tuft.mul(.39).add(.12))
+   const turret=s.b.mul(tower.add(shelf)).mul(s.b.mul(.76).add(.24))
+   const mass=core.mul(v.b.mul(1.22).add(.52)).sub(s.r.oneMinus().mul(.38)).sub(v.b.oneMinus().mul(.15)).max(0).add(sheet.mul(billows.mul(.56).add(.16))).mul(bank).add(turret)
    const q=mass.mul(step).mul(weight).mul(-.015).exp().oneMinus().mul(alpha.oneMinus()).mul(t.div(reach).smoothstep(.63,1).oneMinus()).toVar()
    lit.addAssign(q.mul(mix(v.y,h.mul(.72).add(.12).add(tuft.mul(.19)),sheet.add(s.b).min(1))).mul(s.b.mul(h.oneMinus()).mul(.94).oneMinus()))
    shadow.addAssign(q.mul(s.b));alpha.addAssign(q)
@@ -245,7 +256,7 @@ export function weather(scene:T.Scene,modern:boolean){
  })()
  mat.userData.surface=24
  const cloud=new T.Mesh(new T.BoxGeometry(2,2,2),mat)
- cloud.name='Regional cloud layers';cloud.renderOrder=3;cloud.frustumCulled=false;scene.add(cloud)
+ cloud.name='Regional cloud layers';cloud.renderOrder=4;cloud.frustumCulled=false;scene.add(cloud)
  return (camera:T.Camera,_dt:number,hour:number,quality='medium',submerged=false)=>{
   const air=scene.userData.atmosphere
   if(!air)return

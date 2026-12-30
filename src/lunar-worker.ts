@@ -1,8 +1,8 @@
-import {bodyMap} from './lunar-map'
+import {lunarChart,type LunarInput} from './lunar-map'
 
-// The chart is immutable and generated just once per browser session.
-// Send the Moon first, so it appears before the distant reverse view.
-for(const id of [7,0] as const){
-  const map=bodyMap(id,id?1536:768)
-  self.postMessage(map,{transfer:[map.data.buffer]})
+let chart:ReturnType<typeof lunarChart>|undefined
+self.onmessage=({data:m}:{data:LunarInput})=>{
+ if(!chart||m.reset||chart.width!==m.width)chart=lunarChart(m.width,m.geology)
+ const map=chart.update(m.changes)
+ self.postMessage(map,{transfer:[map.heights.buffer,...map.mipmaps.map(m=>m.data.buffer)]})
 }
