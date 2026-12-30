@@ -98,7 +98,7 @@ function check(frames){
 
 async function exercise(joinGame){
   const online=joinGame===family,label=joinGame.name+'-approach-'+RENDERER
-  const errors=[],page=await browser.newPage({viewport:{width:1360,height:768}})
+  const errors=[],page=await browser.newPage({viewport:{width:1920,height:1080}})
   const snap=name=>page.screenshot({path:join(WWQA,label+'-'+name+'.png')})
   const sample=()=>page.evaluate(()=>approach.sample())
   const file=join(WWQA,label+'-trace.json')
@@ -121,12 +121,15 @@ async function exercise(joinGame){
     await page.evaluate(watch)
     const backend=await page.evaluate(()=>window.crewReport?.().backend??cloudbreakQA.state().pacing.graphics)
     await startIndustryTap(page)
+    await page.evaluate(()=>approach.start())
+    await snap('before-transfer')
     await page.keyboard.press('t')
     await page.waitForFunction(()=>window.crewReport?!document.querySelector('#wheel').hidden:cloudbreakQA.trip.menu,null,{timeout:6000})
     await page.keyboard.press('2')
     await page.waitForFunction(()=>window.crewReport?document.querySelector('#location').textContent.includes('Ember'):
       cloudbreakQA.trip.planet===1&&!cloudbreakQA.trip.warping,null,{timeout:30000})
     await page.waitForTimeout(500)
+    const departure=await page.evaluate(()=>approach.finish().splice(0))
     const arrival=await sample()
     await page.waitForTimeout(1200)
     await snap('orbit')
@@ -169,7 +172,7 @@ async function exercise(joinGame){
     await page.waitForTimeout(600)
     const frames=await page.evaluate(()=>approach.finish())
     await snap('landed')
-    writeFileSync(file,JSON.stringify({arrival,orbit,backend,surface,frames,errors}))
+    writeFileSync(file,JSON.stringify({departure,arrival,orbit,backend,surface,frames,errors}))
     const mix=await stopIndustryTap(page,label+'-landing',[],250)
     const summary=check(frames)
     console.log(label,JSON.stringify({backend,summary,peak:mix.peak,arrival:orbit.at,landed:frames.at(-1).at}))

@@ -4,6 +4,8 @@ import {actionSave,cursors} from './action-save.mjs'
 import {claimBase,listBases} from './bases.mjs'
 import {receipts,snapshotWriter} from './receipts.mjs'
 import {waterStream} from './water-link.mjs'
+import {localWaterCeiling} from '../src/crew-water.js'
+import {orbitalLink} from './orbital-surface.mjs'
 import {fleetLink} from '../src/crew-fleet.js'
 import {nearby} from '../src/fluid-link.js'
 import {localPacket} from './local-water.mjs'
@@ -395,7 +397,7 @@ export async function run(dir,port,origin,options={}){
     }
     // Keep the terrain and controls independent of each viewer's bulk
     // credit. A map replacement supersedes partial data in both streams.
-    const high=pilot.y>=6000
+    const high=pilot.y>=localWaterCeiling
     if(reset||high!==ws.high){
       if(ws.window||travel||high!==ws.high)ws.wet.clear()
       ws.melt.clear()
@@ -428,6 +430,7 @@ export async function run(dir,port,origin,options={}){
       }
     }
     if(ws.window&&land.waterSample)f.waterSample=land.waterSample
+    ws.surfaces.publish(f,game.land,pilot,force||reset&&!travel)
     f.saved=saved;f.you=ws.id;f.queued=existsSync(flag('pending'))
     if(f.queued&&existsSync(flag('retrying')))f.retrying=true
     return JSON.stringify(f)
@@ -440,6 +443,7 @@ export async function run(dir,port,origin,options={}){
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.id=s.id;ws.device=device;ws.lastPong=performance.now();ws.wet=receipts();ws.melt=receipts()
       ws.fleet=fleetLink()
+      ws.surfaces=orbitalLink()
       ws.publish=snapshotWriter(ws,(force,frames)=>snapshot(ws,force,frames),performance.now.bind(performance),
         ms=>peak('socketMs',ms))
       game.connect(s.id);clients.set(s.id,ws);emptySince=0
@@ -462,6 +466,7 @@ export async function run(dir,port,origin,options={}){
           if(msg.op==='waterAck'){
             if(msg.update)ws.wet.ack(msg.update,msg.applied,ws.window)
             if(msg.fluid)ws.melt.ack(msg.fluid,msg.local,ws.window)
+            if(msg.surface)ws.surfaces.ack(msg.surface)
             return
           }
           if(msg.op==='sync'){

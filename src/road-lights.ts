@@ -40,7 +40,7 @@ function bank(root:T.Object3D,name:string,lenses:Lens[],material:T.Material,oval
  let geometry=cache.get(lenses[0])
  if(!geometry){
   const parts=lenses.flatMap(([x,y,z,w,h,d])=>(x?sides:[1]).map(s=>{
-   const part=oval?new T.SphereGeometry(.5,16,8).toNonIndexed():softCube.clone()
+   const part=oval?new T.SphereGeometry(.5,16,8).toNonIndexed():new T.BufferGeometry().copy(softCube)
    return part.scale(w,h,d).translate(s*x,y,z)
   }))
   geometry=mergeGeometries(parts)

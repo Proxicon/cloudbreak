@@ -763,6 +763,12 @@ export function basin(bed: (x: number, z: number) => number, source = natural,
     get ticks(){return ticks},
     get wetCount(){return water.length},
     wetKey(n:number){return keys[water[n]]},
+    // Read the published mirror directly in journal order. No terrain
+    // sampling or Map lookups in the orbital coverage pass.
+    wetSurface(n:number){
+      const i=water[n]
+      return depth[i]>.003?floor[i]+depth[i]:-Infinity
+    },
     depthAt(k:number){
       const i=slots.get(k)
       return i===undefined||depth[i]<0?undefined:depth[i]

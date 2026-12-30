@@ -21,7 +21,7 @@ function finish(g:T.Group,tyre=false){
  for(const o of [...g.children]){
   if(!(o instanceof T.Mesh))continue
   const m=o.material,mat=m===glazing?glazing:m.isMeshBasicMaterial?bulbs:tyre&&m===metal(joint)?rubber:plate
-  const geo:T.BufferGeometry=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone()
+  const geo:T.BufferGeometry=o.geometry.index?o.geometry.toNonIndexed():new T.BufferGeometry().copy(o.geometry)
   o.updateMatrix();geo.applyMatrix4(o.matrix)
   if(mat!==glazing){
    const n=geo.attributes.position.count,color=new Float32Array(n*3)

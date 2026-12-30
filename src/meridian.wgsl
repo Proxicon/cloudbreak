@@ -157,7 +157,7 @@ fn impact(p:vec2f)->f32{
   if(v.material.x==17. && v.tint.a<1.){
     clip=f.vp*vec4f(mix(f.eye.xyz,p,.22),1.);
   }
-  return Surface(uv,clip,p,normalize(n+vec3f(0,.000001,0)),v.tint*vec4f(v.colour,1.),material);
+  return Surface(uv,clip,p,select(normalize(n+vec3f(0,.000001,0)),v.pos,v.material.x==17.),v.tint*vec4f(v.colour,1.),material);
 }
 fn hash(p:vec2f)->f32{
   var a=fract(vec3f(p.xyx)*vec3f(.1031,.1030,.0973));
@@ -389,15 +389,6 @@ fn openSea(p:vec3f,label:vec2f,lit:f32)->vec3f{
 }
 // Project each travelling front into the local east/north chart. Longitude
 // contracts towards a pole. Inactive uniforms have zero weight.
-fn stormAt(xz:vec2f)->f32{
-  var storm=0.;
-  for(var i=0;i<4;i++){
-    let cell=f.cells[i];
-    let q=length((xz-cell.xy)*vec2f(f.scales[i],1.))/max(cell.z,1.);
-    storm=max(storm,cell.w*(1.-smoothstep(.55,1.,q)));
-  }
-  return storm;
-}
 // Distance to a reflected moving limb or nozzle segment. Clip against
 // the local waterline before testing the ray so no submerged part shines.
 fn mirrorSpan(p:vec3f,ray:vec3f,a:vec3f,b:vec3f)->f32{
@@ -440,6 +431,9 @@ fn suitReflection(p:vec3f,n:vec3f,eye:vec3f,water:vec3f)->vec3f{
   let suit=f.paint.rgb*(.12+.58*f.sun.w)+.14*light;
   let spread=p-f.suit.xyz;
   return mix(water,suit,blend*cover)+light*(heat+.54/(1.+dot(spread,spread)));
+}
+fn cloudUV(p:vec2f,wind:vec2f,scale:vec2f,sky:vec3f,h:f32)->vec2f{
+  return (p+wind)/scale+(sky.rg-.5)*vec2f(.095,.135)+vec2f(.082,-.037)*h*sky.b;
 }
 fn localSky(point:vec2f)->vec4f{
   let uv=(point-f.chart.xy)*f.chart.z+.5;
@@ -532,7 +526,8 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
     // final step. A hard change of sample count produces bands near the limb.
     let span=end-start;
     let stride=mix(30.,13.,quality);
-    let samples=clamp(span/stride,18.,mix(58.,114.,quality));
+    let budget=clamp(f.scales.x,.55,1.);
+    let samples=clamp(span/stride,18.,mix(58.,114.,quality))*budget;
     let stepSize=span/samples;
     let soft=smoothstep(24.,88.,stepSize);
     for(var i=0.;i<samples;i+=1.){
@@ -544,7 +539,7 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       let storm=sky.b;
       let h=((pos.y-f.deck.x)/f.deck.y-.24*(1.-sky.r)+.12*storm)/(.34+.66*sky.g+.88*storm);
       if(h<=0.||h>=1.||sky.r<.07){continue;}
-      let xz=(pos.xz+wind)/f.deck.zw;
+      let xz=cloudUV(pos.xz,wind,f.deck.zw,sky.rgb,h);
       let field=textureSampleLevel(clouds3d,swellSampler,vec3f(xz.x,h,xz.y),0.);
       let core=mix(field.x,field.w,.16+.84*soft);
       let billow=xz*2.73+wind*.000024;
@@ -555,13 +550,18 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
       // alone produces a smooth dark disc at the foot of each cell.
       let tuft=smoothstep(.26,.76,field.b*.64+.36*detail);
       let lift=smoothstep(.04,.47,h);
-      let turret=storm*profile*(lift*.44+.62*tuft*tuft+.35*core)*(.24+.76*storm);
-      let mass=sheet+turret+max(0.,core*(.52+1.22*detail)-.38*(1.-sky.r)-.15*(1.-detail))*smoothstep(.07,.55,sky.r);
+      let billows=smoothstep(.32,.81,.56*field.b+.28*detail+.37*core);
+      let bank=smoothstep(.33,.88,sky.r+.21*(field.b-.5));
+      let tower=profile*(lift*.44+.62*tuft*tuft+.35*core)*(.08+.98*billows);
+      let shelf=smoothstep(.51,.69,h)*(1.-smoothstep(.76,.94,h))*(.12+.39*tuft);
+      let turret=storm*(tower+shelf)*(.24+.76*storm);
+      let mass=sheet*(.16+.56*billows)*bank+turret+max(0.,core*(.52+1.22*detail)-.38*(1.-sky.r)-.15*(1.-detail))*bank;
       let opacity=(1.-exp(-mass*stepSize*weight*.015))*(1.-alpha)*(1.-smoothstep(reach*.63,reach,t));
       let glint=(1.-core)*smoothstep(.38,.84,detail)*(1.-soft);
       let skylight=mix(field.y*(.62+.64*detail)+glint*.24,.12+.72*h+.19*tuft,clamp(sheet+storm,0.,1.));
-      lit+=opacity*skylight*(1.-storm*(1.-h)*.94);
-      shadow+=opacity*storm;
+      let rimLight=lift*(1.-billows)*storm*(.24+.53*edge);
+      lit+=opacity*(skylight+rimLight)*(1.-storm*(1.-h)*.88);
+      shadow+=opacity*storm*(1.-.62*lift);
       if(f.cloudPulse.w>0.){
         let delta=(pos-f.cloudPulse.xyz)/310.;
         glow+=opacity/(1.+dot(delta,delta));
@@ -658,24 +658,6 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   let altitude=f.globe.w;
   let arc=length(view.xz)/f.globe.x;
   if(kind==24.){return cloudDeck(-eye,vec2i(v.clip.xy));}
-  if(kind==17.){
-    // The shared glass pass is two-sided and has no depth writes.
-    // Blend only the near hemisphere during the transition.
-    if(!front){discard;}
-    // During lunar transit Home rotates onto the return bearing. Its
-    // normals carry that rotation, unlike a centre inferred from altitude.
-    let radial=select(normalize(vec3f(p.x-f.eye.x,p.y+f.globe.x,p.z-f.eye.z)),n,f.flags.w==0. && f.eye.y>=44000.);
-    let limb=pow(1.-clamp(dot(eye,radial),0.,1.),2.);
-    let light=max(.12,.56+.67*dot(l,radial));
-    let chart=f.eye.xz+radial.xz*f.globe.x;
-    let coord=(chart+f.atmosphere.xy)*.00019+radial.y*vec2f(3.,-4.);
-    let vapour=fbm(coord+fbm(coord*1.9)*1.5);
-    let wisp=fbm(coord*6.+vapour*.9);
-    let cloud=max(stormAt(chart),smoothstep(.55,.763,vapour+.31*(wisp-.47)+.17*(fbm(coord*25.)-.55)));
-    var land=v.tint.rgb*light*(.77+.4*fbm(coord*13.));
-    land=mix(land,f.cloudTint.rgb*light*(.53+wisp),cloud*min(.88,f.atmosphere.z*1.55));
-    return vec4f(mix(land,vec3f(.12,.47,1.)*light,.042+.75*limb),alpha);
-  }
   if(clipHorizon&&f.eye.y>=5750.&&kind!=6.&&kind!=9.&&p.y<1100.){discard;}
   // The transparent rear ocean must never fold back onto the near side.
   if(clipHorizon&&kind!=6. && kind!=9. && p.y<550. && f.eye.y>260. && arc>f.globe.z+.055){discard;}
@@ -705,9 +687,11 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
     if(f.flags.x>0.&&!sealed){
       let projected=p.xz+l.xz*(f.deck.x+.32*f.deck.y-p.y)/max(.27,l.y);
       let bank=localSky(projected);
-      let uv=(projected+f.atmosphere.xy)/f.deck.zw;
+      let uv=cloudUV(projected,f.atmosphere.xy,f.deck.zw,bank.rgb,.43);
       let volume=textureSampleLevel(clouds3d,swellSampler,vec3f(uv.x,.43,uv.y),0.);
-      lit*=1.-.48*bank.b-.19*volume.r*smoothstep(.09,.54,bank.r);
+      let billows=smoothstep(.32,.81,.73*volume.b+.37*volume.r+.06);
+      let cloud=bank.b*(.16+.68*billows)+volume.r*smoothstep(.33,.88,bank.r);
+      lit*=1.-.57*(1.-exp(-cloud*2.));
     }
     if(kind==1.||kind==7.||kind==11.||kind==12.||kind==25.||kind==26.||kind==32.){
       let wet=f.weather.w*(1.-smoothstep(320.,1280.,dist));
@@ -1423,11 +1407,8 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
       let continental=mix(v.tint.rgb*vec3f(.74,.96,.87),vec3f(.012,.123,.23),smoothstep(.0,.07,v.tint.b-v.tint.g));
       planet=mix(planet,continental*sunlight,smoothstep(2000.,6400.,dist));
     }
-      if(dist>4800.){
-        let uv=(p.xz+f.atmosphere.xy)*.00019;
-        let cover=max(stormAt(p.xz),smoothstep(.55,.76,fbm(uv+fbm(uv*1.9)*1.5)));
-        planet=mix(planet,f.cloudTint.rgb*sunlight,cover*.85*smoothstep(4800.,8000.,dist));
-      }
+      // The weather pass owns the deck. Never paint a second, moving
+      // cloud pattern onto distant ground while the globe is fading.
       planet=mix(planet,airlight*sunlight,.06+.21*radial+.69*rim);
       rgb=mix(lower,planet,altitude);
     }else{rgb=lower;}

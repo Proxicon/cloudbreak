@@ -19,7 +19,7 @@ import {homeElevations} from '../src/valley.ts'
 import {TerrainData,damX,damZ} from '../src/terrain-data.ts'
 import {advanceIce,iceTop,freshIce,fracture} from '../src/pack.ts'
 import {basin,cell,channelDepths,natural} from '../src/flow.ts'
-import {newSea,route,level,breach} from '../src/tides.ts'
+import {newSea,route,level,breach,wave} from '../src/tides.ts'
 import {PlanetFluids} from '../src/planet-fluids.js'
 import {retireSnowGrid} from './frostfall.mjs'
 import {swashKernel} from './swash.mjs'
@@ -458,6 +458,24 @@ export class Land {
        (this.streams.upland(x,z)||z>damZ&&natural(x,z)))
       return openDrop(this.cells,this.terrain,x,z,this.ramps)?.water??top
     return top
+  }
+  // Prescribed water outside the finite solver. Only visit the active
+  // river corridor, including the changing reservoir and flood wave.
+  *riverSurface(){
+    const hydro=this.p.hydro
+    for(let z=-4880;z<4000;z+=32){
+      const centre=riverX(z)
+      const width=z<damZ?lakeWidth(z)+32:
+        Math.max(z<damZ+130?110:30,30+Math.min(1000,wave(hydro,z)*115))
+      for(let x=32*Math.ceil((centre-width-16)/32)+16;x<=centre+width;x+=32){
+        if(z>=shore(x)-26)continue
+        // The finite water pass already counted edited reaches. Sampling
+        // a single wet square here would paint all 64 neighbours wet.
+        const baseline=natural(x,z)&&this.flow.depthAt(cell(x,z))===undefined?.6:-10000
+        const height=level(hydro,0,x,z,baseline)
+        if(height> -10000)yield [x,z,height]
+      }
+    }
   }
   surface(x,z,tick){
     const water=this.water(x,z)

@@ -1,3 +1,4 @@
+import {formation} from './storm-structure.js'
 import {leaderTime,strokeAt} from '../vendor/allweatherjs/weather/lightning.js'
 import {createStormFront} from '../vendor/allweatherjs/storm-front.js'
 
@@ -40,6 +41,36 @@ function cell(seed,i,j,t){
  return v
 }
 
+// Whole-planet view, normally evaluated in a weather worker. Sample
+// each moving core at its centre instead of carrying an observer's rain
+// strength around the world. The local forecast still owns precipitation.
+export function* planetFrontRows(seed,radius,time){
+ const circ=2*Math.PI*radius,rows=Math.round(circ/4/5260),span=circ/4/rows
+ const result=[]
+ for(let j=-rows;j<=rows;j++){
+   const scale=Math.max(.001,Math.cos(j*span/radius)),count=Math.max(1,Math.round(circ*scale/5380))
+   for(let i=0;i<count;i++){
+     const v=cell(seed,i,j,time),age=time-v.start
+     if(age<0||age>v.front.duration)continue
+     const p=v.front.sample(age),distance=(p.phase-15.6)*v.front.span/30
+     const dx=distance*p.axisX,dz=distance*p.axisZ
+     const q=v.front.sample(age,dx,dz)
+     if(q.weight<=.001)continue
+     result.push({x:i*circ/count+v.x+dx/scale,z:j*span+v.z+dz,r:v.r,
+       strength:q.weight*(.35+.65*q.storm),scale,shape:formation(q,v.seed),key:v.key})
+   }
+   yield
+ }
+ return result
+}
+
+export function planetFronts(seed,radius,time){
+ const rows=planetFrontRows(seed,radius,time)
+ let step
+ do{step=rows.next()}while(!step.done)
+ return step.value
+}
+
 export function fronts(seed,radius,x,z,time,wind=1,wide=false){
  const id=seed<0?-seed%10:0
  if(id===7)return {near:[],flow:{x:0,z:0,gust:0},cloud:0,rain:0,snow:0,dust:0,wetness:0,strike:null,thunder:[]}
@@ -68,7 +99,7 @@ export function fronts(seed,radius,x,z,time,wind=1,wide=false){
    // observer's rain value for an entire storm in the horizon view.
    const rate=intensity*p.band*p.storm
    const local=rate*ramp((.82-d/r)/.4)
-   if(d<(wide?14400:9000))near.push({x:cx,z:cz,r,strength:intensity,rate,d,scale,key:v.key})
+   if(d<(wide?14400:9000))near.push({x:cx,z:cz,r,strength:intensity,rate,d,scale,key:v.key,...(wide?{shape:formation(p,v.seed)}:{})})
    cloud=Math.max(cloud,coverage)
    rain=Math.max(rain,local)
    const trail=Math.hypot((cx-x)*scale-840*p.axisX,cz-z-840*p.axisZ)

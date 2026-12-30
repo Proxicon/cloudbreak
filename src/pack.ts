@@ -467,7 +467,7 @@ export function icePack(scene:T.Scene,get:()=>TerrainData,splash:IceEvent,water?
    state.waves=[] // Only the server commits delayed pressure fractures.
    if(added.length)recut(added)
  }
- return {coat(fn:(g:T.BufferGeometry)=>void){for(const c of cache.values())if(c.step===cell&&c.mesh.visible)fn(c.mesh.geometry)},stream,tick,cut,top,shelf,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
+ return {get state(){return state},coat(fn:(g:T.BufferGeometry)=>void){for(const c of cache.values())if(c.step===cell&&c.mesh.visible)fn(c.mesh.geometry)},stream,tick,cut,top,shelf,sync,bottom,invalidate,solid:(x:number,y:number,z:number)=>y>=bottom&&y<=top(x,z),
    pressure(x:number,z:number,depth:number){if(packZone(planet(get().seed),z))state.waves.push([x,z,Math.max(.18,depth/112)])},
    floe:(x:number,z:number)=>!!floeAt(state.floes,x,z),
    save:()=>state.cuts.length||state.waves.length?structuredClone(state):undefined,
