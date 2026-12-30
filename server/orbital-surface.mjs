@@ -152,8 +152,10 @@ function remoteData(cursor,p,part){
     part.from=cursor.preserved
     part.preserved=p.geology.preserved.slice(cursor.preserved,cursor.preserved+192)
     cursor.preserved+=part.preserved.length
+    if(cursor.preserved<p.geology.preserved.length)part.preserving=true
   }
-  if(cursor.edits<p.changes.length){
+  // Replay the journal once against the completed legacy preservation mask.
+  if(!part.preserving&&cursor.edits<p.changes.length){
     part.offset=cursor.edits
     part.changes=[]
     for(const e of p.changes.slice(cursor.edits,cursor.edits+24))
@@ -206,7 +208,8 @@ export function orbitalLink(){
           cursor.sky=undefined
         }
         const latest=surface(land,frame.tick,reset)
-        waterDelta(cursor,latest,targets.length===1?288:144,part)
+        if(!part.preserving&&(!remote||cursor.delta||cursor.edits>=(latest?.editsThrough??0)))
+          waterDelta(cursor,latest,targets.length===1?288:144,part)
         if(cursor.sent&&cursor.reported!==cursor.sent.editsThrough&&part.sample==null){
           part.sample=cursor.sent.tick
           part.editsThrough=cursor.sent.editsThrough

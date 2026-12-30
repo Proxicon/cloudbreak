@@ -71,3 +71,19 @@ test('flood atlas preserves negative coordinates, adjoining banks and explicit d
   water.clear();assert.equal(rebuild(water),256)
   assert.equal(sample(16,16),null)
 })
+
+test('a static flood over the page limit follows a pilot into a previously omitted region',()=>{
+  const atlas=floodAtlas(),water=new Map()
+  for(let z=0;z<26;z++)for(let x=0;x<26;x++){
+    const a=x*1024+16,b=z*1024+16
+    water.set(surfaceCell(a,b),{x:a,z:b,level:3,coverage:1})
+  }
+  const last=4*(281*512+281)
+  atlas.rebuild(water,0,0)
+  assert.equal(atlas.data[last],0)
+  assert(!atlas.refocus(10,12))
+  assert(atlas.refocus(25600,25600))
+  atlas.rebuild(water,25600,25600)
+  assert(atlas.data[last]>0)
+  assert(!atlas.refocus(25600,25600))
+})

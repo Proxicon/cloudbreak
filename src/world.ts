@@ -80,7 +80,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
     distant.update(p,data,homeLand,ice.state)
     if(planet(data.seed)!==7)return
     const body=scene.userData.orbitalSurfaces?.get(0)
-    if(body&&remoteVersion!==body.editVersion){
+    if(body&&!body.preserving&&remoteVersion!==body.editVersion){
       remoteVersion=body.editVersion
       if(!remoteHome||remoteHome.seed!==body.seed||remoteHome.geology!==body.geology||
         remoteCount>body.changes.length||remotePreserved!==body.geology.preserved.length){
@@ -95,7 +95,7 @@ export function createWorld(scene:THREE.Scene,seed:number,modern=false,authorita
         if(c.drift)distant.invalidate(c.drift[0],c.drift[1],8)
       }
     }
-    distant.remote(body&&remoteHome?remoteHome:homeLand)
+    distant.remote(body&&!body.preserving&&remoteHome?remoteHome:homeLand)
   }
   const {waterMat,clock,waterNormal}=riverSkin(modern)
   const river=new THREE.Group();scene.add(river)

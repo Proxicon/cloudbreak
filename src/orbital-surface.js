@@ -40,6 +40,7 @@ export function receiveSurfaces(surfaces){
         if(part.preserved){
           if(part.from!==body.geology.preserved.length)return false
           body.geology.preserved.push(...part.preserved)
+          body.preserving=!!part.preserving
         }
         if(part.changes){
           if(part.offset!==body.changes.length)return false
@@ -72,6 +73,7 @@ export function receiveSurfaces(surfaces){
     if(active&&local){
       if(local.seed!==active.seed)return false
       active.sky=frame.sky
+      active.preserving=false
       active.tick=frame.tick
       if(active.localGeology!==local.geology||active.changes.length>local.changes.length){
         active.localGeology=local.geology

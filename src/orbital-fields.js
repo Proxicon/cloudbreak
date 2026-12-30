@@ -58,7 +58,10 @@ export function* weatherRows(air,width,storms){
 export function floodAtlas(){
   const size=1024,stride=34,cols=30,rows=22
   const data=new Uint8Array(size*size*4)
-  let used=0
+  let used=0,limited=false,focusX=0,focusZ=0
+  function refocus(x,z){
+    return limited&&(Math.floor(x/1024)!==focusX||Math.floor(z/1024)!==focusZ)
+  }
   function rebuild(water,cx=0,cz=0){
     data.fill(0,0,4*size*(256+Math.ceil(used/cols)*stride))
     const pages=new Map()
@@ -69,7 +72,9 @@ export function floodAtlas(){
       if(!pages.has(id))pages.set(id,{id,ix,iz})
     }
     const order=[...pages.values()]
-    if(order.length>cols*rows){
+    limited=order.length>cols*rows
+    focusX=Math.floor(cx/1024);focusZ=Math.floor(cz/1024)
+    if(limited){
       const dist=p=>(p.ix-256-cx/1024)**2+(p.iz-256-cz/1024)**2
       order.sort((a,b)=>dist(a)-dist(b))
     }
@@ -93,5 +98,5 @@ export function floodAtlas(){
     }
     return 256+Math.ceil(used/cols)*stride
   }
-  return {data,size,rebuild}
+  return {data,size,rebuild,refocus}
 }

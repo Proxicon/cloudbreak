@@ -81,9 +81,10 @@ function fields(){
       }while(performance.now()<end)
     }
     const version=body?.version??0
-    if(revision!==version){
+    const cx=remote?0:camera.position.x,cz=remote?0:camera.position.z
+    if(revision!==version||atlas.refocus(cx,cz)){
       revision=version
-      water.userData.uploadRows=atlas.rebuild(body?.water??new Map(),camera.position.x,camera.position.z)
+      water.userData.uploadRows=atlas.rebuild(body?.water??new Map(),cx,cz)
       water.needsUpdate=true
     }
     inv.copy(globe.quaternion).invert()

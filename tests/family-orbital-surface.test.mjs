@@ -182,6 +182,10 @@ test('a cold lunar observer receives ordered geology and erosion without private
     const patch=view.update(t,t===0)?.bodies.find(b=>b.id===0)
     if(!patch)continue
     assert((patch.changes?.length??0)<=24&&(patch.preserved?.length??0)<=192)
+    if(view.bodies.get(0).geology.preserved.length<915){
+      assert(patch.preserving)
+      assert(!patch.changes&&!patch.cells)
+    }
     for(const key of ['caves','ramps','modules','buildings','pilots','fleet','inventory','sites'])
       assert(!Object.hasOwn(patch,key))
   }
