@@ -29,6 +29,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
   const probes=new Map<string,Tile>()
   const models=treeBatches(scene,modern)
   const cards=createImpostors(scene,modern)
+  let landingTree:ForestTree|undefined
   const sphere=new T.Sphere(),eye=new T.Vector3()
   const queue:{cx:number,cz:number,d:number}[]=[]
   let homeX=Infinity,homeZ=Infinity,world=-1,dirty=true
@@ -40,6 +41,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
   function reset(){
     models.reset()
     cards.reset()
+    landingTree=undefined
     tiles.clear()
     probes.clear()
     scars.clear()
@@ -139,7 +141,9 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
       if(n>0&&p.d>1&&performance.now()>=until)break
       queue.pop()
       const id=key(p.cx,p.cz)
-      tiles.set(id,probes.get(id)??sample(data,cleared,p.cx,p.cz))
+      const tile=probes.get(id)??sample(data,cleared,p.cx,p.cz)
+      tiles.set(id,tile)
+      landingTree??=tile.trees[0]?.tree
       probes.delete(id)
     }
     stats.tiles=tiles.size
@@ -198,6 +202,13 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
     stats.close=stats.play=stats.coarse=stats.distant=stats.landmarks=0
     models.begin(time,world===3,low)
     cards.begin(camera)
+    // Queue the local atlas while the canopy is still below the draw
+    // range. Otherwise the first visible frame builds fallback trees for
+    // every species while the same atlas is fetching and decompressing.
+    if(landingTree&&eye.y<6000){
+      if(eye.y>range)cards.prepare(landingTree)
+      landingTree=undefined
+    }
     if(eye.y<range+480)for(const tile of tiles.values()){
       if(!tile.trees.length||tile.bounds.distanceToPoint(eye)>range)continue
       const center=tile.bounds.center

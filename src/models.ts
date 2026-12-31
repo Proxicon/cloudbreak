@@ -47,13 +47,8 @@ export function piece(
   m.receiveShadow = true;
   return m;
 }
-export function models(root: T.Group) {
-  const ship = group(root),
-    train = group(root),
-    turret = group(train),
-    tool = group(root);
-
-  const {hull,lift,ramp,legs,jets}=starship(ship),wheels:T.Mesh[]=[];
+export function trainModel(){
+  const train=new T.Group(),turret=group(train),wheels:T.Mesh[]=[]
   const coachBody=layer(train,'Rail coach'),coach=layer(coachBody),detail=layer(coachBody);
   const axles=Array.from({length:10},(_,i)=>{
     const axle=layer(train,'Rail axle');
@@ -88,6 +83,15 @@ export function models(root: T.Group) {
   piece(turret, steel, 0, 0, 0, 3, 2.2, 3, round);
   piece(turret, white, 0, 0.9, -4, 1.42, 1.42, 10);
   piece(turret, gold, 0, 0.9, -8, 0.96, 2, 0.96, round).rotation.x = Math.PI / 2;
+  return {train,coachBody,axles,turret,wheels}
+}
+
+export function models(root: T.Group) {
+  const ship=group(root)
+  const {hull,lift,ramp,legs,jets}=starship(ship)
+  const {train,coachBody,axles,turret,wheels}=trainModel()
+  root.add(train)
+  const tool=group(root)
   piece(tool, steel, 0, 0, 0, 0.16, 0.17, 0.48);
   piece(tool, white, 0, 0.06, 0, 0.18, 0.09, 0.39);
   piece(tool, ink, 0, -0.12, 0.14, 0.13, 0.28, 0.12).rotation.x = -0.3;

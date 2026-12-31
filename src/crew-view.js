@@ -50,10 +50,10 @@ import {caveReplay,expandColumns} from './crew-caves.js'
 import {rockfall} from './rockfall.js'
 import {stations,pod as railPod} from './skyrail.js'
 import {dive} from './dive.js'
-import {liftHardware} from './launch'
-import {createComplex} from './complex'
+import {liftAssembly} from './launch'
+import {complexAssembly,roverAssembly} from './complex'
 import {createFordRun} from './ford-run'
-import {models} from './models'
+import {vehicleAssembly} from './vehicle-assembly'
 import {railway,followGrade} from './rail'
 import {reef,journal} from './ocean'
 import {createEffects} from './effects'
@@ -67,16 +67,15 @@ import {compatibilityFlight} from './projection'
 import {harbour} from './harbour'
 import {newSea} from './tides'
 import {TerrainData} from './terrain-data'
-import {createFortress} from './fortress'
-import {createVehicle} from './complex'
+import {fortressAssembly} from './fortress'
 import {carrierHull,mothership} from './mothership'
-import {fleet,floats} from './fleet'
+import {fleet,fleetAssembly,floats} from './fleet'
 import {radar} from './crew-radar'
 import {portal,transfer,recallRift} from './crew-effects'
 import {thrust} from './thrust'
 import {instruments} from './bridge'
 import {creature,field} from './guardians'
-import {starship} from './starship'
+import {starshipAssembly} from './starship'
 import {explorer} from './explorer'
 import {packLights} from './jet-light'
 import {thrusterLights} from './vehicle-light'
@@ -84,7 +83,7 @@ import {groundFireView} from './ground-fire-view'
 import {sound} from './audio'
 import {orbitView} from './orbit-view.js'
 import {sight,rockAim} from './orbit-play.js'
-import {relic,group,piece} from './models'
+import {relic,group,piece,trainModel} from './models'
 import {panel,Ti,Au,carbon,windowBlue,softCube} from './forge'
 
 const point=q=>new T.Vector3(q.x,q.y,q.z)
@@ -252,9 +251,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const life=reef(scene,camera,world,trip,diver,notify,()=>send('scan',{species:sea.journal.at(-1)}))
   const hint=document.getElementById('instruments')
   const prepared=new Map(),detailRanges=crewDetails(scene)
-  let nextRigAt=0
-  function model(v,preparing=false){
-    if(!preparing)detailRanges.vehicleAdded()
+  const assembly=vehicleAssembly(modelParts)
+  function model(v){
+    detailRanges.vehicleAdded()
+    return assembly.request(v)
+  }
+  function* modelParts(v){
     // Reuse the precompiled shells for the first actual transfer.
     const ready=prepared.get(v.kind)
     if(ready){
@@ -262,21 +264,24 @@ export async function createView(settings={},send,notify,replaceCanvas){
       scene.add(ready.root)
       return ready
     }
-    const q=point(v)
+    // Build out of sight. A cancelled descent never leaves half a vehicle,
+    // a booster or a landing marker in the active scene.
+    const staging=new T.Scene()
     if(['Alpha','Bravo','Delta'].includes(v.kind)){
-      const fort=createFortress(scene,world)
-      fort.restore({position:q.toArray(),yaw:v.yaw,ramp:!!v.ramp})
-      for(const a of fort.complex.vehicles)a.root.visible=false
-      fort.hardware=liftHardware(scene,fort)
+      const fort=yield* fortressAssembly(staging,world,false)
+      fort.restore({position:point(v).toArray(),yaw:v.yaw,ramp:!!v.ramp})
+      yield
+      fort.hardware=yield* liftAssembly(staging,fort)
+      scene.add(...staging.children)
       return fort
     }
     if(v.kind==='Base'){
-      const root=group(scene),complex=createComplex(root)
-      for(const car of complex.vehicles)car.root.visible=false
+      const root=group(staging),complex=yield* complexAssembly(root,false,false)
+      scene.add(root)
       return {root,complex}
     }
     if(v.kind==='Rail'){
-      const parts=models(new T.Group())
+      const parts=trainModel()
       scene.add(parts.train)
       return {root:parts.train,coach:parts.coachBody,axles:parts.axles,turret:parts.turret}
     }
@@ -286,17 +291,23 @@ export async function createView(settings={},send,notify,replaceCanvas){
       return ark
     }
     if(v.kind==='Kestrel'){
-      const root=group(scene)
-      const ship=starship(root)
+      const root=group(staging)
+      const ship=yield* starshipAssembly(root)
+      const quad=yield* roverAssembly(ship.hull,0,0,0x489a91,Au)
+      scene.add(root)
       const wash=thrust(scene,root,world,ship.hull)
       const gear=floats(ship.hull),shield=field(root,29,0x44dfff)
-      const quad=createVehicle(ship.hull,0,0,0x489a91,Au)
       quad.root.position.set(0,.78,2)
       return {root,...ship,bank:0,wash,gear,shield,quad}
     }
-    if(v.kind==='ATV')return createVehicle(scene,0,0,0x489a91,Au)
+    if(v.kind==='ATV'){
+      const quad=yield* roverAssembly(staging,0,0,0x489a91,Au)
+      scene.add(quad.root)
+      return quad
+    }
     if(isRoad(v.kind))return createGroundModel(scene,v.kind,point(me).distanceTo(v))
-    const rig=fleet(scene,[['Anchor','Bubble','Sol','Nova'].indexOf(v.kind)],true)[0]
+    const rig=yield* fleetAssembly(staging,['Anchor','Bubble','Sol','Nova'].indexOf(v.kind),true)
+    scene.add(rig.root)
     return rig
   }
   function get(key,make){
@@ -757,19 +768,18 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const hauling=state.fleet.filter(v=>v.task?.cargo)
     roadLights.start()
     let strongest=Infinity,wash
-    // Spread parked rigs over approach frames. Keep their original draw
-    // distances and skip this preparation entirely in stationary orbit.
-    if(crew?.task?.kind==='land'&&pos.y>520&&pos.y<6600&&now>=nextRigAt){
+    // Start while the craft is still high enough to spread construction
+    // over the descent. The draw radii below still govern first visibility.
+    if(crew?.task?.kind==='land'&&pos.y<16500){
       const approaching=state.fleet.find(v=>!v.carrier&&v.kind!=='Meridian'&&!v.task&&
-        !pool.has(v.id)&&Math.hypot(v.x-pos.x,v.z-pos.z)<480)
-      if(approaching){
-        nextRigAt=now+80
-        const rig=model(approaching,true)
+        !pool.has(v.id)&&Math.hypot(v.x-pos.x,v.z-pos.z)<(v.kind==='Kestrel'?1000:500))
+      const rig=approaching&&assembly.advance(approaching,performance.now()+2.5)
+      if(rig){
         rig.preparedForLanding=true
         rig.root.visible=false
         pool.set(approaching.id,rig)
       }
-    }
+    }else assembly.cancel()
     for(const v of state.fleet){
       const tow=hauling.find(o=>o.task.cargo===v.id)
       if(v.carrier&&!tow)continue

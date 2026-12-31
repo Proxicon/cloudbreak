@@ -1,6 +1,7 @@
 import {vehicleBurner as burner} from './vehicle-light'
+import {completeAssembly} from './vehicle-assembly'
 import * as T from 'three'
-import {Au,Ti,carbon,joint,nickel,ice,windowBlue,panel,part,batch,layer,ring,sides} from './forge'
+import {Au,Ti,carbon,joint,nickel,ice,windowBlue,panel,part,batchAssembly,layer,ring,sides} from './forge'
 import type {createFortress} from './fortress'
 import type {createWorld} from './world'
 import {track} from './terrain-data'
@@ -36,6 +37,9 @@ export function landingSite(w:World,x:number,z:number,yaw:number,home:boolean,ob
 }
 
 export function liftHardware(scene:T.Scene,fort:Fort){
+ return completeAssembly(liftAssembly(scene,fort))
+}
+export function* liftAssembly(scene:T.Scene,fort:Fort){
  const room=layer(fort.root,'Flight room • starboard')
  room.position.copy(fort.root.worldToLocal(station(fort)))
  // Open aft and inboard. The outboard glazing frames the launch.
@@ -70,7 +74,8 @@ export function liftHardware(scene:T.Scene,fort:Fort){
  line(-25*fort.scaleX-room.position.x,47,41.07*fort.scaleX,0)
  line(aisle,47,0,-47)
  line(aisle,0,-aisle-1,0)
- batch(room)
+ yield* batchAssembly(room)
+ yield
  const ports:Array<ReturnType<typeof burner>>=[]
  const engines=layer(fort.root,'Retractable fusion bells')
  const jets=layer(fort.root,'Booster exhaust')
@@ -81,8 +86,9 @@ export function liftHardware(scene:T.Scene,fort:Fort){
   for(const [r,y] of [[8.4,.8],[7.45,2.9],[5,7]])ring(engines,Au,x,y,z,r).rotation.x=Math.PI/2
   part(engines,joint,new T.CylinderGeometry(5,5,.6,32),x,4,z)
   ports.push(burner(jets,x,0,z))
+  yield
  }
- batch(engines)
+ yield* batchAssembly(engines)
  const wash=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:falloff(true),color:0xdee5ea,transparent:true,opacity:.68,depthWrite:false,side:T.DoubleSide}),144)
  wash.frustumCulled=false;scene.add(wash)
  const mark=layer(scene,'Landing support')
