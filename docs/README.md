@@ -4,6 +4,7 @@ Use this index to find a mechanic by activity or location. For installation and 
 
 | Topic | What to look up |
 | --- | --- |
+| [Aegis and underwater bases](aegis/README.md) | Seal and drain a chamber, build a local dome and complete six planetary sectors |
 | [Planet flight](planet-flight/README.md) | Follow landmarks from orbit, view weather and floods, adjust graphics and recover after a reconnect |
 | [Moon](moon/README.md) | Assisted travel from Home, landing, prospecting and the return flight |
 | [Moon outposts](moon/outposts.md) | Build from local ore, connect storage, set pilot permissions, return to a pad and run a refinery |
@@ -19,6 +20,8 @@ Use this index to find a mechanic by activity or location. For installation and 
 | [Sound](../AUDIO.md) | Sound controls and playback checks |
 
 ## Change history
+
+- **Aegis** · Added underwater airlock upgrades, reactor construction, shield access and planetary surveys.
 
 - **Planet flight** · Updated views from space through landing on all seven planets and the view of Home from the Moon. Added guidance on growing storm clouds, live surface edits, flooding and graphics settings.
 

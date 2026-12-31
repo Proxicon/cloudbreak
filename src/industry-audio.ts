@@ -4,6 +4,7 @@ import type {PostView} from './outpost'
 
 type Point = {x:number, y:number, z:number}
 const keys = [
+  'aegisfit','aegisstart','aegiscore','aegisoff','aegislock','aegispump','aegisleak','aegisrise','aegisgrid','aegisblock','aegispass',
   'kitclick','oreping','orestrike','oreload','orecrack','oregrab','stardock','starforge',
   'woodstrike','woodfall','oreforge','panelset','panelmend','panelbreak',
   'rockchip','rockbreak','irisopen','irisclose','hoistride','denied',
@@ -106,6 +107,7 @@ export function industrySound(action:string, point?:Point, local=true, material=
     if(!point&&!local)return
     sound.play(key,combat?'combat':'environment',gain,rate,operator?undefined:point,range,interval)
   }
+  if(action.startsWith('aegis'))return physical(action,.82,1,240)
   if(action==='stardock'||action==='starforge')return ui(action,.65)
   const timber=/wood|timber|exotic/i.test(material)
   const pitch=material==='basalt'?.85:material==='granite'?.94:material==='obsidian'?1.13:1

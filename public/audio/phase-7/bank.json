@@ -1904,6 +1904,83 @@
    ],
    "loop": false,
    "score": false
+  },
+  "aegispump": {
+   "files": [
+    "aegispump-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "aegiscore": {
+   "files": [
+    "aegiscore-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "aegisstart": {
+   "files": [
+    "aegisstart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aegisrise": {
+   "files": [
+    "aegisrise-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aegispass": {
+   "files": [
+    "aegispass-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aegisblock": {
+   "files": [
+    "aegisblock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aegisgrid": {
+   "files": [
+    "aegisgrid-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aegislock": {
+   "files": [
+    "aegislock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aegisleak": {
+   "files": [
+    "aegisleak-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "aegisoff": {
+   "files": [
+    "aegisoff-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aegisfit": {
+   "files": [
+    "aegisfit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
   }
  }
 }

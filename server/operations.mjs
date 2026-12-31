@@ -276,6 +276,7 @@ export function transport(g,a,before){
     else if(!o.visits.includes(o.planet))o.visits.push(o.planet)
   }
 }
+import {machinery,repel} from './aegis.mjs'
 export function advance(g,v){
   const t=v.task,u=clamp((g.s.tick-t.start)/t.duration)
   const {kind,from,to}=t
@@ -299,7 +300,7 @@ export function advance(g,v){
     }else next.y=lerp(from.y,to.y,ease(u/.27))
     // Also protect transfers resumed from a checkpoint made before
     // hull checks. Cancel before changing seats or detaching cargo.
-    if(returning&&o.kind==='Bubble'&&!liftOpening(t.site,t.site.yaw,(x,z)=>openColumn(w,t.site.y,x,z))||
+    if(repel(g,v,next)||returning&&o.kind==='Bubble'&&!liftOpening(t.site,t.site.yaw,(x,z)=>openColumn(w,t.site.y,x,z))||
       w.prospect.blocksHull(v.kind,next.x,next.y,next.z,next.yaw,v)||
       u>=gate&&w.prospect.blocksHull(o.kind,to.x,to.y,to.z,t.site.yaw,t.site)){
       cancel(g,v)
@@ -380,6 +381,8 @@ export function advance(g,v){
     if(u===1)Object.assign(next,to)
     // Check the actual changing yaw and altitude, including approaches
     // restored from a checkpoint. A rift only touches its destination.
+    if(machinery(g.s.planets[next.planet],next,18))return abortApproach(g,v,'Defence equipment in approach')
+    if(repel(g,v,next,crossing))return abortApproach(g,v,'Shield access denied')
     if(v.kind==='Kestrel'&&tankerBlocked(g,v,next,crossing?next:v))
       return abortApproach(g,v,'Tanker clearance blocked · hovering')
     if(v.kind==='Kestrel'&&(!crossing||t.route)&&(

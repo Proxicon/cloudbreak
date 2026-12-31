@@ -1,3 +1,4 @@
+import {aegisView} from './aegis-view'
 import {lunarView} from './lunar-view.ts'
 import {warmLunarFlight} from './lunar-warmup'
 import {lunarHud} from './lunar-hud.js'
@@ -499,6 +500,7 @@ export async function createView(settings={},send,notify,replaceCanvas,entry){
     for(const e of f.events)if(!seen.has(e.id)){
       seen.add(e.id)
       if(seen.size>128)seen.delete(seen.values().next().value)
+      if(e.type==='aegispass'||e.type==='aegisblock'){aegis.contact(e);continue}
       if(hardwareSound(e,f,me))continue
       if(e.type==='wingBump'){
         if(e.planet===f.planet&&f.tick-e.tick<9)scrapes.hit(e,e.ship===me.seat,settings.flashes)
@@ -551,6 +553,7 @@ export async function createView(settings={},send,notify,replaceCanvas,entry){
       return {seed:world.seed(),y:world.bedAt(x,z),trees:world.forestNear(x,z,r),drawn,stats:scene.userData.forestStats}
     }
   }
+  const aegis=aegisView(scene,camera,low)
   const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,world),moonSound=lunarAudio(sound)
   const machines=factorySound()
   let warmFleet,warming=false,berths=[]
@@ -1067,6 +1070,7 @@ export async function createView(settings={},send,notify,replaceCanvas,entry){
       hold:state.industry?.hold,local:me.id,cutting:excavator,reduced:settings.flashes,pulls:state.orbital?.pulls??[],
       auto:state.orbital?.auto,resolve:id=>moving.get(id)?.pos})
     lunar.draw({planet:state.planet,at:pos,route:crew?.lunar,dt,reduced:settings.flashes,boost:crew?.orbit??0})
+    aegis.draw(state,pos,lunar,crew?.lunar?.leg==='cross',settings.flashes)
     updateOrbitalMaterial(scene,camera,state.planet,hour,t,low)
     rangeHud({beacon:crew?.lunar?.beacon?state.beaconName:state.industry?.outpost?.target?.name,
       active:!me.transit&&!document.getElementById('hud').hidden,planet:state.planet,at:pos,route:crew?.lunar,

@@ -28,6 +28,7 @@ import {clearPath,divePath,landingFloor} from './clearance.mjs'
 import {steerGallery} from '../src/wing-clearance.ts'
 import {behind,rampHeight,rollOut,canRide,ride,shuttleStep} from './transit.mjs'
 import {migrate} from './bases.mjs'
+import {checkReactors,repel,machinery,aegisSchema} from './aegis.mjs'
 import {industrySchema} from './industry-save.mjs'
 import {advanceOutposts,industryAction,industryFrame,cutResource,intercept,recoverLooseLights} from './industry.mjs'
 import {moduleFloor,moduleBlocked} from '../src/modules.ts'
@@ -83,6 +84,7 @@ export function firstWorld(){
 
 export class Game {
   constructor(state){
+    aegisSchema(state)
     groundSchema(state)
     industrySchema(state)
     const lunar=lunarSchema(state)
@@ -1136,6 +1138,7 @@ export class Game {
     }
     if(w.prospect.obstructs(q.x,q.y,q.z,v?2:.4,v?4:1.7)&&
       !w.prospect.obstructs(t.x,t.y,t.z,v?2:.4,v?4:1.7))return
+    if(machinery(w.p,{...q,y:q.y+1},v?2:.4)&&!machinery(w.p,{...t,y:t.y+1},v?2:.4))return
     if(w.p.modules?.length&&moduleBlocked(w.p.modules,q.x,q.y,q.z,v?2:.4,v?4:1.7))return
     if(v?.kind==='Anchor'&&!tunnel){
       if(!sweep(0,t,t.yaw,q.x,q.z,q.yaw,(x,z)=>w.water(x,z)-w.floor(x,z)>=.77))return
@@ -1190,6 +1193,7 @@ export class Game {
       // the berth before this tick's checkpoint as soon as the hull moves.
       if(v.pad&&(q.air||q.x!==v.x||q.y!==v.y||q.z!==v.z))delete v.pad
     }
+    if(v&&repel(this,v,q))return
     if(q.pole!==undefined&&drive!==neutral)drive.yaw=q.yaw
     Object.assign(t,q)
     if(v)this.carry(v)
@@ -1300,6 +1304,7 @@ export class Game {
       w.prospect.gravity(this.s.tick/20)
       if(this.s.tick%2===0)w.step(this.s.tick,actors)
       else w.cavesStep()
+      checkReactors(this,w)
       w.fires.step(this.s.tick/20)
     }
     lockStep(this)

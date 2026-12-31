@@ -93,3 +93,7 @@ Outposts use server save format 9. The server preserves the earlier database bef
 On disposable data, run `pnpm run build`, `node --test tests/industry.mjs tests/prospect.mjs tests/outpost.test.mjs tests/feature-reference.test.mjs`, `node tests/home-shelter.mjs --family` and `pnpm run test:family`. For the complete workshop and landing route run `node tests/family-outposts-browser.mjs`.
 
 For releases, follow [operations](operations/README.md). Keep the matching app and world pair for rollback before reopening. Preserve newer progress and repair forward after play resumes. Never point an older binary at a newer world schema.
+
+## Reactor halls and pressure locks
+
+See [Aegis and underwater bases](docs/aegis/README.md) for construction, pressure control, flight clearance and recovery.

@@ -73,3 +73,7 @@ To check for stop-start movement, fly a level Kestrel in cruise above open terra
 On an isolated Home copy, open a bank beside the railway and let water enter a tunnel. View the entrance from above, from inside and at water level. Check that waves and reflections continue across the opening and that lowering the water reveals the rock without a second sheet or a row of white steps. Compare a steep drop with shallow rapids in sunlight and shade. Repeat after rejoining and with `?renderer=compat` and `?renderer=webgl`. Both use Three.js WebGL 2. The four-metre simulation still owns depth, collision and flow. Clients share corners on connected surfaces and curve the visible plunge between samples. Run `node tests/field.mjs` for the inlet, stacked passages, drain and drop checks.
 
 For a repeatable two-pilot check, build the game and run `node tests/family-flood-perf.mjs twin` in a disposable checkout with Edge and WebGPU. Both pilots excavate during flooding, with one rendering at 1920 × 1080. Repeat with `twin-dual` to render both on the same GPU. See [frame and water measurements](GELATIN.md#reproduce-locally) for comparison rules.
+
+## Aegis access and saves
+
+See [Aegis and underwater bases](docs/aegis/README.md) for construction, pressure control, flight clearance and recovery.

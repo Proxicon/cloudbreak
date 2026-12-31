@@ -40,8 +40,12 @@ export function walls(parts:Module[]){
     const [dx,dz]=dirs[m.r]
     const axis=cap?1:dx?0:2
     const centre=[m.x+(cap?0:6*dx),m.y+(cap?(m.k===2?6:0):3),m.z+(cap?0:6*dz)]
-    const lo=centre.map((c,i)=>Math.ceil((c-2-(i===axis?0:i===1?3:6))/4)-(i===axis?1:0))
-    const hi=centre.map((c,i)=>Math.ceil((c-2+(i===axis?0:i===1?3:6))/4))
+    // A fitted pressure collar meets rock at the outer edge of the
+    // excavator's 4 m lattice. Include centres on BOTH panel borders.
+    const collar=m.pump&&m.k===6?.001:0
+    const half=(i:number)=>i===axis?0:(i===1?3:6)+collar
+    const lo=centre.map((c,i)=>Math.ceil((c-2-half(i))/4)-(i===axis?1:0))
+    const hi=centre.map((c,i)=>Math.ceil((c-2+half(i))/4))
     for(let x=lo[0];x<hi[0];x++)for(let y=lo[1];y<hi[1];y++)for(let z=lo[2];z<hi[2];z++)blocked[axis].add(cellId(x,y,z))
   }
   return blocked
@@ -244,6 +248,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   // Refresh only columns whose corner heights could change. Edits can
   // wrap across a pole, and a tile's first vertex borders its predecessor.
   function refresh(changed:Set<string>){
+    compartments.clear()
     vents.clear()
     const dirty=new Set<string>()
     for(const key of changed){
@@ -282,6 +287,7 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
     settled=false
   }
   function append(c:VoidCell){
+    compartments.clear()
     if(vents.size)vents.clear()
     const i=list.push(c)-1
     if(i>=parent.length){
@@ -299,8 +305,56 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
   }
   // Volume in metres of head across one 16 m² cell. A full cell may
   // transmit pressure above its ceiling without storing extra liquid.
+  // Only the inboard face of a commissioned airlock may drain a chamber.
+  // Use the pressure solver's exact six-face connectivity, including rock,
+  // bulkheads and caps. Invalidate the flood fill on excavation or erosion.
+  const compartments=new Map<Module,{ids:number[],status?:string}>()
+  function evacuate(m:Module,exchange:Exchange){
+    const [a,b]=dirs[m.r]
+    let region=compartments.get(m)
+    if(!region){
+      const first=index.get(cellId(Math.floor(m.x/4),Math.floor((m.y+1)/4),Math.floor(m.z/4)))
+      if(first===undefined){m.pressure='Excavate behind lock';return}
+      const ids=[first],seen=new Set(ids)
+      let status:string|undefined
+      for(const i of ids){
+        if(outlets.has(i)){
+          const [x,y,z]=list[i]
+          status='Leak at '+[4*x+2,4*y+2,4*z+2].join(', ')
+          break
+        }
+        if(ids.length>65536){status='Close a bulkhead · chamber too large';break}
+        for(let k=0;k<degree(i);k++){
+          const j=faceAt(i,k)
+          if(!seen.has(j)){ids.push(j);seen.add(j)}
+        }
+      }
+      region={ids,status}
+      compartments.set(m,region)
+    }
+    if(region.status){m.pressure=region.status;return}
+    const x=m.x+a*9,z=m.z+b*9,y=m.y+.5
+    const out=index.get(cellId(Math.floor(x/4),Math.floor((y+.2)/4),Math.floor(z/4)))
+    if(out!==undefined&&region.ids.includes(out)){m.pressure='Seal around airlock';return}
+    let budget=360,remaining=0
+    for(const i of region.ids){
+      const c=list[i],amount=Math.max(0,Math.min(4,c[3]-bases[i]))*16
+      if(amount<=eps)continue
+      const ask=Math.min(amount,budget)
+      const moved=ask>eps?-(transfer(x,y,z,-ask,exchange)??exchange(x,z,-ask)):0
+      if(moved>eps){
+        release(i)
+        c[3]=amount-moved<eps?dry:bases[i]+(amount-moved)/16
+        mark(i);changed?.(i);settled=false
+        budget-=moved
+      }
+      remaining+=amount-moved
+    }
+    m.pressure=remaining<eps?'Pressurised':budget===360?'Discharge blocked':'Draining'
+  }
   function tick(lake:(x:number,z:number,column?:Column)=>number,exchange?:Exchange,afterSupply?:()=>void){
     surfaceExchange=exchange
+    if(exchange)for(const m of parts)if(m.hp&&m.pump&&m.k===6)evacuate(m,exchange)
     // A column has a fixed location even when an edit moves its outlets.
     // Bound optional sampling metadata independently of the excavation size.
     let sampled=0
@@ -639,5 +693,5 @@ export function network(list:VoidCell[],land:TerrainData,parts:Module[],changed?
 }
 
 export function signature(parts:Module[]){
-  return parts.map(m=>[m.x,m.y,m.z,m.r,m.k,+!!m.hp,+m.open].join()).join('|')
+  return parts.map(m=>[m.x,m.y,m.z,m.r,m.k,+!!m.hp,+m.open,+!!m.pump].join()).join('|')
 }

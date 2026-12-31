@@ -104,7 +104,7 @@ async function advance(job){
     land.graph=undefined
     // Only the room solver calls passage(). Avoid a second coordinate
     // map for millions of rows on planets with no pumps or doors.
-    rooms=parts.some(m=>m.hp&&(m.k===0||m.k===6&&(m.cycle||m.leaf)))
+    rooms=parts.some(m=>m.hp&&(m.k===0||m.k===6&&(m.cycle||m.leaf||m.pump)))
     if(!rooms)land.cells.clear()
     else if(!pressure&&!land.cells.size)for(const c of cells)land.cells.set(cellId(...c),c)
   }

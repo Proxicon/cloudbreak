@@ -43,6 +43,8 @@ On foot, stand within **40 m** of a landed ship. Open **I → Outpost → Supply
 
 Construction spends the pack first, then the available hold, then eligible connected storage. Manual smelting can draw from the pack and hold. To use a loose crate, transfer its contents to your pack. A ship’s locker is separate from its mining hold. Choosing a crate in Inventory for a manual transfer does not grant permission to spend shared supplies.
 
+To add a 2 km energy dome, see [Aegis construction and clearance](../aegis/README.md).
+
 ## Share an outpost
 
 At the beacon, **Private** limits navigation and pad use to the owner. **Invited** uses the individual Visit switches. **Family** opens navigation and landing to every pilot. Other permissions stay separate.

@@ -100,7 +100,7 @@ struct TreeCaster {
 // Exponential map from the flight's tangent plane. Bend every ground
 // layer identically, retaining unprojected coordinates for light and flow.
 fn projectGround(p:vec3f,kind:f32)->vec3f{
-  if(kind==24.||kind==17.||kind==6.||kind==9.||(p.y>550.&&kind!=1.)||f.eye.y<55.){return p;}
+  if(kind==38.||kind==24.||kind==17.||kind==6.||kind==9.||(p.y>550.&&kind!=1.)||f.eye.y<55.){return p;}
   let delta=p.xz-f.eye.xz;
   let r=length(delta);
   let radius=f.globe.x;
@@ -674,6 +674,29 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   let altitude=f.globe.w;
   let arc=length(view.xz)/f.globe.x;
   if(kind==24.){return cloudDeck(-eye,vec2i(v.clip.xy));}
+  if(kind==39.){
+    let u=v.uv.xy;
+    let ball=vec3f(-cos(u.x*6.283185)*sin(u.y*3.141593),-cos(u.y*3.141593),sin(u.x*6.283185)*sin(u.y*3.141593));
+    let angle=abs(dot(n,eye));
+    let w=sin(ball.y*14.+v.mat.z+sin(ball.x*7.+v.mat.z*.8)*1.5+sin(ball.z*7.-v.mat.z));
+    let core=pow(angle,4.)+.52*pow(.5+.5*w,8.)+.8*pow(max(0.,1.-angle),3.);
+    return vec4f(v.tint.rgb*(.44+.25*w)+core*vec3f(.91,1.,1.),1.);
+  }
+  if(kind==38.){
+    let pitch=vec2f(1.,1.73205);
+    let h=v.uv.xy/pitch;
+    let a=(fract(h)-.5)*pitch;
+    let b=(fract(h+.5)-.5)*pitch;
+    let q=abs(select(b,a,dot(a,a)<dot(b,b)));
+    let edge=max(dot(q,vec2f(.5,.866025)),q.x);
+    let cell=smoothstep(.476,.501,edge)*(1.-smoothstep(.15,.65,dist/105000.));
+    let rim=pow(max(0.,1.-abs(dot(eye,n))),3.);
+    let flow=sin(v.uv.y*.65-v.mat.z+sin(v.uv.x*.23+v.mat.z*.38)*1.5);
+    let streak=pow(max(0.,flow),24.);
+    let wave=1.-smoothstep(0.,.045,abs(v.uv.y/120.-v.mat.y));
+    let power=.047+.63*rim+.084*cell+.054*streak+.5*wave;
+    return vec4f(mix(v.tint.rgb,vec3f(.78,.98,1.),rim*.58+cell*.14),min(.94,power*v.tint.a));
+  }
   if(clipHorizon){clipSurface(p,kind,arc);}
   let texel=textureSampleLevel(albedo,linearSampler,v.uv.xy,0.);
   let tinted=surfaceTint(v,kind,texel);

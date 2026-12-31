@@ -107,7 +107,7 @@ export function waterJobs(land,lanes=land.cells.size>=16384&&land.p.id===0?
     if(local)receiveLocal(land.local,local,editsThrough<p.changes.length)
     if(rooms&&roomEpoch===epoch&&panels===panelKey()){
       let dirty=false
-      for(let i=0;i<rooms.length;i++)for(const field of ['fill','cycle','leaf']){
+      for(let i=0;i<rooms.length;i++)for(const field of ['fill','cycle','leaf','pressure']){
         if(p.modules[i][field]!==rooms[i][field]){p.modules[i][field]=rooms[i][field];dirty=true}
       }
       panels=panelKey()
