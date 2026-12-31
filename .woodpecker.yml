@@ -1,0 +1,19 @@
+when:
+  - event: pull_request
+  - event: push
+    branch: main
+labels:
+  cloudbreak: family
+steps:
+  - name: verify
+    image: cloudbreak-toolchain:24.24.0-pw1.66.1
+    commands:
+      - pnpm install --frozen-lockfile
+      - sh operations/verify.sh
+  - name: package
+    when:
+      - event: push
+        branch: main
+    image: node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+    commands:
+      - sh operations/package.sh

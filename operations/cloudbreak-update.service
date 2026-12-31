@@ -1,0 +1,7 @@
+[Unit]
+Description=Verify the latest Woodpecker release and apply it when the game is empty
+After=network-online.target cloudbreak.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/cloudbreak/operations/update.py
+TimeoutStartSec=400

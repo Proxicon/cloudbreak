@@ -1,0 +1,22 @@
+[Unit]
+Description=Cloudbreak dedicated server
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=cloudbreak
+Group=cloudbreak
+WorkingDirectory=/opt/cloudbreak/active/app
+EnvironmentFile=/opt/cloudbreak/active/runtime.env
+EnvironmentFile=/etc/cloudbreak/server.env
+ExecStart=/usr/bin/flock --nonblock --no-fork /var/lib/cloudbreak/control/writer.lock /usr/local/bin/node dist-server/index.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=90
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/cloudbreak/control /opt/cloudbreak/active/data
+[Install]
+WantedBy=multi-user.target

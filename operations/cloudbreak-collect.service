@@ -1,0 +1,15 @@
+[Unit]
+Description=Collect Cloudbreak package steps in private storage
+After=docker.service
+Requires=docker.service
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/cloudbreak/collect.py
+Restart=always
+RestartSec=8
+ProtectSystem=strict
+ReadWritePaths=/var/lib/cloudbreak-packages
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+[Install]
+WantedBy=multi-user.target

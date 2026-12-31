@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh Cloudbreak release status
+[Timer]
+OnBootSec=15
+OnUnitActiveSec=45
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

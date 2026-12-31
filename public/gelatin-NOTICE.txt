@@ -1,0 +1,166 @@
+@gelatin/engine — Third-Party Notices & Algorithm Attributions
+==============================================================
+
+Gelatin is licensed under the MIT License (see LICENSE).
+The codebase contains JavaScript, WGSL, and `#![no_std]` Rust/WASM
+implementations in two distinct categories:
+  (a) Algorithm- and format-compatible implementations modeled on published
+      open-source projects and wire formats (Sections 1–5 below).
+  (b) Independent clean-room implementations of published specifications,
+      research papers, and public-domain hash/PRNG algorithms (Sections 6–10 below).
+
+--- (a) Algorithm- and Format-Compatible Implementations ---
+
+1. meshoptimizer (MIT License)
+   Copyright (c) 2016-2025 Arseny Kapoulkine
+   Used in: `crates/gelatin-meshlet`, `src/wasm/meshlet-js.mjs`, `src/meshlet/clod.mjs`,
+            `src/gltf/meshopt.mjs`
+   Scope: Algorithm- and format-compatible implementation of Cluster LOD
+          (`clusterlod`) meshlet building, METIS-free cluster partitioning,
+          boundary-locked attribute-aware QEM simplification, normal cones, and
+          `EXT_meshopt_compression` / `KHR_meshopt_compression` vertex, index,
+          and filter decoding formats.
+
+2. Basis Universal & KTX2 (Apache License 2.0)
+   Copyright (c) 2019-2025 Binomial LLC / Khronos Group Inc.
+   Used in: `src/gltf/ktx2.mjs`, `src/gltf/basisu.mjs`
+   Scope: Format-compatible KTX2 container parsing and Basis Universal UASTC /
+          ETC1S supercompressed texture transcoding/decoding.
+
+3. Intel XeGTAO (MIT License)
+   Copyright (c) 2021 Intel Corporation
+   Used in: `src/gpu/xegtao.mjs`
+   Scope: Algorithm-compatible Ground Truth Ambient Occlusion (GTAO)
+          horizon-search visibility bitmask integration and edge-aware spatial
+          denoising.
+
+4. AMD FidelityFX FSR / RCAS (MIT License)
+   Copyright (c) 2021-2024 Advanced Micro Devices, Inc.
+   Used in: `src/gpu/taau.mjs`
+   Scope: Algorithm-compatible Robust Contrast Adaptive Sharpening (RCAS)
+          filter weights and analytic temporal anti-aliasing / upsampling
+          reconstruction flow.
+
+5. AgX Minimal Polynomial Tone-Mapping Approximation (MIT License)
+   Copyright (c) 2022-2023 Troy Sobotka, Benjamin Wrensch (iolite-engine)
+   Used in: `src/gpu/pbr-include.mjs`, `src/gpu/post-shaders.mjs`
+   Scope: AgX inset/outset colour matrices and 6th-order polynomial sigmoid
+          approximation for physically plausible high-dynamic-range highlight
+          desaturation.
+
+--- (b) Clean-Room Implementations of Published Specifications & Papers ---
+
+6. Linearly Transformed Cosines (LTC) Polygonal Area Lights
+   Eric Heitz, Jonathan Dupuy, Stephen Hill, David Neubelt (SIGGRAPH 2016)
+   Used in: `src/gpu/ltc-decals.mjs`
+   Scope: Clean-room implementation of analytic GGX polygonal area-light
+          irradiance approximation and precomputed LTC inverse-matrix lookup
+          tables.
+
+7. Khronos PBR Neutral Tone Mapping & glTF 2.0 Extensions (Apache License 2.0 / Khronos)
+   Copyright (c) Khronos Group Inc.
+   Used in: `src/gpu/post-shaders.mjs`, `src/gpu/pbr-include.mjs`, `src/gltf/`
+   Scope: Clean-room implementation of the Khronos PBR Neutral tone-mapping
+          operator and glTF 2.0 / `KHR_materials_*` physically based rendering
+          material specifications.
+
+8. Additional Published Graphics & Geometry Algorithms
+   - A Scalable and Production Ready Sky and Atmosphere Rendering Technique:
+     Sebastien Hillaire (EGSR 2020) (`src/gpu/planet-atmo.mjs`)
+   - Snapdragon Game Super Resolution 2 (SGSR2-class 2-pass mobile upscaler):
+     Qualcomm Technologies, Inc. (2024) (`src/gpu/taau.mjs`)
+   - CWBVH (8-wide Compressed Wide BVH): Henri Ylitie, Tero Karras, Samuli Laine (HPG 2017)
+     (`crates/gelatin-bvh`, `src/wasm/bvh-js.mjs`)
+   - Rotation-Minimizing Frames (Double Reflection): Wenping Wang et al. (ACM TOG 2008)
+     (`src/geom/parametric.mjs`, `src/geom/curves.mjs`)
+   - Discrete Differential-Geometry Operators (Cotangent Curvature): Mark Meyer et al. (2003)
+     (`src/geom/derivatives.mjs`)
+   - Angle-Weighted Pseudonormals for Signed Distance Computation: J. Andreas Baerentzen,
+     Henrik Aanaes (IEEE TVCG 2005) (`src/sim/bvh.mjs`)
+
+9. Published Hash & Pseudo-Random Number Generator (PRNG) Algorithms
+   - FNV-1a (32-bit Fowler–Noll–Vo, offset basis `2166136261`, prime `16777619`; public domain):
+     Glenn Fowler, Landon Curt Noll, Kiem-Phong Vo
+     Used in: `src/core/random.mjs`, `src/field/ast.mjs`, `src/field/index.mjs`,
+              `src/bake/format.mjs`, `src/meshlet/clod.mjs`, `src/meshlet/stream.mjs`,
+              `src/sim/bvh.mjs`
+   - Mulberry32 (32-bit seeded PRNG, increment `0x6d2b79f5`; public domain):
+     Tommy Ettinger
+     Used in: `src/core/random.mjs`, `src/fx/index.mjs`, `bench/stats.mjs`,
+              `bench/styles/scenes.mjs`, `bench/visual-metrics.mjs`
+   - cyrb53 with MurmurHash3 `fmix32` finalizer constants (`2246822507`, `3266489909`; public domain):
+     bryc (cyrb53) / Austin Appleby (MurmurHash3)
+     Used in: `src/core/random.mjs`
+   - lowbias32 (32-bit integer hash finalizer, constants `0x7feb352d`, `0x846ca68b`; Unlicense / public domain):
+     Chris Wellons (`hash-prospector`)
+     Used in: `src/core/random.mjs`
+   - IEEE 802.3 CRC-32 (reflected polynomial `0xedb88320`; public domain / IEEE Std 802.3):
+     Used in: `src/bake/format.mjs`, `src/core/png.mjs`, `src/meshlet/clod-cache.mjs`
+   - MurmurHash3 `fmix` finalizer constants (`0x85ebca6b`, `0xc2b2ae35`, `0x27d4eb2f`; public domain):
+     Austin Appleby
+     Used in: `src/bake/format.mjs`, `src/core/random.mjs`, `src/field/ast.mjs`,
+              `src/fx/index.mjs`, `src/meshlet/clod.mjs`, `src/meshlet/stream.mjs`
+   - xxHash32 prime constants (`0x9e3779b1` / `2654435761`, `0x85ebca77`, `0xc2b2ae3d`; BSD-2-Clause / Knuth golden-ratio prime):
+     Yann Collet (`xxHash`)
+     Used in: `src/bake/format.mjs` (full prime set); multiplicative constant `2654435761` in
+              `src/core/random.mjs`, `src/gpu/pbr-include.mjs`, `src/gpu/rvt.mjs`,
+              `src/gpu/strands.mjs`, `src/gpu/vsm.mjs`, `src/meshlet/dag-streamer.mjs`,
+              `src/meshlet/stream.mjs`, `src/meshlet/visbuffer.mjs`, `src/viewer/software.mjs`,
+              `src/viewer/webgl2.mjs`
+   - PCG32 RXS-M-XS hash (`747796405`, `2891336453`, `277803737`; Apache-2.0 / MIT):
+     Melissa O'Neill / Mark Jarzynski & Marc Olano (JCGT 2020)
+     Used in: `src/bake/lighting.mjs`, `src/fx/index.mjs`, `src/gpu/pathtrace.mjs`, `src/gpu/pbr-include.mjs`,
+              `src/gpu/rt-shaders.mjs`, `src/meshlet/index.mjs`, `src/meshlet/visbuffer.mjs`,
+              `src/viewer/software.mjs`, `src/viewer/webgl2.mjs`
+
+10. Subsurface Scattering, Hair/Strand Shading & Stochastic Transparency Papers
+   - Separable Subsurface Scattering (SSSS):
+     Jorge Jimenez, Veronica Sundstedt, Diego Gutierrez (SIGGRAPH 2009);
+     Jorge Jimenez, Karoly Zsolnai, Adrian Jarabo, Christian Freude, Thomas Auzinger,
+     Xian-Chun Wu, Javier von der Pahlen, Michael Wimmer, Diego Gutierrez (CGF 2015)
+     Used in: `src/gpu/ssss.mjs`
+   - Physically Based Hair/Fiber Shading & Dual Scattering:
+     Stephen R. Marschner, Henrik Wann Jensen, Mike Cammarano, Steve Worley, Pat Hanrahan (SIGGRAPH 2003);
+     Eugene d'Eon, Guillaume Francois, Martin Hill, Joe Letteri, Jean-Marie Aubry (EGSR 2011);
+     Arno Zinke, Cem Yuksel, Andreas Weber, John Keyser (SIGGRAPH 2008)
+     Used in: `src/gpu/strands.mjs`
+   - Stochastic Transparency & Interleaved Gradient Noise (IGN):
+     Eric Enderton, Erik Sintorn, Peter Shirley, David Luebke (I3D 2010);
+     Jorge Jimenez (SIGGRAPH 2014, "Next Generation Post Processing in Call of Duty: Advanced Warfare")
+     Used in: `src/gpu/strands.mjs`
+   - Opacity Shadow Maps & Deep Opacity Maps:
+     Tae-Yong Kim, Ulrich Neumann (EGWR 2001);
+     Cem Yuksel, John Keyser (EGSR 2008)
+     Used in: `src/gpu/strands.mjs`
+
+--- License Notices for Referenced Open-Source Projects ---
+
+MIT License (applicable to meshoptimizer, Intel XeGTAO, AMD FidelityFX RCAS, and AgX Minimal Approximation above):
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Apache License 2.0 (applicable to Basis Universal / KTX2 and Khronos PBR Neutral above):
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use these files except in compliance with the License. You may obtain a copy
+of the License at http://www.apache.org/licenses/LICENSE-2.0. Unless required
+by applicable law or agreed to in writing, software distributed under the
+License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS
+OF ANY KIND, either express or implied. See the License for the specific
+language governing permissions and limitations under the License.

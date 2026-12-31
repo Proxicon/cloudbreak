@@ -1,0 +1,57 @@
+# Private planning, evidence, source art and previous installations
+planning/
+/concept/
+/Water+other-open-source.md
+/Cloudbreak-Ford/
+/Cloudbreak-Gelatin/
+
+# Dependencies, caches and builds
+node_modules/
+.pnpm-store/
+.vite/
+dist/
+dist-*/
+/.cloudbreak/
+*.sqlite
+/cloudbreak.tar.gz
+/cloudbreak.partial
+/release/
+__pycache__/
+*.sqlite-*
+*.tgz
+coverage/
+*.tsbuildinfo
+
+# Local launcher and optional archived 5.2 files
+/runtime/node.exe
+/runtime/NODE-LICENSE.txt
+/runtime/server-state.json
+/runtime/server-state-*.json
+/public/classic/
+/public/audio/*.wav
+*.log
+
+# Generated test modules, browser records and player data
+/tests/qa-*.mjs
+test-results/
+playwright-report/
+blob-report/
+Cloudbreak-*.json
+*.webm
+*.zip
+*.wav
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.pfx
+*.p12
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

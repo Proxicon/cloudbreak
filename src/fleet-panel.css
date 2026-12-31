@@ -1,0 +1,27 @@
+#fleet-panel{position:fixed;inset:0;overflow:hidden;z-index:2;pointer-events:none;--width:min(30vw,42vh);--inset:clamp(76px,14vh,126px)}
+#fleet-panel svg{position:absolute;display:block;left:0;bottom:0}
+#fleet-panel .right{right:0;left:auto}
+#fleet-panel .spar{overflow:visible;height:100%;width:min(11vw,19vh)}
+#fleet-panel .spar.right{transform:scaleX(-1)}
+#fleet-panel .console{width:var(--width);text-anchor:middle;font-family:Consolas,monospace;bottom:var(--inset);overflow:visible;filter:drop-shadow(0 5px 6px #01071080)}
+#fleet-panel .console.left{left:calc(var(--width)*-.22)}
+#fleet-panel .console.right{right:calc(var(--width)*-.22)}
+#fleet-panel .scale-name{font-size:9px}
+#fleet-panel .caution{fill:#ff805c}
+#fleet-panel.compact .spar{display:none}
+#fleet-panel.compact{--width:min(27vw,37vh)}
+#fleet-panel[data-vehicle=Bubble]{background:radial-gradient(ellipse at 50% 44%,transparent 51%,#0416295c 82%,#011627da)}
+#fleet-panel[data-vehicle=Bubble] .spar{width:min(15vw,22vh)}
+#world #fleet-panel{--inset:clamp(54px,10vh,92px)}
+#world #fleet-panel:not([hidden])~#cockpit{background:none}
+#world #fleet-panel:not([hidden])~#cockpit:before,#world #fleet-panel:not([hidden])~#cockpit:after{display:none}
+#world #fleet-panel:not([hidden])~#cockpit :is(#sonar,#cargo-display){left:50%;right:auto;transform:translateX(-50%);max-width:54vw;text-align:center}
+#world #fleet-panel:not([hidden])~#cockpit #sonar{bottom:max(130px,16%)}
+#world #fleet-panel:not([hidden])~#cockpit #cargo-display{bottom:max(88px,10.5%)}
+#cockpit.dome #cargo-display:empty{display:none}
+@media(max-height:640px),(max-width:900px){
+ #fleet-panel{--width:min(38vw,44vh);--inset:68px}
+ #fleet-panel .console.left{left:calc(var(--width)*-.28)}
+ #fleet-panel .console.right{right:calc(var(--width)*-.28)}
+ #fleet-panel:not([hidden])~#hud #sky-button{right:24px;bottom:132px}
+}

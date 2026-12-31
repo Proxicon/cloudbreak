@@ -1,0 +1,1909 @@
+{
+ "version": 7,
+ "cues": {
+  "home": {
+   "files": [
+    "home-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "ocean": {
+   "files": [
+    "ocean-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "fortress": {
+   "files": [
+    "fortress-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "rail": {
+   "files": [
+    "rail-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "mech": {
+   "files": [
+    "mech-0.ogg",
+    "mech-1.ogg",
+    "mech-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "quad": {
+   "files": [
+    "quad-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lift": {
+   "files": [
+    "lift-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "landing": {
+   "files": [
+    "landing-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rapids": {
+   "files": [
+    "rapids-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "river": {
+   "files": [
+    "river-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "canopy": {
+   "files": [
+    "canopy-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "dive": {
+   "files": [
+    "dive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "portal": {
+   "files": [
+    "portal-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "menu": {
+   "files": [
+    "menu-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "sub": {
+   "files": [
+    "sub-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "blast": {
+   "files": [
+    "blast-0.ogg",
+    "blast-1.ogg",
+    "blast-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "pulse": {
+   "files": [
+    "pulse-0.ogg",
+    "pulse-1.ogg",
+    "pulse-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "splash": {
+   "files": [
+    "splash-0.ogg",
+    "splash-1.ogg",
+    "splash-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "spill": {
+   "files": [
+    "spill-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "ballast": {
+   "files": [
+    "ballast-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "scan": {
+   "files": [
+    "scan-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "debris": {
+   "files": [
+    "debris-0.ogg",
+    "debris-1.ogg",
+    "debris-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "whine": {
+   "files": [
+    "whine-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "leaf": {
+   "files": [
+    "leaf-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "wind": {
+   "files": [
+    "wind-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "bird": {
+   "files": [
+    "bird-0.ogg",
+    "bird-1.ogg",
+    "bird-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "crickets": {
+   "files": [
+    "crickets-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "factory": {
+   "files": [
+    "factory-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "surf": {
+   "files": [
+    "surf-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "gate": {
+   "files": [
+    "gate-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "pump": {
+   "files": [
+    "pump-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "boom": {
+   "files": [
+    "boom-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "step": {
+   "files": [
+    "step-0.ogg",
+    "step-1.ogg",
+    "step-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "steel": {
+   "files": [
+    "steel-0.ogg",
+    "steel-1.ogg",
+    "steel-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "grass": {
+   "files": [
+    "grass-0.ogg",
+    "grass-1.ogg",
+    "grass-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "paddle": {
+   "files": [
+    "paddle-0.ogg",
+    "paddle-1.ogg",
+    "paddle-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "atv": {
+   "files": [
+    "atv-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "tread": {
+   "files": [
+    "tread-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "click": {
+   "files": [
+    "click-0.ogg",
+    "click-1.ogg",
+    "click-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "clack": {
+   "files": [
+    "clack-0.ogg",
+    "clack-1.ogg",
+    "clack-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "horn": {
+   "files": [
+    "horn-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "brake": {
+   "files": [
+    "brake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "hover": {
+   "files": [
+    "hover-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "cruise": {
+   "files": [
+    "cruise-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "boost": {
+   "files": [
+    "boost-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cabin": {
+   "files": [
+    "cabin-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "liftbeam": {
+   "files": [
+    "liftbeam-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "warp": {
+   "files": [
+    "warp-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "boat": {
+   "files": [
+    "boat-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "wake": {
+   "files": [
+    "wake-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "servo": {
+   "files": [
+    "servo-0.ogg",
+    "servo-1.ogg",
+    "servo-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "jet": {
+   "files": [
+    "jet-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "laser": {
+   "files": [
+    "laser-0.ogg",
+    "laser-1.ogg",
+    "laser-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "beam": {
+   "files": [
+    "beam-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "spark": {
+   "files": [
+    "spark-0.ogg",
+    "spark-1.ogg",
+    "spark-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "flare": {
+   "files": [
+    "flare-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fire": {
+   "files": [
+    "fire-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "growl": {
+   "files": [
+    "growl-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "ice": {
+   "files": [
+    "ice-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "sky": {
+   "files": [
+    "sky-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rock": {
+   "files": [
+    "rock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "jungle": {
+   "files": [
+    "jungle-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "whale": {
+   "files": [
+    "whale-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "shield": {
+   "files": [
+    "shield-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "reward": {
+   "files": [
+    "reward-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "ember": {
+   "files": [
+    "ember-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "frost": {
+   "files": [
+    "frost-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "lumina": {
+   "files": [
+    "lumina-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "inferno": {
+   "files": [
+    "inferno-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "verdara": {
+   "files": [
+    "verdara-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "orbit": {
+   "files": [
+    "orbit-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "homeb": {
+   "files": [
+    "homeb-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "oceanb": {
+   "files": [
+    "oceanb-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "emberb": {
+   "files": [
+    "emberb-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "frostb": {
+   "files": [
+    "frostb-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "luminab": {
+   "files": [
+    "luminab-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "infernob": {
+   "files": [
+    "infernob-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "verdarab": {
+   "files": [
+    "verdarab-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "orbitb": {
+   "files": [
+    "orbitb-0.ogg"
+   ],
+   "loop": false,
+   "score": true
+  },
+  "wingorb": {
+   "files": [
+    "wingorb-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "railorb": {
+   "files": [
+    "railorb-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fortorb": {
+   "files": [
+    "fortorb-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "titanorb": {
+   "files": [
+    "titanorb-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "anchororb": {
+   "files": [
+    "anchororb-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "orbrush": {
+   "files": [
+    "orbrush-1.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "vaporhit": {
+   "files": [
+    "vaporhit-0.ogg",
+    "vaporhit-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "earthhit": {
+   "files": [
+    "earthhit-0.ogg",
+    "earthhit-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cathedral": {
+   "files": [
+    "cathedral-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fusion": {
+   "files": [
+    "fusion-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "ignite": {
+   "files": [
+    "ignite-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "aperture": {
+   "files": [
+    "aperture-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rift": {
+   "files": [
+    "rift-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "arrive": {
+   "files": [
+    "arrive-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "skyrail": {
+   "files": [
+    "skyrail-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "floatdrive": {
+   "files": [
+    "floatdrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "orbfall": {
+   "files": [
+    "orbfall-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "orbcast": {
+   "files": [
+    "orbcast-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "skylock": {
+   "files": [
+    "skylock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "skywash": {
+   "files": [
+    "skywash-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rain": {
+   "files": [
+    "rain-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "thunder": {
+   "files": [
+    "thunder-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "packfire": {
+   "files": [
+    "fv-packfire-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "packburn": {
+   "files": [
+    "fv-packburn-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "packbrake": {
+   "files": [
+    "fv-packbrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fanstart": {
+   "files": [
+    "fv-fanstart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fanhover": {
+   "files": [
+    "fv-fanhover-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "flyby": {
+   "files": [
+    "fv-flyby-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "vectorwash": {
+   "files": [
+    "fv-vectorwash-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fanstop": {
+   "files": [
+    "fv-fanstop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rampdrive": {
+   "files": [
+    "fv-rampdrive-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fieldrise": {
+   "files": [
+    "fv-fieldrise-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "fieldhold": {
+   "files": [
+    "fv-fieldhold-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fielddrop": {
+   "files": [
+    "fv-fielddrop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lampswitch": {
+   "files": [
+    "fv-lampswitch-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rainfall": {
+   "files": [
+    "fv-rainfall-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "iceburst": {
+   "files": [
+    "fv-iceburst-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "packwater": {
+   "files": [
+    "fv-packwater-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rockburst": {
+   "files": [
+    "fv-rockburst-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "packstep": {
+   "files": [
+    "fv-packstep-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cruiserush": {
+   "files": [
+    "fv-cruiserush-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "runshift": {
+   "files": [
+    "fv-runshift-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "finedrops": {
+   "files": [
+    "sc-finedrops-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "snowdrift": {
+   "files": [
+    "sc-snowdrift-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "gritwind": {
+   "files": [
+    "sc-gritwind-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "farpeal": {
+   "files": [
+    "sc-farpeal-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "skyselect": {
+   "files": [
+    "sc-skyselect-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cavewash": {
+   "files": [
+    "sc-cavewash-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "cuton": {
+   "files": [
+    "cuton-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cutbeam": {
+   "files": [
+    "cutbeam-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "cutoff": {
+   "files": [
+    "cutoff-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cutload": {
+   "files": [
+    "cutload-piston.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "cutstone": {
+   "files": [
+    "cutstone-fault.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cutfall": {
+   "files": [
+    "cutfall-shale.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "trimvalve": {
+   "files": [
+    "trimvalve-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "trimpump": {
+   "files": [
+    "trimpump-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "trimwash": {
+   "files": [
+    "trimwash-forge.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "trimstop": {
+   "files": [
+    "trimstop-forge.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "powder": {
+   "files": [
+    "geo-powder.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "runnel": {
+   "files": [
+    "geo-runnel.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "washback": {
+   "files": [
+    "geo-washback.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "magmaflow": {
+   "files": [
+    "geo-magmaflow.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "basaltset": {
+   "files": [
+    "geo-basaltset.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kududrive": {
+   "files": [
+    "kududrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "bokdrive": {
+   "files": [
+    "bokdrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "pangodrive": {
+   "files": [
+    "pangodrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "quadload": {
+   "files": [
+    "quadload-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "trackload": {
+   "files": [
+    "trackload-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "tyreskid": {
+   "files": [
+    "tyreskid-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "tyregrit": {
+   "files": [
+    "tyregrit-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "snowroll": {
+   "files": [
+    "snowroll-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "axlehit": {
+   "files": [
+    "axlehit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "brushhit": {
+   "files": [
+    "brushhit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "roadgate": {
+   "files": [
+    "roadgate-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wheelstart": {
+   "files": [
+    "wheelstart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wheelstop": {
+   "files": [
+    "wheelstop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "roadwet": {
+   "files": [
+    "roadwet-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "drivelift": {
+   "files": [
+    "drivelift-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "pwrstart": {
+   "files": [
+    "pwrstart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "pwrstop": {
+   "files": [
+    "pwrstop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "trackbrake": {
+   "files": [
+    "trackbrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "climbgrip": {
+   "files": [
+    "climbgrip-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "orestrike": {
+   "files": [
+    "orestrike-0.ogg",
+    "orestrike-1.ogg",
+    "orestrike-2.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oreload": {
+   "files": [
+    "oreload-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "orecrack": {
+   "files": [
+    "orecrack-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oregrab": {
+   "files": [
+    "oregrab-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "woodstrike": {
+   "files": [
+    "woodstrike-0.ogg",
+    "woodstrike-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oreping": {
+   "files": [
+    "oreping-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oreforge": {
+   "files": [
+    "oreforge-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "panelset": {
+   "files": [
+    "panelset-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "panelmend": {
+   "files": [
+    "panelmend-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "panelbreak": {
+   "files": [
+    "panelbreak-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kitclick": {
+   "files": [
+    "kitclick-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "woodfall": {
+   "files": [
+    "woodfall-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabcrack": {
+   "files": [
+    "slabcrack-0.ogg",
+    "slabcrack-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabslide": {
+   "files": [
+    "slabslide-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "slabland": {
+   "files": [
+    "slabland-0.ogg",
+    "slabland-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabwater": {
+   "files": [
+    "slabwater-0.ogg",
+    "slabwater-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabsettle": {
+   "files": [
+    "slabsettle-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rockchip": {
+   "files": [
+    "rockchip-0.ogg",
+    "rockchip-1.ogg",
+    "rockchip-2.ogg",
+    "rockchip-3.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "rockbreak": {
+   "files": [
+    "rockbreak-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "bankrun": {
+   "files": [
+    "bankrun-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "bankdrift": {
+   "files": [
+    "bankdrift-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "bankmud": {
+   "files": [
+    "bankmud-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "slabice": {
+   "files": [
+    "slabice-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oreland": {
+   "files": [
+    "oreland-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "evaboot": {
+   "files": [
+    "evaboot-0.ogg",
+    "evaboot-1.ogg",
+    "evaboot-2.ogg",
+    "evaboot-3.ogg",
+    "evaboot-4.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "evajoint": {
+   "files": [
+    "evajoint-0.ogg",
+    "evajoint-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "evaland": {
+   "files": [
+    "evaland-0.ogg",
+    "evaland-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "tyrerock": {
+   "files": [
+    "tyrerock-0.ogg",
+    "tyrerock-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "trunkhit": {
+   "files": [
+    "trunkhit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "sapling": {
+   "files": [
+    "sapling-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "boulder": {
+   "files": [
+    "boulder-0.ogg",
+    "boulder-1.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "irisopen": {
+   "files": [
+    "irisopen-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "irisclose": {
+   "files": [
+    "irisclose-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "hoistride": {
+   "files": [
+    "hoistride-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "linkpulse": {
+   "files": [
+    "linkpulse-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "veindraw": {
+   "files": [
+    "veindraw-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "woodflux": {
+   "files": [
+    "woodflux-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "veinfinish": {
+   "files": [
+    "veinfinish-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "cauterise": {
+   "files": [
+    "cauterise-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "linkoff": {
+   "files": [
+    "linkoff-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "jetsurge": {
+   "files": [
+    "jetsurge-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fluxfield": {
+   "files": [
+    "fluxfield-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "denied": {
+   "files": [
+    "denied-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "firecatch": {
+   "files": [
+    "firecatch-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "firebrush": {
+   "files": [
+    "firebrush-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "fireout": {
+   "files": [
+    "fireout-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "firequench": {
+   "files": [
+    "firequench-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "roadlight": {
+   "files": [
+    "roadlight-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starignite": {
+   "files": [
+    "starignite-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starburn": {
+   "files": [
+    "starburn-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "starbrake": {
+   "files": [
+    "starbrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starcrack": {
+   "files": [
+    "starcrack-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starcannon": {
+   "files": [
+    "starcannon-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "startractor": {
+   "files": [
+    "startractor-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "stardock": {
+   "files": [
+    "stardock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starsonar": {
+   "files": [
+    "starsonar-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starforge": {
+   "files": [
+    "starforge-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starengine": {
+   "files": [
+    "starengine-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "starlock": {
+   "files": [
+    "starlock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starrelease": {
+   "files": [
+    "starrelease-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "helioson": {
+   "files": [
+    "helioson-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "heliosoff": {
+   "files": [
+    "heliosoff-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "podlock": {
+   "files": [
+    "podlock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "borespin": {
+   "files": [
+    "borespin-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "borecut": {
+   "files": [
+    "borecut-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "borestop": {
+   "files": [
+    "borestop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wingbump": {
+   "files": [
+    "wingbump-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "skyflare": {
+   "files": [
+    "skyflare-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starsplit": {
+   "files": [
+    "starsplit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "starboots": {
+   "files": [
+    "starboots-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wristcall": {
+   "files": [
+    "wristcall-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarLock": {
+   "files": [
+    "lunarLock-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBurn": {
+   "files": [
+    "lunarBurn-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "lunarIgnite": {
+   "files": [
+    "lunarIgnite-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBrake": {
+   "files": [
+    "lunarBrake-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarArrive": {
+   "files": [
+    "lunarArrive-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBeamStart": {
+   "files": [
+    "lunarBeamStart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBeamLoop": {
+   "files": [
+    "lunarBeamLoop-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "lunarBeamStop": {
+   "files": [
+    "lunarBeamStop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarBeamHit": {
+   "files": [
+    "lunarBeamHit-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "lunarRecall": {
+   "files": [
+    "lunarRecall-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "wristselect": {
+   "files": [
+    "wristselect-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "baylink": {
+   "files": [
+    "baylink-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oasisdrive": {
+   "files": [
+    "oasisdrive-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasispump": {
+   "files": [
+    "oasispump-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasisflow": {
+   "files": [
+    "oasisflow-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasishose": {
+   "files": [
+    "oasishose-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasislink": {
+   "files": [
+    "oasislink-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oasisvalve": {
+   "files": [
+    "oasisvalve-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oasisearth": {
+   "files": [
+    "oasisearth-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasisplant": {
+   "files": [
+    "oasisplant-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "oasisdraw": {
+   "files": [
+    "oasisdraw-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "oasisgreen": {
+   "files": [
+    "oasisgreen-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "padAim": {
+   "files": [
+    "padAim-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "padTouch": {
+   "files": [
+    "padTouch-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "padCargo": {
+   "files": [
+    "padCargo-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postBuild": {
+   "files": [
+    "postBuild-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postUpgrade": {
+   "files": [
+    "postUpgrade-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postBeacon": {
+   "files": [
+    "postBeacon-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "postAlert": {
+   "files": [
+    "postAlert-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kilnStart": {
+   "files": [
+    "kilnStart-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kilnRun": {
+   "files": [
+    "kilnRun-0.ogg"
+   ],
+   "loop": true,
+   "score": false
+  },
+  "kilnLoad": {
+   "files": [
+    "kilnLoad-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  },
+  "kilnStop": {
+   "files": [
+    "kilnStop-0.ogg"
+   ],
+   "loop": false,
+   "score": false
+  }
+ }
+}

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloudbreak · Home Fleet</title>
+<link href="/src/crew.css" rel="stylesheet">
+<link href="/src/entry.css" rel="stylesheet">
+<link href="/src/fleet-panel.css" rel="stylesheet">
+<link rel="stylesheet" href="/src/industry.css">
+</head>
+<body>
+<main id="port">
+  <svg class="sky" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <radialGradient id="sun"><stop stop-color="#fffbc5"/><stop offset=".11" stop-color="#ffbe7e"/><stop offset=".48" stop-color="#b96258" stop-opacity=".5"/><stop offset="1" stop-color="#462749" stop-opacity="0"/></radialGradient>
+      <linearGradient id="haze" x2="0" y2="1"><stop stop-color="#06182d"/><stop offset=".48" stop-color="#20577a"/><stop offset=".75" stop-color="#dd9a7f"/><stop offset="1" stop-color="#071e34"/></linearGradient>
+      <radialGradient id="planet" cx=".8" cy=".85" r=".92"><stop stop-color="#ffdcad"/><stop offset=".42" stop-color="#5c99af"/><stop offset=".76" stop-color="#234e70"/><stop offset=".98" stop-color="#163653"/><stop offset="1" stop-color="#9ddade"/></radialGradient>
+      <filter id="clouds"><feTurbulence baseFrequency=".006 .031" numOctaves="5" seed="22"/><feColorMatrix type="saturate" values="0"/></filter>
+      <clipPath id="disc"><circle cx="805" cy="395" r="265"/></clipPath>
+      <pattern id="stars" width="345" height="250" patternUnits="userSpaceOnUse"><path d="M39 14h2m126 74h1m73 92h2m-166 7h2m146-163h1m73 104h1m-169-34h1m-10 91h1m-51-145h1m91 174h1" stroke="#d2f9ff" stroke-width="1.5"/></pattern>
+    </defs>
+    <path fill="url(#haze)" d="M0 0h1600v900H0z"/><path fill="url(#stars)" d="M0 0h1600v430H0z"/>
+    <g transform="rotate(-19 805 395)" fill="none" stroke="#addce4"><ellipse cx="805" cy="395" rx="534" ry="94" opacity=".5"/><ellipse cx="805" cy="395" rx="571" ry="105" stroke-width="6" opacity=".16"/></g>
+    <circle cx="805" cy="395" r="265" fill="url(#planet)"/>
+    <g clip-path="url(#disc)" opacity=".45" style="mix-blend-mode:soft-light"><rect class="storm" filter="url(#clouds)" x="160" width="1300" height="900" transform="rotate(-19 805 395)"/></g>
+    <path d="M300 569a534 94 -19 0 0 1010 -348" stroke="#b7f5ff" opacity=".65" fill="none"/>
+    <circle cx="630" cy="660" r="560" fill="url(#sun)"/>
+    <path d="M0 435l156 8 120 77 75-24 94 60 63-14 140 116 170-63 77 17 126-108 48 14 155-145 109 56 130-24 137-151V900H0" fill="#2a4860" opacity=".55"/>
+    <path d="M0 499l101 18 42 54 103-20 49 23 63 9 32 34 51 11 74 61 130-14 70 15 98-36 60-4 66-42 39 8 133-88 82 17 131-60 176-3v418H0" fill="#1a374c"/>
+    <path d="M0 625l144 35 82 39 68-5 210 52 173 9 130-10 118-43 93-15 141-67 147-36 294-10v326H0" fill="#0a2437"/>
+    <path d="M0 694l130 20 74 42 96-6 112 82 197 68H0M670 900l286-110 83 2 88-57 183-74 290-6v245" fill="#061727"/>
+    <g class="fly"><path d="M696 523l152-56 47-5-26 23-99 26-20 18z" fill="#091c32"/><path d="M704 522l142-58 49-2-115 31-39 24z" fill="#f6d09d"/><path d="M817 477l-65-38 28 1 85 29-26 9-17 57-22 12 8-60" fill="#1c3447"/><path d="M719 516l-127 45 141-41m8-7-99 46 120-44" fill="#93ffef"/></g>
+  </svg>
+  <header><span class="badge">◈</span> HOME FLEET <span class="line"></span> 01 / 07</header>
+  <section class="title"><h1>Cloudbreak</h1><p>Sunrise Coast <b>·</b> Home</p></section>
+  <section id="dock">
+    <form id="entry">
+      <label class="eyebrow">Crew access</label><h2>Choose your pilot</h2>
+      <div id="roster"></div>
+      <label id="code">Pilot PIN<input id="pin" type="password" autocomplete="off" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="• • • •" required></label>
+      <button class="launch" id="join" disabled>Join world <span>↗</span></button>
+      <button class="quiet" type="button" id="manage">Manage pilots &amp; devices</button>
+    </form>
+    <form id="parent" hidden autocomplete="off">
+      <label class="eyebrow">Flight control</label><h2>Family settings</h2>
+      <label>Parent passphrase<input type="password" id="pass" minlength="12" autocomplete="current-password" required></label>
+      <select id="command" aria-label="Manage"><option value="approve">Approve this device</option><option value="create">Create a pilot</option><option value="list">Review pilots and devices</option><option value="reset">Reset pilot PIN</option><option value="revoke">Revoke device</option><option value="recover">Recover shared cargo</option><option value="claimBase">Assign unowned fortress</option></select>
+      <input id="callsign" maxlength="20" placeholder="Device name" aria-label="Name">
+      <select id="claim-site" aria-label="Select unowned fortress" hidden></select>
+      <select id="target" aria-label="Select record" hidden></select>
+      <div id="suit" hidden><select id="cut" aria-label="Suit"><option value="0">Atlas · broad armour</option><option value="1">Lyra · fitted armour</option></select><input id="paint" type="color" aria-label="Armour colour" value="#62e3cc"></div>
+      <input id="newpin" type="password" placeholder="New four-digit PIN" aria-label="New PIN" inputmode="numeric" maxlength="4" hidden>
+      <button class="launch">Apply</button><button class="quiet" id="back" type="button">Return to pilots</button>
+      <div id="records"></div>
+    </form>
+    <output id="status" aria-live="polite"></output>
+  </section>
+  <footer><span id="connection">Checking world</span><button class="quiet" id="motion">Pause motion</button></footer>
+</main>
+<section id="entry-loader" hidden tabindex="-1" aria-labelledby="entry-title">
+  <div class="entry-space" aria-hidden="true"></div>
+  <div class="entry-identity"><span class="badge" aria-hidden="true">◈</span> Home Fleet</div>
+  <div class="entry-panel">
+    <h2 id="entry-title">Cloudbreak</h2>
+    <div class="entry-readout" role="status" aria-live="polite" aria-atomic="true">
+      <span id="entry-stage"></span><span id="entry-percent"></span>
+    </div>
+    <div class="entry-route">
+      <progress id="entry-progress" aria-labelledby="entry-stage" max="100" value="0"></progress>
+      <svg viewBox="0 0 42 28" aria-hidden="true">
+        <path fill="#90fae9" d="M0 12h16v4H0z"/>
+        <path fill="#dffefa" d="m8 1 8 1 11 7 11 3 4 2-4 2-11 3-11 7-8 1 9-10-10 1 2-4-2-4 10 1z"/>
+        <path fill="#1e6c7e" d="m25 12 9 2-9 2-3-2z"/>
+      </svg>
+    </div>
+    <div class="entry-log" aria-hidden="true"><span id="entry-count"></span><span id="entry-detail"></span></div>
+  </div>
+  <button type="button" id="entry-back">Return to pilots</button>
+</section>
+<aside id="hud" hidden>
+  <div class="flight"><strong id="location"></strong><span id="seat"></span><small id="checkpoint"></small></div>
+  <div id="crew"></div><div id="tags"></div>
+  <div class="reticle">＋</div><div id="notice" role="status"></div>
+  <div id="capture">Click the game to look around</div>
+  <aside id="upgrade" role="status" hidden>
+    <strong id="upgradeTitle">Server update ready</strong>
+    <span id="upgradeInfo">Save and exit so the server can update. Rejoin after everyone has left and the update finishes.</span>
+    <button id="upgradeExit">Save &amp; exit</button>
+  </aside>
+  <div id="instruments"></div><div id="utilities"><button id="inventory" aria-keyshortcuts="I">Inventory · I</button><button id="torch" aria-keyshortcuts="L" aria-pressed="false">Torch · L</button><button id="field-switch" aria-keyshortcuts="Y" aria-pressed="false" hidden>Shield · Y</button></div><button id="sky-button" aria-keyshortcuts="` ~">☼ Sky · ~</button><button id="preferences">Options · ,</button><div id="contextHint"></div><div id="help"></div><button id="leave">Save &amp; exit</button>
+</aside>
+<dialog id="logbook" aria-labelledby="log-title">
+  <div class="eyebrow" id="panel-label">Home Fleet / Flight deck</div><h2 id="log-title">Options</h2>
+  <div id="prefs">
+    <div id="mix-levels"><label for="master">Master</label><input type="range" id="master" min="0" max="1" step=".01"><output id="mix-master"></output></div>
+    <button id="reset-mix" class="quiet">Reset channels</button>
+    <label>Suit colour<input id="suit-colour" type="color"></label>
+    <label>Engine flames<select id="flame"><option value="auto">Match my suit</option></select></label>
+    <label>Mouse sensitivity<input type="range" id="sensitivity" min=".2" max="2.5" step=".05"></label>
+    <label>Atmosphere<input type="range" id="fog" min="0" max="100"></label>
+    <label>Weather quality<select id="weatherQuality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label>Graphics after reload<select id="quality"><option value="balanced">Balanced</option><option value="low">Low</option></select></label>
+    <label><input type="checkbox" id="alwaysRun" checked> Always run &amp; boost · Hold Shift for slow movement</label>
+    <label><input type="checkbox" id="flashes"> Reduce flashes</label>
+    <label><input type="checkbox" id="reducedMotion"> Reduce camera shake</label>
+    <label><input type="checkbox" id="drag"> Drag to look</label>
+  </div>
+  <div id="sky-controls" hidden>
+    <div class="times" aria-label="Time of day" role="group">
+      <button data-hour="6.5"><svg viewBox="0 0 36 36"><path d="M3 25h30M9 30h18M9 25a9 9 0 0 1 18 0M18 11V3m-4 4 4-4 4 4M4 13l3 3m25-3-3 3"/></svg>Dawn</button>
+      <button data-hour="12"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="8"/><path d="M18 2v4m0 24v4M2 18h4m24 0h4M7 7l3 3m16 16 3 3M7 29l3-3m16-16 3-3"/></svg>Day</button>
+      <button data-hour="17.75"><svg viewBox="0 0 36 36"><path d="M3 25h30M9 30h18M9 25a9 9 0 0 1 18 0M18 3v8m-4-4 4 4 4-4M4 13l3 3m25-3-3 3"/></svg>Dusk</button>
+      <button data-hour="0"><svg viewBox="0 0 36 36"><path d="M13 4a14 14 0 1 0 18 18A14 14 0 0 1 13 4ZM25 3v8m-4-4h8m1 5v4m-2-2h4"/></svg>Night</button>
+    </div>
+    <div class="orbit"><output id="sky-time"></output><button id="pause-sky">Pause sun</button></div>
+    <fieldset><legend>Full day and night</legend><div>
+      <button data-cycle="60">1 hour</button><button data-cycle="120">2 hours</button><button data-cycle="240">4 hours</button>
+    </div></fieldset>
+    <fieldset><legend>Wind</legend><div>
+      <button data-wind="0">Calm</button><button data-wind="1">Breeze</button><button data-wind="2">Strong</button>
+    </div></fieldset>
+    <output id="sky-local"></output>
+    <p id="sky-shared"></p>
+  </div>
+  <div id="entries"></div>
+  <button class="launch" id="done">Resume</button>
+</dialog>
+<section id="wheel" role="dialog" aria-label="Action wheel" hidden>
+  <div id="ring"><div id="hub"></div><div id="options"></div></div>
+  <article><div id="context" class="eyebrow"></div><div id="schematic"></div><div id="category"></div><h2 id="action"></h2><p id="detail"></p><div id="spec"></div><small>Scroll or point · Enter selects · Esc closes</small></article>
+</section>
+<script type="module" src="/src/crew.js"></script>
+</body></html>

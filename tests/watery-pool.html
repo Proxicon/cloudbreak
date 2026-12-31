@@ -1,0 +1,33 @@
+<!doctype html><title>WateryJS reference · gravel pool</title><style>body{margin:0}</style>
+<script type="module">
+import * as T from 'three'
+import {createWater,currentMap} from '../vendor/wateryjs/src/index.js'
+const renderer=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true})
+document.body.append(renderer.domElement)
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,2,.08,400)
+scene.background=new T.Color(0xfdd2af)
+const light=new T.DirectionalLight(0xffdfac,3)
+light.position.set(-9,3,-10)
+scene.add(light,new T.HemisphereLight(0xffe8da,0x4b5460,1.4))
+let seed=2841
+const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
+const bed=(x,z)=>.045*x*x+.023*z*z-1.7
+const g=new T.PlaneGeometry(40,40,144,144).rotateX(-Math.PI/2),pos=g.attributes.position
+for(let i=0;i<pos.count;i++)pos.setY(i,bed(pos.getX(i),pos.getZ(i)))
+g.computeVertexNormals()
+scene.add(new T.Mesh(g,new T.MeshStandardMaterial({color:0xbfa780})))
+const stone=new T.IcosahedronGeometry(1,1),rocks=new T.InstancedMesh(stone,new T.MeshStandardMaterial(),2500),o=new T.Object3D()
+for(let i=0;i<rocks.count;i++){
+ const x=i?rand()*18-9:2,z=i?rand()*18-9:0,s=i?.06+.16*rand():2
+ o.position.set(x,bed(x,z),z);o.scale.set(s*1.15,s,s*.8);o.rotation.y=rand()*6;o.updateMatrix();rocks.setMatrixAt(i,o.matrix);rocks.setColorAt(i,new T.Color().setHSL(.07,.1+rand()*.16,.26+rand()*.43))
+}
+scene.add(rocks)
+const field=currentMap({minX:-10,maxX:10,minZ:-10,maxZ:10,width:96,height:96,sample(x,z,v){v.depth=Math.max(0,-bed(x,z));v.z=.08;v.sun=1}})
+const water=await createWater({renderer,field,level:0,seed:2841,dynamics:128,detail:true})
+window.show=(y,t,width=1152)=>{
+ renderer.setSize(width,width/2);camera.position.set(0,y,4);camera.lookAt(0,y<0?.4:0,0);camera.updateProjectionMatrix()
+ water.render(scene,camera,t)
+}
+window.show(1.4,1)
+window.ready=true
+</script>
