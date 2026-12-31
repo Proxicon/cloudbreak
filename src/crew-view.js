@@ -553,8 +553,22 @@ export async function createView(settings={},send,notify,replaceCanvas,entry){
   }
   const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,world),moonSound=lunarAudio(sound)
   const machines=factorySound()
-  let warmFleet,berths=[]
+  let warmFleet,warming=false,berths=[]
+  async function compileVisible(samples){
+    // The target scene already provides the live lights. Borrow only the
+    // visible geometry without reparenting objects or compiling hidden layers.
+    const batch=new T.Group()
+    batch.visible=false
+    batch.children.push(samples)
+    scene.traverseVisible(o=>{
+      if((o.isMesh||o.isPoints||o.isLine||o.isSprite)&&o.geometry?.attributes.position){
+        batch.children.push(o)
+      }
+    })
+    await renderer.compileAsync(batch,camera,scene)
+  }
   function draw(now){
+    if(warming)return
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
     if(!state)return
@@ -1061,6 +1075,17 @@ export async function createView(settings={},send,notify,replaceCanvas,entry){
     for(const v of state.fleet)if(v.kind==='Kestrel')moonSound(v.id,v.lunar,v,v===crew,v.lunarRecall)
     sound.end()
     detailRanges.draw(camera,pacing.budget.level)
+    if(warmFleet&&renderer.extensions.has('KHR_parallel_shader_compile')){
+      // The populated scene finally has its actual fortress and base lights.
+      // Let WebGL link programs while the loader can still paint.
+      warming=true
+      entry.step(8,'Compiling WebGL shaders')
+      void compileVisible(warmFleet).then(()=>entry.step(8,'WebGL shaders ready',.7))
+        .catch(error=>console.warn('Scene warm-up',error))
+        .finally(()=>{warming=false;resetSamples()})
+      warmFleet=undefined
+      return
+    }
     // Three renders synchronously. Gelatin returns false under GPU pressure.
     submitted=renderer.render(scene,camera)!==false
     if(submitted&&present){
@@ -1068,7 +1093,7 @@ export async function createView(settings={},send,notify,replaceCanvas,entry){
       // Wait only at entry, using the engine's existing completion fence.
       const ready=present,active=renderer
       present=undefined
-      entry.step(9)
+      entry.step(9,active.engine?undefined:'WebGL 2')
       const complete=()=>{
         if(active!==renderer||active.engine?.deviceLost||active.getContext?.().isContextLost()){
           present??=ready
@@ -1156,7 +1181,9 @@ export async function createView(settings={},send,notify,replaceCanvas,entry){
     prepared.set('Bubble',bubble)
     transfer(samples)
     warmFleet=samples
-    await renderer.compileAsync(samples,camera,scene)
+    if(!renderer.extensions.has('KHR_parallel_shader_compile')){
+      await renderer.compileAsync(samples,camera,scene)
+    }
     await renderer.compileAsync(tools,camera,scene)
   }
   function watchContext(canvas){
