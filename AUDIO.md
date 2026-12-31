@@ -345,3 +345,7 @@ node tests/oasis-listening.mjs
 ```
 
 The first two capture the piloting and gardening actions with the normal mix. The third records a second pilot and a parked outlet with the score muted. Review the three stereo captures and event reports for masking, repeated starts and an audible stop when a control is released. The tap reads only the game output after its limiter.
+
+## Aegis
+
+The atmospheric pump, incoming water and plasma reactor use positional environment loops (`aegispump`, `aegisleak`, `aegiscore`). The airlock cycle, mounted equipment, ignition, deployment, shutdown and final sector use `aegislock`, `aegisfit`, `aegisstart`, `aegisrise`, `aegisoff` and `aegisgrid` on physical construction events. `aegispass` and `aegisblock` accompany actual flight contacts on the vehicles channel. The distant orbital field and the survey map are intentionally silent. To check the mix, cycle a submerged lock in both directions and cross a dome with and without Visit clearance.

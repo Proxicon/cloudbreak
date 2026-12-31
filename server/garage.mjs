@@ -169,6 +169,7 @@ export function cancelGround(g,p,message='Delivery cancelled'){
   p.groundNotice={id:g.s.nextId++,message}
 }
 
+import {repel} from './aegis.mjs'
 function fly(g,ship){
   const {start,duration,from,to,jump,crossAt}=ship.task
   const tick=g.s.tick
@@ -186,7 +187,7 @@ function fly(g,ship){
     y:lerp(lerp(origin.y,peak,ease(u/.35)),to.y,ease((u-.56)/.44)),
     yaw:origin.yaw+turn(origin.yaw,heading)*ease(u/.32)+turn(heading,to.yaw)*ease((u-.66)/.34)}
   const w=g.world(to.planet),prior=tick===crossAt?origin:ship
-  if(next.y<w.floor(next.x,next.z)-.15||
+  if(repel(g,ship,next,tick===crossAt)||next.y<w.floor(next.x,next.z)-.15||
      w.prospect.blocksHull(ship.kind,next.x,next.y,next.z,next.yaw,prior)||
      w.p.modules?.length&&moduleBlocked(w.p.modules,next.x,next.y,next.z,9,9))return false
   Object.assign(ship,u>=1?to:next,{air:true,afloat:false})

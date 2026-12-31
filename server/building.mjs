@@ -1,3 +1,4 @@
+import {machinery} from './aegis.mjs'
 import {ds,slot,gate,moduleBlocked,side,stationConflict,hitsTrunk,control} from '../src/modules.ts'
 import {buildCost,spanParts,spend,stockText,missing} from '../src/industry.ts'
 import {adjacent,bounds,canBuild,distance,members,shield,trace} from './bases.mjs'
@@ -56,13 +57,20 @@ export function useModule(g,w,p,m){
       if(point&&(!at||point.score<at.score)){o=part;at=point}
     }
     check(o,'Stand in view of a nearby door or lift')
-    check(o.lunar?lunarControl(g,o,p):canBuild(g,g.s.industry.bases[o.base],p.id),'Door or lift locked')
+    // Revoking access cannot strand a diver. The emergency control only
+    // admits a pilot from the hall or cycles an occupied lock out to sea.
+    const [dx,dz]=ds[o.r]
+    const depth=(p.x-o.x)*dx+(p.z-o.z)*dz-6
+    const escape=o.pump&&(depth<=-1.08||o.leaf===-1&&Math.abs(depth)<1.08&&Math.abs((p.x-o.x)*dz-(p.z-o.z)*dx)<1.3)
+    check(escape||(o.lunar?lunarControl(g,o,p):canBuild(g,g.s.industry.bases[o.base],p.id)),'Door or lift locked')
     if(o.k===6){
       const [a,b]=ds[o.r],u=(p.x-o.x)*a+(p.z-o.z)*b-6
       check(!o.cycle,'Airlock cycling')
       check(clear({...o,leaf:0}),'Step clear of the seal')
       if(Math.abs(u)<1.08&&Math.abs((p.x-o.x)*b-(p.z-o.z)*a)<1.3&&o.leaf){
         o.cycle=-6*o.leaf;o.leaf=0
+      }else if(o.pump&&!o.leaf&&((u>0&&(o.fill??0)<5.99)||(u<=0&&(o.fill??0)>.01))){
+        o.cycle=u>0?6:-6
       }else o.leaf=o.leaf?0:u>0?1:-1
     }else if(o.k===9){
       const riders=bodies.filter(q=>Math.abs(q.x-o.x)<6&&Math.abs(q.z-o.z)<6&&Math.abs(q.y-o.y-(o.open?6:0))<.7)
@@ -75,7 +83,7 @@ export function useModule(g,w,p,m){
       o.open=!o.open
     }
     w.graph=undefined;w.p.revision++
-    return {at,action:o.k===9?'rideLift':o.open||o.leaf?'doorOpen':'doorClose'}
+    return {at,action:o.pump?'aegislock':o.k===9?'rideLift':o.open||o.leaf?'doorOpen':'doorClose'}
   }
 }
 
@@ -90,6 +98,7 @@ function location(w,part,near){
   const ground=room?.bottom??w.floor(x,z)
   const roof=room?.top??Infinity
   const box=bounds(part)
+  check(!machinery(w.p,box),'Clear the defence installation')
   if(k!==undefined){
     if(part.lunar){
       const dx=Math.max(0,Math.abs(box.x)-box.w),dz=Math.max(0,Math.abs(box.z)-box.d)
@@ -167,6 +176,7 @@ function clearPad(g,m){
 }
 function remove(g,w,p,list,old){
   check(old,'No part here')
+  check(!w.p.aegis?.pairs.some(q=>q.site===old.uid),'Dismantle the shield first')
   const b=g.s.industry.bases[old.base]
   const site=old.lunar&&siteFor(g.s.industry.outposts,old)
   check((site?.owner??b?.owner)===p.id&&distance(bounds(old),p)<25,'Only your own nearby parts can be changed')

@@ -51,3 +51,7 @@ The upgrade keeps the first supported pre-Waterworld checkpoint separately. In *
 A new coastline can move affected structures and vehicles to nearby safe ground. The exact family save was left to migrate when you next open the updated game. If a save warning appears, export the playground before closing. Keep the old export until you have checked Home. Only one game tab at a time can write to a playground.
 
 For a lighter graphics load, use the adaptive display settings. Stop the local server with **Stop Cloudbreak Works.cmd** after closing the tab.
+
+## Underwater bases
+
+See [Aegis and underwater bases](docs/aegis/README.md) for construction, pressure control, flight clearance and recovery.

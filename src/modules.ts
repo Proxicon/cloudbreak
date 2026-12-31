@@ -1,6 +1,6 @@
 export const parts=['Foundation','Wall','Ceiling','Lamp','Blast door','Bulkhead','Airlock','Stairs','Ramp','Lift','Garage','Workbench','Storage crate']
 export const moonParts=[...parts.slice(0,11),'Stone refinery','Metal crate','Outpost beacon','Landing pad']
-export type Module={x:number;y:number;z:number;k:number;r:number;open:boolean;hp:number;fill?:number;leaf?:-1|0|1;cycle?:number;material?:string;uid?:string;owner?:string;base?:string;lunar?:boolean}
+export type Module={x:number;y:number;z:number;k:number;r:number;open:boolean;hp:number;fill?:number;leaf?:-1|0|1;cycle?:number;material?:string;uid?:string;owner?:string;base?:string;lunar?:boolean;pump?:boolean;pressure?:string}
 export const side=(k:number)=>k===1||k>=4&&k<=6||k===10
 export const gate=(k:number)=>k===4||k===5||k===6||k===10
 export const step=12,H=6
@@ -105,7 +105,11 @@ export function floodRooms(list:Module[],sample:(x:number,y:number,z:number)=>nu
     const level=room?.fill??Math.min(6,Math.max(0,sample(m.x+dist*a,m.y+.5,m.z+dist*b)-m.y))
     const fill=m.fill??0
     const request=36*(level-fill)/Math.abs(m.cycle||1)
-    if(room){
+    if(m.pump&&end<0&&m.pressure==='Pressurised'&&transfer){
+      // Empty the lock through the external discharge, never into the dry hall.
+      m.fill=fill+transfer(m.x+9*a,m.y+.5,m.z+9*b,-36*fill/Math.abs(m.cycle||1))/36
+      if(m.cycle===-1&&m.fill>.001)m.cycle=-2
+    }else if(room){
       const amount=Math.max(-36*fill,Math.min(144*(room.fill??0),request))
       room.fill=(room.fill??0)-amount/144
       m.fill=fill+amount/36
@@ -134,7 +138,13 @@ export function floodRooms(list:Module[],sample:(x:number,y:number,z:number)=>nu
     const area=144*connected.length
     let volume=connected.reduce((v,r)=>v+(r.fill??0)*144,0)
     const ports=outside.map(([x,y,z])=>({x,y,z,h:sample(x,y,z)})).sort((a,b)=>b.h-a.h)
-    const goal=sealed?0:Math.min(6,Math.max(0,ports[0].h-start.y))*area
+    // A retrofitted entrance shares the pressure of its excavated interior.
+    const lock=list.find(m=>m.hp&&m.pump&&connected.includes(rooms.get(label(m.x,m.y,m.z))!))
+    if(lock&&lock.pressure==='Pressurised'){
+      const [a,b]=ds[lock.r]
+      ports.unshift({x:lock.x+9*a,y:lock.y+.5,z:lock.z+9*b,h:0})
+    }
+    const goal=lock?.pressure==='Pressurised'||sealed?0:Math.min(6,Math.max(0,ports[0].h-start.y))*area
     let request=Math.max(-.15*area,Math.min(.3*area,goal-volume))
     for(const {x,y,z,h} of ports){
       if(Math.abs(request)<1e-7)break
@@ -142,7 +152,7 @@ export function floodRooms(list:Module[],sample:(x:number,y:number,z:number)=>nu
       // A port touches one 4 m cell. Equalise the two heads without
       // alternately emptying the lake into the room and back on each tick.
       const equilibrium=(h-start.y-volume/area)/(1/16+1/area)
-      const amount=sealed||!transfer?request:request>0?Math.min(request,equilibrium):Math.min(0,Math.max(request,equilibrium))
+      const amount=lock?.pressure==='Pressurised'||sealed||!transfer?request:request>0?Math.min(request,equilibrium):Math.min(0,Math.max(request,equilibrium))
       const moved=transfer?transfer(x,y,z,amount):amount
       volume+=moved;request-=moved
     }

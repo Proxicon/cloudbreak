@@ -130,6 +130,7 @@ function pickup(g,v){
   p.groundNotice={id:g.s.nextId++,message:'Ship waiting outside the asteroid belt · recall from open ground'}
 }
 
+import {repel} from './aegis.mjs'
 export function guidedFlight(g,v,a,drive,hover){
   if(!v.lunar){
     if(v.planet!==0&&v.planet!==MOON)return false
@@ -183,6 +184,11 @@ export function guidedFlight(g,v,a,drive,hover){
   const seconds=recall?dt*(before==='cross'?1.2:4):dt
   const target=route.beacon?flightSite(g,v,route.beacon):undefined
   const next=lunarStep(route,v.planet,v,seconds,height(g),(...args)=>collision(g,v,...args),target)
+  if(repel(g,v,next)){
+    delete v.lunar;delete v.lunarRecall;hover(v)
+    g.flightDirty=true
+    return true
+  }
   if(next.diverted){
     notice(g,v,next.blocked?'Beacon unavailable · hovering clear':'Beacon unavailable · continuing to the usual Moon arrival point')
     g.flightDirty=true

@@ -195,7 +195,7 @@ export function lunarView(scene:T.Scene,camera:T.Camera){
       }
     }
   }
-  return {draw,dispose(){
+  return {draw,moon,dispose(){
     disposed=true;worker?.terminate()
     worker=fallback=undefined
     source=journal=geology=undefined

@@ -1,6 +1,7 @@
 import {validGeology,validDrift} from '../src/geology.js'
 import {constants,deflateRawSync,inflateRawSync} from 'node:zlib'
 import {lastGrades,recoverActions} from './action-save.mjs'
+import {aegisSchema} from './aegis.mjs'
 import {industrySchema} from './industry-save.mjs'
 import {groundSchema} from './ground-save.mjs'
 import {lunarSchema} from './lunar-save.mjs'
@@ -37,7 +38,7 @@ function prepared(world){
     // need only the final surface of each cell, just like solo snapshots.
     if(p.ramps?.length)planets[id]={...planets[id],ramps:lastGrades(p.ramps)}
   }
-  return {...world,planets,schema:Math.max(world.schema,groundSchema(world),industrySchema(world),lunarSchema(world),oasisSchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))}
+  return {...world,planets,schema:Math.max(world.schema,aegisSchema(world),groundSchema(world),industrySchema(world),lunarSchema(world),oasisSchema(world),...Object.values(planets).map(p=>p.fluids?3:p.gradeVersion?2:1))}
 }
 const encode=world=>JSON.stringify(prepared(world))
 
@@ -109,7 +110,7 @@ function decode(saved){
   if(!saved || digest(saved.data)!==saved.checksum) throw Error('Invalid save checksum')
   const state=JSON.parse(saved.data)
   if(!validBelt(state.asteroids))throw Error('Invalid orbital checkpoint')
-  if(![1,2,3,4,5,6,7,8,9].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
+  if(![1,2,3,4,5,6,7,8,9,10].includes(state.schema)||!state.id||state.planets[0].seed!==2841||!Number.isSafeInteger(state.tick)) throw Error('Unsupported world')
   for(const p of Object.values(state.planets)){
     if(p.fluids!==undefined&&!validFluids(p.fluids))throw Error('Invalid planetary fluids')
     if(p.gradeVersion!==undefined&&p.gradeVersion!==1||p.ramps&&(!Array.isArray(p.ramps)||p.ramps.some(g=>g.length!==6||!g.every(Number.isFinite))))throw Error('Unknown excavation data')
@@ -117,6 +118,7 @@ function decode(saved){
     // prevents a pre-upgrade server from silently loading empty caves.
     if(p.caves&&!Array.isArray(p.caves))p.caves=unpackCaves(p.caves.runs)
   }
+  if(aegisSchema(state)>state.schema)throw Error("Unversioned Aegis")
   if(groundSchema(state)>state.schema)throw Error('Unversioned ground fleet')
   // The pre-release lunar yard used 8 before First Oasis shipped with
   // that number. Validate its entire ledger, preserve the on-disk version
