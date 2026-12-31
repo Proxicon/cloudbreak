@@ -615,6 +615,22 @@ fn cloudDeck(dir:vec3f,pixel:vec2i)->vec4f{
   if(alpha<.001){discard;}
   return vec4f(colour,alpha*(1.-smoothstep(3250.,5750.,origin.y)));
 }
+fn clipSurface(p:vec3f,kind:f32,arc:f32){
+  if(f.eye.y>=5750.&&kind!=6.&&kind!=9.&&p.y<1100.){discard;}
+  // The transparent rear ocean must never fold back onto the near side.
+  if(kind!=6. && kind!=9. && p.y<550. && f.eye.y>260. && arc>f.globe.z+.055){discard;}
+}
+fn surfaceTint(v:Surface,kind:f32,texel:vec4f)->vec4f{
+  var colour=select(v.tint*texel,v.tint,v.mat.y<0.);
+  if(kind==10.){colour.a*=clamp(v.uv.z,0.,1.);}
+  return colour;
+}
+// Lines, points and lightning share the mesh tint and clipping rules without
+// compiling the lit planet, water and cloud code for each pipeline.
+@fragment fn fs_unlit(v:Surface)->@location(0) vec4f{
+  clipSurface(v.p,v.mat.x,length(f.eye.xz-v.p.xz)/f.globe.x);
+  return surfaceTint(v,v.mat.x,textureSampleLevel(albedo,linearSampler,v.uv.xy,0.));
+}
 @fragment fn fs_main(v:Surface,@builtin(front_facing) front:bool)->@location(0) vec4f{
   return surfaceColour(v,front,v.mat.x,true);
 }
@@ -654,18 +670,17 @@ fn surfaceColour(v:Surface,front:bool,kind:f32,clipHorizon:bool)->vec4f{
   let view=f.eye.xyz-v.p;let dist=length(view);let eye=view/max(.0001,dist);
   let p=v.p;let t=select(f.eye.w,f.orbitalUp.w,kind==15.||kind==5.);let l=f.sun.xyz;let day=f.sun.w;
   let halfV=normalize(l+eye);
-  var n=normalize(v.n);var base=v.tint.rgb;var alpha=v.tint.a;
+  var n=normalize(v.n);
   let altitude=f.globe.w;
   let arc=length(view.xz)/f.globe.x;
   if(kind==24.){return cloudDeck(-eye,vec2i(v.clip.xy));}
-  if(clipHorizon&&f.eye.y>=5750.&&kind!=6.&&kind!=9.&&p.y<1100.){discard;}
-  // The transparent rear ocean must never fold back onto the near side.
-  if(clipHorizon&&kind!=6. && kind!=9. && p.y<550. && f.eye.y>260. && arc>f.globe.z+.055){discard;}
+  if(clipHorizon){clipSurface(p,kind,arc);}
   let texel=textureSampleLevel(albedo,linearSampler,v.uv.xy,0.);
+  let tinted=surfaceTint(v,kind,texel);
+  if(kind==9.||kind==10.||kind==27.){return tinted;}
+  var base=tinted.rgb;var alpha=tinted.a;
   var rough=clamp(abs(v.mat.y),.04,1.);
-  if(v.mat.y<0.){rough*=texel.g;}else{base*=texel.rgb;alpha*=texel.a;}
-  if(kind==10.){alpha*=clamp(v.uv.z,0.,1.);}
-  if(kind==9.||kind==10.||kind==27.){return vec4f(base,alpha);}
+  if(v.mat.y<0.){rough*=texel.g;}
   if(kind==32.){
     if(alpha<.28 || treeThreshold(v.clip.xy)<v.mat.z){discard;}
     alpha=1.;

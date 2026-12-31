@@ -10,7 +10,7 @@ function reflectionCube(){
     return Array.from({length:6},(_,face)=>{
       const canvas=document.createElement('canvas')
       canvas.width=canvas.height=size
-      const ctx=canvas.getContext('2d')
+      const ctx=canvas.getContext('2d',{willReadFrequently:true})
       const pixels=ctx.createImageData(size,size)
       const directions=new Float32Array(size*size*3)
       const d=new T.Vector3()
