@@ -16,18 +16,20 @@ function unpack(s:string){
 }
 
 const linear=Array.from({length:16},(_,i)=>Math.round(255*new T.Color(i/15,0,0).convertSRGBToLinear().r))
-export function treeTexture(){
+export function* treeTextureTiles(){
   const width=1024,height=9*128
   const data=new Uint8Array(width*height*4)
-  tiles.forEach((packed:string|null,j:number)=>{
-    if(!packed)return
+  for(let j=0;j<tiles.length;j++){
+    const packed=tiles[j]
+    if(!packed)continue
     const tile=unpack(packed),ox=j%8*128,oy=(j>>3)*128
     for(let i=0;i<128*128;i++){
       const d=((oy+(i>>7))*width+ox+(i&127))*4
       const a=tile[2*i],b=tile[2*i+1]
       data[d]=linear[a&15];data[d+1]=linear[a>>4];data[d+2]=linear[b&15];data[d+3]=(b>>4)*17
     }
-  })
+    yield
+  }
   const texture=new T.DataTexture(data,width,height)
   texture.name='Tree bark and foliage'
   texture.magFilter=T.LinearFilter
@@ -35,6 +37,14 @@ export function treeTexture(){
   texture.channel=1
   texture.needsUpdate=true
   return texture
+}
+
+// Direct entry and a fast descent finish the very same buffer on demand.
+export function treeTexture(pending=treeTextureTiles()){
+  for(;;){
+    const step=pending.next()
+    if(step.done)return step.value
+  }
 }
 
 export function treeModel(species:string,variant:number,detail:0|1|2):T.BufferGeometry{

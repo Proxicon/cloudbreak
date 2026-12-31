@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {Au,Ti,ice,joint,nickel,carbon,windowBlue,halfTurn,sides,panel,loft,layer,line,ring,oval,part,range,batch,type XYZ} from './forge'
+import {completeAssembly} from './vehicle-assembly'
+import {Au,Ti,ice,joint,nickel,carbon,windowBlue,halfTurn,sides,panel,loft,layer,line,ring,oval,part,range,batchAssembly,type XYZ} from './forge'
 
 // A continuous cambered surface. The chord narrows outboard and the
 // trailing edge turns downward near the tip. Trim follows the same loft.
@@ -38,6 +39,9 @@ function foil(g:T.Group,c:number,s:number,t0:number,t1:number,u0:number,u1:numbe
  part(g,c,geo)
 }
 export function starship(ship:T.Group){
+ return completeAssembly(starshipAssembly(ship))
+}
+export function* starshipAssembly(ship:T.Group){
  const lift=layer(ship,'Kestrel • flight frame');lift.position.y=4
  const hull=layer(lift,'Kestrel • pressurised hull');hull.position.y=-4
  // The miner swaps the airframe as a unit. The ramp, landing gear, floats
@@ -54,6 +58,7 @@ export function starship(ship:T.Group){
  line(trim,Au,[[0,5.14,-16.1],[0,5.94,-15],[0,6.62,-13.5],[0,6.92,-11.6],[0,6.6,-9.49]],.07)
  loft(skin,nickel,[[-11,5,1.85,1.12],[-8,5.1,1.86,1.19],[-5.4,5.07,2.46,1.39],[-2.2,4.94,3.57,1.72],[2.4,4.83,3.9,1.77],[5.9,4.66,3.42,.76]],.55)
  // Leave the cargo bay floor and ramp at their simulation coordinates.
+ yield
  panel(skin,carbon,0,.52,0,6.65,.4,10.15)
  panel(skin,nickel,0,2.6,-5.04,6.4,3.9,.38)
  panel(skin,carbon,0,4.48,0,7.2,.76,10.1)
@@ -69,6 +74,7 @@ export function starship(ship:T.Group){
  panel(ramp,nickel,0,0,2.7,6,.16,5.4)
  for(let i=0;i<10;i++)panel(ramp,joint,0,.089,.27+i*.53,5.12,.06,.21,0)
  // A recessed exterior face stays on the moving door and clears the walkable side.
+ yield
  panel(ramp,carbon,0,-.103,2.81,5.62,.096,4.92)
  panel(ramp,joint,0,-.178,2.85,4.43,.085,2.91)
  for(let j=0;j<7;j++)panel(ramp,j===3?Au:nickel,0,-.229,1.8+j*.344,3.92,.108,.181,.05)
@@ -93,6 +99,7 @@ export function starship(ship:T.Group){
   line(fine,Ti,[[s*.66,3.42,-15.92],[s*2.03,3.34,-15.02],[s*2.58,3.37,-13.4],[s*2.44,3.72,-11.73]],.105)
   for(let j=0;j<6;j++)panel(fine,windowBlue,s*(3.02-.02*j),4.17+j*.05,-13.68+j*.328,.13,.136,.207,0)
   // Recessed rails frame the ATVs and give the doors a panel break at deck height.
+  yield
   for(const z of [-3.98,-1.98,.02,2.02,4.02]){
    panel(trim,Ti,s*3.05,1.67,z,.15,1.67,1.73)
    panel(trim,nickel,s*2.958,1.64,z,.033,1.31,1.52,0)
@@ -111,6 +118,7 @@ export function starship(ship:T.Group){
   oval(skin,Ti,s*2.78,6.64,-2.34,1.37,1.31,3.51)
   line(trim,Au,[[s*1.19,6.44,-6.2],[s*1.74,7.42,-4.2],[s*1.72,7.95,-1],[s*1.82,7.71,2.1],[s*1.77,7,5.2]],.086)
   // Compound wing with flush inlaid panels and a rolled leading edge.
+  yield
   foil(skin,Ti,s,0,1,0,1,0,true)
   foil(trim,Au,s,.21,.985,.052,.096,.042)
   foil(trim,carbon,s,.24,.966,.23,.82,.042)
@@ -129,6 +137,7 @@ export function starship(ship:T.Group){
   ring(trim,Au,x,2.72,3.48,.36);oval(skin,ice,x,2.72,3.56,.21,.15,.065,true)
   line(trim,Au,[[x,2.68,-2.9],[x,3.39,-.53],[x,3.86,1.22],[x,3.46,2.87]],.078)
   // Curved nacelles and independently ribbed shoulders.
+  yield
   const e=6*s
   loft(skin,carbon,[[-5.96,4.83,.51,.47,e],[-5.11,4.8,1.41,1.37,e],[-3.48,4.94,2.11,2.07,e],[.53,5,2.32,2.37,e],[4.83,4.71,2.34,2.32,e],[6.42,4.41,2.05,2.04,e],[7.56,4,1.61,1.63,e]],.82,36)
   for(const [r,z,c] of [[1.37,-5.13,nickel],[1.18,-5.48,Ti],[.98,-5.73,Au],[.81,-5.83,carbon],[.61,-5.99,Au]])ring(trim,c,e,4.83,z,r,2)
@@ -148,6 +157,7 @@ export function starship(ship:T.Group){
    panel(fine,nickel,e+Math.cos(a)*1.06,4+Math.sin(a)*1.06,7.75,.35,.062,.16,0).rotation.z=a+.22
   }
   // Fair the lift fans into the wing undersides and frame the moving pads.
+  yield
   oval(skin,carbon,s*9,4.67,2,.99,1.28,1.3)
   for(const y of [3.63,3.89,4.08])ring(trim,y===3.89?Au:nickel,9*s,y,2,.808).rotation.x=halfTurn
   for(const z of [-4,4]){
@@ -158,6 +168,9 @@ export function starship(ship:T.Group){
    for(const a of [-1,1])line(foot,nickel,[[0,.32,0],[s*.41,1.56,.84*a]],.107)
   }
  }
- batch(skin);batch(trim,false);batch(fine,false);batch(ramp)
+ for(const section of [skin,trim,fine,ramp]){
+  yield
+  yield* batchAssembly(section,section===skin||section===ramp)
+ }
  return {hull,lift,ramp,legs,jets}
 }

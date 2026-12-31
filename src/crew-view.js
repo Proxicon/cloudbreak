@@ -50,10 +50,10 @@ import {caveReplay,expandColumns} from './crew-caves.js'
 import {rockfall} from './rockfall.js'
 import {stations,pod as railPod} from './skyrail.js'
 import {dive} from './dive.js'
-import {liftHardware} from './launch'
-import {createComplex} from './complex'
+import {liftAssembly} from './launch'
+import {complexAssembly,roverAssembly} from './complex'
 import {createFordRun} from './ford-run'
-import {models} from './models'
+import {vehicleAssembly} from './vehicle-assembly'
 import {railway,followGrade} from './rail'
 import {reef,journal} from './ocean'
 import {createEffects} from './effects'
@@ -67,16 +67,15 @@ import {compatibilityFlight} from './projection'
 import {harbour} from './harbour'
 import {newSea} from './tides'
 import {TerrainData} from './terrain-data'
-import {createFortress} from './fortress'
-import {createVehicle} from './complex'
+import {fortressAssembly} from './fortress'
 import {carrierHull,mothership} from './mothership'
-import {fleet,floats} from './fleet'
+import {fleet,fleetAssembly,floats} from './fleet'
 import {radar} from './crew-radar'
 import {portal,transfer,recallRift} from './crew-effects'
 import {thrust} from './thrust'
 import {instruments} from './bridge'
 import {creature,field} from './guardians'
-import {starship} from './starship'
+import {starshipAssembly} from './starship'
 import {explorer} from './explorer'
 import {packLights} from './jet-light'
 import {thrusterLights} from './vehicle-light'
@@ -84,21 +83,41 @@ import {groundFireView} from './ground-fire-view'
 import {sound} from './audio'
 import {orbitView} from './orbit-view.js'
 import {sight,rockAim} from './orbit-play.js'
-import {relic,group,piece} from './models'
+import {relic,group,piece,trainModel} from './models'
 import {panel,Ti,Au,carbon,windowBlue,softCube} from './forge'
 
 const point=q=>new T.Vector3(q.x,q.y,q.z)
-async function graphics(){
+async function graphics(compiled){
   const backend=new URLSearchParams(location.search).get('renderer')
   if(!['webgl','compat'].includes(backend)){
-    try{return await (await import('./gelatin.js')).createCinema()}
+    try{return await (await import('./gelatin.js')).createCinema(compiled)}
     catch(e){console.warn('WebGPU unavailable',e)}
   }
   // Direct WebGL2 avoids shader translation stalls on the first flight.
   return new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
 }
-export async function createView(settings={},send,notify,replaceCanvas){
-  let renderer=await graphics()
+// One speculative renderer, shared across PIN retries and pilot switches.
+let preparing,expiry,compiled
+export function prepareGraphics(){
+  clearTimeout(expiry)
+  const pending=preparing??=graphics((done,total)=>compiled?.(done,total))
+    .catch(error=>{preparing=undefined;throw error})
+  // Release the idle device if the pilot leaves the PIN prompt open.
+  expiry=setTimeout(()=>{
+    if(preparing!==pending)return
+    preparing=undefined
+    pending.then(r=>r.engine?r.release():r.dispose(),()=>{})
+  },90000)
+  return pending
+}
+export async function createView(settings={},send,notify,replaceCanvas,entry){
+  compiled=entry.compiled
+  const pending=prepareGraphics()
+  clearTimeout(expiry)
+  let renderer=await pending,present
+  preparing=compiled=undefined
+  entry.step(3,renderer.engine?'Gelatin WebGPU':'WebGL 2')
+  await entry.paint()
   const measure=metrics(document.getElementById('prefs'))
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(56,1,.16,400000)
   scene.userData.orbitCamera=camera
@@ -119,6 +138,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
   resize();addEventListener('resize',resize)
   scene.userData.nativeOcean=!!renderer.engine
   const world=createWorld(scene,2841,renderer instanceof WebGPURenderer,true)
+  entry.step(4,'Terrain ready')
+  await entry.paint()
   const stars=orbitalStars(scene),skyTint=new T.Color(0x04091a)
   const engines=thrusterLights(scene)
   const fires=groundFireView(scene,world,renderer instanceof WebGPURenderer)
@@ -172,6 +193,8 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const m=moving.get(v.id)
     return cutterPose(v.kind,m.pos,pan,pitch,station,m.yaw)
   }
+  entry.step(5,'Environment ready')
+  await entry.paint()
   const rig=oasisRig(scene,world),groves=createGroveView(scene,world)
   const tools=group(scene)
   const focus=harvestView(scene,camera,document.getElementById('hud'))
@@ -252,9 +275,12 @@ export async function createView(settings={},send,notify,replaceCanvas){
   const life=reef(scene,camera,world,trip,diver,notify,()=>send('scan',{species:sea.journal.at(-1)}))
   const hint=document.getElementById('instruments')
   const prepared=new Map(),detailRanges=crewDetails(scene)
-  let nextRigAt=0
-  function model(v,preparing=false){
-    if(!preparing)detailRanges.vehicleAdded()
+  const assembly=vehicleAssembly(modelParts)
+  function model(v){
+    detailRanges.vehicleAdded()
+    return assembly.request(v)
+  }
+  function* modelParts(v){
     // Reuse the precompiled shells for the first actual transfer.
     const ready=prepared.get(v.kind)
     if(ready){
@@ -262,21 +288,24 @@ export async function createView(settings={},send,notify,replaceCanvas){
       scene.add(ready.root)
       return ready
     }
-    const q=point(v)
+    // Build out of sight. A cancelled descent never leaves half a vehicle,
+    // a booster or a landing marker in the active scene.
+    const staging=new T.Scene()
     if(['Alpha','Bravo','Delta'].includes(v.kind)){
-      const fort=createFortress(scene,world)
-      fort.restore({position:q.toArray(),yaw:v.yaw,ramp:!!v.ramp})
-      for(const a of fort.complex.vehicles)a.root.visible=false
-      fort.hardware=liftHardware(scene,fort)
+      const fort=yield* fortressAssembly(staging,world,false)
+      fort.restore({position:point(v).toArray(),yaw:v.yaw,ramp:!!v.ramp})
+      yield
+      fort.hardware=yield* liftAssembly(staging,fort)
+      scene.add(...staging.children)
       return fort
     }
     if(v.kind==='Base'){
-      const root=group(scene),complex=createComplex(root)
-      for(const car of complex.vehicles)car.root.visible=false
+      const root=group(staging),complex=yield* complexAssembly(root,false,false)
+      scene.add(root)
       return {root,complex}
     }
     if(v.kind==='Rail'){
-      const parts=models(new T.Group())
+      const parts=trainModel()
       scene.add(parts.train)
       return {root:parts.train,coach:parts.coachBody,axles:parts.axles,turret:parts.turret}
     }
@@ -286,17 +315,23 @@ export async function createView(settings={},send,notify,replaceCanvas){
       return ark
     }
     if(v.kind==='Kestrel'){
-      const root=group(scene)
-      const ship=starship(root)
+      const root=group(staging)
+      const ship=yield* starshipAssembly(root)
+      const quad=yield* roverAssembly(ship.hull,0,0,0x489a91,Au)
+      scene.add(root)
       const wash=thrust(scene,root,world,ship.hull)
       const gear=floats(ship.hull),shield=field(root,29,0x44dfff)
-      const quad=createVehicle(ship.hull,0,0,0x489a91,Au)
       quad.root.position.set(0,.78,2)
       return {root,...ship,bank:0,wash,gear,shield,quad}
     }
-    if(v.kind==='ATV')return createVehicle(scene,0,0,0x489a91,Au)
+    if(v.kind==='ATV'){
+      const quad=yield* roverAssembly(staging,0,0,0x489a91,Au)
+      scene.add(quad.root)
+      return quad
+    }
     if(isRoad(v.kind))return createGroundModel(scene,v.kind,point(me).distanceTo(v))
-    const rig=fleet(scene,[['Anchor','Bubble','Sol','Nova'].indexOf(v.kind)],true)[0]
+    const rig=yield* fleetAssembly(staging,['Anchor','Bubble','Sol','Nova'].indexOf(v.kind),true)
+    scene.add(rig.root)
     return rig
   }
   function get(key,make){
@@ -518,8 +553,22 @@ export async function createView(settings={},send,notify,replaceCanvas){
   }
   const lunar=lunarView(scene,camera),rangeHud=lunarHud(camera,world),moonSound=lunarAudio(sound)
   const machines=factorySound()
-  let warmFleet,berths=[]
+  let warmFleet,warming=false,berths=[]
+  async function compileVisible(samples){
+    // The target scene already provides the live lights. Borrow only the
+    // visible geometry without reparenting objects or compiling hidden layers.
+    const batch=new T.Group()
+    batch.visible=false
+    batch.children.push(samples)
+    scene.traverseVisible(o=>{
+      if((o.isMesh||o.isPoints||o.isLine||o.isSprite)&&o.geometry?.attributes.position){
+        batch.children.push(o)
+      }
+    })
+    await renderer.compileAsync(batch,camera,scene)
+  }
   function draw(now){
+    if(warming)return
     const measured=resumed?0:Math.max(0,(now-previous)*.001),dt=Math.min(.1,measured)
     previous=now;resumed=false
     if(!state)return
@@ -757,19 +806,18 @@ export async function createView(settings={},send,notify,replaceCanvas){
     const hauling=state.fleet.filter(v=>v.task?.cargo)
     roadLights.start()
     let strongest=Infinity,wash
-    // Spread parked rigs over approach frames. Keep their original draw
-    // distances and skip this preparation entirely in stationary orbit.
-    if(crew?.task?.kind==='land'&&pos.y>520&&pos.y<6600&&now>=nextRigAt){
+    // Start while the craft is still high enough to spread construction
+    // over the descent. The draw radii below still govern first visibility.
+    if(crew?.task?.kind==='land'&&pos.y<16500){
       const approaching=state.fleet.find(v=>!v.carrier&&v.kind!=='Meridian'&&!v.task&&
-        !pool.has(v.id)&&Math.hypot(v.x-pos.x,v.z-pos.z)<480)
-      if(approaching){
-        nextRigAt=now+80
-        const rig=model(approaching,true)
+        !pool.has(v.id)&&Math.hypot(v.x-pos.x,v.z-pos.z)<(v.kind==='Kestrel'?1000:500))
+      const rig=approaching&&assembly.advance(approaching,performance.now()+2.5)
+      if(rig){
         rig.preparedForLanding=true
         rig.root.visible=false
         pool.set(approaching.id,rig)
       }
-    }
+    }else assembly.cancel()
     for(const v of state.fleet){
       const tow=hauling.find(o=>o.task.cargo===v.id)
       if(v.carrier&&!tow)continue
@@ -1027,8 +1075,33 @@ export async function createView(settings={},send,notify,replaceCanvas){
     for(const v of state.fleet)if(v.kind==='Kestrel')moonSound(v.id,v.lunar,v,v===crew,v.lunarRecall)
     sound.end()
     detailRanges.draw(camera,pacing.budget.level)
+    if(warmFleet&&renderer.extensions.has('KHR_parallel_shader_compile')){
+      // The populated scene finally has its actual fortress and base lights.
+      // Let WebGL link programs while the loader can still paint.
+      warming=true
+      entry.step(8,'Compiling WebGL shaders')
+      void compileVisible(warmFleet).then(()=>entry.step(8,'WebGL shaders ready',.7))
+        .catch(error=>console.warn('Scene warm-up',error))
+        .finally(()=>{warming=false;resetSamples()})
+      warmFleet=undefined
+      return
+    }
     // Three renders synchronously. Gelatin returns false under GPU pressure.
     submitted=renderer.render(scene,camera)!==false
+    if(submitted&&present){
+      // A cold WebGPU queue can accept two frames before displaying either.
+      // Wait only at entry, using the engine's existing completion fence.
+      const ready=present,active=renderer
+      present=undefined
+      entry.step(9,active.engine?undefined:'WebGL 2')
+      const complete=()=>{
+        if(active!==renderer||active.engine?.deviceLost||active.getContext?.().isContextLost()){
+          present??=ready
+        }else ready()
+      }
+      if(active.engine)active.engine.getLastSubmissionPromise().then(complete,()=>{present??=ready})
+      else requestAnimationFrame(complete)
+    }
     measure(measured*1000,state.tick,renderer,submitted)
     if(warmFleet){
       // Only this first populated frame includes the actual fortress and
@@ -1040,7 +1113,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     if(submitted&&feedback&&!feedback.drawn)feedback.drawn=performance.now()
     elapsed+=measured
     if(submitted)frames++
-    if(elapsed>2){
+    if(elapsed>2&&!entry.active){
       const fps=frames/elapsed
       renderer.domElement.dataset.fps=fps.toFixed(1)
       frames=elapsed=0
@@ -1108,7 +1181,9 @@ export async function createView(settings={},send,notify,replaceCanvas){
     prepared.set('Bubble',bubble)
     transfer(samples)
     warmFleet=samples
-    await renderer.compileAsync(samples,camera,scene)
+    if(!renderer.extensions.has('KHR_parallel_shader_compile')){
+      await renderer.compileAsync(samples,camera,scene)
+    }
     await renderer.compileAsync(tools,camera,scene)
   }
   function watchContext(canvas){
@@ -1154,7 +1229,7 @@ export async function createView(settings={},send,notify,replaceCanvas){
     })
   }else watchContext(renderer.domElement)
   renderer.setAnimationLoop(draw)
-  return {driver,hail,helios:world.helios,finishHarvest(e,local){
+  return {driver,hail,helios:world.helios,whenPresented(ready){present=ready},finishHarvest(e,local){
     pullAudio.finish(e,local)
     focus.finish(e)
   },stationTarget(v,index,pan,pitch){

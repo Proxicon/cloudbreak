@@ -99,7 +99,12 @@ export function loft(g:T.Object3D,c:number,sections:Section[],exponent=.78,n=32,
 }
 // Bake only the fixed meshes directly under a named assembly. Dynamic pivots stay intact.
 export function batch(g:T.Object3D,cast=true){
+ const parts=batchAssembly(g,cast)
+ while(!parts.next().done){/* Finish every group for synchronous callers. */}
+}
+export function* batchAssembly(g:T.Object3D,cast=true){
  const set=new Map<T.Material,T.BufferGeometry[]>()
+ let vertices=0
  for(const o of [...g.children]){
   if(!(o instanceof T.Mesh)||o instanceof T.InstancedMesh||Array.isArray(o.material)||o.children.length)continue
   if(o.matrixAutoUpdate)o.updateMatrix()
@@ -110,6 +115,10 @@ export function batch(g:T.Object3D,cast=true){
   if(!set.has(o.material))set.set(o.material,[])
   set.get(o.material)!.push(geo)
   g.remove(o)
+  // A nacelle or a complete parked Titan contains many thousands of
+  // vertices. Let a landing yield between transforms, before merging.
+  vertices+=geo.attributes.position.count
+  if(vertices>=16384){vertices=0;yield}
  }
  for(const [material,geos] of set){
   const merged=mergeGeometries(geos)
@@ -118,6 +127,7 @@ export function batch(g:T.Object3D,cast=true){
   mesh.receiveShadow=!(material instanceof T.MeshBasicMaterial)
   g.add(mesh)
   for(const geo of geos)geo.dispose()
+  if(merged.attributes.position.count>=16384)yield
  }
 }
 const eye=new T.Vector3(),point=new T.Vector3()

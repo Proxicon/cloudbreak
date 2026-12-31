@@ -69,7 +69,7 @@ function textureFrom(canvas: HTMLCanvasElement) {
 function grainTexture() {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 192
-  const context = canvas.getContext('2d')!
+  const context = canvas.getContext('2d',{willReadFrequently:true})!
   const image = context.createImageData(canvas.width, canvas.height)
   for (let z = 0; z < canvas.height; z++) {
     for (let x = 0; x < canvas.width; x++) {

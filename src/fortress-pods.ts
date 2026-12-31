@@ -4,8 +4,8 @@ import {stations,stationEye,lens} from './bore-stations.js'
 
 // Shared castings. Each fortress gets separate bearings, not another copy
 // of the canopy, dashboard, coolant ribs and pressure hull geometry.
-let tooling:ReturnType<typeof casting>|undefined
-function casting(){
+let tooling:{shoe:T.Group,ball:T.Group,trim:T.Group,far:T.Group,glass:T.Mesh}|undefined
+function* casting(){
   const shoe=new T.Group(),ball=new T.Group(),trim=new T.Group(),far=new T.Group()
   // Recessed throat and tapered yoke. The back flange passes through the
   // outer coaming and fits between the ramp, side tracks and running lights.
@@ -18,6 +18,7 @@ function casting(){
     oval(shoe,carbon,s*3.62,0,.28,.13,.62,.62)
     line(shoe,Au,[[s*3.2,.96,.6],[s*3.39,1.21,2.8],[s*3.57,1.39,4.28]],.06)
   }
+  yield
   // The transparent front hemisphere has a real seat and instruments
   // behind it. The bearing and both collimators tilt with the observer.
   const glass=new T.Mesh(new T.SphereGeometry(1,48,30,0,Math.PI),new T.MeshStandardMaterial({
@@ -37,6 +38,7 @@ function casting(){
     [.62,-1.47,1.74,.61],[1.36,-1.17,1.25,.39]],.88)
   panel(trim,joint,0,-.41,.124,.96,1.62,.22)
   panel(trim,nickel,0,.16,-.01,.66,.41,.13)
+  yield
   for(const s of sides){
     // Splayed windscreen frames on the elliptical dome.
     function rail(x:number,r:number,colour:number){
@@ -50,6 +52,7 @@ function casting(){
     rail(.57,.071,carbon)
     rail(.536,.021,Au)
     rail(.62,.028,Ti)
+    yield
     const x=s*lens.spread,y=-lens.drop
     loft(ball,Ti,[[-2.75,y,.46,.41,x],[-2.36,y,.61,.56,x],[-1.22,y,.69,.78,x],[-.68,y,.58,.83,x],[.84,y+.2,.42,.46,x]],.72)
     loft(ball,carbon,[[-lens.nose+.05,y,.33,.32,x],[-2.84,y,.39,.39,x],[-2.68,y,.53,.47,x],[-2.22,y,.58,.52,x]],1)
@@ -62,6 +65,7 @@ function casting(){
     line(trim,ice,[[s*1.58,-.69,-1.66],[s*1.93,-.52,-1.13],[s*2.05,-.48,-.72]],.032,true)
     for(let i=0;i<6;i++)panel(trim,joint,s*2.97,y,-2.1+i*.21,.23,.53,.087,.03).rotation.x=.29
     // Inset bank of load indicators, mounted inside the lower sill.
+    yield
     panel(trim,nickel,s*.675,-.539,-1.39,.63,.156,.15,.027).rotation.z=s*.06
     panel(trim,joint,s*.675,-.539,-1.31,.605,.127,.063,.023).rotation.z=s*.06
     for(let i=0;i<8;i++){
@@ -72,13 +76,16 @@ function casting(){
   // Two draws at long range retain the projecting nose and dark glazing.
   loft(far,Ti,[[-2,-.72,2.9,.61],[.15,-.47,3.26,1.73],[4.78,-.36,4.1,2.46]],.68,12)
   oval(far,windowBlue,0,.1,-.71,2.15,1.86,1.95)
-  for(const g of [shoe,ball,trim,far])batch(g,g!==trim)
+  for(const g of [shoe,ball,trim,far]){
+    yield
+    batch(g,g!==trim)
+  }
   return {shoe,ball,trim,glass,far}
 }
 
 type Sight={station?:number,pan?:number,pitch?:number}
-export function fitExcavators(root:T.Group){
-  const parts=tooling??=casting()
+export function* fitExcavators(root:T.Group){
+  const parts=tooling??=yield* casting()
   const mounts=stations.map(({name,x,z,yaw})=>{
     const mount=layer(root,name+' excavation pod')
     mount.position.set(x,stationEye,z)
