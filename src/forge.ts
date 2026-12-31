@@ -3,7 +3,6 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 import {fleetReflection} from './reflection.js'
-import {completeAssembly} from './vehicle-assembly'
 
 function brushed(){
  const brush=new Uint8Array(128*128*4)
@@ -100,7 +99,8 @@ export function loft(g:T.Object3D,c:number,sections:Section[],exponent=.78,n=32,
 }
 // Bake only the fixed meshes directly under a named assembly. Dynamic pivots stay intact.
 export function batch(g:T.Object3D,cast=true){
- completeAssembly(batchAssembly(g,cast))
+ const parts=batchAssembly(g,cast)
+ while(!parts.next().done){/* Finish every group for synchronous callers. */}
 }
 export function* batchAssembly(g:T.Object3D,cast=true){
  const set=new Map<T.Material,T.BufferGeometry[]>()

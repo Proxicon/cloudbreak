@@ -7,6 +7,17 @@ const {vehicleAssembly,completeAssembly}=await import('../src/vehicle-assembly.t
 const {createFortress,fortressAssembly}=await import('../src/fortress.ts')
 const {models,trainModel}=await import('../src/models.ts')
 const {createImpostors}=await import('../src/impostors.ts')
+const {treeTexture,treeTextureTiles}=await import('../src/tree-models.ts')
+
+test('landing resumes the same partly decoded tree texture with direct entry pixels',()=>{
+ const pending=treeTextureTiles()
+ for(let i=0;i<3;i++)assert.equal(pending.next().done,false)
+ const resumed=treeTexture(pending),direct=treeTexture()
+ assert.equal(resumed.channel,1)
+ assert.deepEqual(resumed.image,direct.image)
+ resumed.dispose()
+ direct.dispose()
+})
 
 test('parked assemblies advance one part at a time, can be cancelled and finish immediately on request',()=>{
  const events=[]

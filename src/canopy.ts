@@ -200,7 +200,7 @@ export function distantCanopy(scene:T.Scene,modern:boolean,blocked?:Blocked,harv
     const focal=camera.projectionMatrix.elements[5]*.5
     const budget=low?.67:light?.81:1
     stats.close=stats.play=stats.coarse=stats.distant=stats.landmarks=0
-    models.begin(time,world===3,low)
+    models.begin(time,world===3,low,!!landingTree&&eye.y<6000)
     cards.begin(camera)
     // Queue the local atlas while the canopy is still below the draw
     // range. Otherwise the first visible frame builds fallback trees for
