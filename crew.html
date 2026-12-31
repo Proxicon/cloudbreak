@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloudbreak · Home Fleet</title>
 <link href="/src/crew.css" rel="stylesheet">
+<link href="/src/entry.css" rel="stylesheet">
 <link href="/src/fleet-panel.css" rel="stylesheet">
 <link rel="stylesheet" href="/src/industry.css">
 </head>
@@ -56,6 +57,26 @@
   </section>
   <footer><span id="connection">Checking world</span><button class="quiet" id="motion">Pause motion</button></footer>
 </main>
+<section id="entry-loader" hidden tabindex="-1" aria-labelledby="entry-title">
+  <div class="entry-space" aria-hidden="true"></div>
+  <div class="entry-identity"><span class="badge" aria-hidden="true">◈</span> Home Fleet</div>
+  <div class="entry-panel">
+    <h2 id="entry-title">Cloudbreak</h2>
+    <div class="entry-readout" role="status" aria-live="polite" aria-atomic="true">
+      <span id="entry-stage"></span><span id="entry-percent"></span>
+    </div>
+    <div class="entry-route">
+      <progress id="entry-progress" aria-labelledby="entry-stage" max="100" value="0"></progress>
+      <svg viewBox="0 0 42 28" aria-hidden="true">
+        <path fill="#90fae9" d="M0 12h16v4H0z"/>
+        <path fill="#dffefa" d="m8 1 8 1 11 7 11 3 4 2-4 2-11 3-11 7-8 1 9-10-10 1 2-4-2-4 10 1z"/>
+        <path fill="#1e6c7e" d="m25 12 9 2-9 2-3-2z"/>
+      </svg>
+    </div>
+    <div class="entry-log" aria-hidden="true"><span id="entry-count"></span><span id="entry-detail"></span></div>
+  </div>
+  <button type="button" id="entry-back">Return to pilots</button>
+</section>
 <aside id="hud" hidden>
   <div class="flight"><strong id="location"></strong><span id="seat"></span><small id="checkpoint"></small></div>
   <div id="crew"></div><div id="tags"></div>

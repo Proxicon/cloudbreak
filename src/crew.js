@@ -1,3 +1,4 @@
+import {entryLoader} from './entry-loader.js'
 import {industryUI} from './industry-ui'
 import {groundRange,tiers} from './outpost'
 import {industrySound,industryWarm,stationSound} from './industry-audio'
@@ -122,6 +123,7 @@ async function api(path,data={}){
 }
 const version=document.querySelector('meta[name="cloudbreak-build"]')?.content||'local'
 let selected,admin,me,ws,view,frame,seq=0,leaving=false,noticeAt=0
+const entry=entryLoader()
 function showError(err){text('status',err.message)}
 function portrait(p){
   const w=p.suit?34:42
@@ -165,10 +167,13 @@ async function refresh(){
     const b=document.createElement('button')
     b.type='button';b.innerHTML=portrait(p);b.append(p.name)
     b.onclick=()=>{
+      if($('port').inert)return
       selected=p
       for(const el of $('roster').children)el.classList.toggle('chosen',el===b)
       $('join').disabled=maintenance
       $('pin').value='';$('pin').focus()
+      // Only warm public assets. No world data or session before approval.
+      void import('./crew-view.js').then(m=>m.prepareGraphics()).catch(()=>{})
     }
     $('roster').append(b)
   }
@@ -213,17 +218,27 @@ $('parent').onsubmit=async e=>{
 checkUpdate()
 $('entry').onsubmit=async e=>{
   e.preventDefault()
-  if(!selected)return
-  $('join').disabled=true;sound.soundStart()
+  if(!selected||$('join').disabled)return
+  $('port').inert=true
+  $('join').disabled=true;text('status','Verifying pilot…');sound.soundStart()
   try{
     const login=await api('login',{version,id:selected.id,pin:$('pin').value})
-    $('pin').value='';text('status','Approaching Home…')
+    $('pin').value=''
+    entry.begin()
+    await entry.paint()
     if(!view){
-      view=await (await import('./crew-view.js')).createView(settings,send,notify,replaceCanvas)
+      const module=await import('./crew-view.js')
+      entry.step(2,'Assets loaded')
+      view=await module.createView(settings,send,notify,replaceCanvas,entry)
       bindMouse(view.canvas);bindIndustry()
     }
+    entry.step(6,'Flight systems ready')
     connect(login.id)
-  }catch(err){showError(err);$('join').disabled=false}
+  }catch(err){
+    entry.cancel()
+    showError(err);$('join').disabled=false
+    $('pin').focus();$('pin').select()
+  }
 }
 let lunarLook
 let retry=0,yaw=0,pitch=-.24,callTimer,callStart
@@ -278,6 +293,7 @@ function connect(id){
   const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+basePath+'play?v='+version)
   ws=socket;seq=0;frame=null
   const receive=receiveWater()
+  socket.onopen=()=>{if(ws===socket&&entry.active)entry.step(7,'Connected')}
   outstanding.length=0;lastInput=lastSync=-Infinity
   socket.onmessage=e=>{
     if(ws!==socket)return
@@ -345,7 +361,14 @@ function connect(id){
       camera()
     }
     if(change){
-      $('port').hidden=true;$('hud').hidden=false
+      if(first&&entry.active){
+        entry.step(8,worlds[p.planet])
+        view.whenPresented(()=>{
+          if(ws!==socket||socket.readyState!==WebSocket.OPEN||!frame)return
+          entry.finish()
+          if(!document.hidden&&!suspended)send('resume')
+        })
+      }
       digging=drillHeld=false;chosen=vehicle()?.tool||0;shooting=false;closeWheel(false);keys.clear();cancelCall();yaw=p.yaw;pitch=vehicle()?.kind==='Kestrel'?0:-.24
       station=bridgeView=undefined
       const gun=vehicle()
@@ -361,7 +384,7 @@ function connect(id){
       }else if(arsenal(old)===siegeWeapons)cabin=false
       if(gun&&view.editor.enabled)view.editor.key('Digit5')
       camera()
-      send(consoleUI?.open?'hold':'resume');text('notice','')
+      send(entry.active||consoleUI?.open?'hold':'resume');text('notice','')
     }
     if(f.waterUpdate||f.fluidUpdate||f.orbitalSurface)send('waterAck',{protocol:2,update:f.waterUpdate,
       fluid:f.fluidUpdate,surface:f.orbitalSurface?.update,...receipt})
@@ -442,6 +465,7 @@ function connect(id){
   socket.onclose=()=>{
     if(ws!==socket||leaving)return
     water.clear(true);modes.cancel();cancelCall();view.driver.clear();keys.clear();releaseMouse();closeWheel(false);notify('Reconnecting…')
+    if(entry.active)entry.step(6,'Reconnecting…')
     if(++retry<=4)setTimeout(()=>{if(ws===socket&&!leaving)connect(id)},1200*retry)
     else location.reload()
   }
@@ -715,7 +739,7 @@ function suspend(){
   water.clear();modes.cancel()
   view?.editor.cancel();shooting=drillHeld=false;cancelCall();suspended=true;keys.clear();send('hold')
 }
-function resume(){if(consoleUI?.open)return;suspended=false;send('resume')}
+function resume(){if(entry.active||consoleUI?.open)return;suspended=false;send('resume')}
 function captureMouse(){
   if(settings.drag||modes.visible||logbook.open||kit?.isOpen||consoleUI?.open)return
   const fallback=()=>{text('capture','Mouse capture unavailable · Drag to look or use arrows');resume()}
@@ -826,7 +850,7 @@ const searchlights=v=>v?.kind==='Kestrel'&&v.y>=fieldAltitude
 const shelfFor=(v,f=frame)=>searchlights(v)&&!v.docked&&!v.task&&f.asteroids?asteroidApproach(f.planet,v,f.asteroids):undefined
 function controls(edge=false,cancelHarvest=false,press=false){
   const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
-  if(!frame||modes.visible||!$('wheel').hidden||document.hidden||logbook.open||suspended)return
+  if(!frame||entry.active||modes.visible||!$('wheel').hidden||document.hidden||logbook.open||suspended)return
   if(!edge&&shooting&&!charging(vehicle())&&locked()&&performance.now()>=nextShot)shoot()
   if(!edge&&keys.has('ArrowLeft'))yaw+=.095
   if(!edge&&keys.has('ArrowRight'))yaw-=.095
@@ -1089,6 +1113,7 @@ addEventListener('wheel',e=>{if(frame&&!logbook.open&&!kit?.isOpen){e.preventDef
     selectSlot(cycleSlot(bar.read().slots,equipped(),e.deltaY,id=>id!=='build'&&
       (id!=='helios'||frame.industry?.stock?.helios)&&(!isRoot(id)||frame.oasis?.roots?.[id.slice(5)])))}},{passive:false})
 addEventListener('keydown',e=>{
+  if(entry.active)return
   if(modes.visible){e.preventDefault();if(!e.repeat)modes.key(e.code);return}
   if(callTimer&&e.timeStamp-callStart>=450)chooseShip()
   if(view?.hail.active()){

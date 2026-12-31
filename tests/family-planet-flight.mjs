@@ -482,7 +482,11 @@ try{
   await page.getByRole('button',{name:'Scout',exact:true}).click()
   await page.fill('#pin',pin)
   await page.click('#join')
-  await page.waitForFunction(()=>window.crewReport?.().position&&+document.querySelector('canvas')?.dataset.fps>0,null,{timeout:120000})
+  // Cold jumps start as soon as the controls are revealed, even before
+  // the first two-second FPS sampling window closes.
+  await page.waitForFunction(cold=>window.crewReport?.().position&&
+    (cold?document.querySelector('#entry-loader')?.hidden:+document.querySelector('canvas')?.dataset.fps>0),
+    FLIGHT_DIAG==='1',{timeout:120000})
   report.browser=browser.version()
   report.adapter=await page.evaluate(()=>{
     if(crewReport().backend==='WebGL 2')flightProbe.webgl()
