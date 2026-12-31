@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { MeshStandardNodeMaterial } from 'three/webgpu'
 import { attribute, positionLocal, screenCoordinate, screenSize, uniform, vec3 } from 'three/tsl'
-import { treeModel, treeTexture } from './tree-models'
+import { treeModel, treeTexture, treeTextureTiles } from './tree-models'
 import { specimen } from './field'
 import type { ForestTree } from './forest'
 import { rootSink } from './tree-section'
@@ -86,6 +86,7 @@ export function treeBatches(scene:T.Scene,modern:boolean){
   let frame=0,glow=0,low=false
   let expanded=0,deadline=0
   let texture:T.DataTexture|undefined
+  let pending:ReturnType<typeof treeTextureTiles>|undefined
   let surface:ReturnType<typeof treeMaterial>|undefined
   function release(b:Batch){
     scene.remove(b.mesh)
@@ -106,8 +107,15 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     surface?.depth.dispose()
     surface=undefined
   }
-  function begin(time:number,lumina:boolean,shadowsOff:boolean){
+  function begin(time:number,lumina:boolean,shadowsOff:boolean,landing=false){
     frame++
+    // Keep the shared bark and foliage map across biomes. Never upload a
+    // partial texture or allocate another one if the trees arrive early.
+    if(landing&&!texture)pending??=treeTextureTiles()
+    for(let i=0;pending&&i<3;i++){
+      const step=pending.next()
+      if(step.done){texture=step.value;pending=undefined}
+    }
     expanded=0
     low=shadowsOff
     if(ivy)ivy.count=0
@@ -118,7 +126,9 @@ export function treeBatches(scene:T.Scene,modern:boolean){
     for(const b of batches.values())b.mesh.count=0
   }
   function create(species:string, variant:number, level:Level, old?:Batch,section?:T.BufferGeometry){
-    surface??=treeMaterial(modern,texture??=treeTexture(),glow)
+    texture??=treeTexture(pending)
+    pending=undefined
+    surface??=treeMaterial(modern,texture,glow)
     const capacity=old?old.fade.count*2:section?1:level===0?8:level===1?32:128
     const geometry=old?.mesh.geometry??section??treeModel(species,variant,level)
     const mesh=new T.InstancedMesh(geometry,surface.mat,capacity)
@@ -223,5 +233,5 @@ export function treeBatches(scene:T.Scene,modern:boolean){
       b.fade.needsUpdate=true
     }
   }
-  return {begin,add,end,reset,dispose(){reset();texture?.dispose();texture=undefined}}
+  return {begin,add,end,reset,dispose(){reset();texture?.dispose();texture=undefined;pending=undefined}}
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import {createComplex} from './complex';
+import {complexAssembly} from './complex';
+import {completeAssembly} from './vehicle-assembly'
 import {fitRoadLights} from './road-lights'
 import {fitExcavators} from './fortress-pods'
 import {deckFloor,rampFit} from './deck'
@@ -10,6 +11,10 @@ type World=Pick<ReturnType<typeof import('./world').createWorld>,'grip'|'cutSpee
 import {metal,Ti,carbon,nickel,joint,Au,layer,range,ring,panel,line,batch} from './forge'
 
 export function createFortress(scene:THREE.Scene,world:World){
+  return completeAssembly(fortressAssembly(scene,world))
+}
+
+export function* fortressAssembly(scene:THREE.Scene,world:World,garage=true){
   const root=new THREE.Group();root.name='Cloudbreak mobile fortress';root.position.set(165,0,10);scene.add(root);
 
   const scaleX=.84, deck=16, grade=(deck-3)/26;
@@ -17,7 +22,8 @@ export function createFortress(scene:THREE.Scene,world:World){
   body.scale.x=scaleX;
   upper.position.y=deck;
   root.add(body,upper);
-  const complex=createComplex(upper,true);
+  const complex=yield* complexAssembly(upper,true,garage);
+  yield
   // Keep rotating parts and vehicles out of the non-uniformly scaled shell.
   complex.architecture.scale.x=scaleX;
   upper.add(complex.yaw);
@@ -66,7 +72,9 @@ export function createFortress(scene:THREE.Scene,world:World){
     box(side*40,11.02,56.1,9,2.5,.58,rubber)
   }
   fitRoadLights(root,'Fortress')
-  const pods=fitExcavators(root)
+  yield
+  const pods=yield* fitExcavators(root)
+  yield
   for(let z=-30;z<53;z+=7){
     if(z<20)box(-4,14.2,z,92,1.4,1.2,steel);
     else{box(-45,14.2,z,25,1.4,1.2,steel);box(16,14.2,z,66,1.4,1.2,steel);}
@@ -145,6 +153,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     for(let j=0;j<5;j++)box(x,3.6+j*1.16,56.91,1.14,.52,.16,gold);
     box(x,9.42,56.94,1.22,.34,.21,lightMat);
   }
+  yield
   // Paired bogies and the fan gallery in the side elevation.
   const fanParts:THREE.BufferGeometry[]=[new THREE.CylinderGeometry(.46,.46,.5,10).rotateZ(Math.PI/2)];
   for(let i=0;i<6;i++)fanParts.push(new THREE.BoxGeometry(.26,.66,1.48)
@@ -178,6 +187,7 @@ export function createFortress(scene:THREE.Scene,world:World){
       panel(bank,Ti,side*.6,3.02,z,.69,.59,9.59)
     }
     batch(bank,false)
+    yield
   }
   const shoulder=layer(body,'Coaming')
   for(const x of [-59,51]){
@@ -189,6 +199,7 @@ export function createFortress(scene:THREE.Scene,world:World){
     ring(shoulder,Au,x,16.131,z,.64,.61).rotation.x=Math.PI/2
   }
   batch(shoulder,false)
+  yield
   const shoeParts=[new THREE.BoxGeometry(7.2,.65,2.1),new THREE.BoxGeometry(7.3,.32,.36).translate(0,.45,0),new THREE.BoxGeometry(.9,.45,1.7).translate(-3.2,-.35,0),new THREE.BoxGeometry(.9,.45,1.7).translate(3.2,-.35,0)];
   const shoeGeo=mergeGeometries(shoeParts),shoeMat=new THREE.MeshStandardMaterial({color:'#536162',roughness:.82,metalness:.45});shoeParts.forEach(g=>g.dispose());
   const belts=[new THREE.InstancedMesh(shoeGeo,shoeMat,104),new THREE.InstancedMesh(shoeGeo,shoeMat,104)];belts.forEach(b=>{b.castShadow=false;b.frustumCulled=false;body.add(b);});
@@ -265,6 +276,7 @@ export function createFortress(scene:THREE.Scene,world:World){
   }
   for(let j=0;j<20;j++)panel(hinge,joint,0,.233,.51+j*.877,10.45,.045,.16,0)
   batch(hinge,false)
+  yield
   const cleats=new THREE.InstancedMesh(cube,steel,32);
   for(let i=0;i<32;i++){
     marker.position.set(i%2?3:-3,.24,.62+Math.floor(i/2)*1.11);

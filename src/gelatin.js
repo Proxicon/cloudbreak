@@ -26,7 +26,7 @@ const vertexBuffers=[
 ]
 const blend={color:{operation:'add',srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{operation:'add',srcFactor:'one',dstFactor:'one-minus-src-alpha'}}
 const additive={color:{...blend.color,dstFactor:'one'},alpha:{operation:'add',srcFactor:'zero',dstFactor:'one'}}
-export async function createCinema(){
+export async function createCinema(compiledPass){
   const canvas=document.createElement('canvas')
   const query=new URLSearchParams(location.search)
   const timestampQueries=location.hostname==='127.0.0.1'&&query.has('qa')&&query.has('gpuTimings')
@@ -34,7 +34,7 @@ export async function createCinema(){
   const adapter=await engine.init(canvas)
   await engine.setScene(createScene({preset:'coastal',exposure:1.04,bloomStrength:.06}))
   const device=engine.device,queue=device.queue
-  const river=await createRiverPass(device,riverShader).catch(error=>{
+  const riverReady=createRiverPass(device,riverShader).catch(error=>{
     console.warn('Using CPU river geometry',error)
     return null
   })
@@ -50,7 +50,8 @@ export async function createCinema(){
   const depth=device.createTexture({size:[1536,1536],format:'depth32float',usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING}).createView()
   const sampler=device.createSampler({compare:'less-equal',magFilter:'linear',minFilter:'linear'})
   const module=device.createShaderModule({code:wgsl})
-  const messages=(await module.getCompilationInfo()).messages.filter(x=>x.type==='error')
+  const [compiled,river]=await Promise.all([module.getCompilationInfo(),riverReady])
+  const messages=compiled.messages.filter(x=>x.type==='error')
   if(messages.length)throw Error(messages.map(x=>x.lineNum+' '+x.message).join('\n'))
   const shadow=device.createRenderPipeline({layout:'auto',vertex:{module,entryPoint:'vs_shadow',buffers:vertexBuffers},
     depthStencil:{format:'depth32float',depthWriteEnabled:true,depthCompare:'less',depthBias:2,depthBiasSlopeScale:1.8}})
@@ -97,8 +98,8 @@ export async function createCinema(){
   const weatherView=weatherMap.createView()
   let cloudSource,weatherVersion
   const emptyColor=device.createTexture({size:[1,1],format:'rgba16float',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()
-  const bind=(pipeline,solid=false,color=emptyColor,bed=depth)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-    {binding:0,resource:{buffer:uniform}},{binding:11,resource:{buffer:grassTargets}},...(solid?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
+  const bind=(pipeline,frameOnly=false,color=emptyColor,bed=depth)=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:uniform}},{binding:11,resource:{buffer:grassTargets}},...(frameOnly?[]:[{binding:1,resource:depth},{binding:2,resource:sampler},
     {binding:3,resource:spectrum?.view??calm},{binding:4,resource:grain},{binding:5,resource:oceanSampler},{binding:6,resource:relief},{binding:7,resource:color},{binding:8,resource:bed},{binding:9,resource:cloudView},{binding:10,resource:weatherView}])]})
   const shadowGroup=bind(shadow,true),lightCam=new T.OrthographicCamera(-100,100,100,-100,1,601)
   // Automatic layouts omit the grass storage buffer in both tree passes.
@@ -314,40 +315,55 @@ export async function createCinema(){
   engine.addComputePass({id:'cloudbreak-swell',stage:'preOpaque',
     shouldDispatch:()=>!!spectrum,
     execute:encoder=>spectrum.sim.update(api.time,frame[125],frame[125],undefined,encoder)})
-  for(const list of [solid,land,sky,glass,bolts,lines,points]){
+  // Compile the custom single-sample HDR passes together. A synchronous
+  // pipeline per material can block unrelated canvas uploads and the login
+  // compositor behind shader compilation. Register in the original draw order.
+  let requested=0,completed=0
+  const passes=await Promise.all([solid,land,sky,glass,bolts,lines,points].map(async list=>{
     const transparent=list!==solid&&list!==land&&list!==sky
+    // Collection routes only unlit materials (9, foam-faded 10 and discharge 27) here.
+    const unlit=list===bolts||list===lines||list===points
     const topology=list===points?'point-list':list===lines?'line-list':'triangle-list'
     const id=list===land?'cloudbreak-land':list===sky?'cloudbreak-sky':list===bolts?'cloudbreak-discharge':transparent?'cloudbreak-'+topology:'cloudbreak-world'
-    engine.addRenderPass({id,topology,stage:transparent?'transparent':'postOpaque',
-      fragmentEntry:list===land?'fs_land':list===sky?'fs_sky':'fs_main',
-      needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:list===bolts?additive:transparent?blend:undefined,wgsl,vertexBuffers,
-      createResources:({pipeline,described})=>{
-        const state={group:bind(pipeline),pipeline,spectrum}
-        // Preserve the order of interleaved solid and transparent meshes.
-        // Derive variants from Gelatin's live HDR, blend and depth descriptor.
-        if((list===glass||list===solid)&&described?.fragment){
-          const variant=entryPoint=>({pipeline:device.createRenderPipeline({...described,
-            fragment:{...described.fragment,entryPoint}})})
-          const orbit=variant('fs_orbital')
+    const mode=list===bolts?additive:transparent?blend:undefined
+    const main=unlit?'fs_unlit':list===land?'fs_land':list===sky?'fs_sky':'fs_main'
+    const variants=list===solid?{17:'fs_orbital',20:'fs_cave'}:
+      list===glass?{5:'fs_falls',15:'fs_flow',17:'fs_orbital',24:'fs_weather'}:{}
+    async function compile(entryPoint){
+      requested++
+      const result=await device.createRenderPipelineAsync({
+        label:id+' '+entryPoint,layout:'auto',vertex:{module,entryPoint:'vs_main',buffers:vertexBuffers},
+        fragment:{module,entryPoint,targets:[{format:'rgba16float',blend:mode}]},
+        primitive:{topology},depthStencil:{format:engine.depthFormat,depthCompare:'greater-equal',depthWriteEnabled:!transparent}})
+      compiledPass?.(++completed,requested)
+      return result
+    }
+    const [pipeline,...extra]=await Promise.all([main,...Object.values(variants)].map(compile))
+    return {id,pipeline,topology,stage:transparent?'transparent':'postOpaque',
+      needsOpaqueColor:list===glass,needsDepth:list===glass,depthWrite:!transparent,blend:mode,
+      createResources:()=>{
+        const state={group:bind(pipeline,unlit),pipeline,spectrum}
+        if(extra.length){
+          state.variants=Object.fromEntries(Object.keys(variants).map((kind,i)=>[kind,{pipeline:extra[i]}]))
+          const orbit=state.variants[17]
           orbit.group=device.createBindGroup({layout:orbit.pipeline.getBindGroupLayout(0),entries:[
             {binding:0,resource:{buffer:uniform}},{binding:5,resource:oceanSampler},
             {binding:9,resource:cloudView},{binding:10,resource:weatherView},
             {binding:11,resource:{buffer:grassTargets}},{binding:12,resource:{buffer:bodyBuffer}}]})
-          state.variants=list===solid?{17:orbit,20:variant('fs_cave')}:
-            {5:variant('fs_falls'),15:variant('fs_flow'),17:orbit,24:variant('fs_weather')}
         }
         return state
       },
       draw:(pass,{resources,opaqueColorView,resolvedDepthView})=>{
         const color=list===glass?opaqueColorView:null,bed=list===glass?resolvedDepthView:null
-        if(resources.spectrum!==spectrum||resources.color!==color||resources.bed!==bed){
+        if(!unlit&&(resources.spectrum!==spectrum||resources.color!==color||resources.bed!==bed)){
           resources.color=color;resources.bed=bed
           resources.group=bind(resources.pipeline,false,color??emptyColor,bed??depth);resources.spectrum=spectrum
           if(resources.variants)for(const v of Object.values(resources.variants))if(v!==resources.variants[17])v.group=bind(v.pipeline,false,color??emptyColor,bed??depth)
         }
         draw(pass,resources.group,list,resources.pipeline,resources.variants)
-      }})
-  }
+      }}
+  })).catch(error=>{engine.dispose();throw error})
+  for(const pass of passes)engine.addRenderPass(pass)
   // Only distant trees write fragment depth. This pass uses one compact
   // record per visible tree and never duplicates per-vertex card data.
   let cardBuffer

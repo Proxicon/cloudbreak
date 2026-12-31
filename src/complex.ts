@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {fitRoadLights} from './road-lights'
+import {completeAssembly} from './vehicle-assembly'
 
 type Solid = { minX: number; maxX: number; minZ: number; maxZ: number; minY: number; maxY: number };
 import {type Floor,upperDeck,stairs,bridge,tower} from './deck'
@@ -189,6 +190,9 @@ function cylinder(parent: THREE.Object3D, material: THREE.Material, a: THREE.Vec
 import {metal,Ti,Au,carbon,nickel,joint,loft,layer,range,batch as fuse,line,ring,panel} from './forge'
 
 export function createVehicle(parent: THREE.Object3D, x: number, z: number, paint: number, trimColor: number) {
+  return completeAssembly(roverAssembly(parent,x,z,paint,trimColor))
+}
+export function* roverAssembly(parent: THREE.Object3D, x: number, z: number, paint: number, trimColor: number) {
   const root = new THREE.Group();
   const start = p(x, 0.08, z);
   const heading = 0;
@@ -232,6 +236,7 @@ export function createVehicle(parent: THREE.Object3D, x: number, z: number, pain
   const fairing=layer(root,'Rover fairing')
   loft(fairing,carbon,[[-1.64,1.19,.59,.138],[-1.4,1.28,.82,.16],[-.99,1.32,.8,.18],[-.6,1.39,.48,.184]],.55,18)
   for(const s of [-1,1]){
+    yield
     panel(fairing,joint,s*.56,1.41,1.703,.47,.223,.15,.035)
     panel(fairing,joint,s*.544,1.22,-1.602,.505,.194,.154,.03)
     line(fairing,nickel,[[s*.69,.84,-1.66],[s*.91,1.32,-1.64],[s*.85,1.55,-1.56],[s*.69,1.59,-.96]],.06)
@@ -254,6 +259,7 @@ export function createVehicle(parent: THREE.Object3D, x: number, z: number, pain
     }
   }
   fuse(fairing)
+  yield
   const wheels: THREE.Object3D[] = [];
   const tireShape = new THREE.CylinderGeometry(0.62, 0.62, 0.40, 28);
   const rimShape = new THREE.CylinderGeometry(0.32, 0.32, 0.45, 18);
@@ -285,12 +291,19 @@ export function createVehicle(parent: THREE.Object3D, x: number, z: number, pain
       }
       fuse(rim,false)
       wheels.push(pivot);
+      yield
     }
   }
   return { root, wheels, start, heading };
 }
 
 export function createComplex(scene: THREE.Object3D, mobile = false) {
+  return completeAssembly(complexAssembly(scene,mobile))
+}
+
+// The replicated fleet supplies every parked vehicle. Only standalone
+// complexes need the three decorative ATVs inside their garage.
+export function* complexAssembly(scene: THREE.Object3D, mobile = false, garage = true) {
   const architecture = new THREE.Group();
   architecture.name = 'Cloudbreak Works · original modular complex';
   scene.add(architecture);
@@ -299,8 +312,11 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
   const floors: Floor[] = [];
 
   const concreteGrain = surface('concrete');
+  yield
   const steelGrain = surface('steel');
+  yield
   const treadGrain = surface('tread');
+  yield
   const concrete = finish(0xb4aa94, 0.89, 0, concreteGrain);
   const paleConcrete = finish(0xcec3a8, 0.86, 0, concreteGrain);
   const baseConcrete = finish(0x5f6662, 0.94, 0, concreteGrain);
@@ -447,6 +463,7 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
     light(x, 5.15, 6.1, 0xffd9a5, 135, 182, 17);
   }
 
+  yield
   // Lower utility shutters and front stair from the apron onto the upper deck.
   wall(navy, 8.45, 0, -1.9, 12.2, 7.35, 6.8);
   box(inset, 8.45, 3.32, 1.58, 8.6, 6.31, 0.22);
@@ -536,6 +553,7 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
     beam(teal, p(x, 3.5, z), p(x + 4.0, bridgeY(x + 4) - 1.0, z), 0.24);
   }
 
+  yield
   // Right tower tiers. An accessible apron wraps in front of the enclosed pedestal.
   wall(concrete, 31.75, 0, -10.43, 28, 5.4, 23.6);
   box(baseConcrete, 31.75, 1.18, -10.43, 29.9, 0.47, 25.45);
@@ -628,6 +646,7 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
   }
   batch.finish();
 
+  yield
   // Fictional terrain shaping array. Broad rings, faceted nose and an unmistakably luminous core.
   const yaw = new THREE.Group();
   yaw.position.set(33.4, 13.22, -12.25);
@@ -706,11 +725,11 @@ export function createComplex(scene: THREE.Object3D, mobile = false) {
   muzzle.position.set(0, 0, -38.52);
   pitch.add(muzzle);
 
-  const vehicles = [
+  const vehicles = garage ? [
     createVehicle(architecture, -39, 4.0, 0xce6137, 0xf1aa55),
     createVehicle(architecture, -25.2, 4.0, 0x388d7b, 0x9bcf9b),
     createVehicle(architecture, -11.4, 4.0, 0x758ea0, 0xd9c35f),
-  ];
+  ] : [];
 
   function setCharge(amount: number) {
     const level = clamp(amount, 0, 1);

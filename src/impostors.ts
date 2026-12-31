@@ -143,5 +143,9 @@ export function createImpostors(scene:T.Scene, modern:boolean) {
       batch.buffer.needsUpdate=true
     }
   }
-  return {begin,add,end,reset,dispose:reset}
+  function prepare(tree:ForestTree){
+    const pack=forms.get(tree.species)?.[0]?.pack
+    if(pack&&!active)request(pack)
+  }
+  return {begin,add,end,reset,prepare,dispose:reset}
 }

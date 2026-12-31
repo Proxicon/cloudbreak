@@ -1,9 +1,10 @@
 import {sound} from './audio'
+import {completeAssembly} from './vehicle-assembly'
 import {vehicleBurner} from './vehicle-light'
 import * as T from 'three'
 import {group,piece as b} from './models'
 import {fleetNames} from './tides'
-import {Au,carbon,joint,Ti,nickel,windowBlue,ice,softCube,line,panel,oval,loft,layer,batch,range,ring as collar} from './forge'
+import {Au,carbon,joint,Ti,nickel,windowBlue,ice,softCube,line,panel,oval,loft,layer,batch,batchAssembly,range,ring as collar} from './forge'
 const cream=Ti,ink=joint,navy=carbon,steel=nickel,orange=0xd66022,gold=Au,light=ice,glass=windowBlue
 const ball=new T.SphereGeometry(1,24,16),rod=new T.CylinderGeometry(1,1,1,20),ring=new T.TorusGeometry(1,.12,8,32),cone=new T.ConeGeometry(1,1,14)
 const sides=[-1,1]
@@ -35,7 +36,7 @@ function prop(g:T.Group,x:number,y:number,z:number){
  return rotor
 }
 // All stations are in metres, facing -Z. The origin is the calm waterline.
-function boat(g:T.Group){
+function* boat(g:T.Group){
  const shell=layer(g,'Anchor • flared hull'),rails=layer(g,'Bulwarks'),trim=layer(g,'Anchor fittings')
  range(rails,189,60);range(trim,91,43)
  loft(shell,navy,[[-9,1.58,.045,.69],[-8.06,1.17,.86,1.42],[-5.7,.82,2.21,1.56],[-2,.76,3.24,1.58],[2,.71,3.45,1.53],[6.34,.63,3.06,1.43],[8.87,.61,2.58,1.28],[9,.69,2.46,1.16]],.51,36)
@@ -76,11 +77,16 @@ function boat(g:T.Group){
  const radar=pivot(g,0,5.87,1)
  for(const k of sides)panel(radar,Ti,k*.7,0,0,1.53,.21,.31).rotation.z=k*.28
  oval(radar,light,0,.08,0,.17,.23,.17,true)
- batch(shell);batch(rails,false);batch(trim,false);batch(radar,false)
+ yield
+ yield* batchAssembly(shell)
+ yield* batchAssembly(rails,false)
+ yield
+ yield* batchAssembly(trim,false)
+ yield* batchAssembly(radar,false)
  let previous=0
  return (t:number,power:number)=>{radar.rotation.y=t*1.3;screws.forEach((q,i)=>q.rotation.z+=(i?1:-1)*24*power*Math.min(.1,t-previous));previous=t}
 }
-function bubble(g:T.Group){
+function* bubble(g:T.Group){
  const shell=layer(g,'Bubble • pressure hull'),detail=layer(g,'Viewport seals')
  range(detail,134,51)
  loft(shell,Ti,[[-5.46,.06,1.77,1.54],[-4.82,.11,2.14,1.92],[-2.45,.14,2.33,2.16],[1,.15,2.28,2.19],[3.74,.08,1.99,1.83],[5.81,0,1.23,1.16],[7,0,.39,.46]],.86,40)
@@ -117,11 +123,13 @@ function bubble(g:T.Group){
  panel(shell,carbon,0,2.93,.35,.22,1.18,.26)
  panel(shell,Au,.35,3.49,.35,.92,.21,.26)
  oval(shell,0xffd628,.84,3.49,.35,.25,.25,.25,true)
- batch(shell);batch(detail,false)
+ yield
+ yield* batchAssembly(shell)
+ yield* batchAssembly(detail,false)
  let previous=0
  return (t:number,power:number)=>{screws.forEach((q,i)=>q.rotation.z+=(i?1:-1)*Math.min(.1,t-previous)*(3+17*power));previous=t}
 }
-function titan(g:T.Group,index:number,externalPlume=false){
+function* titan(g:T.Group,index:number,externalPlume=false){
  const coat=index===2?0x974b27:0x255173
  const hip=pivot(g,0,5.53,0),body=pivot(hip,0,1.8,0),pod=pivot(body,0,2.77,-.3)
  b(hip,ink,0,0,0,3.46,1.22,2.26)
@@ -146,7 +154,8 @@ function titan(g:T.Group,index:number,externalPlume=false){
   b(pod,gold,k*1.04,.54,.04,.072,1.13,.068)
   b(pod,light,k*1.04,1.12,.04,.076,.11,.076,ball,true)
  }
- const joints=sides.map(k=>{
+ function* limb(k:number){
+  yield
   const x=k*1.45
   b(body,cream,x,.2,-1.64,2.49,3.22,.35)
   b(body,ink,x,.97,-1.86,1.94,1.06,.17)
@@ -169,6 +178,7 @@ function titan(g:T.Group,index:number,externalPlume=false){
    for(let j=0;j<4;j++)panel(ankle,ink,side*.969,-.42,-.99+j*.57,.175,.38,.29,.038)
   }
   batch(ankle,false)
+  yield
   const toes=[-.73,0,.73].map(t=>b(ankle,steel,t,-.34,-1.66,.62,.47,1.12))
   const arm=pivot(body,k*3.55,1,0),hand=pivot(arm,0,-2.35,-.4)
   b(arm,ink,0,-.87,0,1.24,2.76,1.34)
@@ -213,12 +223,15 @@ function titan(g:T.Group,index:number,externalPlume=false){
   for(const a of [arm,hand,thigh,knee,ankle,jet,gear,elbow]){
     a.traverse(o=>{if(o instanceof T.Mesh&&o.geometry.type==='BoxGeometry')o.geometry=softCube})
   }
-  for(const a of [arm,hand,thigh,gear,elbow,...tools])batch(a)
+  yield
+  for(const a of [arm,hand,thigh,gear,elbow,...tools])yield* batchAssembly(a)
   return {k,elbow,thigh,knee,ankle,gear,ram,toes,arm,tools,jet,plume}
- })
+ }
+ const joints=[yield* limb(-1),yield* limb(1)]
+ yield
  for(const node of [body,pod,hip]){
   for(const o of node.children)if(o instanceof T.Mesh&&o.geometry.type==='BoxGeometry')o.geometry=softCube
-  batch(node)
+  yield* batchAssembly(node)
  }
  let phase=0,last=0,seal=0,thrust=0
  return (t:number,power:number,flying=false,mode=0,rider=false,accent='flame')=>{
@@ -248,7 +261,7 @@ function titan(g:T.Group,index:number,externalPlume=false){
 }
 // A parked Titan rides as one rigid load. Cache the actual resting triangles
 // by material. The animated joints stay intact for boarding and tool changes.
-function restPose(detail:T.Group,pose:T.Group){
+function* restPose(detail:T.Group,pose:T.Group){
  const fixed=group(pose),unlit=group(fixed)
  fixed.name='Secured on deck'
  detail.updateWorldMatrix(true,true)
@@ -260,18 +273,22 @@ function restPose(detail:T.Group,pose:T.Group){
   mesh.matrix.multiplyMatrices(inverse,o.matrixWorld)
   ;(o.castShadow?fixed:unlit).add(mesh)
  })
- batch(fixed);batch(unlit,false)
+ yield* batchAssembly(fixed)
+ yield* batchAssembly(unlit,false)
  fixed.visible=false
  return fixed
 }
 export function fleet(scene:T.Scene,indices=fleetNames.map((_,i)=>i),externalPlume=false){
- return indices.map(i=>{
+ return indices.map(i=>completeAssembly(fleetAssembly(scene,i,externalPlume)))
+}
+export function* fleetAssembly(scene:T.Scene,i:number,externalPlume=false){
   const name=fleetNames[i]
   const root=group(scene),pose=group(root),detail=group(pose)
   root.name=name
-  const animate=i===0?boat(detail):i===1?bubble(detail):titan(detail,i,externalPlume)
+  const animate=yield* (i===0?boat(detail):i===1?bubble(detail):titan(detail,i,externalPlume))
+  yield
   if(i>=2)animate(0,0,false,0,false)
-  const secured=i>=2?restPose(detail,pose):null
+  const secured=i>=2?yield* restPose(detail,pose):null
   let lastActive=-Infinity
   const distant=group(pose)
   if(i<2){
@@ -297,7 +314,6 @@ export function fleet(scene:T.Scene,indices=fleetNames.map((_,i)=>i),externalPlu
    }
    if(detail.visible)animate(t,power,air,mode,rider,accent)
   }}
- })
 }
 export function floats(ship:T.Group){
  return sides.map(k=>{

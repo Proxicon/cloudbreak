@@ -20,7 +20,7 @@ export function makeGlow() {
 export function makeDust() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d',{willReadFrequently:true});
   const image = ctx.createImageData(128, 128);
   for (let y = 0; y < 128; y++) {
     for (let x = 0; x < 128; x++) {
