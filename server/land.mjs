@@ -12,6 +12,7 @@ import {Support} from './support.mjs'
 import {floodRooms,moduleBlocked,moduleFloor,ds,label,sealRooms,moonParts} from '../src/modules.ts'
 import {fillIndex} from './oasis-ground.mjs'
 import {bore,passage,openDrop} from '../src/excavation.ts'
+import {machinery} from './aegis.mjs'
 import {network,cellId,signature} from '../src/cave-water.ts'
 import {riverX,lakeWidth,shore} from '../src/terrain-data.ts'
 import {mountainFlow} from '../src/headwaters.ts'
@@ -296,6 +297,7 @@ export class Land {
     this.resourceEpoch++
   }
   guarded(q,r=0,all=false){
+    if(machinery(this.p,q,r))return true
     if(this.p.id===7&&this.p.modules?.length&&undermines(this.p.modules,q,r))return true
     return this.game&&shield(this.game,this.p,q,r,all)
   }
@@ -317,7 +319,7 @@ export class Land {
     return check(loose)||(loose.length&&!this.prospect.safeCut(loose)?'Unsafe rockfall':undefined)
   }
   unsafe(rows,grade=false){
-    if(!this.p.modules?.length&&!this.p.buildings.length)return false
+    if(!this.p.aegis&&!this.p.modules?.length&&!this.p.buildings.length)return false
     return rows.some(([i,j,k,y,dx,dz])=>this.guarded({
       x:i*4+2,y:grade?y:j*4+2,z:k*4+2,w:2,d:2,h:grade?4+2*(Math.abs(dx)+Math.abs(dz)):2
     }))
@@ -327,7 +329,7 @@ export class Land {
       this.guarded({x:s.x,y:s.low+s.rock/2,z:s.z,w:2,h:s.rock/2,d:2}))
   }
   unsafeCrater(x,z,radius,depth){
-    if(!this.p.modules?.length&&!this.p.buildings.length)return false
+    if(!this.p.aegis&&!this.p.modules?.length&&!this.p.buildings.length)return false
     return unsafeCrater(this.terrain,x,z,radius,depth,(q,r)=>this.guarded(q,r))
   }
   solid(x,y,z){return this.rock(x,y,z)||!!this.prospect?.solid(x,y,z)}

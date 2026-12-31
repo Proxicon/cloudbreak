@@ -1,3 +1,4 @@
+import {defenceAction,defenceView} from './aegis.mjs'
 import {MAX_STACK,addStock,craft,hitModule,transfer,forgeRecipe,missing,stockText,manufactured,placeLight} from '../src/industry.ts'
 import {lightTarget,lens,supported} from '../src/helios.ts'
 import {miningModifiers,yardCommands,yardSound} from '../src/shipyard.ts'
@@ -20,7 +21,7 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg)}
 // host may also disable it on restart without replacing the web client.
 const development=typeof __CLOUDBREAK_DEBUG__!=='undefined'&&__CLOUDBREAK_DEBUG__&&process.env.CLOUDBREAK_DEBUG!=='0'
 const large=kind=>['Alpha','Bravo','Delta','Meridian'].includes(kind)
-const commands=new Set([...yardCommands,'placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore','mountLight','recoverLight','outpost'])
+const commands=new Set([...yardCommands,'aegis','placeModule','removeModule','undoModule','build','undo','craft','transferStock','shareBase','shareStore','mountLight','recoverLight','outpost'])
 
 function aboard(w,v,p){
   if(p.seat)return p.planet===v.planet&&p.seat===v.id
@@ -96,7 +97,7 @@ export function industryFrame(g,p,a){
     a.resourceView={x:cx,z:cz,planet:p.planet,epoch:w.resourceEpoch,prospect}
   }
   return {...access(g,w,p),...yardView(g,p),rev,stock:p.stock,receipt:a.receipt??history[p.id]?.at(-1),events,
-    outpost:postView(postContext(g,p)),
+    aegis:defenceView(g,p),outpost:postView(postContext(g,p)),
     development:development||undefined,
     scan:reading?.scan,guide:reading?.guide,scanTick:reading?.tick,
     prospect:a.resourceView.prospect}
@@ -157,7 +158,9 @@ export function industryAction(g,w,p,m,a){
   // linked output can fund construction, via Build and Spend below.
   if(store&&!(p.planet===7&&store.id.startsWith('part-')))bags.push(store.stock)
   let action,message,at=g.s.fleet[p.seat]??p
-  if(development&&m.op==='development'){
+  if(m.op==='aegis'){
+    ;({action,message,at}=defenceAction(g,w,p,m,bags))
+  }else if(development&&m.op==='development'){
     check(!m.container,'Development grants use your pack')
     message=command(m.line,{
       stock:p.stock,planet:p.planet,position:at,yaw:at.yaw,prospect:w.prospect,belt:g.s.asteroids,

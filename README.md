@@ -2,7 +2,7 @@
 
 Cloudbreak Ford is a multiplayer exploration and engineering game. Drive a mobile fortress, fly between seven worlds, dive, reshape terrain and watch water fill the channels you cut. Play on your own PC or join other pilots on the family LAN.
 
-Browse the [feature reference](docs/README.md) for [Moon flight and mining](docs/moon/README.md), [building a Moon outpost](docs/moon/outposts.md) and [First Oasis](#first-oasis).
+See [Aegis shields and underwater bases](docs/aegis/README.md) for the planetary grid and airlock controls. Browse the [feature reference](docs/README.md) for [Moon flight and mining](docs/moon/README.md), [building a Moon outpost](docs/moon/outposts.md) and [First Oasis](#first-oasis).
 
 ## Play on a new PC
 

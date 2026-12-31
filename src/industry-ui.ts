@@ -1,3 +1,4 @@
+import {type Defence,aegisPanel,spinMap} from './aegis-ui'
 import {postPanel} from './outpost-ui'
 import type {PostView} from './outpost'
 import {moonParts,parts} from './modules'
@@ -15,6 +16,7 @@ import type {Reading} from './prospect'
 type Point={x:number,y:number,z:number}
 type Store={id:string,name:string,stock:Stock,canShare?:boolean,shared?:boolean}
 export type Manifest={
+  aegis?:Defence,
   stock:Stock,stores:Store[],station:boolean,outpost?:PostView,scan?:Reading[],guide?:Reading[],yard?:YardView,hold?:Stock,
   base?:{id:string,owner:string|null,canShare:boolean,shared:boolean,build:boolean}
 }
@@ -41,7 +43,7 @@ export function industryUI(o:Options){
   dialog.id='industry';pin.id='kitPin';pin.hidden=true
   dialog.setAttribute('aria-label','Inventory and workshop')
   document.body.append(dialog,pin)
-  const tabs={pack:'Inventory',craft:'Smelt & craft',build:'Build',scan:'Survey',oasis:'First Oasis',outpost:'Outpost'}
+  const tabs={pack:'Inventory',craft:'Smelt & craft',build:'Build',scan:'Survey',oasis:'First Oasis',outpost:'Outpost',aegis:'Aegis'}
   let chosen='',dragged='',showHold=false,objective=0
   const key=(id:string)=>o.shortcuts().slots.indexOf(id)+1
   let tab:keyof typeof tabs='pack',selected='',mat='timber',k=1,w=1,l=1,last='',timer=0
@@ -123,6 +125,8 @@ export function industryUI(o:Options){
       }).join('')
       right='<h3>'+station+'</h3><p>Use a workbench or board a fortress or mothership. Keep the scanner in your pack to use it.</p><p>'+supplies(buildCost(11,'timber'))+'</p><button data-station>Set up workbench</button><h3>Available</h3>'+Object.keys(items).filter(i=>total(supply,i)).map(i=>'<div>'+total(supply,i)+' × '+name(i)+'</div>').join('')
       right='<div class="kitGuide">'+guideMarkup(pick.material)+'</div>'+(lunar?'<p>Stand beside a stone refinery to smelt. Spend ore from your pack or a nearby authorised hold.</p><button data-station>Build refinery · 4 stone</button>':right)
+    }else if(tab==='aegis'){
+      ;({left,right}=aegisPanel(s.aegis,p,o.planet(),o.player(),supplies))
     }else if(tab==='outpost'){
       ;({left,right,header}=postPanel(s.outpost,lunar,dig))
     }else if(tab==='build'&&shipyard&&s.yard){
@@ -132,7 +136,7 @@ export function industryUI(o:Options){
       const fixed=fixedGrade(k,lunar)
       const id=fixed||mat,m=materials[id]
       const dimension=(text:string,id:string,n:number)=>'<label>'+text+' <select id="'+id+'">'+[1,2,3,4,5].map(v=>'<option '+(n===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
-      left=(base?'<small>Nearby fortress '+esc(base.id.replace('base-','#'))+(base.canShare?' · Yours':base.build?' · Crew building':' · Building restricted')+'</small>':'')+
+      left='<button data-tab="aegis">Defence & atmospheric control</button>'+(base?'<small>Nearby fortress '+esc(base.id.replace('base-','#'))+(base.canShare?' · Yours':base.build?' · Crew building':' · Building restricted')+'</small>':'')+
         '<div class="kitSub">'+choices.map((part,i)=>'<button data-build="'+i+'" aria-pressed="'+(k===i)+'">'+part+'</button>').join('')+'</div>'+
         '<h4>'+choices[k]+'</h4><div class="kitGrid">'+(fixed?[fixed]:Object.keys(materials)).map(a=>
           '<button class="kitTile" data-material="'+a+'" aria-pressed="'+(a===id)+'" title="'+materials[a].name+' '+choices[k]+'">'+
@@ -159,6 +163,8 @@ export function industryUI(o:Options){
     const old=document.activeElement as HTMLElement|null
     const focus=old?.outerHTML
     dialog.innerHTML=last=html
+    const map=dialog.querySelector<HTMLCanvasElement>('#aegisMap')
+    if(map)spinMap(map)
     highlight(pick.material)
     if(!force){
       Array.from(dialog.querySelectorAll('section')).forEach((v,i)=>v.scrollTop=scroll[i]??0)
@@ -235,6 +241,16 @@ export function industryUI(o:Options){
     const d=btn.dataset,s=o.read(),base=s.base
     msg=''
     if(btn.id==='kitClose')return dialog.close()
+    if(d.sector!==undefined){
+      window.dispatchEvent(new CustomEvent('aegis-bearing',{detail:Number(d.sector)}))
+      dialog.close();return
+    }
+    if(d.aegis){
+      if(d.aegis==='remove'&&!confirm('Dismantle this equipment? Materials will be spent.'))return
+      o.command('aegis',{action:d.aegis,pilot:d.aegis==='invite'?d.target:undefined,
+        target:d.aegis==='pump'?d.target:Number(d.target)})
+      return
+    }
     if(d.post){
       const {post:action,...data}=d
       const args:Record<string,unknown>={...data,action}

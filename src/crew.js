@@ -478,7 +478,7 @@ const outstanding=[]
 let lastInput=-Infinity,lastSync=-Infinity,contactUntil=-Infinity
 let kit,lastEvent=0,kitFocus=false
 let consoleUI,pendingConsole
-const paid=new Set([...yardCommands,'outpost','craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore','mountLight','recoverLight'])
+const paid=new Set([...yardCommands,'aegis','outpost','craft','transferStock','placeModule','removeModule','undoModule','build','undo','shareBase','shareStore','mountLight','recoverLight'])
 function equipLight(){
   if(vehicle()||me.transit)return
   if(view.editor.enabled)view.editor.key('Digit5')
@@ -569,9 +569,9 @@ function send(op,data={},edge=false){
   if(op==='oasis')data={...data,planet:frame.planet}
   if(paid.has(op)||op==='oasis'&&data.action==='buildTanker'){
     data={...data,cmd:Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),planet:frame.planet,rev:frame.industry?.rev}
-    if(frame.planet===7&&['outpost','craft','placeModule'].includes(op))data.supplyShip=frame.industry?.outpost?.ship?.id??''
+    if(frame.planet===7&&['outpost','craft','placeModule','aegis'].includes(op))data.supplyShip=frame.industry?.outpost?.ship?.id??''
     if(op==='craft')data.stationId=frame.industry?.stationId
-    if(op==='placeModule')data.container=kit?.selected
+    if(op==='placeModule'||op==='aegis')data.container=kit?.selected
   }else if(op==='scanOre'||op==='useModule'||op==='recall')data={...data,planet:frame.planet}
   if(op==='input'){
     // A delayed acknowledgement must never swallow a key press or release.
